@@ -2341,7 +2341,7 @@ answer below is now the decision.
 8. **Saving an export to My Drive.** Decided: after 1.0, unless E3-28's
    resumable package saves have landed and S7's real-Drive check has passed
    by the time E7-22 is done; then E7-16 can go in. Until then the dialog
-   downloads.
+   downloads, and the maker uploads by hand.
 9. **Measuring between two layers and a reference object for align and
    distribute.** Decided: after 1.0, as one optional E7 story written when
    the owner asks for it.
