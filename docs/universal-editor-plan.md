@@ -1137,7 +1137,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | after E1 |
 | E6a Outputs: system print, imposition | 6 | 1.0 | U4, U5 | after design review |
 | E6b Outputs: ZPL and TSPL, print-and-cut | 6 | 1.1 | S8, S9, S10, C2, C5 | after those items |
-| E7 UI: Home, pages, swatches, export, proof | 7 | 1.0 | U1 to U6 | after design review |
+| E7 UI: Home, pages, swatches, export, proof | 7 | 1.0 | U1 to U6 | written: [stories/e7-ui.md](stories/e7-ui.md); its eleven questions open |
 | E8 PDF and Illustrator editing, forms, signatures | 8 | later | S5 | after S5 |
 | E9 CMYK, PDF/X, soft proofing | on demand | later | S6, a print shop partner | when a print shop needs it |
 | E10 Flow mode | on demand | later | S2 | when letters or booklets become a workflow |
@@ -2196,3 +2196,26 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   Nothing went to crates.io or npm: the printer publish job was skipped
   (`PUBLISH_TO_REGISTRIES` unset), as questions 3 and 15 decided. E2 is
   done.
+- 2026-12-27 — The E7 stories are written in
+  [stories/e7-ui.md](stories/e7-ui.md): 23 stories (2 S, 15 M, 6 L), about
+  29 to 50 developer days, all in mb-studio, in six tracks: Home's New by
+  type with its default outputs, Label sizes, the sheet catalogue, a setup
+  page and recent templates (E7-01 to E7-05); swatches, one colour picker
+  for the 13 colour fields, and how each colour prints on each output
+  (E7-06 to E7-10); the active output in the meta bar and a page panel for
+  an empty selection (E7-11, E7-12); one export dialog, with its preview,
+  its entries and a save to My Drive (E7-13 to E7-16); the read-only Proof
+  view for page, thermal and label sheet outputs (E7-17 to E7-19); and the
+  copy, the guides and the checks on every viewport, theme and touch
+  (E7-20 to E7-23). The lines with the other epics follow the reviews of
+  2026-12-27: the Pages panel is E3's, E3-44's Proof mode stays beside the
+  Proof view, the Output panel, the Output section of the inspector and
+  Review's Print tab are E6a's, the import notice is E5's, and E4 owns the
+  page thumbnails and the 30 s target for 100 pages. Checked against the
+  code: every colour field is a native colour input, exports write
+  `label.png`, `label.pdf` and `label.svg`, the Print shop card was added
+  after the design review, and the Review bar keeps the design name on
+  phones, unlike the handoff's open line. Eleven questions are open, the
+  first three confirming those lines. Next: the owner answers the
+  questions; swatches (E7-06) and touch targets (E7-23) can start once
+  E3's switch lands. Nothing changes for users.
