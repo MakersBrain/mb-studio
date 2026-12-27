@@ -379,11 +379,12 @@ document id, the title and the fields that today's editor gives.
   `git show`, as `scripts/generate-model-types.mjs` reads the schema. The
   golden's inputs come from `goldenInputs`, the rule above written out,
   which a case of its own checks on a v6 document with two pages, a hidden
-  text, a grouped barcode, a QR code, an outlined path and derived columns.
-  The test also checks that `describeLayout` builds the stored reference
-  from the opened template, that the golden gives the same one, and that
-  `mappedLayout`, Review's check, accepts the template against it and
-  refuses it when a field is missing.
+  text whose field nothing else names, a grouped barcode, a QR code, an
+  outlined path and derived columns. The test also checks that
+  `describeLayout` builds the stored reference from the opened template,
+  that the golden gives the same one, and that `mappedLayout`, Review's
+  check, accepts the template against it and refuses it with "Template
+  fields changed" when a field is missing.
 - `scripts/google-sheets-addon.test.mjs` (`npm run test:sheets`) feeds each
   stored reference through the add-on's `validMapping_`, saves it with
   `saveColumns` and checks that it is stored under the same key, as the
