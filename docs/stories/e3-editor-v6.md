@@ -39,17 +39,17 @@ names `mb-studio-wasm`. `:N` after a file is a line in the file named last.
 
 Spike S7 reported while these stories were reviewed: its record,
 [`docs/spikes/s7-zip-package.md`](../spikes/s7-zip-package.md), is on the
-branch `docs/s7-zip-package` (pull request #100, under review when this was
-written, at `c01bdf4`), with the spike's code in `spikes/s7/` of the branch
-`spike/s7-zip-package`. The package stories follow its recommendation: no
+branch `docs/s7-zip-package` (pull request #100, revised after its
+review), with the spike's code in `spikes/s7/` of the branch
+`spike/s7-zip-package` (`9086b31`). The package stories follow its recommendation: no
 zip library; the engine worker reads and writes the package in TypeScript,
 inflating with the browser's `DecompressionStream`, hashing with
 `crypto.subtle`, and saving by building a `Blob` that reuses slices of the
-opened file. The findings of S7's review, which PR #100 is being revised
-to match, are folded in: the reader's hardening and a differential test
+opened file. The findings of S7's review, which the revised record
+answers, are folded in: the reader's hardening and a differential test
 (E3-17), slices copied only once checked (E3-18), and Drive reads of the
-file rather than a pinned revision, within Drive's quota (E3-28). If the
-revised record changes the answer, those three stories change with it.
+file rather than a pinned revision, within Drive's quota (E3-28). The
+revised record keeps the answer.
 
 ## Settled before these stories
 
@@ -1174,7 +1174,7 @@ large designs open fast and untrusted packages are refused safely.
 - **Serves:** A, B.
 - **Tasks:**
   1. Move the S7 spike's reader (`spikes/s7/src/`, branch
-     `spike/s7-zip-package` at `40220cc`) into `packages/studio-editor`
+     `spike/s7-zip-package` at `9086b31`) into `packages/studio-editor`
      (a `package/` module), imported only by the engine worker
      (`apps/pwa/src/app/engine-worker.ts`). It is TypeScript with no zip
      library: it makes every check of the contract itself, in the
@@ -1230,15 +1230,18 @@ large designs open fast and untrusted packages are refused safely.
        reader's cache once they are checked and handed on, and the check
        for duplicate names keys each name as a Latin-1 string or a hash,
        not as decoded text. With the spike, a 1,004-entry file with names
-       of 65,535 bytes grew memory by about 290 MB before it was refused.
+       of 65,535 bytes grew memory by 282 MB before it was refused.
   8. A differential test in CI runs the reader and the reference reader
      (`tests/package_support/reader.rs`, through mb-studio-sdk's test over
      a folder) over the fixtures, the contract's built cases and a set of
-     mutated packages from the generator of S7's review (3,306 cases, a
-     few seconds), and fails on any difference of code or `details`.
-  9. Two findings of S7's review belong to the SDK, not to E3, and are
-     recorded there as follow-ups: a nesting-depth rule for P13, and the
-     oracle refusing "invalid distance too far back" as `malformed`.
+     mutated packages from the generator of S7's review (3,315 cases, a
+     few seconds), and fails on any difference of code or `details` but
+     the 97 known divergences S7 lists, until the SDK settles them.
+  9. S7's four follow-ups belong to the SDK, not to E3: a nesting-depth
+     rule for P13, the oracle refusing "invalid distance too far back" as
+     `malformed`, whether `putResource` may skip its second SHA-256
+     (Appendix A), and whether a reader of a remote package may defer
+     step 5's local headers (E3-28 reads them at open until then).
 - **Acceptance criteria:**
   - Run over every file of `fixtures/package/valid` and
     `fixtures/package/invalid`, read from the pinned mb-studio-sdk commit as
@@ -1258,7 +1261,7 @@ large designs open fast and untrusted packages are refused safely.
     in a worker at "4x"), so the timing runs the reader on the page's main
     thread as a proxy, as S7's harness did. There it shows the first page
     in under 300 ms at 4x in Chromium, `putResource` of the page's
-    resources included (S7: 168 ms for the reader, and 61 ms at 4x for
+    resources included (S7: 168 ms for the reader, and 60 ms at 4x for
     `putResource` on the main thread). The real check of open time is E3-48's
     phone run.
   - A browser test with a stubbed `DecompressionStream` that accepts
@@ -1300,11 +1303,11 @@ Studio saves designs of any size up to X3 without base64.
      this session has checked, at open or during E3-23's background copy;
      an unchecked entry is checked before it is written, so a corrupt
      source never becomes a saved package that Studio later refuses (P19).
-     A 500 MB package is never one buffer. S7 built a 50 MB package in 9 ms
-     and wrote it in 43 ms, with a peak of 36 MB in Node.
+     A 500 MB package is never one buffer. S7 built a 50 MB package in 8 ms
+     and wrote it in 46 ms, with a peak of 33 to 39 MB in Node.
   3. Expose the zip part (entries in, a stored-or-deflated zip `Blob` out,
      and the matching central-directory reader) as a small generic module,
-     which E5's formats that write several files reuse (E5-13, E5-15). It
+     which E5's formats that write several files reuse (E5-13 to E5-15). It
      is S7's own code, not a library: S7 found that fflate's streaming
      `Zip` writes packages P9 refuses and its `zipSync` needs every entry
      in memory (S7, "Options rejected"); fflate stays for the Excel reader
@@ -1828,7 +1831,11 @@ Studio makes.
        after a download today (`index.ts:290`, `checkVersion` at
        `:202-208`). If either changed, the open starts again, once, and
        then stops with "The file changed while loading. Open it again."
-       (`:207`). Reading `revisions/{headRevisionId}?alt=media` replaces
+       (`:207`). On any refusal or read error during the open, the source
+       first makes the same check: if `version` or `headRevisionId` moved,
+       it starts the open again in the same way (once, then stops with that
+       message), so a file replaced while it opens is not reported as a
+       refused package. Reading `revisions/{headRevisionId}?alt=media` replaces
        this only if the real-Drive gate below shows that it works without
        "Keep Forever".
      - The fetch cache mode follows the engine, where today every request
@@ -1859,12 +1866,17 @@ Studio makes.
 - **Acceptance criteria:**
   - A 50 MB package opens from the mock Drive with range reads, its first
     page in under 3 s at 80 ms round trip and 20 Mbit/s (S7 measured
-    1.8 s), and saves back with a resumable upload as a new revision with
+    1.9 s), and saves back with a resumable upload as a new revision with
     the same file id.
   - A mock Drive that answers a range with 200 makes the open fall back to
     the whole download; one whose `version` changes between two batches
     makes the open start again; one that answers 429 twice is retried and
     the open succeeds.
+  - A mock Drive that replaces the file during an open, so that a later
+    read fails a package check (a CRC-32 or a local header that no longer
+    matches), makes the open start again and succeed on the new file with
+    no package error shown; a second replacement during that open stops it
+    with "The file changed while loading. Open it again."
   - Opening the 50 MB package of 23 entries and a package of 1,004
     entries from the mock Drive costs at most 40 `alt=media` requests each,
     the background copy included (a counting mock).
@@ -1876,10 +1888,10 @@ Studio makes.
     whether `revisions.get` media answers without "Keep Forever". If the
     `Location` is not readable, saves of packages wait for a fix. The
     results go into `spikes/s7/evidence/`, on a public branch, so the
-    committed evidence leaves out the token, file ids, `upload.id` and the
-    upload session's headers, `location` included, which today's report
-    records (`drive-check.ts:70-81`; S7's harness is being changed to
-    redact them).
+    committed evidence leaves out the token, file ids, `upload_id` and the
+    upload session's headers, `location` included; S7's harness now
+    replaces the token, the file id and `upload_id` with `<redacted>` in
+    the report it shows and saves.
   - An unrelated zip renamed to `.mbs` is refused with the package
     reader's `package.mimetype` message.
   - A flat file opened from Drive saves back as a flat file with the same
@@ -2826,7 +2838,7 @@ story, or is placed elsewhere with the reason.
 | Pages panel | U2; plan 7 | E3-33 to E3-36 (question 3) |
 | Call it Proof once labels open as v6 designs | U6, group 2, decision 5 (decided); plan 4.3 | E3-44; the Output panel's Proof entry comes with U4 and U6 in E7 |
 | Home creates the profile of each kind of design | W10; `studio-v6.md`, "After the workshop" | E3-39 |
-| A label sheet design gets a `label-sheet` profile | S10 of the E1 stories' Appendix C.3 | E7: Home has no label sheet entry until U1, so no E3 path creates one |
+| A label sheet design gets a `label-sheet` profile | S10 of the E1 stories' Appendix C.3 | E6a (the Output panel and Review) and E7 (Home): Home has no label sheet entry until U1, so no E3 path creates one |
 | Saved guides | W12 | E3-42 |
 | The v6 names of codes | W9 | E3-08 |
 | A package save attaches a Drive thumbnail; check the grid before release | plan 5.1; thumbnails plan, "Studio packages" | E3-29, E3-32 |
@@ -2841,7 +2853,7 @@ story, or is placed elsewhere with the reason.
 | Range reads from Drive, resumable uploads for packages, the real-Drive and phone checks | S7, "Consequences for the plan" | E3-28 (reads, uploads, and the real-Drive gate, phone included); E3-48 times the open on a phone |
 | Copy a lazily opened package's resources into the blob store in the background | S7, "Consequences for the plan" | E3-23 (from disk), E3-28 (from Drive) |
 | Whether `putResource` can skip its second SHA-256 when the caller has just checked the hash | S7, open follow-up | not E3: it changes E2-35's store contract, so the SDK owner decides; E3-20 calls `putResource` as it is |
-| A generic zip module for E5's formats that write several files | E5 stories (E5-13, E5-15); S7, "Answer" (no zip library) | E3-18, task 3: S7's own writer, not a library |
+| A generic zip module for E5's formats that write several files | E5 stories (E5-13 to E5-15); S7, "Answer" (no zip library) | E3-18, task 3: S7's own writer, not a library |
 | `measureText` for the canvas | E2-41 | E4; the canvas keeps the browser's text layout in E3 |
 | Choosing, creating and renaming profiles | U4 | E6a and E7; E3-38 only adds a thermal output |
 | French copy | D7 | the batch before 1.0; Appendix C lists E3's strings |
@@ -3012,9 +3024,9 @@ is decided (U6, group 2, decision 5; E3-44).
    phase 7, while 10.4 says U2 blocks E3. Recommended: E3 builds U2 as
    accepted, the panel on desktop and tablet and the strip on phones,
    because a design with pages is not usable without it, and E7 keeps U1,
-   U3, U4, U5 and U6. The alternative leaves workflow A without a way to
-   manage pages until E7. Once decided, plan sections 7 and 8 (phase 7)
-   are amended to match.
+   U3 and U6 and shares U4 and U5 with E6a. The alternative leaves
+   workflow A without a way to manage pages until E7. Once decided, plan
+   sections 7 and 8 (phase 7) are amended to match.
 4. **What exactly does the switch clear, and does Studio say so (E3-24)?**
    The decision of 2026-12-21 names the library, the autosaves, the recent
    list and `makersbrain.sheets.layout`. Recommended: also clear the data
