@@ -48,12 +48,12 @@ Paths are short where the folder is clear: `model/`, `core/`, `engine/`,
 `apps/pwa/src/`. `:N` after a file is a line in the file named last.
 
 E7 comes after E3, E4, E5 and E6a (plan 8). The stories of E3, E5 and E6a
-are written but not merged, and their questions are open. E7 names their
-story numbers and is written to the recommended answer of each of their
-questions; Appendix B lists every line between the epics, the questions of
-other epics that E7 assumes, and what moves into E7 if an answer goes the
-other way. E4's stories are not written yet (they wait for S2 and S4), so
-Appendix B also lists what E7 needs from E4.
+are written, and on 2026-12-27 the product owner accepted the recommended
+answer to each of their questions. E7 names their story numbers and is
+written to those answers; Appendix B lists every line between the epics
+and the questions of other epics that E7 reads. E4's stories are not
+written yet (they wait for S2 and S4), so Appendix B also lists what E7
+needs from E4.
 
 ## Settled before these stories
 
@@ -86,11 +86,12 @@ Appendix B also lists what E7 needs from E4.
     kept in files (`:357-359`);
   - group 2, decision 5: the proof is its own read-only view, opened from
     **Proof** in the meta bar, and is called Proof everywhere (`:360-365`).
-- **One question from 20 December still awaits the user:** whether Review
-  for a design without data opens Export directly (`:184-188`). Stage 5 of
-  the UI port left Review opening on **Print labels** until it is decided
-  (`docs/mb-studio-ui-port-plan.md:87-90`). Question 5 asks it again, now
-  that E6a-08's Print tab lists the design's outputs.
+- **One question from 20 December is decided by question 5:** whether
+  Review for a design without data opens Export directly (`:184-188`).
+  Stage 5 of the UI port left Review opening on **Print labels** until it
+  was decided (`docs/mb-studio-ui-port-plan.md:87-90`). Question 5 asked it
+  again, now that E6a-08's Print tab lists the design's outputs, and the
+  owner decided on 2026-12-27 that Review opens on Print.
 - **The UI port's first six stages are done** (`docs/mb-studio-ui-port-plan.md`):
   Home is the landing page (`home/StudioHome.svelte`), the Assets chooser
   covers graphics, fonts and templates, and Review
@@ -98,7 +99,7 @@ Appendix B also lists what E7 needs from E4.
   sheet**, **La Poste sheets** and **Export** (`:25-30`). Stage 6 left
   measuring between two layers and a reference object for align and
   distribute "for a later pass" (`docs/mb-studio-ui-port-plan.md:97-98`);
-  question 9 asks when.
+  question 9 puts them after 1.0.
 - **The schema has what the screens need** (mb-studio-sdk `16d268b`,
   `schema/studio-v6.schema.json`; the generated types in
   `model/generated.ts`). A colour is `#RRGGBB`, `#RRGGBBAA` or
@@ -275,10 +276,12 @@ Optional, last              E7-13b + E3-28 + S7's real-Drive check -> E7-16
   track B and E7-12; agent 3 takes E7-23 and E7-24 while it waits, then
   tracks D and E, then E7-25b. E7-22, E7-25a and E7-25b close 1.0; E7-16
   is optional and comes after them, if at all (question 8).
-- **Questions:** E7-11 and E7-17 read question 1, E7-01 questions 2 and 3,
-  E7-04 question 3, E7-02 question 4, E7-15 question 5, E7-24, E7-25a and
-  E7-25b question 6, E7-23 question 7 and E7-16 question 8; question 9 has no
-  story.
+- **Questions:** on 2026-12-27 the owner accepted every recommended answer
+  (see "Decisions on the open questions"). The stories that read a
+  decision are E7-11 and E7-17 (question 1), E7-01 (questions 2 and 3),
+  E7-04 (question 3), E7-02 (question 4), E7-15 (question 5), E7-24, E7-25a
+  and E7-25b (question 6), E7-23 (question 7) and E7-16 (question 8);
+  question 9 has no story.
 
 ## Stories
 
@@ -1381,9 +1384,9 @@ that the old export buttons are gone (U5; group 2, decision 3).
      sheets. Review opens on Print (question 5), except for a design whose
      default output is an image: E6a-08 lists no image output, so its Print
      tab would start elsewhere or show only "System print", and Review
-     opens the dialog with that output's settings over the Print tab. If
-     the owner keeps the proposal of 20 December instead, Review for a
-     design without records opens the dialog at once, over the Print tab.
+     opens the dialog with that output's settings over the Print tab. The
+     proposal of 20 December, opening the dialog at once for every design
+     without records, is not taken (question 5).
   4. Remove what the dialog replaces: `exportJson`, `exportFile` and
      `exportSvgFile` (`App.svelte:307-319`, `:388-409`), their status lines,
      and the file names `label.png`, `label.pdf` and `label.svg` (`:394`,
@@ -1969,7 +1972,7 @@ U1 to U6:
 | Source | What it leaves | Where it went |
 | --- | --- | --- |
 | Plan 7, "Home" (`universal-editor-plan.md:971-973`); U1 (`:1184`) | New by type, sizes, default outputs, recent templates | E7-01 to E7-05 |
-| Plan 7, "Pages panel" (`:974-979`); U2 (`:1185`, "E3, E7") | the Pages panel and strip | E3-33 to E3-36 (E3 question 3); E7 uses them in E7-04, E7-05 and E7-12. Plan 7 and 8 are amended once the owner answers E3 question 3 (`e3-editor-v6.md:3028-3029`) |
+| Plan 7, "Pages panel" (`:974-979`); U2 (`:1185`, "E3, E7") | the Pages panel and strip | E3-33 to E3-36 (E3 question 3); E7 uses them in E7-04, E7-05 and E7-12. Plan 7 and 8 are amended to match, as E3 question 3 decided on 2026-12-27 |
 | Plan 7, "Panels that depend on the profile" (`:980-984`); plan 3.5 (`:473-474`) | output sections in the inspector, dithering for every black and white output | E7-12 (the Output section of the inspector, and the image's dithering field) |
 | Plan 7, "Swatches panel" (`:985`); U3 (`:1186`) | swatches and spot channels | E7-06 to E7-10 |
 | Plan 7, "One export dialog" (`:986-988`); U5 (`:1188`) | one dialog from the registry with `optionsSchema` and a preview | E7-13a to E7-15, on E5-06's export contract |
@@ -1988,7 +1991,7 @@ U1 to U6:
 | Redesign handoff, group 2 decision 2, "Saving them as a new output can come later" (`:351-353`) | saving the dialog's changed settings as a new output | not in 1.0: E7-13a never saves them, and no story is written for it |
 | Redesign handoff, open question of 20 December (`:184-188`); UI port stage 5 (`mb-studio-ui-port-plan.md:87-90`) | Review without data opens Export | E7-15 (question 5) |
 | Redesign handoff, still open (`:384-389`) | dark theme review; the design name on phones; hit areas and zoom buttons under 44 px | E7-22 (dark review; the name, a design point, Appendix D, P19); E7-23 (question 7) |
-| UI port stage 6, measuring between two layers and a reference object for align and distribute "for a later pass" (`mb-studio-ui-port-plan.md:97-98`) | two precision tools | no story; question 9 |
+| UI port stage 6, measuring between two layers and a reference object for align and distribute "for a later pass" (`mb-studio-ui-port-plan.md:97-98`) | two precision tools | no story; after 1.0 (question 9) |
 | E3-38, "Renaming, choosing and creating other profiles is U4 (E6a, E7)" (`e3-editor-v6.md:2318-2319`) | choosing profiles | E6a-12a and E6a-12b; E7-11 chooses the active output |
 | E3 Appendix A, "sheet defaults to E7" (`:2834`); E3-21 task 5 (`:1427-1430`) | the sheet defaults | E7-03 |
 | E3-39, crop marks for print shop designs "come with U1's types in E7" (`:2378-2379`) | marks on Card and Poster | E7-01; print shop products keep none (question 2) |
@@ -2010,8 +2013,9 @@ U1 to U6:
 
 The reviews of PRs #97, #98 and #99 settled these lines on 2026-12-27, and
 the branches read for these stories (E3 `6774150`, E5 `2a54193`, E6a
-`ca9310e`) state them. "If not" says what changes in E7 if an answer goes
-the other way.
+`ca9310e`) state them. The owner accepted the recommended answer to every
+question below on 2026-12-27, so nothing moves; "If not" says what would
+have changed in E7 had an answer gone the other way.
 
 | Line | Owner | E7's side | If not |
 | --- | --- | --- | --- |
@@ -2037,20 +2041,20 @@ the other way.
 | Bindings and "On this device" | E6a: E6a-07, E6a question 5; E3 keeps today's single selected printer and writes `printer.model` into thermal profiles as intent (E3 Appendix A, `e3-editor-v6.md:2834`) | E7-02 relies on the selected printer and on E6a-07's proposal; E7-18's Choose printer opens On this device | none |
 | Label sheet outputs: who creates them | E3 none (E3-39 task 4; E3-21 task 5's temporary profile is never saved); E6a from the Output panel (E6a-12b) and Review (E6a-11); E7 from Home | E7-03, E7-04 | none |
 | The `sheet` preferences as label sheet defaults | E7 (plan 6), read by E6a-11 too | E7-03 reads and writes them | none |
-| Sheet catalogue, and grid or preset id in the output | E6a: E6a-03, E6a question 4 (recommended: the grid) | E7-03 writes what E6a question 4 decides | E7-03 writes `preset`; no size change |
+| Sheet catalogue, and grid or preset id in the output | E6a: E6a-03, E6a question 4 (decided: the grid) | E7-03 writes the grid | E7-03 writes `preset`; no size change |
 | One page per label sheet | E6a: E6a-04a (`sheet.one_page`), E6a-12b | E7-03 makes one page; E7-04 offers no page count for a label sheet | none |
 | Marks on print shop outputs | E3-39 gives print shop products "Print shop PDF" without crop marks | E7-01 writes crop marks and bleed for Card and Poster | question 2 |
 | Every profile Home creates has a `dpi` | E3: E3-39 task 2 | E7-01, E7-03 and E7-04 write 300 dpi | none |
-| The document unit and its default | E3: E3-40, E3 question 8 (recommended: millimetres) | E7-04 offers the unit | E7-04 starts in inches in the United States and Canada |
+| The document unit and its default | E3: E3-40, E3 question 8 (decided: millimetres) | E7-04 offers the unit | E7-04 starts in inches in the United States and Canada |
 | Registration marks offered only for cutter outputs | E6a: E6a-12b, E6a question 7 | E7-02 drops Home's "Registration marks" for a new label | if offered, E6a-12b offers them; Home still does not |
 | Unique media preset ids | E6a: E6a-02 | E7-02 writes `media.preset` | none |
 | The printer module's first use | E5: E5-31 | E7-02's tray and E7-09's dithered patch load it | none |
 | The default output rule | E6a: E6a-07 task 5 | E7-11's active output starts from it | none |
 | Marks and imposition in previews | E6a: E6a-05, E6a-04a, E6a-11 | E7-14, E7-17 and E7-19 show them | none |
 
-E7 assumes the recommended answers of E3 questions 3 and 8, E6a questions
-1, 3, 4, 5 and 7, and E5's questions as they stand; the rows above say what
-moves if one goes the other way.
+E7 follows the decisions of 2026-12-27 on E3 questions 3 and 8, E6a
+questions 1, 3, 4, 5 and 7, and E5's questions, each the recommended
+answer, so nothing in the rows above moves into E7.
 
 What E7 needs from E4, whose stories are not written:
 
@@ -2150,8 +2154,8 @@ each case.
   E7-03 lists the catalogue, and the line reads "Sheets of labels".
 - **P7. The sheet in a label sheet output.** The prototype writes
   `sheet: { preset }` and names the output "{sheet} sheet"
-  (prototype:16246-16253). E7-03 writes what E6a question 4 decides
-  (recommended: the grid) and names the output after the catalogue entry.
+  (prototype:16246-16253). E7-03 writes the grid, as E6a question 4
+  decided, and names the output after the catalogue entry.
 - **P8. Setup limits.** The prototype refuses sizes outside 1 to 5000 mm
   (prototype:17120) and bleed above 10 mm (`:17165`); the schema allows up
   to 100 m (`umPositive`), and today's custom size has only `min="1"`
@@ -2223,14 +2227,19 @@ each case.
 
 ## Questions for the product owner
 
-E7 also assumes the recommended answers of other epics' questions, which it
-does not ask again: E3 question 3 (E3 builds the Pages panel and strip,
-`e3-editor-v6.md:3022-3029`), E3 question 8 (millimetres), E6a question 1
-(the line with E7, `e6a-outputs.md:1533-1546`: the Output section of the
-inspector is E7-12's), E6a question 3 (special channels never print through
-the system print dialog, `:1554`), E6a question 4 (the grid), E6a question 5
-(E6a owns bindings) and E6a question 7 (registration marks for cutter
-outputs only). Appendix B says what moves into E7 if one goes the other way.
+All nine questions below were decided on 2026-12-27, when the product
+owner accepted every recommended answer; the last section records the
+decisions.
+
+E7 also follows the decisions of 2026-12-27 on other epics' questions,
+which it does not ask again: E3 question 3 (E3 builds the Pages panel and
+strip, `e3-editor-v6.md:3022-3029`), E3 question 8 (millimetres), E6a
+question 1 (the line with E7, `e6a-outputs.md:1533-1546`: the Output
+section of the inspector is E7-12's), E6a question 3 (special channels
+never print through the system print dialog, `:1554`), E6a question 4
+(the grid), E6a question 5 (E6a owns bindings) and E6a question 7
+(registration marks for cutter outputs only). Each is the recommended
+answer, so nothing moves into E7 (Appendix B).
 
 1. **Does E3-44's Proof mode stay in the status bar beside the Proof
    view?** This is E7's own departure: plan 4.3 says the proof "replaces
@@ -2300,3 +2309,39 @@ outputs only). Appendix B says what moves into E7 if one goes the other way.
    when the owner asks for it, because the Measure overlay and the align
    bar already cover workflows A and B. The other choice adds an M story to
    E7 before E7-22.
+
+## Decisions on the open questions
+
+The product owner accepted every recommended answer on 2026-12-27. Each
+answer below is now the decision.
+
+1. **E3-44's Proof mode beside the Proof view.** Decided: keep both. The
+   mode in the status bar shows the active output (E7-11) as a quick check
+   on the canvas, and the view adds the choice of output, "What changes"
+   and the whole sheet; both draw through the same code. Plan 4.3 is
+   amended.
+2. **Print shop products on Home.** Decided: they stay a start card, with
+   no crop marks, as the code does.
+3. **A new Page's output.** Decided: a `pdf` output named "Home or office
+   print", as W10 and the prototype say; the maker can add E6a's
+   `page-print` output in the Output panel.
+4. **Label sizes.** Decided: the stock lookup Home uses today, every
+   printer's stock with the selected printer's first, and the prototype's
+   three sizes (40 × 30, 50 × 30, 50 × 50 mm, no printer model, 300 dpi)
+   only when the lookup returns nothing.
+5. **Review for a design without records.** Decided: Review opens on
+   Print, and the maker reaches the dialog by **Export**; a design whose
+   default output is an image opens the dialog. The proposal of 20
+   December, opening Export directly, is not taken.
+6. **The translation mechanism and the French batch.** Decided: E7 owns
+   both before release 1.0, as E7-24 (a message catalogue, M) and E7-25a
+   and E7-25b (the batch for the editor and the PWA, L each), after E7-20.
+7. **Hit areas and the zoom control on touch.** Decided: release 1.0 fixes
+   them, as E7-23.
+8. **Saving an export to My Drive.** Decided: after 1.0, unless E3-28's
+   resumable package saves have landed and S7's real-Drive check has passed
+   by the time E7-22 is done; then E7-16 can go in. Until then the dialog
+   downloads.
+9. **Measuring between two layers and a reference object for align and
+   distribute.** Decided: after 1.0, as one optional E7 story written when
+   the owner asks for it.
