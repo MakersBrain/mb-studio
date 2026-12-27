@@ -35,7 +35,13 @@ function readStoredElement(element: unknown): unknown {
   return element;
 }
 
-/** Today's model for an entry stored in the old form (`version: 4`), without changing the entry. */
+/**
+ * Today's model for an entry stored in the old form (`version: 4`), without changing the entry. Only the input is
+ * typed, by the frozen types above: the rest of the entry is taken as stored, so the cast to `LabelDocument` is not
+ * checked, and `checkStoredEntries`, which converts each corpus entry and compares it with its v5 file, is the only
+ * guard on the result. That guard cannot see a change to the paint order: every corpus entry's `zIndex` values are
+ * already in array order and contiguous from 0.
+ */
 export function readStoredModel(value: object): LabelDocument {
   const stored = value as { elements?: unknown };
   return (
