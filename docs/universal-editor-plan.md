@@ -1229,7 +1229,7 @@ No success measures are defined for release 1.
 | # | Question | Done when | Blocks |
 | --- | --- | --- | --- |
 | S1 | v6 schema workshop: pages, stories, swatches, profiles, every element kind, units (the SDK stores integers in micrometres, the editor uses millimetre floats), ids unique across pages. Done: in mb-printer-sdk, [`schema/studio-v6.schema.json`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.schema.json), described in [`schema/studio-v6.md`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.md), with [`fixtures/v6/`](https://github.com/MakersBrain/mb-printer-sdk/tree/main/fixtures/v6) ([v6-schema/](v6-schema/README.md) points there). W1 to W14 are decided, and E1-01 applied the review changes S1 to S8 of the E1 stories' Appendix C with the decisions on questions 2 to 4 and 11, so the schema is no longer a draft. E1-03 moved it to mb-printer-sdk, its one owner, where CI validates every fixture. | A `studio-v6.schema.json` with fixtures for a label, a two-page leaflet and a batch | E1 and everything after it |
-| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium; a phone run is still a gate before E4: [record](spikes/s2-text-layout.md). | E4, E10 |
+| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium, and on 2026-12-27 on a Pixel 9 Pro (a flagship) in Chrome at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone: the frames in view painted within 28.4 ms and all 200 frames within 412 ms (p95) at every rate; a keystroke repainted its frame within 8.9 ms unthrottled, but throttling did not slow the keystroke on this phone, so that budget is shown on the flagship only and stays for X2's manual mid-range run before 1.0. The parley soft-hyphen fix is still a gate before E4 starts: [record](spikes/s2-text-layout.md). | E4, E10 |
 | S3 | Render WASM size and start-up. Can the inline host be the full module, or does it need a small build (templates and text metrics only)? | Size, cold and warm start time, offline cache behaviour. Done: [record](spikes/s3-wasm-size.md). | E2 |
 | S4 | PDF backend: krilla or pdf-writer. Check font subsetting, spot colours, embedded files (the Studio package), PDF/X readiness and WASM size. | A two-page PDF with text, a gradient, an image, a spot colour and the embedded package, checked in two PDF readers. Done: [record](spikes/s4-pdf-backend.md). | E4 |
 | S5 | PdfCraft and VectorCraft against our PDF, `.ai` and Inkscape fixtures (roadmap step 4) | A fixture report and a pinned revision, or a rejection | E8 |
@@ -1271,7 +1271,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
 | # | What | Recommended starting value |
 | --- | --- | --- |
 | X1 | Browsers | Chromium on desktop and Android: everything. Safari, iPadOS and Firefox: editing, export and system print, without Web Bluetooth, WebUSB or Web Serial. |
-| X2 | Performance on a mid-range phone | Open a 20-page document with 50 MB of images in under 3 s. Autosave under 100 ms. Export a 100-page PDF in under 30 s, with progress shown. Decided 2026-12-27 (E3 question 7): measured at 4x CPU throttling in desktop Chromium (the median of five runs), plus one manual run on a mid-range Android phone before 1.0. The 100-page PDF target applies to E4's vector PDF. E3 records the raster batch PDF's time with progress shown. E6a's imposition keeps its own budget, 100 imposed sheets in under 30 s at 4x (E6a-04b, E6a-11). |
+| X2 | Performance on a mid-range phone | Open a 20-page document with 50 MB of images in under 3 s. Autosave under 100 ms. Export a 100-page PDF in under 30 s, with progress shown. Decided 2026-12-27 (E3 question 7): measured at 4x CPU throttling in desktop Chromium (the median of five runs), plus one manual run on a mid-range Android phone before 1.0. The 100-page PDF target applies to E4's vector PDF. E3 records the raster batch PDF's time with progress shown. E6a's imposition keeps its own budget, 100 imposed sheets in under 30 s at 4x (E6a-04b, E6a-11). Text on the canvas from E4 (spike S2), as p95: a keystroke relays out and repaints its frame within 16 ms; the frames in view paint within 100 ms of opening a page or switching a record; all 200 frames of a page are laid out and drawn within 1 s. S2's phone run (2026-12-27) on a Pixel 9 Pro, a flagship, met the last two at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone, and the keystroke budget unthrottled only, because throttling did not slow the keystroke there; the manual run on a mid-range Android phone before 1.0 checks all three. |
 | X3 | Limits | 200 pages, 50 MB per resource, 500 MB per package, 1,000 records per job (as today). |
 | X4 | Accessibility | Keyboard for every action, 44 px touch targets, screen reader names for pages and swatches. |
 | X5 | Font embedding | Respect the font's embedding permissions (OS/2 `fsType`). Text in a font that may not be embedded becomes outlines, and the export says so. |
@@ -2448,6 +2448,87 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   open from Drive in 1.0, but E3-28's bound of two waves against the 1 s
   mock, and E3-48 records the real time on the phone. Nothing changes for
   users.
+- 2026-12-27 — E3-45 cut `tools/pptx-to-label` down to its reference:
+  `save.mts`, which imported `serializeDocument`, `parseDocument` and
+  `assertV4Document` from the editor's source, and `sdk-check.cjs`, which
+  validated and rendered with the v5 SDK's Node build, are deleted, so
+  E3-09 and E3-15 can change those functions with no hand-run tool still
+  calling them. `pptx_to_label.py` and its README stay; the README now
+  says the `<stem>.model.json` files the script writes are the reference
+  E5-27 compares against and that E5-28 deletes the folder. Nothing changes
+  for users.
+- 2026-12-27 — E3-27 is done: the Sheets template contract (C3) has the two
+  tests that E1-19 named. `integrations/google-sheets/template-references.json`
+  holds the `library` reference the add-on stores for each Sheets template.
+  `packages/studio-editor/tests/sheets-template-contract.test.ts` opens both
+  templates with today's editor and checks that `documentInputs`, the id and
+  the title are those of the converted goldens, read with `git show` at the
+  Studio SDK pin; that `describeLayout` builds the stored reference; and that
+  Review's `mappedLayout` accepts it. The golden's inputs come from
+  `goldenInputs`, which E3-22 replaces with the engine's `fields`. A
+  `test:sheets` case feeds the stored references through `validMapping_` and
+  `saveColumns`, whose stored form is unchanged. The convergence steps, E3-22
+  and E3-23 must keep both passing without changing the references
+  ([README](../integrations/google-sheets/README.md#tests-of-the-contract)).
+  Nothing changes for users.
+- 2026-12-27 — E5-06: the format registry. `createFormatRegistry`
+  (`formats/registry.ts`) is exported from `@makersbrain/studio-editor/formats`
+  with E1-10's adapter contract, which is no longer internal. It matches by
+  extension (longest first), then media type, then `sniff` over at most
+  4,096 bytes read with `slice`, and never picks an `explicit` adapter. When
+  it is made it refuses a duplicate id, an export without `label`,
+  `description` and `badge`, and an options schema outside the subset. It
+  checks each result (fidelity, an open's blobs) and rejects with
+  `EngineError`s only. `accept` and `pickerTypes` give file inputs and
+  pickers their lists. The export contract that E7-13a, E7-13b and E7-14
+  draw is in place: the options schema subset (`formats/options-schema.ts`),
+  `acceptsOutputKinds`, `optionsFromProfile` with display values,
+  `exportProfile`, `baseProfile`, `takesCopies`, an absent or unaccepted
+  `profile` meaning the base profile, and `resolveExportProfile` for the
+  export and the preview alike. `ExportResult` returns a `Blob`, and `open`
+  also takes a `RangeSource` through an adapter's `openRange`.
+  `formats/format-errors.ts` holds the `format.*` codes, plus one the story
+  did not name, `format.invalid_result`, for a result that breaks the
+  contract. `StudioServices.formats` and `createDefaultServices` give the
+  registry, which stays empty until E5-08 adds the first adapters, so no
+  input or picker uses `accept` or `pickerTypes` yet. Nothing changes for
+  users.
+- 2026-12-27 — E3-01 is done (MakersBrain/mb-studio-sdk#13):
+  `mb_studio_render::project::project_page(document, page, profile,
+  options)`, with features `model` and `v5`, projects one v6 page and output
+  profile onto the v5 document the editor prints today. It writes the print
+  form (`options.thermal`) or the agent and cloud form, names resources by
+  hash, and converts image crops from permille to source pixels (E1
+  question 4). Until E3-02, an element v5 cannot draw is refused with
+  `project.unsupported` and its index; a non-solid page background, a text
+  inset, `justify` and paragraph settings stay refused until E4. The goldens
+  without editor drawings print their `editor` raster, except two whose
+  thermal records gain a `v6` raster under E1 question 4: `image-crop-small`,
+  which v5 refused, prints the quarter of its image, and `images` prints its
+  two crops of the 1,200-pixel image as the converter reports them
+  (`image.crop_output_changes`). Every other record and fixture is unchanged.
+  The E3 stories' shared criterion 1 and E3-01's first criterion now name
+  `images`, and E3-06's first criterion compares the projection with
+  `toSdkDocument` as the renderer reads it, because the review found JSON
+  differences that draw nothing differently. Nothing changes for users.
+- 2026-12-27 — S2's phone run is recorded
+  ([record](spikes/s2-text-layout.md#phone-run-2026-12-27), evidence at
+  spike commit `3398782` of `mb-printer-sdk` branch `spike/s2-text-layout`):
+  the same bench, driven over CDP in Chrome 159 on a Pixel 9 Pro reached by
+  adb, five runs at 1x, 2x and 4x CPU throttling. The Pixel 9 Pro is a
+  flagship, so the product owner chose a throttled run to stand in for a
+  mid-range phone, and 2x is taken as the stand-in. The frames in view
+  painted within 28.4 ms (budget 100 ms) and all 200 frames within 412 ms
+  (1 s) at every rate (p95, parley). A keystroke repainted its frame within
+  8.9 ms unthrottled (16 ms), but throttling did not slow the keystroke on
+  this phone (median 6.8, 3.6 and 6.4 ms at 1x, 2x and 4x), so the keystroke
+  budget is shown on the flagship only; scaled to a phone half as fast it
+  would be about 17 to 18 ms. The three text budgets are now part of X2, and
+  X2's manual mid-range run before 1.0 checks them. Laying out all 200
+  frames stays within 100 ms at 1x and 2x and misses it at 4x, as on the
+  desktop. E4 is still gated by the parley soft-hyphen fix (S2 follow-up 1),
+  and the engine-driven text editor is still to size (follow-up 4). Nothing
+  changes for users.
 - 2026-12-27 — E3-16 is done: `formats/flat-file.ts` reads and writes v6
   `.mbs.json` files, and nothing calls it until E3-23 opens and saves v6
   and E5-08 wraps it as the `mbs-json` adapter. `generate:model-types` now
