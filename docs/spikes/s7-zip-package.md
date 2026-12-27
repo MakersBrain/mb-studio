@@ -124,7 +124,9 @@ few sequential requests as it can (at most two waves after the metadata
 request, where the spike's reader took 3 or 4 in most real-Drive opens), and
 reopening an unchanged file should read a local copy keyed by
 `headRevisionId`, not Drive. No first open from Drive met X2's 3 s in these
-runs; whether X2 covers it is for the product owner (E3 question 15). Each
+runs; the product owner decided on 2026-12-27 that X2's 3 s covers opening
+from disk and reopening from the local copy, not a first open from Drive (E3
+question 15). Each
 ranged read is a media request that costs 200 of the 325,000 quota units a
 user may spend a minute: about 5,600 for this package (5,605 to 6,405 on the
 real Drive), but about 200,000 for a package at X3's size with 1,000 large
@@ -722,8 +724,9 @@ Findings:
   requests that wait for one another, each about a second on the real Drive:
   the spike's reader took 2 to 6 waves after the metadata request (3 or 4 in 7
   of the 9 `no-store` opens), and 2 against the mock at 80 ms. Whether X2's 3
-  s applies to a first open from Drive is for the product owner (E3 question
-  15); this record does not amend X2. Recommended there: keep X2's 3 s for
+  s applies to a first open from Drive was E3 question 15; this record does
+  not amend X2. The product owner decided on 2026-12-27, with the recommended
+  answer: keep X2's 3 s for
   opening from disk and for reopening from the local copy (the same
   `headRevisionId`); give a first open from Drive no fixed seconds target in
   1.0; instead, E3-28 reaches the first page within two waves after the
@@ -1037,8 +1040,9 @@ dev shells; Rust 1.98.0, as the SDK pins.
   the reader makes them all.
 - 10.3: S7 is done from disk, from a Drive-like server and, on 2026-12-27,
   from the real Drive and on a phone: the gates before E3 ships Drive
-  packages (the switch release) passed, Safari not covered. Whether X2's
-  3 s applies to a first open from Drive is open for the product owner.
+  packages (the switch release) passed, Safari not covered. X2's 3 s covers
+  opening from disk and reopening from the local copy, not a first open from
+  Drive (E3 question 15, decided on 2026-12-27).
 
 **Follow-ups for mb-studio-sdk** (for the SDK owner; no issues opened):
 
@@ -1128,9 +1132,10 @@ dev shells; Rust 1.98.0, as the SDK pins.
   accepted. Drive never answered a range with 200, so the fallback to the
   whole download was not exercised. The token is revoked and the test files
   are in the owner's Drive trash.
-- For the product owner, as E3 question 15: whether X2's 3 s applies to a
-  first open from Drive, which no run met (above, "X2 from Drive", with the
-  recommended answer).
+- Decided by the product owner on 2026-12-27, as E3 question 15, with the
+  recommended answer (above, "X2 from Drive"): X2's 3 s covers opening from
+  disk and reopening from the local copy; a first open from Drive gets E3-28's
+  bound of two waves and E3-48's recorded phone time instead.
 - Today's app compares `version` too, which the real Drive moves without a
   content change (code of E2 and earlier, outside this record; a code fix is
   in progress): `checkVersion` after a download and `update()`'s conflict

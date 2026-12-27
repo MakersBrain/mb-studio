@@ -3046,9 +3046,10 @@ from the code, the stories follow the code:
 ## Questions for the product owner
 
 Each question has a recommended answer. Questions 1 to 14 were decided on
-2026-12-27, when the product owner accepted every recommended answer; the
-last section records the decisions. Question 15, added the same day after
-S7's real-Drive runs, is open. The stories are written to those
+2026-12-27, when the product owner accepted every recommended answer;
+question 15, added the same day after S7's real-Drive runs, was decided the
+same day with its recommended answer. The last section records the
+decisions. The stories are written to those
 answers, and the ones that read a decision are named. Two questions of the
 first draft are settled and removed: the bindings (E6a-07 builds them; E3
 keeps one selected printer), and `tools/pptx-to-label` (agreed with the E5
@@ -3177,7 +3178,8 @@ E3-44).
 ## Decisions on the open questions
 
 The product owner accepted every recommended answer on 2026-12-27. Each
-answer below is now the decision. Question 15 is open.
+answer below is now the decision. Question 15 was added and decided later
+the same day, also with its recommended answer.
 
 1. **The way to v6 (E3-07 to E3-15, E3-23, E3-24).** Decided: the
    in-memory model converges on `main` in nine steps with no behaviour
@@ -3236,3 +3238,10 @@ answer below is now the decision. Question 15 is open.
     `VERSIONING.md`.
 14. **Pages after the names (E3-33).** Decided: keep the order; E3-33
     starts after E3-26.
+15. **X2 from Drive (E3-28, E3-48).** Decided: X2's 3 s applies to opening
+    from disk and to reopening from the local copy (the same
+    `headRevisionId`, E3-28). A first open from Drive gets no fixed seconds
+    target in 1.0: E3-28 reaches the first page within two waves of
+    requests after the metadata request, against a mock Drive that waits
+    1 s before each first byte, and E3-48 records the real time on the
+    phone.
