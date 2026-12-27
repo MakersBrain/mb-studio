@@ -230,7 +230,6 @@ describe('local persistence', () => {
   it('never writes a converted entry back over one saved since it was read', async () => {
     const doc: LabelDocument = { ...defaultDocument('2030-01-03T00:00:00Z'), title: 'Read in the old form' };
     const newer: LabelDocument = { ...doc, title: 'Saved while it was converted', modifiedAt: '2030-01-04T00:00:00Z' };
-    const raw = await new EditorDatabase().open();
     // A save that lands after `listDocuments` read the entry and before its write-back: the codec starts it while it
     // converts the entry, so its transaction comes before the write-back's.
     const codec: typeof storedDocuments = {
@@ -247,12 +246,18 @@ describe('local persistence', () => {
     };
     const database = new EditorDatabase(codec);
     await database.put('documents', doc.id, doc);
+    const raw = await new Promise<IDBDatabase>((done, fail) => {
+      const request = indexedDB.open('makersbrain-studio');
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => fail(request.error);
+    });
     expect((await database.listDocuments()).find((item) => item.document.id === doc.id)?.document.title).toBe(
       'Read in the old form',
     );
     await new Promise((settled) => setTimeout(settled, 50));
     expect(await database.get('documents', doc.id)).toEqual(toSdkDocument(newer, emptyCarry()));
     expect((await database.getDocument(doc.id))?.document.title).toBe('Saved while it was converted');
+    raw.close();
     await database.removeDocument(doc.id);
   });
   it('leaves out stored documents that cannot be read', async () => {
