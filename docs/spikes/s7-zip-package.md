@@ -99,31 +99,39 @@ content only for revisions marked "Keep Forever", which an open would have to
 write first (at most 200 per file, counted against storage); the real Drive
 served it without, but that is undocumented and can change. Read
 `files/{id}?alt=media` and check **`headRevisionId` and the size, not
-`version`**, after the open and before each later batch of reads: Drive moved
-`version` from 1 to 2 within 40 s of an upload with the content unchanged,
-and every check on a fresh file then started the open again for nothing.
-Use **`no-store`** for every request: with `default` or `no-cache` Chromium
-runs requests for one URL one at a time, which made a real-Drive open take
-30 to 36 s instead of 3 to 6.5 s; Firefox showed no difference. Several
-ranges in one request fail with a network error. Against a Drive-like server
-at 80 ms and 20 Mbit/s the first page shows 1.9 s after the metadata request
-starts, the version check included, against 20.4 s for today's whole
-download; at 300 ms and 20 Mbit/s about 3.7 s (the cold open, 3.1 s, plus
-the check's two round trips; 3.6 s with a warm connection). The real Drive
-is slower than that model: each media request waited 1.0 to 1.8 s for its
-first byte whatever the bandwidth, so the first page took 3.2 to 7.3 s with
-`no-store`, after a metadata request of 0.5 to 1 s, while the whole 50 MB
-took 2.5 to 3 s on the runs' fast links. A Drive open should therefore make
-as few sequential requests as it can, and reopening an unchanged file should
-read a local copy keyed by `headRevisionId`, not Drive. No first open from
-Drive met X2's 3 s in these runs; whether X2 covers it is for the product
-owner. Each ranged read is a media request that costs 200 of the 325,000 quota
-units a user may spend a minute: about 5,600 for this package (5,605 to
-6,405 on the real Drive), but about 200,000 for a package at X3's size with
-1,000 large images, because step 5 reads each local header. **The gates
-before E3 ships Drive packages (the switch release) passed on 2026-12-27:**
-the check against the real Drive with the product owner's token
-(`spikes/s7/drive-check/`) and a phone; Safari was not run.
+`version`**, after the open and before each later batch of reads: in the one
+run that recorded it, Drive moved `version` from 1 to 2 within 40 s of a
+resumable create with the content unchanged, and every check on that fresh
+file then started the open again for nothing (the Mac runs started again the
+same way, without saying which value moved). Use **`no-store`** for every
+request, as Studio's Drive client already does: with `default` or `no-cache`
+Chromium runs requests for one URL one at a time, and an open with `no-cache`
+took 30 to 36 s on the real Drive against 3.2 to 6.5 s with `no-store`.
+Firefox showed no difference in one sample, though against the mock its
+`no-store` costs a preflight per request; WebKit was measured only against the
+mock. Several ranges in one request fail with a network error. Against a
+Drive-like server at 80 ms and 20 Mbit/s the first page shows 1.9 s after the
+metadata request starts, the version check included, against 20.4 s for
+today's whole download; at 300 ms and 20 Mbit/s about 3.7 s (the cold open,
+3.1 s, plus the check's two round trips; 3.6 s with a warm connection). The
+real Drive is slower than that model: the four `rangeFirst100*` waited 1.0 to
+1.8 s for their first byte (every ranged read 0.87 to 1.84 s), whatever the
+bandwidth, so the first page took 3.2 to 7.3 s with `no-store` after a
+metadata request of 0.5 to 1 s (4.5 to 7.4 s with it and the check where the
+open did not start again, against the mock's 1.9 s), while the whole 50 MB
+took 2.5 to 3 s on the runs' fast links. A Drive open should therefore make as
+few sequential requests as it can (at most two waves after the metadata
+request, where the spike's reader took 3 or 4 in most real-Drive opens), and
+reopening an unchanged file should read a local copy keyed by
+`headRevisionId`, not Drive. No first open from Drive met X2's 3 s in these
+runs; whether X2 covers it is for the product owner (E3 question 15). Each
+ranged read is a media request that costs 200 of the 325,000 quota units a
+user may spend a minute: about 5,600 for this package (5,605 to 6,405 on the
+real Drive), but about 200,000 for a package at X3's size with 1,000 large
+images, because step 5 reads each local header. **The gates before E3 ships
+Drive packages (the switch release) passed on 2026-12-27:** the check against
+the real Drive with the product owner's token (`spikes/s7/drive-check/`) and a
+phone; Safari was not run, and the gate did not require it.
 
 Saving costs little when the unchanged entries are copied as slices: with
 every resource checked earlier in the session (the background copy of plan
@@ -435,9 +443,10 @@ to "Keep Forever" and they count towards your storage limit"
 So pinning the head revision would mean a `revisions.update` on every open
 that finds it not kept, a write with a quota, on files a viewer may not be
 allowed to change. The reader instead reads `files/{id}?alt=media` and checks
-`version` (and `headRevisionId`) after the open and before each later batch
-of reads, as `open()` checks `version` today
-(`apps/pwa/src/integrations/google-drive/index.ts:290` at `68cbc74`); a
+`headRevisionId` and the size after the open and before each later batch of
+reads (the first version of this record said `version`, which the real Drive
+moves without a content change; see
+[Real Drive and phone runs](#real-drive-and-phone-runs-2026-12-27)); a
 change between reads is detected, not prevented, and the open starts again.
 The check must also run when the open fails: a file replaced mid-open
 usually fails one of the reader's checks (CRC-32, a local header, P1's
@@ -581,8 +590,9 @@ and goes only to `https://www.googleapis.com`; the report it shows and saves
 replaces the token, the file ID and the session's `upload_id` with
 `<redacted>`, wherever they appear (the `upload_id` also in an
 `X-GUploader-UploadID` header, which the mock now sends as Drive's media
-server may; checked against the mock), and the README asks the owner to
-revoke the token afterwards.
+server may; checked against the mock), and since `139332c` also the
+session's `session_crd` and every `X-GUploader-UploadID`; the README asks
+the owner to revoke the token afterwards.
 
 ### Real Drive and phone runs (2026-12-27)
 
@@ -606,9 +616,9 @@ owner's Drive trash. Five reports, each the JSON the page
 The Mac reports come from the page before two fixes of the same day: it did
 not redact `session_crd` and `X-GUploader-UploadID`, which were redacted
 before the reports were committed, and a lazy open that started again did
-not record which value had moved (`moved`). Safari was not run: the owner
-waived Safari device checks for E2-33, and Safari is not covered here. Each
-report is a single run.
+not record which value had moved (`moved`). Safari was not run, and the
+gate did not require it; no WebKit engine ran against the real Drive, so
+Safari is not covered here. Each report is a single run.
 
 What the runs measured. "Lazy open" is the first page as `firstPage`
 measures it: steps 1 to 5, the mimetype, `document.json` without the v6
@@ -646,67 +656,91 @@ Findings:
   `unchanged: true`. A suffix range and an open-ended range answered 206, a
   range past the end 416. The phone passes too; it read the settled file,
   so it did not test the upload.
-- **`version` is the wrong change check.** In the fresh-upload run the
-  metadata request found `version` 1, and the check after every lazy open
-  found 2 with the same `headRevisionId` (`moved: {"versionFrom": "1",
-  "versionTo": "2", "headRevisionMoved": false}`), within 40 s of the
-  upload: each open started again for nothing. The Mac runs, also fresh
-  uploads at `version` 1, started every lazy open again in the same way
-  (their page did not record `moved`). On the file uploaded an hour earlier,
-  `version` was 2 from the start and nothing started again, on the
-  workstation or the phone. Starting again doubled the media requests and
-  the quota (57 to 62 requests and 11,410 to 12,410 units, against 28 to 32
-  and 5,605 to 6,405) and took 1.5 to 2.5 times as long. Google's reference
-  says why: `version` "reflects every change made to the file on the
-  server, even those not visible to the user"
-  ([Files resource](https://developers.google.com/workspace/drive/api/reference/rest/v3/files),
-  read 2026-12-27). The harness reads the metadata once and gives that
-  `version` to every lazy open, so every open of a run started again; an
-  app that reads the metadata at each open would start again only for an
-  open soon after a save, but also after any change that moves `version`
-  and leaves the content alone, such as a rename or a sharing change. So E3
-  compares `headRevisionId` and the size, not `version`. Studio's `open()`
-  compares `version` after its whole download today (`checkVersion`,
-  `apps/pwa/src/integrations/google-drive/index.ts:202-209` at `03dba96`),
-  so an open soon after a save can report "The file changed while loading.
-  Open it again." when the content did not change.
-- **Drive's time to first byte, not the bandwidth, sets the open's time.**
-  Each media request waited 1.0 to 1.8 s for its first byte (1.0 to 1.6 s on
-  the workstation and the phone, 1.1 to 1.8 s on the Mac), and with
-  `default`, whose preflight is cached, no sooner than with `no-store`, so
-  the wait is Drive's, not the preflight's; the whole 50.2 MB then arrived
-  in 1.3 to 1.7 s more. The lazy open of the first page with `no-store` took
-  3.7 to 6.5 s on the workstation (6.0 and 6.5 s, in four waves, on the
-  settled file), 5.6 to 7.3 s on the Mac and 3.2 to 4.0 s on the phone, plus
-  the metadata request before it (0.5 to 1.0 s) and the check after it (0.3
-  to 0.8 s). The head revision's open took 5.1 to 6.7 s. The Drive-like
-  server gave the same open with its check 1,888 ms in Chromium at 80 ms and
-  20 Mbit/s (above): it has no server latency. On these links the whole
-  download, 2.5 s on the phone and 3.0 s on the workstation, was faster
-  than the lazy open. For E3: cut the sequential requests of a Drive open
-  (for example, the metadata request, the tail as a suffix range, which
-  Drive answers with 206 without the size, and the head can leave
-  together); keep a local copy of an opened package keyed by
-  `headRevisionId` and size, so that reopening an unchanged file reads no
-  package bytes from Drive (from disk the first page took 47 ms); and
-  consider downloading the whole file when it is small or the link is fast.
+- **`version` is the wrong change check.** In the fresh-upload run on the
+  workstation, the only run whose page recorded `moved`, the metadata request
+  found `version` 1, and the check after every lazy open found 2 with the same
+  `headRevisionId` (`moved: {"versionFrom": "1", "versionTo": "2",
+  "headRevisionMoved": false}`), within 40 s of the upload: each open started
+  again for nothing. The Mac runs, also fresh uploads at `version` 1, started
+  every lazy open again in the same way, which is consistent with this, but
+  their page did not say which value moved. On the file uploaded an hour
+  earlier, `version` was 2 from the start and nothing started again, on the
+  workstation or the phone. Starting again doubled the media requests and the
+  quota (57 to 62 requests and 11,410 to 12,410 units, against 28 to 32 and
+  5,605 to 6,405) and took 1.5 to 2.5 times as long as one open and its check.
+  Google's reference says why: `version` "reflects every change made to the
+  file on the server, even those not visible to the user" ([Files
+  resource](https://developers.google.com/workspace/drive/api/reference/rest/v3/files),
+  read 2026-12-27). Every upload here was a 50 MB resumable create; an update
+  and a multipart create were not tested. The harness reads the metadata once
+  and gives that `version` to every lazy open, so every open of a run started
+  again; an app that reads the metadata at each open would start again only
+  for an open soon after a save, but also after any change that moves
+  `version` and leaves the content alone, such as a rename or a sharing
+  change. So E3 compares `headRevisionId` and the size, not `version`.
+  Studio's `open()` reads fresh metadata first and compares `version` after
+  its whole download (`checkVersion`,
+  `apps/pwa/src/integrations/google-drive/index.ts:202-209` at `03dba96`), so
+  an open that starts within about 40 s of creating a file (after an update:
+  not tested) can report "The file changed while loading. Open it again." when
+  `version` moves during the download and the content did not change. Its
+  `update()` makes the same comparison against the previous save's metadata
+  (`index.ts:335`; `session.svelte.ts:313-316` keeps that metadata), so the
+  next save of a newly created file can be refused as a conflict.
+- **Drive's time to first byte, not the bandwidth, sets the open's time.** The
+  four `rangeFirst100*` waited 1.0 to 1.8 s for their first byte (every ranged
+  read 0.87 to 1.84 s; the four took 1.0 to 1.6 s on the workstation and the
+  phone, 1.1 to 1.8 s on the Mac). With `default`, whose preflight is cached,
+  the fastest request came at most 0.2 s sooner than with `no-store` (sooner
+  in 4 of the 5 runs, by 0.08 to 0.19 s), so most of the wait is Drive's; the
+  whole 50.2 MB then arrived in 1.3 to 1.7 s more. The lazy open of the first
+  page with `no-store` took 3.7 to 6.5 s on the workstation (6.0 and 6.5 s, in
+  four waves, on the settled file), 5.6 to 7.3 s on the Mac and 3.2 to 4.0 s
+  on the phone, plus the metadata request before it (0.5 to 1.0 s) and the
+  check after it (0.3 to 0.8 s): 4.5 to 7.4 s with both where the open did not
+  start again. The Drive-like server gave the same span 1,888 ms in Chromium
+  at 80 ms and 20 Mbit/s (above): it has no server latency. The head
+  revision's open took 5.1 to 6.7 s. On these links the whole download, 2.5 s
+  on the phone and 3.0 s on the workstation, was faster than the lazy open.
+  For E3: cut the sequential requests of a Drive open. For example, the
+  metadata request, the tail as a suffix range, which Drive answers with 206
+  without the size, and the head can leave together; the source then checks
+  that the tail's end-of-central-directory record places the end of the file
+  at the metadata's `size`, and treats a mismatch as a change (start again),
+  not a refusal. A 64 KiB tail may not hold the central directory of a package
+  of 1,004 entries, which then takes one more read. Keep a local copy of an
+  opened package keyed by `headRevisionId` and size, so that reopening an
+  unchanged file reads no package bytes from Drive (from disk the first page
+  took 47 ms); and consider downloading the whole file when it is small or the
+  link is fast.
 - **X2 from Drive.** X2's "open a 20-page document with 50 MB of images in
   under 3 s" holds from disk (47 ms here) and would hold from a local copy,
   but no first open from Drive met it in these runs: the fastest was the
-  phone's 3.2 s lazy open after a 0.7 s metadata request, and the whole
-  download alone took 2.5 to 3.0 s. Whether X2's 3 s applies to a first
-  open from Drive is for the product owner; this record does not amend X2.
+  phone's 3.2 s lazy open after a 0.7 s metadata request, 6 of the 9
+  `no-store` lazy opens took over 5 s before the metadata request, and the
+  whole download alone took 2.5 to 3.0 s. What sets the time is the waves of
+  requests that wait for one another, each about a second on the real Drive:
+  the spike's reader took 2 to 6 waves after the metadata request (3 or 4 in 7
+  of the 9 `no-store` opens), and 2 against the mock at 80 ms. Whether X2's 3
+  s applies to a first open from Drive is for the product owner (E3 question
+  15); this record does not amend X2. Recommended there: keep X2's 3 s for
+  opening from disk and for reopening from the local copy (the same
+  `headRevisionId`); give a first open from Drive no fixed seconds target in
+  1.0; instead, E3-28 reaches the first page within two waves after the
+  metadata request against a mock Drive that waits 1 s before each first byte,
+  and E3-48 records the real time on the phone.
 - **`no-store` is required in Chromium**, Android Chrome included. Eight
-  parallel ranges of one URL took 1.4 to 2.1 s with `no-store` and 7.9 to
-  11.3 s with `default` or `no-cache`, about eight first-byte waits in a
-  row, and a lazy open with `no-cache` took 30.1 to 36.3 s against 3.2 to
-  6.5 s with `no-store` in the same runs. This is the queueing the mock
-  showed (Chromium runs same-URL requests through its HTTP cache one at a
-  time), each request now waiting for Drive's second instead of the mock's
-  80 ms. Firefox showed no difference (1.4 to 1.5 s in the three modes),
-  and WebKit showed none against the mock, so the per-engine choice of the
-  earlier version gains nothing measurable: `no-store` in every engine, as
-  Studio's Drive client already sends (`index.ts:167`).
+  parallel ranges of one URL took 1.4 to 2.1 s with `no-store` and 7.9 to 11.3
+  s with `default` or `no-cache`, about eight first-byte waits in a row, and a
+  lazy open with `no-cache` took 30.1 to 36.3 s against 3.2 to 6.5 s with
+  `no-store` in the same runs. This is the queueing the mock showed (Chromium
+  runs same-URL requests through its HTTP cache one at a time), each request
+  now waiting for Drive's second instead of the mock's 80 ms. Firefox showed
+  no difference in one sample (1.4 to 1.5 s in the three modes), though
+  against the mock its `no-store` costs a preflight per request; WebKit was
+  measured only against the mock. Keeping `no-store` in every engine, as
+  Studio's Drive client already sends (`index.ts:167`), is what Chromium needs
+  and the simplest choice for the others.
 - **Several ranges in one request fail.** `rangeMultiple`
   (`bytes=0-99,1000-1099`) was a network error in Chromium (`TypeError:
   Failed to fetch`, desktop and Android) and Firefox (`NetworkError when
@@ -973,24 +1007,28 @@ dev shells; Rust 1.98.0, as the SDK pins.
   draft E3 stories of PR #99 set E3-17's bound at under 300 ms), and the
   phone run of E3-48 for X2 itself.
 - Drive (E3): read ranges of `files/{id}?alt=media` with `no-store` in every
-  engine (Chromium needs it; Firefox showed no difference on the real Drive),
-  take the size from `files.get`, and check `headRevisionId` and the size, not
-  `version`, after the open, after any refusal or read error of an unpinned
-  open, and before each later batch of reads, starting again once if they
-  moved and only then reporting a refusal; Drive moves `version` without a
-  content change, after an upload and on any other change to the file. Do not
-  pin a revision, though the real Drive served one without `keepForever`. Make
-  as few sequential requests as the open allows, since each waits about a
-  second for Drive (the metadata request, a suffix range for the tail and the
-  head can leave together), record the open's time, keep a local copy of an
-  opened package keyed by `headRevisionId` and size so that a reopen of an
-  unchanged file does not go to Drive, and consider the whole download for a
-  small file or a fast link. Several ranges in one request are not an option.
-  Count media requests: merge local-header reads across gaps of at least 64
-  KiB, copy the rest of a package in ranges of 8 to 32 MiB, and handle 403
-  `userRateLimitExceeded` and 429 with exponential backoff. Save packages with
-  resumable uploads, as `storage.ts` already does above 5 MB, and a save after
-  a lazy open waits for the rest of the package.
+  engine (Chromium needs it; Firefox showed no difference in one sample, and
+  WebKit was measured only against the mock), take the size from `files.get`,
+  and check `headRevisionId` and the size, not `version`, after the open,
+  after any refusal or read error of an unpinned open, and before each later
+  batch of reads, starting again once if they moved and only then reporting a
+  refusal; a save's conflict check compares the same values. Drive moved
+  `version` without a content change within 40 s of a resumable create, and
+  moves it on any other change to the file. Do not pin a revision, though the
+  real Drive served one without `keepForever`. Make as few sequential requests
+  as the open allows, since each waits about a second for Drive: at most two
+  waves after the metadata request, against a mock Drive that waits 1 s before
+  each first byte (the metadata request, a suffix range for the tail, checked
+  against the metadata's size, and the head can leave together); record the
+  open's time; keep a local copy of an opened package keyed by
+  `headRevisionId` and size so that a reopen of an unchanged file does not go
+  to Drive; and consider the whole download for a small file or a fast link.
+  Several ranges in one request are not an option. Count media requests: merge
+  local-header reads across gaps of at least 64 KiB, copy the rest of a
+  package in ranges of 8 to 32 MiB, and handle 403 `userRateLimitExceeded` and
+  429 with exponential backoff. Save packages with resumable uploads, as
+  `storage.ts` already does above 5 MB, and a save after a lazy open waits for
+  the rest of the package.
 - After a save to the same file handle, the reader re-opens the new file from
   the writer's directory; reads of the old `File` fail.
 - The contract needs changes the SDK decides (below); the reader follows
@@ -1035,14 +1073,16 @@ dev shells; Rust 1.98.0, as the SDK pins.
 ## Limits of the evidence
 
 - The real Drive ran once per browser on 2026-12-27: single runs, from two
-  places (the workstation, and the Mac and the phone on their own links),
-  with up to 1.7 times between two opens of one run. The two Mac
-  reports stop before the end. The harness gave the first metadata
-  request's `version` to every lazy open, so the restarts it shows are more
-  frequent than an app's would be. The page left the v6 validation out of
-  its lazy opens. Safari was not run. The mock has no server latency;
-  connection setup (DNS, TCP, TLS) is not simulated, and its link model is
-  one shared queue without TCP slow start or loss.
+  places (the workstation, and the Mac and the phone on their own links), with
+  up to 1.7 times between two opens of one run. The two Mac reports stop
+  before the end. `moved` was recorded in one run only, and every upload was a
+  50 MB resumable create: no update or multipart create was tested. The
+  harness gave the first metadata request's `version` to every lazy open, so
+  the restarts it shows are more frequent than an app's would be. The page
+  left the v6 validation out of its lazy opens. Safari, and any WebKit engine,
+  did not run against the real Drive. The mock has no server latency;
+  connection setup (DNS, TCP, TLS) is not simulated, and its link model is one
+  shared queue without TCP slow start or loss.
 - One phone, a Pixel 9 Pro (not a mid-range phone), and only for the
   real-Drive check: no disk open ran on it. Desktop CPU throttling slows only
   the page's main thread; worker runs are unthrottled, and a phone's storage
@@ -1088,12 +1128,21 @@ dev shells; Rust 1.98.0, as the SDK pins.
   accepted. Drive never answered a range with 200, so the fallback to the
   whole download was not exercised. The token is revoked and the test files
   are in the owner's Drive trash.
-- For the product owner: whether X2's 3 s applies to a first open from
-  Drive, which no run met (above).
+- For the product owner, as E3 question 15: whether X2's 3 s applies to a
+  first open from Drive, which no run met (above, "X2 from Drive", with the
+  recommended answer).
+- Today's app compares `version` too, which the real Drive moves without a
+  content change (code of E2 and earlier, outside this record; a code fix is
+  in progress): `checkVersion` after a download and `update()`'s conflict
+  check (`apps/pwa/src/integrations/google-drive/index.ts:202-209`, `:335`),
+  the library's offline copies, keyed by the file's id and `version`
+  (`cache.ts:38`), and the library's check before it uses one, which throws
+  `invalid()` when `version` differs (`library.svelte.ts:196`).
 - E3 package story: the reader and writer, the tables and the differential
   test in three engines, the worker's start check, merged reads of local
-  headers, `no-store`, the `headRevisionId` and size check, the fewest
-  sequential requests with the open's time recorded, a local copy keyed by
-  `headRevisionId`, quota handling, resumable Drive saves, and the
-  background copy into the blob store.
+  headers, `no-store`, the `headRevisionId` and size check for opens and
+  saves, the first page within two waves after the metadata request with the
+  open's time recorded, a local copy keyed by `headRevisionId`, quota
+  handling, resumable Drive saves, and the background copy into the blob
+  store.
 - The SDK follow-ups above.
