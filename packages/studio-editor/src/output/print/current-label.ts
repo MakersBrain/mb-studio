@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { importAsset } from '../../formats/imports.js';
 import { defaultDocument, uuid, type LabelDocument } from '../../model/model.js';
+import { emptyCarry } from '../../core/v5-carry.js';
 import { DirectPrintRoute } from './direct.js';
 import type { PrinterSdk } from '../../engine/sdk-types.js';
 import type { PrintRequest, PrintResult, PrintRoute } from '../print-types.js';
@@ -34,7 +35,8 @@ export async function printCurrentLabel(
   )
     return { outcome: 'cancelled-before-send', bytesSent: 0, lastCompletedAction: -1, error: 'Nothing was sent.' };
 
-  return route.print({ ...request, document: await rotatedLabel(sdk, document) });
+  // The rotated label is a new document of one image, which nothing in the source's carry describes.
+  return route.print({ ...request, document: await rotatedLabel(sdk, document), carry: emptyCarry() });
 }
 
 /** Rotate the final thermal pixels so wide text, groups and barcodes keep their exact layout. */

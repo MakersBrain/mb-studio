@@ -5,6 +5,7 @@
  */
 import type { LabelDocument } from '../model/model.js';
 import { ContinuousMediaError } from '../core/continuous.js';
+import type { V5Carry } from '../core/v5-carry.js';
 import type { ContinuousPrintOptions, PrinterDefinition, PrinterStatus } from '../engine/sdk-types.js';
 
 export type ContinuousPrintErrorCode =
@@ -95,6 +96,12 @@ export interface PrintResult {
 }
 export interface PrintRequest {
   document: LabelDocument;
+  /**
+   * The carry of the document's source (story E3-07, `core/v5-carry.ts`), which the v5 document the job journal, the
+   * local agent and the cloud keep is written with: a record's copy keeps the element ids, so its source's applies.
+   * `emptyCarry()` for a document built without one.
+   */
+  carry: V5Carry;
   printer: PrinterDefinition;
   copies: number;
   density?: number;
@@ -127,6 +134,8 @@ export interface PrintRoute {
   /** One physical job. Required for batch-level cutting; never emulate after-job with separate jobs. */
   printBatch?(request: {
     documents: LabelDocument[];
+    /** The carry of the documents' source, as for `PrintRequest.carry`. */
+    carry: V5Carry;
     printer: PrinterDefinition;
     copies: number;
     continuous?: ContinuousPrintOptions;

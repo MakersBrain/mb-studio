@@ -2,6 +2,7 @@
 /** Turns what an asset source loads into an edit: a placed graphic, an applied font or an opened template. */
 import { addFont, patchElement } from '../core/commands.js';
 import { fromSdkDocument } from '../engine/sdk-document.js';
+import type { V5Carry } from '../core/v5-carry.js';
 import { createAssetPlacement } from './asset-placement.js';
 import { insertElement, insertPlacement } from '../core/insert.js';
 import {
@@ -137,14 +138,18 @@ const isLabelDocument = (value: unknown): value is LabelDocument =>
   Array.isArray((value as LabelDocument).elements) &&
   Array.isArray((value as LabelDocument).resources);
 
-/** A template as an independent document: a fresh id, so saving never overwrites the template itself. */
-export function templateDocument(value: unknown, title?: string): LabelDocument {
+/**
+ * A template as an independent document: a fresh id, so saving never overwrites the template itself. A v5 file, as
+ * text or JSON, is read into `carry` (story E3-07); a document already read keeps the carry it was read with, which
+ * the caller passes as `carry`. The copy keeps the element ids, so the carry applies to it.
+ */
+export function templateDocument(value: unknown, title?: string, carry?: V5Carry): LabelDocument {
   const parsed =
     typeof value === 'string'
-      ? fromSdkDocument(JSON.parse(value) as unknown)
+      ? fromSdkDocument(JSON.parse(value) as unknown, carry)
       : isLabelDocument(value)
         ? structuredClone(value)
-        : fromSdkDocument(value);
+        : fromSdkDocument(value, carry);
   const now = new Date().toISOString();
   return { ...parsed, id: uuid(), title: title ?? parsed.title, createdAt: now, modifiedAt: now };
 }

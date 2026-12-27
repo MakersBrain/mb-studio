@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { LabelDocument, Resource, TemplateData } from '../model/model.js';
 import { portableOrigins, portableResource } from '../core/resources.js';
+import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
 
 const DB_NAME = 'makersbrain-studio';
 const DB_VERSION = 1;
@@ -27,8 +28,31 @@ export interface RecentItem {
 export interface StoredPreferences {}
 type Preferences = StoredPreferences extends { editor: infer P } ? P : unknown;
 const stores: StoreName[] = ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'];
+/**
+ * How `documents` and `autosaves` hold a document (story E3-07): the v5 file's JSON value, which the editor's changes
+ * to its in-memory model never break. `formats/files.ts` gives the editor's (`storedDocuments`): this layer cannot
+ * import the engine, which writes v5.
+ */
+export interface StoredDocumentCodec {
+  /** The value to store for `document`, written with `carry`. */
+  encode(document: LabelDocument, carry: V5Carry): unknown;
+  /**
+   * The document a stored value holds, with its carry. A value in the old form, the in-memory model, is converted,
+   * and `upgraded` is the value to store in its place.
+   */
+  decode(value: unknown): CarriedDocument & { upgraded?: unknown };
+}
+/** A document stored in the browser, as `listDocuments` and `getDocument` read it (story E3-07). */
+export type StoredDocument = CarriedDocument;
+/** The autosave `latestAutosave` reads, with the time it was saved. */
+export type StoredAutosave = CarriedDocument & { savedAt: string };
 export class EditorDatabase {
   #database?: Promise<IDBDatabase>;
+  /**
+   * `documents` reads and writes the stores `documents` and `autosaves`; a database for assets, preferences, records
+   * or jobs alone needs none.
+   */
+  constructor(readonly documents?: StoredDocumentCodec) {}
   private open() {
     return (this.#database ??= new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -74,28 +98,91 @@ export class EditorDatabase {
     const [keys, values] = await Promise.all([keysRequest, valuesRequest, done]);
     return keys.map((key, index) => ({ key, value: values[index] }));
   }
-  /** Resource origins are stored without their account, as in files; the open document keeps full keys. */
-  saveDocument(document: LabelDocument) {
-    return this.put('documents', document.id, portableOrigins(document));
+  #codec(): StoredDocumentCodec {
+    if (!this.documents) throw new Error('This database was opened without a document codec.');
+    return this.documents;
   }
-  async listDocuments() {
-    return (await this.entries<LabelDocument>('documents'))
-      .map((entry) => entry.value)
-      .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  /**
+   * Stores `document` as its v5 file's value, written with `carry` (story E3-07). Resource origins are stored without
+   * their account, as in files; the open document keeps full keys.
+   */
+  saveDocument(document: LabelDocument, carry: V5Carry) {
+    return this.put('documents', document.id, this.#codec().encode(portableOrigins(document), carry));
+  }
+  /**
+   * The stored documents, newest first, each read with its carry. One that cannot be read is left out; one stored in
+   * the old form is converted and written back.
+   */
+  async listDocuments(): Promise<StoredDocument[]> {
+    return (await this.entries<unknown>('documents'))
+      .flatMap(({ key, value }) => {
+        const read = this.#readDocument(key, value);
+        return read ? [read] : [];
+      })
+      .sort((a, b) => b.document.modifiedAt.localeCompare(a.document.modifiedAt));
+  }
+  /** The stored document `id`, read as `listDocuments` reads it, or undefined. */
+  async getDocument(id: string): Promise<StoredDocument | undefined> {
+    const value = await this.get<unknown>('documents', id);
+    return value === undefined ? undefined : this.#readDocument(id, value);
   }
   async removeDocument(id: string) {
     await this.delete('documents', id);
     await this.delete('autosaves', id);
   }
-  autosave(document: LabelDocument) {
+  /** Keeps a draft of `document`, stored as `saveDocument` stores it. */
+  autosave(document: LabelDocument, carry: V5Carry) {
     return this.put('autosaves', document.id, {
-      document: portableOrigins(document),
+      document: this.#codec().encode(portableOrigins(document), carry),
       savedAt: new Date().toISOString(),
     });
   }
-  async latestAutosave() {
-    const entries = await this.entries<{ document: LabelDocument; savedAt: string }>('autosaves');
-    return entries.map((entry) => entry.value).sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0];
+  /** The newest draft that can be read, read as `listDocuments` reads a document. */
+  async latestAutosave(): Promise<StoredAutosave | undefined> {
+    const entries = (await this.entries<{ document: unknown; savedAt: string }>('autosaves')).sort((a, b) =>
+      b.value.savedAt.localeCompare(a.value.savedAt),
+    );
+    for (const { key, value } of entries) {
+      const read = this.#read(value.document);
+      if (!read) continue;
+      if (read.upgraded !== undefined)
+        this.#writeBack('autosaves', key, value, { document: read.upgraded, savedAt: value.savedAt });
+      return { document: read.document, carry: read.carry, savedAt: value.savedAt };
+    }
+    return undefined;
+  }
+  #read(value: unknown) {
+    try {
+      return this.#codec().decode(value);
+    } catch {
+      return undefined;
+    }
+  }
+  #readDocument(key: IDBValidKey, value: unknown): StoredDocument | undefined {
+    const read = this.#read(value);
+    if (!read) return undefined;
+    if (read.upgraded !== undefined) this.#writeBack('documents', key, value, read.upgraded);
+    return { document: read.document, carry: read.carry };
+  }
+  /**
+   * Stores `next` under `key` where an entry in the old form was read, unless a write since has replaced that entry:
+   * the read and the write are one transaction, so a newer save or autosave is never overwritten. A write that fails
+   * leaves the old entry, which the next read converts again.
+   */
+  #writeBack(store: StoreName, key: IDBValidKey, read: unknown, next: unknown) {
+    const unchanged = (value: unknown) => JSON.stringify(value) === JSON.stringify(read);
+    void this.open()
+      .then((db) => {
+        const transaction = db.transaction(store, 'readwrite');
+        const done = transactionComplete(transaction);
+        const objectStore = transaction.objectStore(store);
+        const current = objectStore.get(key);
+        current.onsuccess = () => {
+          if (unchanged(current.result)) objectStore.put(next, key);
+        };
+        return done;
+      })
+      .catch(() => {});
   }
   saveTemplate(id: string, template: TemplateData) {
     return this.put('templates', id, template);
@@ -138,7 +225,8 @@ const transactionComplete = (transaction: IDBTransaction) =>
   });
 
 export interface Autosaver {
-  (document: LabelDocument): void;
+  /** Saves a draft of `document`, written with the carry kept beside it (story E3-07). */
+  (document: LabelDocument, carry: V5Carry): void;
   flush(): Promise<void>;
   dispose(): Promise<void>;
 }
@@ -155,26 +243,26 @@ export function createAutosaver(
   onSaved: (document: LabelDocument) => void = () => {},
 ) {
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let pending: LabelDocument | undefined;
+  let pending: { document: LabelDocument; carry: V5Carry } | undefined;
   let firstPendingAt: number | undefined;
   let inFlight = Promise.resolve();
   let disposed = false;
   const queue = () => {
-    const document = pending;
+    const draft = pending;
     pending = undefined;
     firstPendingAt = undefined;
-    if (!document) return inFlight;
+    if (!draft) return inFlight;
     inFlight = inFlight
       .catch(() => {})
-      .then(() => database.autosave(document))
-      .then(() => onSaved(document));
+      .then(() => database.autosave(draft.document, draft.carry))
+      .then(() => onSaved(draft.document));
     return inFlight;
   };
-  const autosaver = ((document: LabelDocument) => {
+  const autosaver = ((document: LabelDocument, carry: V5Carry) => {
     if (disposed) return;
     // A quick switch to a new document must not discard the previous draft.
-    if (pending && pending.id !== document.id) void queue().catch(onError);
-    pending = document;
+    if (pending && pending.document.id !== document.id) void queue().catch(onError);
+    pending = { document, carry };
     const now = Date.now();
     firstPendingAt ??= now;
     if (timeout) clearTimeout(timeout);

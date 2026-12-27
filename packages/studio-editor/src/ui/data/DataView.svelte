@@ -2,7 +2,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { defaultDocument, type LabelDocument } from '../../model/model.js';
+  import { cloneCarry, emptyCarry, type CarriedDocument, type V5Carry } from '../../core/v5-carry.js';
   import { EditorDatabase } from '../../persistence/database.js';
+  import { storedDocuments } from '../../formats/files.js';
   import type { DataSource, DataTable, DataReadOptions } from '../../data/source.js';
   import { emptyQuery, queryTable, type DataQuery } from '../../data/query.js';
   import type { DataDraft, FieldMapping } from '../../data/mapping.js';
@@ -11,6 +13,7 @@
 
   let {
     current,
+    currentCarry = emptyCarry(),
     accept,
     openFile,
     openDrive,
@@ -20,11 +23,15 @@
     onApply,
   }: {
     current: LabelDocument;
+    /** The carry kept beside `current` (story E3-07), which a draft laid out from it keeps. */
+    currentCarry?: V5Carry;
     accept: string;
     openFile: (file: File, signal: AbortSignal) => Promise<DataSource>;
     openDrive?: (sheetsOnly: boolean, signal: AbortSignal, id?: string) => Promise<DataSource | undefined>;
-    pickTemplate?: (signal: AbortSignal) => Promise<LabelDocument | undefined>;
-    openTemplate: (file: File) => Promise<LabelDocument>;
+    /** A template from Drive, with the carry it was read with. */
+    pickTemplate?: (signal: AbortSignal) => Promise<CarriedDocument | undefined>;
+    /** A template file, with the carry it was read with. */
+    openTemplate: (file: File) => Promise<CarriedDocument>;
     onCancel: () => void;
     onApply: (draft: DataDraft) => void;
   } = $props();
@@ -78,12 +85,14 @@
   let mapping = $state.raw<FieldMapping>();
   let layout = $state.raw<LabelDocument>();
   let library = $state.raw<LabelDocument[]>([]);
+  /** The carry each layout was read with (story E3-07), which the draft laid out from it keeps. */
+  const carries = new WeakMap<LabelDocument, V5Carry>();
   let fileInput: HTMLInputElement;
   let labelInput: HTMLInputElement;
   let task = $state.raw<AbortController>();
   let error = $state('');
   let info = $state('');
-  const database = new EditorDatabase();
+  const database = new EditorDatabase(storedDocuments);
 
   function stop() {
     task?.abort();
@@ -224,23 +233,32 @@
   }
   async function map() {
     error = '';
-    layout ??= current;
+    layout ??= useCurrent();
     stage = 'mapping';
     try {
-      library = await database.listDocuments();
+      library = keepCarries(await database.listDocuments());
     } catch {
       info = 'The browser library is unavailable. You can still open a template file.';
     }
+  }
+  /** The current label as a layout, with its carry. */
+  function useCurrent() {
+    carries.set(current, currentCarry);
+    return current;
+  }
+  function keepCarries(documents: readonly CarriedDocument[]) {
+    for (const { document, carry } of documents) carries.set(document, carry);
+    return documents.map(({ document }) => document);
   }
   function changeLayout(doc: LabelDocument) {
     layout = doc;
     mapping = undefined;
     error = '';
   }
-  function loadLayout(loader: (signal: AbortSignal) => Promise<LabelDocument | undefined>) {
+  function loadLayout(loader: (signal: AbortSignal) => Promise<CarriedDocument | undefined>) {
     return run(async (signal) => {
       const doc = await loader(signal);
-      if (doc && !signal.aborted) changeLayout(doc);
+      if (doc && !signal.aborted) changeLayout(keepCarries([doc])[0]);
     });
   }
   function apply(draft: DataDraft, fields: FieldMapping, remember: boolean) {
@@ -259,8 +277,9 @@
       }
     }
     stage = 'grid';
+    const carry = layout && carries.get(layout);
     layout = undefined;
-    onApply(draft);
+    onApply(carry ? { ...draft, carry: cloneCarry(carry) } : draft);
   }
 </script>
 
@@ -425,7 +444,7 @@
               onchange={(e) => {
                 const value = e.currentTarget.value;
                 changeLayout(
-                  value === 'current' ? current : (library.find((doc) => doc.id === value) ?? defaultDocument()),
+                  value === 'current' ? useCurrent() : (library.find((doc) => doc.id === value) ?? defaultDocument()),
                 );
               }}
             >

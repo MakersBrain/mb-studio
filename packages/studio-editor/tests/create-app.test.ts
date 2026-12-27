@@ -9,10 +9,12 @@ import {
   createEditorStore,
   defaultDocument,
   EditorDatabase,
+  storedDocuments,
   type EditorPreferences,
   type PrinterDefinition,
 } from '../src/index.js';
 import { effectScope, reactiveValue } from './helpers/runes.svelte.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 declare global {
   /** Declared for the PWA in apps/pwa/src/vite-env.d.ts, which this package's type check does not load. */
@@ -209,11 +211,11 @@ describe('createApp', () => {
   });
 
   it('starts with the preferences, then the autosave, then the SDK', async () => {
-    const stored = new EditorDatabase();
+    const stored = new EditorDatabase(storedDocuments);
     await stored.savePreferences(preferences);
     const recovered = defaultDocument();
     recovered.title = 'Recovered';
-    await stored.autosave(recovered);
+    await stored.autosave(recovered, emptyCarry());
 
     const { app, config, editor, statuses } = fixture();
     const titles: string[] = [];
@@ -241,7 +243,7 @@ describe('createApp', () => {
     expect(original()).toEqual({ session: editor.documentSession, document: editor.document });
     expect(copy()).toBeUndefined();
     fakes.changed.mockClear();
-    editor.replace(defaultDocument());
+    editor.replace(defaultDocument(), emptyCarry());
     flushSync();
     expect(original()?.session).toBe(editor.documentSession);
     expect(fakes.changed).toHaveBeenCalled();
@@ -390,11 +392,12 @@ describe('createApp', () => {
       return () => order.push('ended');
     });
     const template = defaultDocument();
+    const carry = emptyCarry();
     vi.spyOn(app.files, 'open').mockImplementation(async () => {
       order.push('read');
-      return { document: template };
+      return { document: template, carry };
     });
-    expect(await fakes.driveAssets!.open(new File(['{}'], 'template.mbs.json'))).toBe(template);
+    expect(await fakes.driveAssets!.open(new File(['{}'], 'template.mbs.json'))).toEqual({ document: template, carry });
     expect(order).toEqual(['replacing original', 'read', 'ended']);
     // A file that fails its check ends it too.
     order.length = 0;

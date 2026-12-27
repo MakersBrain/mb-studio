@@ -2,13 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import fixtureJson from './fixtures/sdk-v5-text.mbs.json';
 import { defaultDocument, fromSdkDocument, toSdkDocument, type SdkDocument } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 describe('mb-printer-sdk document compatibility', () => {
   it('reads canonical micrometres and writes them without geometry drift', () => {
     const fixture = fixtureJson as unknown as SdkDocument;
     const editor = fromSdkDocument(fixture);
     expect(editor.media).toMatchObject({ width: 63.5, height: 33.9, unit: 'mm' });
     expect(editor.elements[0].transform).toMatchObject({ x: 1.25, y: 2.5, width: 30, height: 8, rotation: 15 });
-    const encoded = toSdkDocument(editor);
+    const encoded = toSdkDocument(editor, emptyCarry());
     expect(encoded.media).toEqual(fixture.media);
     expect(encoded.elements[0].transform).toEqual(fixture.elements[0].transform);
     expect(encoded.coordinateSystem).toEqual(fixture.coordinateSystem);
@@ -34,7 +35,7 @@ describe('image rendering metadata', () => {
         locked: false,
       },
     ];
-    const encoded = toSdkDocument(document);
+    const encoded = toSdkDocument(document, emptyCarry());
     expect(encoded.extensions['makersbrain.render:images']).toEqual({ picture: { invert: true } });
     const decoded = fromSdkDocument(encoded);
     expect(decoded.elements[0]).toMatchObject({ id: 'picture', type: 'image', invert: true });
@@ -86,7 +87,7 @@ it('preserves external canonical fonts, fields, and render policy without editor
   ]);
   expect(decoded.template).toMatchObject({ fields: ['name'], fieldLabels: { name: 'Customer name' }, records: [] });
   expect(decoded.extensions).toEqual(fixture.extensions);
-  const encoded = toSdkDocument(decoded);
+  const encoded = toSdkDocument(decoded, emptyCarry());
   expect(encoded.elements[0].fontResource).toBe('font');
   expect(encoded.fields).toEqual(fixture.fields);
   expect(encoded.media.zones).toEqual(fixture.media.zones);
@@ -102,7 +103,7 @@ it('preserves external canonical fonts, fields, and render policy without editor
   expect(encoded.extensions['fixture:source']).toEqual({ producer: 'sdk', revision: 4 });
   if (decoded.elements[1].type !== 'image') throw new Error('expected image');
   decoded.elements[1].invert = false;
-  expect(toSdkDocument(decoded).extensions['makersbrain.render:images']).toEqual({
+  expect(toSdkDocument(decoded, emptyCarry()).extensions['makersbrain.render:images']).toEqual({
     picture: { futureMode: 'preserve-me' },
   });
 });
@@ -111,7 +112,7 @@ it('ignores malformed editor-private metadata without losing canonical extension
   const fixture = structuredClone(fixtureJson) as unknown as SdkDocument;
   fixture.extensions = { 'makersbrain.editor:state': null, 'fixture:source': 'external' };
   expect(() => fromSdkDocument(fixture)).not.toThrow();
-  const encoded = toSdkDocument(fromSdkDocument(fixture));
+  const encoded = toSdkDocument(fromSdkDocument(fixture), emptyCarry());
   expect(encoded.extensions['fixture:source']).toBe('external');
 });
 
@@ -128,7 +129,7 @@ it('carries a QR quiet zone only when it is set', () => {
     { ...base, id: 'q1', type: 'qr', value: 'x', errorCorrection: 'M' } as never,
     { ...base, id: 'q2', type: 'qr', value: 'y', errorCorrection: 'L', quietZone: 1 } as never,
   ];
-  const sdk = toSdkDocument(editor) as unknown as { elements: Record<string, unknown>[] };
+  const sdk = toSdkDocument(editor, emptyCarry()) as unknown as { elements: Record<string, unknown>[] };
   expect(sdk.elements[0]).not.toHaveProperty('quietZone');
   expect(sdk.elements[1]).toMatchObject({ type: 'qr-code', quietZone: 1 });
   const back = fromSdkDocument(sdk as unknown as SdkDocument);
@@ -153,12 +154,12 @@ it('restores child visibility and locks independently of their parent group', ()
       filled: false,
     },
   ];
-  const encoded = toSdkDocument(document);
+  const encoded = toSdkDocument(document, emptyCarry());
   expect(encoded.elements[1]).toMatchObject({ visible: false, locked: true });
   const restored = fromSdkDocument(encoded);
   expect(restored.elements[0]).toMatchObject({ visible: false, locked: true });
   expect(restored.elements[1]).toMatchObject({ visible: true, locked: false });
   restored.elements[0].visible = true;
   restored.elements[0].locked = false;
-  expect(toSdkDocument(restored).elements[1]).toMatchObject({ visible: true, locked: false });
+  expect(toSdkDocument(restored, emptyCarry()).elements[1]).toMatchObject({ visible: true, locked: false });
 });

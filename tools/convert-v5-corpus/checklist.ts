@@ -2,26 +2,71 @@
 // The lines of Appendix B that no schema or type can express, as predicates over the corpus. Each must hold
 // in at least one corpus file. The fields, enum values and element kinds of the checklist are covered by the
 // shape trees in coverage.ts instead.
-import type { LabelDocument, LabelElement } from '../../packages/studio-editor/src/model/model.js';
-import { printsAsSvg } from '../../packages/studio-editor/src/engine/thermal-svg.js';
+//
+// The predicates read each file as JSON, and the editor's view of it from the SDK's committed
+// `<name>.editor.json`: the in-memory model as `parseDocument` read the file when E1-11 wrote the corpus. Since
+// story E3-07 the in-memory model changes on purpose (E3-07 to E3-15), so the types below describe that record,
+// not `model.ts`, and no predicate imports the model.
 import { sdkColour } from '../../packages/studio-editor/src/core/colour.js';
 
 type Json = Record<string, unknown>;
+/** An element of a committed `<name>.editor.json`: the fields the predicates read. */
+export interface RecordedElement {
+  id: string;
+  type: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  groupId?: string;
+  childIds?: string[];
+  opacity?: number;
+  transform: { rotation: number };
+  constraints?: { kind: string; value?: unknown }[];
+  fitToBox?: boolean;
+  fillGradient?: unknown;
+  fillPattern?: unknown;
+  cornerRadius?: number;
+  strokeCap?: string;
+  randomAmount?: number;
+  sourceText?: string;
+  lineHeight?: number;
+  textPathId?: string;
+  fit?: string;
+  crop?: { width: number };
+  resourceId?: string;
+  dither?: { algorithm: string; threshold: number };
+  invert?: boolean;
+}
+/** A committed `<name>.editor.json`: the fields the predicates read. */
+export interface RecordedDocument {
+  media: {
+    width: number;
+    height: number;
+    shape: string;
+    printableBounds: { width: number; height: number };
+  };
+  elements: RecordedElement[];
+  resources: { id: string; data?: string; origin?: { source?: string } }[];
+  fonts: { origin?: { source?: string } }[];
+}
 export interface CorpusFile {
   name: string;
   /** The file as JSON. */
   sdk: Json;
-  /** The file as today's editor opens it. */
-  editor: LabelDocument;
+  /** The file as the editor opened it when the corpus was written (`<name>.editor.json`). */
+  editor: RecordedDocument;
 }
 
 const elementsOf = (file: CorpusFile) => (file.sdk.elements as Json[]) ?? [];
 const state = (file: CorpusFile) =>
   (file.sdk.extensions as Json | undefined)?.['makersbrain.editor:state'] as Json | undefined;
-const byId = (document: LabelDocument) => new Map(document.elements.map((element) => [element.id, element]));
-const parentOf = (document: LabelDocument, element: LabelElement) =>
+const byId = (document: RecordedDocument) => new Map(document.elements.map((element) => [element.id, element]));
+const parentOf = (document: RecordedDocument, element: RecordedElement) =>
   element.groupId ? byId(document).get(element.groupId) : undefined;
-const zoneOf = (element: LabelElement) => element.constraints?.find((item) => item.kind === 'zone')?.value;
+const zoneOf = (element: RecordedElement) => element.constraints?.find((item) => item.kind === 'zone')?.value;
+/** The editor prints an element as a drawing when the file holds it as an SVG element (sdk-document.ts). */
+const printsAsDrawing = (file: CorpusFile, element: RecordedElement) =>
+  elementsOf(file).some((item) => item.id === element.id && item.type === 'svg');
 const pngSize = (base64: string) => {
   const bytes = Buffer.from(base64, 'base64');
   return bytes.subarray(1, 4).toString('latin1') === 'PNG'
@@ -36,18 +81,18 @@ function stateColours(value: unknown, key = ''): string[] {
     return Object.entries(value).flatMap(([name, item]) => stateColours(item, name));
   return [];
 }
-const anyElement = (files: CorpusFile[], test: (element: LabelElement, document: LabelDocument) => boolean) =>
-  files.some((file) => file.editor.elements.some((element) => test(element, file.editor)));
+const anyElement = (
+  files: CorpusFile[],
+  test: (element: RecordedElement, document: RecordedDocument, file: CorpusFile) => boolean,
+) => files.some((file) => file.editor.elements.some((element) => test(element, file.editor, file)));
 const colourForm = (test: (colour: string) => boolean) => (files: CorpusFile[]) =>
   files.some((file) => stateColours(state(file)).some(test));
 
 /** `v6Id` is the id pattern of studio-v6.schema.json at the pinned SDK commit. */
 export function checklist(v6Id: RegExp): { item: string; holds: (files: CorpusFile[]) => boolean }[] {
-  const image =
-    (test: (element: Extract<LabelElement, { type: 'image' }>, document: LabelDocument) => boolean) =>
-    (files: CorpusFile[]) =>
-      anyElement(files, (element, document) => element.type === 'image' && test(element, document));
-  const resourceSize = (document: LabelDocument, id: string) =>
+  const image = (test: (element: RecordedElement, document: RecordedDocument) => boolean) => (files: CorpusFile[]) =>
+    anyElement(files, (element, document) => element.type === 'image' && test(element, document));
+  const resourceSize = (document: RecordedDocument, id: string | undefined) =>
     pngSize(document.resources.find((resource) => resource.id === id)?.data ?? '');
   return [
     {
@@ -60,7 +105,7 @@ export function checklist(v6Id: RegExp): { item: string; holds: (files: CorpusFi
     },
     {
       item: 'empty group',
-      holds: (files) => anyElement(files, (element) => element.type === 'group' && !element.childIds.length),
+      holds: (files) => anyElement(files, (element) => element.type === 'group' && !element.childIds?.length),
     },
     {
       item: 'a group whose children are interleaved with another element in paint order',
@@ -112,7 +157,7 @@ export function checklist(v6Id: RegExp): { item: string; holds: (files: CorpusFi
       holds: (files) =>
         anyElement(files, (element, document) => {
           if (element.type !== 'group' || !zoneOf(element)) return false;
-          const children = element.childIds.map((id) => byId(document).get(id)!);
+          const children = (element.childIds ?? []).map((id) => byId(document).get(id)!);
           return (
             children.some((child) => !zoneOf(child)) &&
             children.some((child) => zoneOf(child) && zoneOf(child) !== zoneOf(element))
@@ -121,11 +166,13 @@ export function checklist(v6Id: RegExp): { item: string; holds: (files: CorpusFi
     },
     {
       item: 'gradient fill printed as a drawing',
-      holds: (files) => anyElement(files, (element) => printsAsSvg(element) && !!element.fillGradient),
+      holds: (files) =>
+        anyElement(files, (element, _document, file) => printsAsDrawing(file, element) && !!element.fillGradient),
     },
     {
       item: 'pattern fill printed as a drawing',
-      holds: (files) => anyElement(files, (element) => printsAsSvg(element) && !!element.fillPattern),
+      holds: (files) =>
+        anyElement(files, (element, _document, file) => printsAsDrawing(file, element) && !!element.fillPattern),
     },
     {
       item: 'rounded rectangle',

@@ -2,7 +2,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes, viewKey, type RoutesConfig } from '../../../apps/pwa/src/app/routes.svelte.js';
-import { createEditorStore, defaultDocument, type LabelDocument } from '../src/index.js';
+import { createEditorStore, defaultDocument, emptyCarry, type LabelDocument } from '../src/index.js';
 import { effectScope, reactiveValue } from './helpers/runes.svelte.js';
 
 function memoryStorage(entries: Record<string, string> = {}): Storage {
@@ -85,7 +85,7 @@ function fixture(options: Partial<RoutesConfig> = {}) {
   const status = reactiveValue({ value: 'Ready' });
   const documents = Array.from({ length: 8 }, (_, i) => savedDocument(`Saved ${i}`));
   const database = {
-    listDocuments: vi.fn(async () => documents),
+    listDocuments: vi.fn(async () => documents.map((document) => ({ document, carry: emptyCarry() }))),
     saveRecent: vi.fn(async () => {}),
   };
   const storage = memoryStorage();

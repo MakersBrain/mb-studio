@@ -14,11 +14,14 @@
 import { tick } from 'svelte';
 import { SvelteDate } from 'svelte/reactivity';
 import {
+  cloneCarry,
   createEditorStore,
+  emptyCarry,
   type AssetKind,
   type DataDraft,
   type EditorStore,
   type LabelDocument,
+  type V5Carry,
 } from '@makersbrain/studio-editor';
 import type { EditorDatabase } from '@makersbrain/studio-editor/persistence';
 import type { DriveLaunch } from '../integrations/google-drive/launch.js';
@@ -75,6 +78,8 @@ export function createRoutes(config: RoutesConfig) {
   /** The Home button that opened the chooser, which gets focus back when it closes. */
   let homeAssetsOpener: AssetKind = 'graphic';
   let recent = $state.raw<LabelDocument[]>([]);
+  /** The carry each recent design was stored with (story E3-07), which opening it keeps. */
+  let recentCarries = new WeakMap<LabelDocument, V5Carry>();
 
   /** Studio Home is the landing page; a reload returns to the editor when the user left it there. */
   function startsAtHome() {
@@ -97,7 +102,10 @@ export function createRoutes(config: RoutesConfig) {
     if (!home) return;
     void config.database
       .listDocuments()
-      .then((documents) => (recent = documents.slice(0, 6)))
+      .then((documents) => {
+        recentCarries = new WeakMap(documents.map(({ document, carry }) => [document, carry]));
+        recent = documents.slice(0, 6).map(({ document }) => document);
+      })
       .catch(() => (recent = []));
   });
   /** The editor reads the start tab once on mount; later remounts keep the saved inspector page. */
@@ -128,7 +136,7 @@ export function createRoutes(config: RoutesConfig) {
     // Applying data from Home lands in the editor, so Return to original shows the label, not Home.
     leaveHome();
     // The original store continues to own the autosave and the linked Drive file.
-    const working = createEditorStore(draft.document);
+    const working = createEditorStore(draft.document, draft.carry ?? emptyCarry());
     working.setView({ ...editor.view, zoomMode: 'fit' });
     temporary = working;
     void returnToDesign();
@@ -156,7 +164,8 @@ export function createRoutes(config: RoutesConfig) {
     home = false;
   }
   async function openRecent(document: LabelDocument) {
-    editor.replace(structuredClone(document));
+    const carry = recentCarries.get(document);
+    editor.replace(structuredClone(document), carry ? cloneCarry(carry) : emptyCarry());
     leaveHome();
     status(`Opened ${document.title} from this browser.`);
     await config.database

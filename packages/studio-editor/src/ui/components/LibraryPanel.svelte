@@ -2,17 +2,19 @@
 <script lang="ts">
   import Panel from './Panel.svelte';
   import { onMount } from 'svelte';
-  import { defaultDocument, type LabelDocument } from '../../model/model.js';
+  import { defaultDocument } from '../../model/model.js';
   import { emptyLayout } from '../../core/template/layout.js';
+  import { cloneCarry, emptyCarry } from '../../core/v5-carry.js';
   import type { EditorStore } from '../store.svelte.js';
-  import { EditorDatabase, type RecentItem } from '../../persistence/database.js';
+  import { EditorDatabase, type RecentItem, type StoredDocument } from '../../persistence/database.js';
+  import { storedDocuments } from '../../formats/files.js';
   let {
     title = 'Document library',
     editor,
     persistData = true,
   }: { title?: string; editor: EditorStore; persistData?: boolean } = $props();
-  const database = new EditorDatabase();
-  let documents: LabelDocument[] = $state.raw([]);
+  const database = new EditorDatabase(storedDocuments);
+  let documents: StoredDocument[] = $state.raw([]);
   let recent: RecentItem[] = $state.raw([]);
   let status = $state('');
   onMount(refresh);
@@ -22,30 +24,30 @@
   }
   async function save() {
     const document = persistData ? editor.document : emptyLayout(editor.document);
-    await database.saveDocument(document);
+    await database.saveDocument(document, editor.carry);
     await database.saveRecent({ id: document.id, kind: 'document', openedAt: new Date().toISOString() });
     await refresh();
     status = `Saved ${document.title} to this browser.`;
   }
-  async function open(document: LabelDocument) {
-    editor.replace(structuredClone(document));
+  async function open({ document, carry }: StoredDocument) {
+    editor.replace(structuredClone(document), cloneCarry(carry));
     await database.saveRecent({ id: document.id, kind: 'document', openedAt: new Date().toISOString() });
     await refresh();
     status = `Opened ${document.title} from this browser.`;
   }
   function create() {
-    editor.replace(defaultDocument());
+    editor.replace(defaultDocument(), emptyCarry());
     status = 'Created a new unsaved label.';
   }
-  async function rename(document: LabelDocument, title: string) {
+  async function rename({ document, carry }: StoredDocument, title: string) {
     const copy = structuredClone(document);
     copy.title = title.trim() || document.title;
     copy.modifiedAt = new Date().toISOString();
-    await database.saveDocument(copy);
+    await database.saveDocument(copy, carry);
     await refresh();
     status = `Renamed label to ${copy.title}.`;
   }
-  async function remove(document: LabelDocument) {
+  async function remove({ document }: StoredDocument) {
     await database.removeDocument(document.id);
     await refresh();
     status = `Removed ${document.title} from browser storage.`;
@@ -60,12 +62,13 @@
   </div>
   <p aria-live="polite">{status}</p>
   {#if documents.length}<ul>
-      {#each documents as document}<li>
-          <button onclick={() => open(document)}>{document.title}</button><input
+      {#each documents as stored}{@const document = stored.document}
+        <li>
+          <button onclick={() => open(stored)}>{document.title}</button><input
             aria-label={`Rename ${document.title}`}
             value={document.title}
-            onchange={(e) => rename(document, e.currentTarget.value)}
-          /><button aria-label={`Delete ${document.title}`} onclick={() => remove(document)}>Delete</button><small
+            onchange={(e) => rename(stored, e.currentTarget.value)}
+          /><button aria-label={`Delete ${document.title}`} onclick={() => remove(stored)}>Delete</button><small
             >{document.media.width} × {document.media.height} mm · {new Date(
               document.modifiedAt,
             ).toLocaleString()}</small
