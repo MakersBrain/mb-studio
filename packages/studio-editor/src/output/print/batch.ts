@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { LabelDocument } from '../../model/model.js';
+import type { V5Carry } from '../../core/v5-carry.js';
 import { holdResources } from '../../engine/resource-retainer.js';
 import { maxBatchLabels } from './quantities.js';
 import type { ContinuousPrintOptions, PrinterDefinition } from '../../engine/sdk-types.js';
@@ -9,6 +10,8 @@ export type { BatchPrintProgress } from '../print-types.js';
 
 export interface BatchPrintRequest {
   documents: LabelDocument[];
+  /** The carry of the documents' source (story E3-07): the template's, whose element ids every record keeps. */
+  carry: V5Carry;
   route: PrintRoute;
   printer: PrinterDefinition;
   copies: number;
@@ -100,6 +103,7 @@ export async function executeBatch(
       result = await request.route.printBatch({
         ...job,
         documents: labels,
+        carry: request.carry,
         signal: request.signal,
         onProgress: (progress) =>
           request.onProgress?.({ ...progress, item: before + progress.item, items: documents.length }),
@@ -126,6 +130,7 @@ export async function executeBatch(
     const count = counts?.[completed] ?? copies;
     const result = await request.route.print({
       document,
+      carry: request.carry,
       printer: request.printer,
       copies: count,
       continuous: request.continuous,

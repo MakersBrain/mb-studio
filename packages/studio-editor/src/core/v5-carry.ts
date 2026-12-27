@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The carry (story E3-07): what a v5 file holds that the editor's model has no place for, kept beside the document
+ * while the model converges on v6 (E3-07 to E3-15), so that saving a file opened before a step still writes the bytes
+ * it would have written. It exists only to keep v5 files byte-identical during the convergence, and E3-25 deletes it
+ * with `engine/sdk-document.ts`.
+ *
+ * - **What fills it.** `fromSdkDocument(value, carry)` (`engine/sdk-document.ts`) fills the carry it is given, and
+ *   `toSdkDocument(document, carry)` and `toThermalDocument(document, carry)` write the entries of the elements present.
+ *   It starts empty: each convergence story that drops a value from the model moves it here, with a unit test (E3-10
+ *   and E3-11 the exact forms, E3-13 the resource ids, E3-14 the media's orientation and Show cut line, E3-15 the
+ *   constraint kinds `inside-media` and `min-size`).
+ * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
+ *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
+ *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
+ *   holds these values, and reading it back fills a new carry (`persistence/database.ts`).
+ * - **Copies.** Duplicate and paste copy the source element's entry to the new id (`copyCarryEntries`), as the
+ *   commands copy the whole element; the clipboard holds the entries of the elements it copied (`carryEntries`). An
+ *   inserted element has none and is written as today's editor writes a new element.
+ * - **Writers.** Every writer of a v5 document takes a carry: the browser store and autosave, Save, the Drive save,
+ *   Export JSON, Drive's size check, the print requests the job journal, the local agent and the cloud keep, and the
+ *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
+ *   `moduleCarry()` (see there).
+ */
+import type { Id, LabelDocument } from '../model/model.js';
+
+/**
+ * A value the v6 model holds rounded or normalised, kept as the v5 file holds it (millimetres with more than three
+ * decimals, a colour that is not hex): `exact` is written only while the model still holds `value`, the v6 value it
+ * was read as, so an unedited field saves its original bytes and an edited one saves what today's editor writes for the
+ * new value.
+ */
+export interface ExactForm<Value = unknown, Exact = unknown> {
+  value: Value;
+  exact: Exact;
+}
+
+/**
+ * Document values the model has no place for. Empty until E3-14 moves the media's orientation and Show cut line here.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- E3-14 adds the document values
+export interface V5DocumentCarry {}
+
+/** What a v5 file holds for one element that the v6 model cannot hold exactly. */
+export interface V5ElementCarry {
+  /**
+   * Exact forms of the element's editor state (`makersbrain.editor:state`, `engine/editor-metadata.ts`), by the key of
+   * the editor state they stand for. The writer compares `value` with the model's field of the same name; a story whose
+   * model field has another name or place reads it there. E3-15 adds the constraint kinds v6 drops.
+   */
+  exact?: Record<string, ExactForm>;
+}
+
+export interface V5Carry {
+  document: V5DocumentCarry;
+  /** The editor's resource id of each resource, by SHA-256. Empty until E3-13 drops the ids from the model. */
+  resources: Record<string, Id>;
+  /** One entry per element id. */
+  elements: Record<Id, V5ElementCarry>;
+}
+
+/** A document with its carry, as reading a v5 file gives it. */
+export interface CarriedDocument {
+  document: LabelDocument;
+  carry: V5Carry;
+}
+
+export const emptyCarry = (): V5Carry => ({ document: {}, resources: {}, elements: {} });
+
+/**
+ * The carry the adapter writes its calls into the Studio module with (`engine/printer-sdk-adapter.ts`): render,
+ * measure, materialize, validate, plan and export. The module reads no editor state, which is where the exact forms
+ * and constraints go, and the document values and resource ids the carry keeps change no raster, measurement, plan or
+ * validation, so these calls answer the same with or without the document's carry. A materialized copy keeps the
+ * element ids, so its caller writes it with the source's carry, and the adapter strips the copy's element state anyway.
+ */
+export const moduleCarry = (): V5Carry => emptyCarry();
+
+/** A deep copy, for a store that must not share entries with another (a working copy). */
+export const cloneCarry = (carry: V5Carry): V5Carry => structuredClone(carry);
+
+/** The entries of `ids`, copied, for the clipboard. */
+export function carryEntries(carry: V5Carry, ids: Iterable<Id>): Record<Id, V5ElementCarry> {
+  const entries: Record<Id, V5ElementCarry> = {};
+  for (const id of ids) if (Object.hasOwn(carry.elements, id)) entries[id] = structuredClone(carry.elements[id]);
+  return entries;
+}
+
+/**
+ * Gives each copy the entry of its source: `copies` maps a new element id to the id of the element it copies, and
+ * `entries` holds the sources' entries (the carry itself for a duplicate, the clipboard's for a paste). An entry
+ * already under a new id is kept: entries are never removed or replaced until the document is.
+ */
+export function copyCarryEntries(
+  carry: V5Carry,
+  copies: Iterable<readonly [copy: Id, source: Id]>,
+  entries: Record<Id, V5ElementCarry> = carry.elements,
+): void {
+  for (const [copy, source] of copies)
+    if (Object.hasOwn(entries, source) && !Object.hasOwn(carry.elements, copy))
+      carry.elements[copy] = structuredClone(entries[source]);
+}
+
+/** `form.exact` while `current` is still the value it was read as, otherwise `written`, what today's editor writes. */
+export function exactValue<Value, Exact>(
+  form: ExactForm<Value, Exact> | undefined,
+  current: Value,
+  written: Exact,
+): Exact {
+  return form && sameValue(form.value, current) ? structuredClone(form.exact) : written;
+}
+
+/** Structural equality of JSON values; undefined object fields are ignored, as JSON leaves them out. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const other = b as unknown[];
+    return a.length === other.length && a.every((item, index) => sameValue(item, other[index]));
+  }
+  const left = Object.entries(a).filter(([, value]) => value !== undefined);
+  const right = Object.entries(b).filter(([, value]) => value !== undefined);
+  return (
+    left.length === right.length && left.every(([key, value]) => sameValue(value, (b as Record<string, unknown>)[key]))
+  );
+}

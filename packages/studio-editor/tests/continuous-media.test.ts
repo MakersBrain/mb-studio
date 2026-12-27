@@ -18,6 +18,7 @@ import {
   validateContinuousMedia,
   type DocumentMeasurement,
 } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 const measurement = (bottom: number, top = 3): DocumentMeasurement => ({
   layoutVersion: 'test-layout-v1',
@@ -188,7 +189,7 @@ describe('continuous media resolution', () => {
       source: 'printer',
     });
     expect(result.resolvedLengthMm).toBe(23.124);
-    expect(toSdkDocument(result.document).media.height).toBe(23_124);
+    expect(toSdkDocument(result.document, emptyCarry()).media.height).toBe(23_124);
   });
 
   it('exposes authored validation without requiring a measurement', () => {
@@ -206,7 +207,7 @@ describe('continuous media resolution', () => {
 describe('continuous settings serialization', () => {
   it('keeps editor settings in metadata while canonical media stays strict', () => {
     const source = continuous();
-    const canonical = toSdkDocument(source);
+    const canonical = toSdkDocument(source, emptyCarry());
     expect(canonical.media).not.toHaveProperty('continuousSettings');
     expect(
       (canonical.extensions['makersbrain.editor:state'] as { continuousSettings?: unknown }).continuousSettings,
@@ -216,10 +217,12 @@ describe('continuous settings serialization', () => {
 
   it('rejects unresolved fit-content JSON and serializes a prepared document', () => {
     const source = continuous();
-    expect(() => serializeDocument(source)).toThrowError(
+    expect(() => serializeDocument(source, emptyCarry())).toThrowError(
       expect.objectContaining({ code: 'continuous.unresolved_document' }),
     );
-    expect(() => serializeDocument(resolveContinuousDocument(source, measurement(20)).document)).not.toThrow();
+    expect(() =>
+      serializeDocument(resolveContinuousDocument(source, measurement(20)).document, emptyCarry()),
+    ).not.toThrow();
   });
 
   it('resolves from the current record while preserving template authoring data for JSON', async () => {
@@ -269,7 +272,7 @@ describe('continuous settings serialization', () => {
     expect(prepared.document.elements[0]).toMatchObject({ text: '{{name}}' });
     expect(prepared.document.template?.records).toHaveLength(2);
     expect(prepared.document.media.height).toBe(28);
-    expect(() => serializeDocument(prepared.document)).not.toThrow();
+    expect(() => serializeDocument(prepared.document, emptyCarry())).not.toThrow();
   });
 
   it('normalizes invalid SDK zone graphs to the stable resolution code', async () => {

@@ -15,6 +15,7 @@ import {
   createBrowserAssetSource,
   externalAssetSources,
   loadExternalResourceSettings,
+  storedDocuments,
   type AssetSourceRegistry,
   type EditorPreferences,
   type EditorStore,
@@ -71,7 +72,7 @@ export function createApp(config: AppConfig) {
     defaultCatalogUrl: import.meta.env.VITE_ASSET_CATALOG_URL ?? 'http://127.0.0.1:8766',
   });
   let resourceProvider = $state.raw<ExternalResourceProvider | undefined>(resourceSettings.manager.selected());
-  const database = new EditorDatabase();
+  const database = new EditorDatabase(storedDocuments);
 
   let sdk = $state.raw<BrowserPrinterSdk | undefined>();
   let printers = $state.raw<PrinterDefinition[]>([]);
@@ -146,7 +147,8 @@ export function createApp(config: AppConfig) {
       open: async (file) => {
         const leaving = persistence.replacing();
         try {
-          return (await files.open(file)).document;
+          const { document, carry } = await files.open(file);
+          return { document, carry };
         } finally {
           leaving();
         }

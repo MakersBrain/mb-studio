@@ -8,6 +8,7 @@ import {
   type PrintRoute,
 } from '../print-types.js';
 import { downgradeSdkDocument, toSdkDocument } from '../../engine/sdk-document.js';
+import { moduleCarry, type V5Carry } from '../../core/v5-carry.js';
 import type { JobJournal } from '../jobs.js';
 import type { PersistedJob } from '../../persistence/database.js';
 import { assertDocumentReadyForOutput } from '../continuous-media.js';
@@ -210,7 +211,8 @@ export class LocalApiPrintRoute implements PrintRoute {
     const response = await this.request('/documents/validate', {
       method: 'POST',
       headers: this.headers(true, true),
-      body: JSON.stringify(this.sdk(document)),
+      // The agent's check reads no editor state, as the Studio module's does not (`moduleCarry`).
+      body: JSON.stringify(this.sdk(document, moduleCarry())),
     });
     if (!response.ok) throw new Error(await actionableResponse(response));
     return (await response.json()) as { valid: boolean; errors: string[] };
@@ -326,8 +328,8 @@ export class LocalApiPrintRoute implements PrintRoute {
     return (await response.json()) as LocalApiBrotherWifiConfigureResult;
   }
 
-  private sdk(document: PrintRequest['document']) {
-    const sdk = toSdkDocument(document);
+  private sdk(document: PrintRequest['document'], carry: V5Carry) {
+    const sdk = toSdkDocument(document, carry);
     return this.supportsDocumentV5 ? sdk : downgradeSdkDocument(sdk);
   }
 
@@ -347,7 +349,7 @@ export class LocalApiPrintRoute implements PrintRoute {
     const idempotencyKey =
       globalThis.crypto?.randomUUID?.() ?? `mb-editor-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const requestBody = JSON.stringify({
-      document: this.sdk(request.document),
+      document: this.sdk(request.document, request.carry),
       printerId: request.printer.id,
       connectionId: connection.id,
       copies: request.copies,
@@ -376,7 +378,7 @@ export class LocalApiPrintRoute implements PrintRoute {
     const idempotencyKey =
       globalThis.crypto?.randomUUID?.() ?? `mb-editor-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const requestBody = JSON.stringify({
-      documents: request.documents.map((document) => this.sdk(document)),
+      documents: request.documents.map((document) => this.sdk(document, request.carry)),
       printerId: request.printer.id,
       connectionId: connection.id,
       copies: request.copies,

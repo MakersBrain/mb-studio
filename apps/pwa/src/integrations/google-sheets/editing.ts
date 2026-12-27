@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { emptyLayout, type LabelDocument } from '@makersbrain/studio-editor';
+import { emptyLayout, type LabelDocument, type V5Carry } from '@makersbrain/studio-editor';
 import { tr } from '../../locale.js';
 import { reviewMapped, type Review } from './inventory.js';
 
 export interface SheetDraft {
   document: LabelDocument;
   quantity: string;
+  /** The carry of the template the draft was laid out from (story E3-07), which keeps its element ids. */
+  carry?: V5Carry;
 }
 
 /** Keep input values and formulas editable. Only the Sheets review expands quantities. */

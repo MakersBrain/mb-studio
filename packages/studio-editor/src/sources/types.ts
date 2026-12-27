@@ -5,6 +5,7 @@
  * and every item is named by `source:account:itemId` so identical item ids from two sources never collide.
  */
 import type { Resource } from '../model/model.js';
+import type { V5Carry } from '../core/v5-carry.js';
 
 export type AssetSourceKind = 'browser' | 'drive' | 'library' | 'external' | 'team';
 export type AssetKind = 'graphic' | 'font' | 'template';
@@ -59,7 +60,11 @@ export interface AssetSearch {
 export type AssetContent =
   | { kind: 'graphic'; resource: Resource }
   | { kind: 'font'; family: string; resources: Resource[] }
-  | { kind: 'template'; document: unknown };
+  /**
+   * `document` is a v5 file, as text or JSON, or a document already read, which then comes with the carry it was read
+   * with (story E3-07, `core/v5-carry.ts`).
+   */
+  | { kind: 'template'; document: unknown; carry?: V5Carry };
 
 export interface AssetSource {
   /** The `source` part of every key this source issues. */

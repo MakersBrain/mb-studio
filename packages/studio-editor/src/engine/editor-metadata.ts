@@ -18,6 +18,7 @@ import {
 import { allFieldNames, resolvedRecords } from '../core/template/derived.js';
 import { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
 import { portableOrigin, resourceOrigin } from '../core/resources.js';
+import { exactValue, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import { printsAsSvg } from './thermal-svg.js';
 
 /* The setting validators and font matching live in core; this module keeps exporting them. */
@@ -138,7 +139,15 @@ export function restoreTemplate<T extends NonNullable<LabelDocument['template']>
     ),
   };
 }
-export function encodeEditorMetadata(document: LabelDocument, allResources: Resource[]): EditorMetadata {
+/**
+ * The editor state of `document`. Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
+ * `core/v5-carry.ts`) while the element still holds the value each was read as.
+ */
+export function encodeEditorMetadata(
+  document: LabelDocument,
+  allResources: Resource[],
+  carry: V5Carry,
+): EditorMetadata {
   return {
     id: document.id,
     createdAt: document.createdAt,
@@ -163,7 +172,7 @@ export function encodeEditorMetadata(document: LabelDocument, allResources: Reso
     elements: Object.fromEntries(
       document.elements.map((element) => [
         element.id,
-        {
+        withExactForms(element, carry.elements[element.id], {
           name: element.name,
           visible: element.visible,
           locked: element.locked,
@@ -190,10 +199,26 @@ export function encodeEditorMetadata(document: LabelDocument, allResources: Reso
           ...(element.opacity !== undefined ? { opacity: element.opacity } : {}),
           ...(printsAsSvg(element) ? { fallback: structuredClone(element) as unknown as EditableFallback } : {}),
           constraints: element.constraints,
-        },
+        }),
       ]),
     ),
   };
+}
+type ElementState = EditorMetadata['elements'][string];
+/**
+ * `state` with the exact forms of `entry`: each replaces the value under its key while the element's field of the same
+ * name still holds the value it was read as. A key keeps its place in the state, so the bytes keep their order.
+ */
+function withExactForms(
+  element: LabelDocument['elements'][number],
+  entry: V5ElementCarry | undefined,
+  state: ElementState,
+): ElementState {
+  if (!entry?.exact) return state;
+  const fields = element as unknown as Record<string, unknown>;
+  const result = { ...state } as Record<string, unknown>;
+  for (const [key, form] of Object.entries(entry.exact)) result[key] = exactValue(form, fields[key], result[key]);
+  return result as unknown as ElementState;
 }
 export function completeEditorMetadata(metadata: Partial<EditorMetadata>): EditorMetadata {
   return {

@@ -26,6 +26,7 @@
   import { assetDrag, ASSET_DRAG_TYPE } from '../assets/asset-drag.svelte.js';
   import { applyFontContent, insertGraphic, templateDocument } from '../../sources/asset-insert.js';
   import type { LabelDocument } from '../../model/model.js';
+  import { cloneCarry, emptyCarry } from '../../core/v5-carry.js';
   import MediaPanel from './MediaPanel.svelte';
   import LibraryPanel from './LibraryPanel.svelte';
   import GuidesPanel from './GuidesPanel.svelte';
@@ -171,9 +172,11 @@
         ? `Applied ${result.family} to ${result.applied === 1 ? 'the selected text' : `${result.applied} text layers`}.`
         : `Added a text box in ${result.family}.`;
     }
-    const document = templateDocument(content.document, item.title);
+    const carry = content.carry ? cloneCarry(content.carry) : emptyCarry();
+    const document = templateDocument(content.document, item.title, carry);
+    // A host that opens templates itself gets the document alone, and opens it without its carry (story E3-07).
     if (onOpenTemplate) onOpenTemplate(document);
-    else editor.replace(document);
+    else editor.replace(document, carry);
     return `Opened ${item.title} as a new design.`;
   }
   let previewMode = $state<'svg' | 'thermal'>('svg');

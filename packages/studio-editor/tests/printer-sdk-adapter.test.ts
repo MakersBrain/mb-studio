@@ -27,6 +27,7 @@ import { toSdkDocument } from '../src/engine/sdk-document.js';
 import type { LaPosteSlot, PrinterDefinition, SdkPlanAction, SheetDiagnostic } from '../src/engine/sdk-types.js';
 import { unknownError } from '../src/engine/host.js';
 import { defaultDocument, type ImageElement, type LabelDocument } from '../src/model/model.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 /**
  * Node has no image decoding, so these stand-ins replace `createImageBitmap`, `OffscreenCanvas` and `ImageData`.
@@ -237,7 +238,7 @@ describe('createPrinterSdk', () => {
     });
     expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
     expect(JSON.parse(wasm.validateDocument.mock.calls[0][0])).toEqual(
-      JSON.parse(JSON.stringify(toSdkDocument(document))),
+      JSON.parse(JSON.stringify(toSdkDocument(document, emptyCarry()))),
     );
   });
 

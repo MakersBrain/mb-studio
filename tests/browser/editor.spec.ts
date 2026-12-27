@@ -2848,7 +2848,8 @@ for (const [pending, reopen] of [
                   const db = request.result;
                   const query = db.transaction('documents').objectStore('documents').getAll();
                   query.onsuccess = () => {
-                    resolve(query.result.map((item: { title: string }) => item.title));
+                    // The library stores each document as its v5 file (story E3-07), whose title is `name`.
+                    resolve(query.result.map((item: { name: string }) => item.name));
                     db.close();
                   };
                   query.onerror = () => reject(query.error);

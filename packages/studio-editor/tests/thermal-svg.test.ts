@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 import { defaultDocument } from '../src/model/model.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 it('lowers editable star shapes to hashed SVG resources and restores them', () => {
   const document = defaultDocument();
@@ -22,7 +23,7 @@ it('lowers editable star shapes to hashed SVG resources and restores them', () =
     },
   ];
 
-  const sdk = toSdkDocument(document);
+  const sdk = toSdkDocument(document, emptyCarry());
   expect(sdk.elements[0]).toMatchObject({ type: 'svg', resource: 'thermal-svg-star' });
   expect(sdk.resources).toHaveLength(1);
   expect(sdk.resources[0]).toMatchObject({ mediaType: 'image/svg+xml' });
@@ -61,7 +62,7 @@ it('keeps editable gradients in thermal SVG fallbacks', () => {
       ],
     },
   ];
-  const sdk = toSdkDocument(document);
+  const sdk = toSdkDocument(document, emptyCarry());
   const resource = sdk.resources.find((item) => item.id === 'thermal-svg-path');
   expect(resource).toBeDefined();
   expect(atob(resource!.dataBase64)).toContain('<linearGradient');
@@ -100,7 +101,7 @@ it('renders generated box faces with separate fills in thermal SVG', () => {
       },
     },
   ];
-  const sdk = toSdkDocument(document);
+  const sdk = toSdkDocument(document, emptyCarry());
   const resource = sdk.resources.find((item) => item.id === 'thermal-svg-box');
   expect(resource).toBeDefined();
   const svg = atob(resource!.dataBase64);
@@ -131,7 +132,7 @@ it('restores gradients on native shape elements through SDK metadata', () => {
       },
     },
   ];
-  const restored = fromSdkDocument(toSdkDocument(document));
+  const restored = fromSdkDocument(toSdkDocument(document, emptyCarry()));
   expect(restored.elements[0]).toMatchObject({
     fillGradient: {
       type: 'radial',
@@ -148,7 +149,7 @@ it('round-trips bleed, safe area, and trim-line preferences through SDK metadata
   document.media.bleedMm = 2;
   document.media.safeArea = { x: 3, y: 4, width: 44, height: 22 };
   document.media.showCutLine = true;
-  const restored = fromSdkDocument(toSdkDocument(document));
+  const restored = fromSdkDocument(toSdkDocument(document, emptyCarry()));
   expect(restored.media).toMatchObject({
     bleedMm: 2,
     safeArea: { x: 3, y: 4, width: 44, height: 22 },
@@ -178,7 +179,7 @@ it('keeps built-in patterns in thermal SVG fallbacks', () => {
       ],
     },
   ];
-  const sdk = toSdkDocument(document);
+  const sdk = toSdkDocument(document, emptyCarry());
   const resource = sdk.resources.find((item) => item.id === 'thermal-svg-path-pattern');
   expect(resource).toBeDefined();
   expect(atob(resource!.dataBase64)).toContain('<pattern');
@@ -215,7 +216,7 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
     shape('dashed', 'line', { strokeDash: 'dashed', strokeColor: 'red' }),
   ] as typeof document.elements;
 
-  const sdk = toSdkDocument(document);
+  const sdk = toSdkDocument(document, emptyCarry());
   expect(sdk.elements[0]).toMatchObject({ type: 'rectangle', fillColor: '#336699', opacityPermille: 500 });
   expect(sdk.elements.slice(1).map((element) => element.type)).toEqual(['svg', 'svg', 'svg']);
   // The drawing carries the opacity, so the element must not apply it a second time.

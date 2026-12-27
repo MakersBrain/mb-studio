@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { addElement, deletePathNode, movePathNodes, removeElements } from '../../core/commands.js';
 import { copyElements, pasteElements } from '../../core/clipboard.js';
+import type { V5Carry } from '../../core/v5-carry.js';
 import type { EditorPort } from '../../core/editor-port.js';
 import { selectionBounds } from '../../core/geometry/zones.js';
 import { toolForKey, type InsertType } from '../../core/insert.js';
@@ -17,6 +18,8 @@ export interface KeyboardEditor extends EditorPort {
   readonly tool: InsertType | undefined;
   readonly view: EditorPort['view'] & Pick<ViewState, 'showRulers' | 'showMeasure'>;
   readonly screenScale: number;
+  /** The carry kept beside the document (story E3-07), which copy and paste keep for the copied elements. */
+  readonly carry?: V5Carry;
   undo(): void;
   redo(): void;
   clearNodeSelection(): void;
@@ -132,10 +135,10 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
       editor.select(editor.document.elements.map((e) => e.id));
     } else if (modifier && event.key.toLowerCase() === 'c') {
       event.preventDefault();
-      copyElements(editor.document.elements, editor.selection);
+      copyElements(editor.document.elements, editor.selection, editor.carry);
     } else if (modifier && event.key.toLowerCase() === 'v') {
       event.preventDefault();
-      const items = pasteElements();
+      const items = pasteElements(undefined, editor.carry);
       for (const item of items) editor.execute(addElement(item));
       editor.select(items.map((i) => i.id));
     } else if (modifier && event.key.toLowerCase() === 'g') {

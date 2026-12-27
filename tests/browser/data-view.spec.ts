@@ -171,14 +171,16 @@ test('a saved layout reopens without records and a saved batch retains its quant
       const request = indexedDB.open('makersbrain-studio');
       request.onsuccess = () => resolve(request.result);
     });
+    // The library stores each document as its v5 file (story E3-07): the title is `name`, the records are editor state.
+    type Template = { quantityField: string; records: Record<string, string>[] };
     const records = await new Promise<
-      { title: string; template: { quantityField: string; records: Record<string, string>[] } }[]
+      { name: string; extensions: { 'makersbrain.editor:state': { template: Template } } }[]
     >((resolve) => {
       const request = db.transaction('documents').objectStore('documents').getAll();
       request.onsuccess = () => resolve(request.result);
     });
     db.close();
-    return records;
+    return records.map((doc) => ({ title: doc.name, template: doc.extensions['makersbrain.editor:state'].template }));
   });
   expect(docs.find((doc) => doc.title === 'Shelf layout')?.template.records).toEqual([]);
   expect(docs.find((doc) => doc.title === 'Saved batch')?.template).toMatchObject({
