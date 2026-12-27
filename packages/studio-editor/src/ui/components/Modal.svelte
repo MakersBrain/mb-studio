@@ -1,19 +1,27 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  /** `size` picks the dialog width on desktop; below 40rem every dialog fills the screen. */
+  /**
+   * `size` picks the dialog width on desktop; below 40rem every dialog fills the screen. `footer` holds the dialog's
+   * actions below the scrolling body, `describedBy` names the element that describes the dialog, and a control marked
+   * `data-autofocus` takes the focus when the dialog opens, instead of the first one.
+   */
   let {
     open = false,
     title = '',
     size = 'md',
+    describedBy,
     onClose = () => {},
     children,
+    footer,
   }: {
     open?: boolean;
     title?: string;
     size?: 'sm' | 'md' | 'lg' | 'full';
+    describedBy?: string;
     onClose?: () => void;
     children?: Snippet;
+    footer?: Snippet;
   } = $props();
   let dialog: HTMLElement | undefined = $state.raw();
   const focusable = () =>
@@ -47,7 +55,10 @@
   $effect(() => {
     if (!open || !dialog) return;
     const previous = document.activeElement as HTMLElement | null;
-    const target = focusable().find((item) => !item.classList.contains('scrim')) ?? dialog;
+    const target =
+      dialog.querySelector<HTMLElement>('[data-autofocus]') ??
+      focusable().find((item) => !item.classList.contains('scrim')) ??
+      dialog;
     target.focus();
     return () => {
       if (previous && previous.isConnected) previous.focus();
@@ -63,6 +74,7 @@
     role="dialog"
     aria-modal="true"
     aria-label={title}
+    aria-describedby={describedBy}
     tabindex="-1"
     bind:this={dialog}
   >
@@ -71,6 +83,7 @@
       <button onclick={onClose} aria-label={`Close ${title}`}>✕</button>
     </header>
     <div class="body">{@render children?.()}</div>
+    {#if footer}<footer>{@render footer()}</footer>{/if}
   </div>
 {/if}
 
@@ -137,14 +150,27 @@
     border-bottom: 1px solid var(--mble-border);
   }
   .dialog h2 {
+    min-width: 0;
     margin: 0;
     color: var(--mble-text);
     font-size: var(--mble-text-body);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
   .body {
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
+  }
+  /* The actions stay in view below the body; on a phone, where the dialog fills the screen, at its foot. */
+  .dialog > footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: auto;
+    padding: 0.6rem 0.85rem;
+    border-top: 1px solid var(--mble-border);
   }
 </style>
