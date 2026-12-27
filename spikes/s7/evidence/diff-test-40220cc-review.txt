@@ -1,0 +1,66 @@
+# The independent review's differential run over the reader at 40220cc (its harness out/review/, 3,306 packages:
+# the 3,315 of tools/diff-test.mjs less nine JSON cases added later), summarised by (mode, reference, reader) outcome.
+# Rows and divergences per engine and mode:
+('chromium 147.0.7727.15', 'open') rows 3306 diverge 105
+('chromium 147.0.7727.15', 'parallel') rows 3306 diverge 127
+('firefox 148.0.2', 'open') rows 3306 diverge 105
+('firefox 148.0.2', 'parallel') rows 3306 diverge 127
+('webkit 26.4', 'open') rows 3306 diverge 105
+('webkit 26.4', 'parallel') rows 3306 diverge 127
+# chromium:
+95 ('open', 'package.size_mismatch', 'package.malformed') ('mut-archive-comment-000-k5', 1, 1, '')
+95 ('parallel', 'package.size_mismatch', 'package.malformed') ('mut-archive-comment-000-k5', 1, 1, '')
+7 ('parallel', 'package.malformed', 'package.malformed') ('mut-bytes-before-directory-020-k0', None, 1, '')
+6 ('parallel', 'package.malformed', 'package.size_mismatch') ('mut-bytes-before-directory-005-k0', None, 1, '')
+5 ('parallel', 'package.malformed', 'package.crc_mismatch') ('mut-bytes-before-directory-009-k0', None, 0, '')
+3 ('open', 'acc', 'acc') ('crafted-meta-dup-lone-surrogate', 1, 0, '')
+3 ('parallel', 'acc', 'acc') ('crafted-meta-dup-lone-surrogate', 1, 0, '')
+3 ('open', 'package.document_invalid', 'package.data_base64') ('crafted-document-dup-lone-surrogate-database64', None, 0, '')
+3 ('parallel', 'package.document_invalid', 'package.data_base64') ('crafted-document-dup-lone-surrogate-database64', None, 0, '')
+2 ('open', 'package.crc_mismatch', 'package.malformed') ('mut-leaflet-a5-034-k0', 1, 1, '')
+2 ('parallel', 'package.crc_mismatch', 'package.malformed') ('mut-leaflet-a5-034-k0', 1, 1, '')
+2 ('parallel', 'package.malformed', 'package.mimetype') ('mut-mimetype-not-first-005-k1', None, None, '')
+1 ('open', 'acc', 'exception') ('crafted-meta-depth-30000', 1, None, 'RangeError: Maximum call stack size exceeded')
+1 ('parallel', 'acc', 'exception') ('crafted-meta-depth-30000', 1, None, 'RangeError: Maximum call stack size exceeded')
+1 ('open', 'package.document_invalid', 'exception') ('crafted-document-depth-100000', None, None, 'RangeError: Maximum call stack size exceeded')
+1 ('parallel', 'package.document_invalid', 'exception') ('crafted-document-depth-100000', None, None, 'RangeError: Maximum call stack size exceeded')
+1 ('parallel', 'package.malformed', 'package.document_invalid') ('mut-document-invalid-utf8-026-k2', None, None, '')
+1 ('parallel', 'package.malformed', 'package.missing_resource') ('mut-resource-missing-034-k1', None, 0, '')
+# firefox:
+95 ('open', 'package.size_mismatch', 'package.malformed') ('mut-archive-comment-000-k5', 1, 1, '')
+95 ('parallel', 'package.size_mismatch', 'package.malformed') ('mut-archive-comment-000-k5', 1, 1, '')
+7 ('parallel', 'package.malformed', 'package.malformed') ('mut-bytes-before-directory-020-k0', None, 1, '')
+6 ('parallel', 'package.malformed', 'package.size_mismatch') ('mut-bytes-before-directory-005-k0', None, 1, '')
+5 ('parallel', 'package.malformed', 'package.crc_mismatch') ('mut-bytes-before-directory-009-k0', None, 0, '')
+3 ('open', 'acc', 'acc') ('crafted-meta-dup-lone-surrogate', 1, 0, '')
+3 ('parallel', 'acc', 'acc') ('crafted-meta-dup-lone-surrogate', 1, 0, '')
+3 ('open', 'package.document_invalid', 'package.data_base64') ('crafted-document-dup-lone-surrogate-database64', None, 0, '')
+3 ('parallel', 'package.document_invalid', 'package.data_base64') ('crafted-document-dup-lone-surrogate-database64', None, 0, '')
+2 ('open', 'package.crc_mismatch', 'package.malformed') ('mut-leaflet-a5-034-k0', 1, 1, '')
+2 ('parallel', 'package.crc_mismatch', 'package.malformed') ('mut-leaflet-a5-034-k0', 1, 1, '')
+2 ('parallel', 'package.malformed', 'package.mimetype') ('mut-mimetype-not-first-005-k1', None, None, '')
+1 ('open', 'acc', 'exception') ('crafted-meta-depth-30000', 1, None, 'InternalError: too much recursion')
+1 ('parallel', 'acc', 'exception') ('crafted-meta-depth-30000', 1, None, 'InternalError: too much recursion')
+1 ('open', 'package.document_invalid', 'exception') ('crafted-document-depth-100000', None, None, 'InternalError: too much recursion')
+1 ('parallel', 'package.document_invalid', 'exception') ('crafted-document-depth-100000', None, None, 'InternalError: too much recursion')
+1 ('parallel', 'package.malformed', 'package.document_invalid') ('mut-document-invalid-utf8-026-k2', None, None, '')
+1 ('parallel', 'package.malformed', 'package.missing_resource') ('mut-resource-missing-034-k1', None, 0, '')
+# webkit:
+95 ('open', 'package.size_mismatch', 'package.malformed') ('mut-archive-comment-000-k5', 1, 1, '')
+95 ('parallel', 'package.size_mismatch', 'package.malformed') ('mut-archive-comment-000-k5', 1, 1, '')
+7 ('parallel', 'package.malformed', 'package.malformed') ('mut-bytes-before-directory-020-k0', None, 1, '')
+6 ('parallel', 'package.malformed', 'package.size_mismatch') ('mut-bytes-before-directory-005-k0', None, 1, '')
+5 ('parallel', 'package.malformed', 'package.crc_mismatch') ('mut-bytes-before-directory-009-k0', None, 0, '')
+3 ('open', 'acc', 'acc') ('crafted-meta-dup-lone-surrogate', 1, 0, '')
+3 ('parallel', 'acc', 'acc') ('crafted-meta-dup-lone-surrogate', 1, 0, '')
+3 ('open', 'package.document_invalid', 'package.data_base64') ('crafted-document-dup-lone-surrogate-database64', None, 0, '')
+3 ('parallel', 'package.document_invalid', 'package.data_base64') ('crafted-document-dup-lone-surrogate-database64', None, 0, '')
+2 ('open', 'package.crc_mismatch', 'package.malformed') ('mut-leaflet-a5-034-k0', 1, 1, '')
+2 ('parallel', 'package.crc_mismatch', 'package.malformed') ('mut-leaflet-a5-034-k0', 1, 1, '')
+2 ('parallel', 'package.malformed', 'package.mimetype') ('mut-mimetype-not-first-005-k1', None, None, '')
+1 ('open', 'acc', 'exception') ('crafted-meta-depth-30000', 1, None, 'RangeError: Maximum call stack size exceeded.')
+1 ('parallel', 'acc', 'exception') ('crafted-meta-depth-30000', 1, None, 'RangeError: Maximum call stack size exceeded.')
+1 ('open', 'package.document_invalid', 'exception') ('crafted-document-depth-100000', None, None, 'RangeError: Maximum call stack size exceeded.')
+1 ('parallel', 'package.document_invalid', 'exception') ('crafted-document-depth-100000', None, None, 'RangeError: Maximum call stack size exceeded.')
+1 ('parallel', 'package.malformed', 'package.document_invalid') ('mut-document-invalid-utf8-026-k2', None, None, '')
+1 ('parallel', 'package.malformed', 'package.missing_resource') ('mut-resource-missing-034-k1', None, 0, '')

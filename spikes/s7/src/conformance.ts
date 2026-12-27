@@ -20,9 +20,12 @@ export async function readWhole(
 ) {
   try {
     const reader = await PackageReader.open(new BlobSource(blob), options);
-    await reader.checkMimetype();
-    const { document } = await reader.readDocument(validate);
-    for (let item = 0; item < document.resources.length; item++) await reader.readResource(item);
+    const document = await reader.afterStep5(async () => {
+      await reader.checkMimetype();
+      const { document } = await reader.readDocument(validate);
+      for (let item = 0; item < document.resources.length; item++) await reader.readResource(item);
+      return document;
+    });
     const notices = await reader.notices(new Set(document.resources.map((r) => r.sha256)));
     return { accepted: true, notices: notices.map((n) => ({ code: n.code, item: n.details?.item ?? null })) };
   } catch (error) {

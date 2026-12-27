@@ -1,210 +1,342 @@
 {
-  "ranAt": "2026-12-26T23:36:58.476Z",
+  "ranAt": "2026-12-27T00:38:36.810Z",
   "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/147.0.7727.15 Safari/537.36",
   "origin": "http://127.0.0.1:47111",
+  "api": "mock",
+  "uploadSession": {
+    "status": 200,
+    "readableHeaders": {
+      "content-length": "0",
+      "location": "https://localhost:47112/upload/drive/v3/files?uploadType=resumable&upload_id=<redacted>"
+    },
+    "locationReadable": true
+  },
+  "upload": {
+    "bytes": 50188116,
+    "ms": 1384.7,
+    "requests": 6,
+    "chunks": [
+      {
+        "status": 308,
+        "ms": 186.4,
+        "rangeReadable": true,
+        "range": "bytes=0-8388607"
+      },
+      {
+        "status": 308,
+        "ms": 184.7,
+        "rangeReadable": true,
+        "range": "bytes=0-16777215"
+      },
+      {
+        "status": 308,
+        "ms": 184,
+        "rangeReadable": true,
+        "range": "bytes=0-25165823"
+      },
+      {
+        "status": 308,
+        "ms": 185.1,
+        "rangeReadable": true,
+        "range": "bytes=0-33554431"
+      },
+      {
+        "status": 308,
+        "ms": 175.1,
+        "rangeReadable": true,
+        "range": "bytes=0-41943039"
+      },
+      {
+        "status": 200,
+        "ms": 173.1
+      }
+    ]
+  },
   "metadata": {
     "status": 200,
-    "ms": 312,
+    "ms": 163,
     "size": "50188116",
     "version": "7",
-    "headRevisionId": "rev1",
+    "hasHeadRevisionId": true,
     "hasSha256": false
+  },
+  "headRevision": {
+    "status": 200,
+    "keepForever": true
   },
   "rangeFirst100": {
     "range": "bytes=0-99",
     "cache": "no-store",
     "status": 206,
+    "redirected": false,
     "readableHeaders": {
       "cache-control": "private, max-age=0",
       "content-length": "100",
       "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:36:58 GMT",
-      "vary": "Origin, X-Origin",
-      "x-guploader-uploadid": "spike"
-    },
-    "contentRangeReadable": false,
-    "bodyBytes": 100,
-    "headersMs": 166,
-    "bodyMs": 1.5
-  },
-  "rangeFirst100Again": {
-    "range": "bytes=0-99",
-    "cache": "no-store",
-    "status": 206,
-    "readableHeaders": {
-      "cache-control": "private, max-age=0",
-      "content-length": "100",
-      "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:36:59 GMT",
-      "vary": "Origin, X-Origin",
-      "x-guploader-uploadid": "spike"
-    },
-    "contentRangeReadable": false,
-    "bodyBytes": 100,
-    "headersMs": 165.9,
-    "bodyMs": 0.7
-  },
-  "rangeFirst100CacheDefault": {
-    "range": "bytes=0-99",
-    "cache": "default",
-    "status": 206,
-    "readableHeaders": {
-      "cache-control": "private, max-age=0",
-      "content-length": "100",
-      "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:36:59 GMT",
-      "vary": "Origin, X-Origin",
-      "x-guploader-uploadid": "spike"
-    },
-    "contentRangeReadable": false,
-    "bodyBytes": 100,
-    "headersMs": 165.4,
-    "bodyMs": 0.6
-  },
-  "rangeFirst100CacheDefaultAgain": {
-    "range": "bytes=0-99",
-    "cache": "default",
-    "status": 206,
-    "readableHeaders": {
-      "cache-control": "private, max-age=0",
-      "content-length": "100",
-      "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:36:59 GMT",
-      "vary": "Origin, X-Origin",
-      "x-guploader-uploadid": "spike"
-    },
-    "contentRangeReadable": false,
-    "bodyBytes": 100,
-    "headersMs": 83.2,
-    "bodyMs": 0.2
-  },
-  "rangeSuffix64k": {
-    "range": "bytes=-65536",
-    "cache": "no-store",
-    "status": 206,
-    "readableHeaders": {
-      "cache-control": "private, max-age=0",
-      "content-length": "65536",
-      "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:36:59 GMT",
-      "vary": "Origin, X-Origin",
-      "x-guploader-uploadid": "spike"
-    },
-    "contentRangeReadable": false,
-    "bodyBytes": 65536,
-    "headersMs": 165.6,
-    "bodyMs": 27.7
-  },
-  "rangeOpenEnded": {
-    "range": "bytes=50187116-",
-    "cache": "no-store",
-    "status": 206,
-    "readableHeaders": {
-      "cache-control": "private, max-age=0",
-      "content-length": "1000",
-      "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:36:59 GMT",
-      "vary": "Origin, X-Origin",
-      "x-guploader-uploadid": "spike"
-    },
-    "contentRangeReadable": false,
-    "bodyBytes": 1000,
-    "headersMs": 165.9,
-    "bodyMs": 0.5
-  },
-  "rangePastEnd": {
-    "range": "bytes=50188116-50188215",
-    "cache": "no-store",
-    "status": 416,
-    "readableHeaders": {
-      "cache-control": "private, max-age=0",
-      "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:36:59 GMT",
-      "vary": "Origin, X-Origin",
-      "x-guploader-uploadid": "spike"
-    },
-    "contentRangeReadable": false,
-    "bodyBytes": 0,
-    "headersMs": 163.6,
-    "bodyMs": 0.1
-  },
-  "rangeRevision": {
-    "range": "bytes=0-99",
-    "cache": "no-store",
-    "status": 206,
-    "readableHeaders": {
-      "cache-control": "private, max-age=0",
-      "content-length": "100",
-      "content-type": "application/vnd.makersbrain.studio+zip",
-      "date": "Sat, 26 Dec 2026 23:37:00 GMT",
+      "date": "Sun, 27 Dec 2026 00:38:38 GMT",
       "vary": "Origin, X-Origin",
       "x-guploader-uploadid": "spike"
     },
     "contentRangeReadable": false,
     "bodyBytes": 100,
     "headersMs": 163.5,
+    "bodyMs": 0.4
+  },
+  "rangeFirst100Again": {
+    "range": "bytes=0-99",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:38 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 163.3,
+    "bodyMs": 0.4
+  },
+  "rangeFirst100CacheDefault": {
+    "range": "bytes=0-99",
+    "cache": "default",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:39 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 163.5,
+    "bodyMs": 0.2
+  },
+  "rangeFirst100CacheDefaultAgain": {
+    "range": "bytes=0-99",
+    "cache": "default",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:39 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 82.1,
+    "bodyMs": 1.2
+  },
+  "rangeSuffix64k": {
+    "range": "bytes=-65536",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "65536",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:39 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 65536,
+    "headersMs": 163.2,
+    "bodyMs": 26.6
+  },
+  "rangeOpenEnded": {
+    "range": "bytes=50187116-",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "1000",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:39 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 1000,
+    "headersMs": 163.3,
     "bodyMs": 0.3
   },
+  "rangePastEnd": {
+    "range": "bytes=50188116-50188215",
+    "cache": "no-store",
+    "status": 416,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:39 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 0,
+    "headersMs": 163.8,
+    "bodyMs": 0.2
+  },
+  "rangeMultiple": {
+    "range": "bytes=0-99,1000-1099",
+    "cache": "no-store",
+    "status": 416,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:39 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 0,
+    "headersMs": 166,
+    "bodyMs": 0.3
+  },
+  "rangeWithResourceKeysHeader": {
+    "range": "bytes=0-99",
+    "cache": "no-store",
+    "extraHeaders": ["X-Goog-Drive-Resource-Keys"],
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:39 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 165.6,
+    "bodyMs": 0.6
+  },
+  "rangeRevision": {
+    "range": "bytes=0-99",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 00:38:40 GMT",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "spike"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 164.5,
+    "bodyMs": 0.6
+  },
+  "revisionReadable": true,
   "parallel8NoStore": {
-    "ms": 175.5,
+    "ms": 181.7,
     "statuses": [206, 206, 206, 206, 206, 206, 206, 206],
     "bytes": [1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
   },
   "parallel8CacheDefault": {
-    "ms": 656,
+    "ms": 658.3,
     "statuses": [206, 206, 206, 206, 206, 206, 206, 206],
     "bytes": [1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
   },
   "parallel8NoCache": {
-    "ms": 742.4,
+    "ms": 741.8,
     "statuses": [206, 206, 206, 206, 206, 206, 206, 206],
     "bytes": [1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
   },
   "lazyOpenNoStore1": {
-    "directoryMs": 244.60000002384186,
-    "documentMs": 11.699999928474426,
+    "directoryMs": 246.90000009536743,
+    "documentMs": 5.299999952316284,
     "validateMs": 0,
-    "resourcesMs": 1308.3999999761581,
-    "totalMs": 1564.7999999523163,
+    "resourcesMs": 1301.2999999523163,
+    "totalMs": 1553.6000000238419,
     "reads": 28,
     "roundTrips": 2,
     "bytesRead": 2989510,
     "firstPageResources": 4,
     "firstPageBytes": 2788790,
-    "entries": 27
+    "entries": 27,
+    "versionCheckMs": 164.3,
+    "unchanged": true,
+    "totalWithCheckMs": 1718.4,
+    "mediaRequests": 28,
+    "quotaUnits": 5605
   },
   "lazyOpenNoStore2": {
-    "directoryMs": 245.29999995231628,
-    "documentMs": 4.800000071525574,
+    "directoryMs": 244.39999997615814,
+    "documentMs": 7.300000071525574,
     "validateMs": 0,
-    "resourcesMs": 1317.1000000238419,
-    "totalMs": 1567.2000000476837,
+    "resourcesMs": 1310.5,
+    "totalMs": 1562.2000000476837,
     "reads": 28,
     "roundTrips": 2,
     "bytesRead": 2989510,
     "firstPageResources": 4,
     "firstPageBytes": 2788790,
-    "entries": 27
+    "entries": 27,
+    "versionCheckMs": 165.3,
+    "unchanged": true,
+    "totalWithCheckMs": 1727.9,
+    "mediaRequests": 28,
+    "quotaUnits": 5605
   },
   "lazyOpenNoCache1": {
-    "directoryMs": 273,
-    "documentMs": 4.800000071525574,
+    "directoryMs": 276.39999997615814,
+    "documentMs": 6.299999952316284,
     "validateMs": 0,
-    "resourcesMs": 3300.5,
-    "totalMs": 3578.3000000715256,
+    "resourcesMs": 3287.9000000953674,
+    "totalMs": 3570.600000023842,
     "reads": 28,
     "roundTrips": 2,
     "bytesRead": 2989510,
     "firstPageResources": 4,
     "firstPageBytes": 2788790,
-    "entries": 27
+    "entries": 27,
+    "versionCheckMs": 164.8,
+    "unchanged": true,
+    "totalWithCheckMs": 3735.9,
+    "mediaRequests": 28,
+    "quotaUnits": 5605
   },
   "lazyOpenNoCache2": {
-    "directoryMs": 273.90000009536743,
-    "documentMs": 5.5,
+    "directoryMs": 270.6999999284744,
+    "documentMs": 3.399999976158142,
     "validateMs": 0,
-    "resourcesMs": 3262.5,
-    "totalMs": 3541.9000000953674,
+    "resourcesMs": 3277.100000023842,
+    "totalMs": 3551.1999999284744,
+    "reads": 28,
+    "roundTrips": 2,
+    "bytesRead": 2989510,
+    "firstPageResources": 4,
+    "firstPageBytes": 2788790,
+    "entries": 27,
+    "versionCheckMs": 164.9,
+    "unchanged": true,
+    "totalWithCheckMs": 3716.5,
+    "mediaRequests": 28,
+    "quotaUnits": 5605
+  },
+  "lazyOpenRevisionNoStore": {
+    "directoryMs": 244.70000004768372,
+    "documentMs": 8,
+    "validateMs": 0,
+    "resourcesMs": 1301.5,
+    "totalMs": 1554.2000000476837,
     "reads": 28,
     "roundTrips": 2,
     "bytesRead": 2989510,
@@ -212,5 +344,11 @@
     "firstPageBytes": 2788790,
     "entries": 27
   },
-  "done": true
+  "done": true,
+  "harness": {
+    "fileIdFieldFilled": true,
+    "reportHasToken": false,
+    "reportHasFileId": false,
+    "reportHasUploadId": false
+  }
 }

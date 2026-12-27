@@ -1,0 +1,6 @@
+{"code":"40220cc","case":"long-names","fileMB":65.8,"result":"package.malformed","ms":590,"rssBeforeMB":243.4,"peakRssMB":525.7,"riseMB":282.3}
+{"code":"40220cc","case":"every-page","resources":23,"resourceBytesRead":50164543,"cacheChunks":51,"cacheBytesHeld":50240702}
+{"code":"40220cc","case":"long-names","fileMB":65.8,"result":"package.malformed","ms":594,"rssBeforeMB":243.2,"peakRssMB":525.6,"riseMB":282.3}
+{"code":"40220cc","case":"every-page","resources":23,"resourceBytesRead":50164543,"cacheChunks":51,"cacheBytesHeld":50240702}
+{"code":"40220cc","case":"long-names","fileMB":65.8,"result":"package.malformed","ms":588,"rssBeforeMB":243.9,"peakRssMB":526.4,"riseMB":282.5}
+{"code":"40220cc","case":"every-page","resources":23,"resourceBytesRead":50164543,"cacheChunks":51,"cacheBytesHeld":50240702}

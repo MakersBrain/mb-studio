@@ -5,14 +5,14 @@
   ],
   "photoBytes": 49975566,
   "package20": {
-    "file": "/tmp/claude-1000/s/009373925217/scratchpad/s7/mb-studio/spikes/s7/out/package-20p.mbs",
+    "file": "spikes/s7/out/package-20p.mbs",
     "bytes": 50188116,
     "entries": 27,
     "documentJson": 108154,
     "documentDeflated": 6366
   },
   "package1004": {
-    "file": "/tmp/claude-1000/s/009373925217/scratchpad/s7/mb-studio/spikes/s7/out/package-1004.mbs",
+    "file": "spikes/s7/out/package-1004.mbs",
     "bytes": 51451012,
     "entries": 1004,
     "documentJson": 303444,

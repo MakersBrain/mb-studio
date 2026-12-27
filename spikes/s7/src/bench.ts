@@ -4,7 +4,7 @@
  * method returns plain JSON.
  */
 import * as fflate from 'fflate';
-import { checkRow, type Row } from './conformance.ts';
+import { checkRow, readWhole, type Row } from './conformance.ts';
 import { firstPage } from './first-page.ts';
 import { PackageReader, pageResources, sha256, type OpenOptions, type StudioDocument } from './package-reader.ts';
 import { writePackage, type ResourceInput } from './package-writer.ts';
@@ -53,11 +53,26 @@ const api = {
   userAgent: () => navigator.userAgent,
 
   /** The contract's fixture tables (rows carry base64 bytes) for each inflater and header mode. */
+  /** The differential test (tools/diff-test.mjs): each package read whole in 'open' and in 'parallel' mode. */
+  async diff(rows: { file: string; base64: string }[]) {
+    const validate = await validator();
+    const out = [];
+    for (const row of rows) {
+      const blob = new Blob([Uint8Array.from(atob(row.base64), (c) => c.charCodeAt(0))]);
+      out.push({
+        file: row.file,
+        open: await readWhole(blob, { localHeaders: 'open' }, validate),
+        parallel: await readWhole(blob, { localHeaders: 'parallel' }, validate),
+      });
+    }
+    return out;
+  },
+
   async conformance(rows: (Row & { base64: string })[]) {
     const validate = await validator();
     const out = [];
     for (const inflate of ['native', 'fflate'] as const)
-      for (const localHeaders of ['open', 'on-read'] as const) {
+      for (const localHeaders of ['open', 'parallel', 'on-read'] as const) {
         const results = [];
         for (const row of rows) {
           const bytes = Uint8Array.from(atob(row.base64), (c) => c.charCodeAt(0));
@@ -215,6 +230,7 @@ const api = {
     options: JsonOptions,
     pinRevision: boolean,
     cache: RequestCache = 'no-store',
+    checkVersion = false,
   ) {
     const validate = await validator();
     const start = performance.now();
@@ -230,9 +246,22 @@ const api = {
       : `${base}/drive/v3/files/${id}?alt=media`;
     const source = new HttpRangeSource(url, Number(meta.size), token, {}, cache);
     const result = await firstPage(source, withInflater(options), validate);
+    // Without a pinned revision, the reads are only known to be of one version if `version` has not moved since.
+    let versionCheckMs: number | undefined;
+    if (checkVersion) {
+      const begin = performance.now();
+      const check = await fetch(`${base}/drive/v3/files/${id}?fields=version,headRevisionId`, {
+        headers: { Authorization: 'Bearer ' + token },
+        cache,
+        credentials: 'omit',
+      });
+      if ((await check.json()).version !== meta.version) throw new Error('the file changed during the open');
+      versionCheckMs = ms(begin);
+    }
     return {
       ...result,
       metadataMs,
+      versionCheckMs,
       totalMs: ms(start),
       log: source.log.map((r) => ({ ...r, start: r.start - start, end: r.end - start })),
     };
@@ -254,14 +283,15 @@ const api = {
   },
 
   /**
-   * A save after an edit. `blob`: the TypeScript writer, unchanged resources as slices of the opened File with the CRC
-   * from its central directory; `blob-crc`: the same, computing every CRC (resources whose CRC is not known);
+   * A save after an edit. `blob`: the TypeScript writer, unchanged resources as slices of the opened File, each read
+   * and checked earlier in the session (untimed), so their CRC-32 is reused; `blob-verify`: the same with no resource
+   * checked before, so the writer reads each one and checks its SHA-256 and computes its CRC-32;
    * `fflate-sync`: zipSync of every entry read into memory; `fflate-stream`: fflate's Zip with ZipPassThrough,
    * reading each resource and writing chunks as they come; `zip-crate`: the Studio module's zip crate,
    * raw_copy_file. Every variant then writes the result to the origin private file system with createWritable.
    */
   async save(
-    mode: 'blob' | 'blob-crc' | 'fflate-sync' | 'fflate-stream' | 'zip-crate',
+    mode: 'blob' | 'blob-verify' | 'fflate-sync' | 'fflate-stream' | 'zip-crate',
     target: 'opfs' | 'none' = 'opfs',
   ) {
     const file = input();
@@ -284,17 +314,20 @@ const api = {
       .sort((a, b) => (a.hash! < b.hash! ? -1 : 1));
     const thumbnailEntry = reader.find('thumbnail');
     const thumbnail = thumbnailEntry ? await reader.readEntry(thumbnailEntry) : undefined;
+    // `blob`: the state after the background copy of plan 5.1, every resource read and checked earlier in the
+    // session (Entry.checked), not timed here.
+    if (mode === 'blob') for (let item = 0; item < document.resources.length; item++) await reader.readResource(item);
     let memory: WebAssembly.Memory | undefined;
     let memoryBefore = 0;
     // The handle first: the first getDirectory() of a fresh profile sets up its storage (about 240 ms in Chromium).
     const handle = target === 'opfs' ? await opfsHandle(`saved-${mode}.mbs`) : undefined;
     const start = performance.now();
     let output: Blob;
-    if (mode === 'blob' || mode === 'blob-crc') {
+    if (mode === 'blob' || mode === 'blob-verify') {
       const inputs: ResourceInput[] = resources.map((entry) => ({
         sha256: entry.hash!,
         data: file.slice(entry.dataStart!, entry.dataStart! + entry.compressed),
-        crc: mode === 'blob' ? entry.crc : undefined,
+        checkedCrc: entry.checked ? entry.crc : undefined,
       }));
       output = (await writePackage({ document: json, meta, thumbnail, resources: inputs, deflate: 'native' })).blob;
     } else if (mode === 'fflate-sync') {

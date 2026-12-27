@@ -75,6 +75,8 @@ export interface Entry {
   dataStart?: number;
   /** Where the entry ends: after its data, or after its data descriptor. */
   end?: number;
+  /** Set once P11 has passed for this entry in this session: its bytes inflate to its size and match its CRC-32. */
+  checked?: boolean;
 }
 
 export interface OpenOptions {
@@ -85,9 +87,8 @@ export interface OpenOptions {
   /**
    * `open`: step 5 of the reading order for every entry when the package is opened, as the contract orders it.
    * `on-read`: an entry's local header is checked when the entry is read, from one read of its whole span.
-   * `parallel`: `open` checks nothing past step 4; the caller runs step 5 for the other entries (`checkLocalHeaders`)
-   * while it reads `document.json` and the first page, then `checkTiling`, and reports the first refusal in the
-   * contract's order (first-page.ts).
+   * `parallel`: `open` checks nothing past step 4; `afterStep5` runs step 5 beside the reads of steps 6 onwards and
+   * reports the first refusal in the contract's order.
    */
   localHeaders?: 'open' | 'on-read' | 'parallel';
   inflate?: 'native' | Inflater;
@@ -98,6 +99,11 @@ export interface OpenOptions {
 const u16 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8);
 const u32 = (b: Uint8Array, at: number) => (b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)) >>> 0;
 const equal = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+function fnv1a(bytes: Uint8Array) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes[i], 0x01000193);
+  return hash >>> 0;
+}
 const ascii = (bytes: Uint8Array) => String.fromCharCode(...bytes);
 
 function role(name: Uint8Array): { role: Role; hash?: string } {
@@ -140,9 +146,16 @@ function renames(extra: Uint8Array, name: Uint8Array) {
 const isSymlink = (e: Entry) => e.madeBy >> 8 === 3 && ((e.external >>> 16) & 0o170000) === 0o120000;
 const COMPARED_FLAGS = 0x49;
 
-/** Bytes already read, by offset, so that overlapping reads are served once. */
+/**
+ * Bytes already read, by offset, so that overlapping reads are served once. A resource's own reads are dropped once the
+ * resource has been read (`evict`), so a session that reads every page does not keep the package in memory twice.
+ */
 class Cache {
   chunks: { offset: number; bytes: Uint8Array }[] = [];
+  /** Drops the chunks that lie wholly within `[from, to)`. */
+  evict(from: number, to: number) {
+    this.chunks = this.chunks.filter((chunk) => chunk.offset < from || chunk.offset + chunk.bytes.length > to);
+  }
   get(offset: number, length: number) {
     for (const chunk of this.chunks)
       if (offset >= chunk.offset && offset + length <= chunk.offset + chunk.bytes.length)
@@ -179,6 +192,21 @@ export class PackageReader {
     await reader.readDirectory();
     if (reader.options.localHeaders === 'open') await reader.checkLocalHeaders(reader.entries, true);
     return reader;
+  }
+
+  /**
+   * Runs `content` (steps 6 onwards). With `localHeaders: 'parallel'`, step 5 runs beside it, and the outcome is the
+   * one the contract's order gives: a local-header refusal first (the first failing entry in directory order), then
+   * P1's tiling check, then the content's own refusal. With the other modes it only runs `content`.
+   */
+  async afterStep5<T>(content: () => Promise<T>): Promise<T> {
+    if (this.options.localHeaders !== 'parallel') return content();
+    const headers = this.checkLocalHeaders(this.entries, false);
+    const [headerOutcome, contentOutcome] = await Promise.allSettled([headers, content()]);
+    if (headerOutcome.status === 'rejected') throw headerOutcome.reason;
+    this.checkTiling();
+    if (contentOutcome.status === 'rejected') throw contentOutcome.reason;
+    return contentOutcome.value;
   }
 
   /** Reads ranges in parallel, merged when they touch (or lie within `mergeGap`), into the cache. */
@@ -277,7 +305,8 @@ export class PackageReader {
       ];
       const next = at + 46 + nameLength + extraLength + commentLength;
       if (next > directorySize) throw refuse('package.malformed');
-      const name = directory.slice(at + 46, at + 46 + nameLength);
+      // Views into the directory's bytes, not copies: 1,004 names of 65,535 bytes are 66 MB already.
+      const name = directory.subarray(at + 46, at + 46 + nameLength);
       this.entries.push({
         index,
         name,
@@ -288,7 +317,7 @@ export class PackageReader {
         crc: u32(directory, at + 16),
         compressed: u32(directory, at + 20),
         size: u32(directory, at + 24),
-        centralExtra: directory.slice(at + 46 + nameLength, at + 46 + nameLength + extraLength),
+        centralExtra: directory.subarray(at + 46 + nameLength, at + 46 + nameLength + extraLength),
         diskStart: u16(directory, at + 34),
         external: u32(directory, at + 38),
         localOffset: u32(directory, at + 42),
@@ -297,7 +326,8 @@ export class PackageReader {
     }
     if (at !== directorySize) throw refuse('package.malformed');
     // Step 3, continued: each entry in order, the first failing check wins.
-    const seen = new Set<string>();
+    // P8 compares names byte for byte: names are bucketed by length and an FNV-1a hash, then compared.
+    const seen = new Map<string, Uint8Array[]>();
     for (const entry of this.entries) {
       const item = { item: entry.index };
       if (entry.diskStart !== 0) throw refuse('package.multiple_disks', item);
@@ -306,9 +336,11 @@ export class PackageReader {
       if (entry.method !== 0 && entry.method !== 8) throw refuse('package.compression_method', item);
       if (unsafeName(entry.name) || renames(entry.centralExtra, entry.name)) throw refuse('package.unsafe_name', item);
       if (isSymlink(entry)) throw refuse('package.symlink', item);
-      const key = entry.name.join(',');
-      if (seen.has(key)) throw refuse('package.duplicate_name', item);
-      seen.add(key);
+      const key = `${entry.name.length}:${fnv1a(entry.name)}`;
+      const bucket = seen.get(key);
+      if (bucket?.some((other) => equal(other, entry.name))) throw refuse('package.duplicate_name', item);
+      if (bucket) bucket.push(entry.name);
+      else seen.set(key, [entry.name]);
       if (entry.method === 0 && entry.compressed !== entry.size) throw refuse('package.size_mismatch', item);
       const cap = entry.role === 'document' ? LIMITS.document : entry.role === 'resource' ? LIMITS.resource : Infinity;
       if (entry.size > cap) throw refuse('package.entry_too_large', item);
@@ -423,6 +455,9 @@ export class PackageReader {
     const data = entry.method === 0 ? raw : await inflate(raw, entry.size, item);
     if (data.length !== entry.size) throw refuse('package.size_mismatch', item);
     if (crc32(data) !== entry.crc) throw refuse('package.crc_mismatch', item);
+    entry.checked = true;
+    // A resource's bytes go to the caller (the module's store, a blob store); the reader does not keep them.
+    if (entry.role === 'resource') this.cache.evict(entry.localOffset, entry.end!);
     return data;
   }
 
@@ -557,24 +592,75 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 /**
- * P13's reading: strict UTF-8 without a byte-order mark, no lone surrogate, finite numbers, integers within 2^53 - 1;
- * `JSON.parse` already keeps the last of a repeated member. Undefined when the bytes break any of this.
+ * The deepest nesting P13's reading accepts. The reference reads JSON with serde_json, whose default recursion limit
+ * refuses a document nested 128 levels deep or more; P13 does not state a bound (a proposed SDK rule, see the S7
+ * record). The bound also keeps `JSON.parse` and the recursive walks below from overflowing the stack.
+ */
+export const MAX_JSON_DEPTH = 127;
+
+/**
+ * What `JSON.parse` cannot show once it has kept the last of a repeated member: P13 refuses a lone surrogate escape
+ * or a number that is not finite anywhere in the text, a dropped member included, as serde_json does. Also bounds
+ * the nesting. False when the text breaks any of this; text that is not JSON at all is left to `JSON.parse`.
+ */
+function scanJson(text: string) {
+  const n = text.length;
+  const hex = (at: number) => (at + 4 <= n ? Number.parseInt(text.slice(at, at + 4), 16) : Number.NaN);
+  let depth = 0;
+  for (let i = 0; i < n; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0x22) {
+      for (i++; i < n; i++) {
+        const d = text.charCodeAt(i);
+        if (d === 0x22) break;
+        if (d !== 0x5c) continue;
+        i++;
+        if (text.charCodeAt(i) !== 0x75) continue;
+        const unit = hex(i + 1);
+        i += 4;
+        if (unit >= 0xdc00 && unit <= 0xdfff) return false;
+        if (unit >= 0xd800 && unit <= 0xdbff) {
+          const low = text.charCodeAt(i + 1) === 0x5c && text.charCodeAt(i + 2) === 0x75 ? hex(i + 3) : Number.NaN;
+          if (!(low >= 0xdc00 && low <= 0xdfff)) return false;
+          i += 6;
+        }
+      }
+    } else if (c === 0x5b || c === 0x7b) {
+      if (++depth > MAX_JSON_DEPTH) return false;
+    } else if (c === 0x5d || c === 0x7d) depth--;
+    else if (c === 0x2d || (c >= 0x30 && c <= 0x39)) {
+      let j = i + 1;
+      for (; j < n; j++) {
+        const d = text.charCodeAt(j);
+        if (!((d >= 0x30 && d <= 0x39) || d === 0x2e || d === 0x65 || d === 0x45 || d === 0x2b || d === 0x2d)) break;
+      }
+      if (!Number.isFinite(Number(text.slice(i, j)))) return false;
+      i = j - 1;
+    }
+  }
+  return true;
+}
+
+/**
+ * P13's reading: strict UTF-8 without a byte-order mark, no lone surrogate escape and only finite numbers anywhere in
+ * the text (`scanJson`), nesting below 128 levels, the last of a repeated member kept (as `JSON.parse` does), and
+ * every integer of the value read within 2^53 - 1. Undefined when the bytes break any of this.
  */
 export function parseStrictJson(bytes: Uint8Array): unknown {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return undefined;
   let value: unknown;
   try {
-    value = JSON.parse(decoder.decode(bytes));
+    const text = decoder.decode(bytes);
+    if (!scanJson(text)) return undefined;
+    value = JSON.parse(text);
   } catch {
     return undefined;
   }
   const ok = (v: unknown): boolean => {
     if (typeof v === 'number') return Number.isFinite(v) && (!Number.isInteger(v) || Number.isSafeInteger(v));
-    if (typeof v === 'string') return !LONE_SURROGATE.test(v);
     if (Array.isArray(v)) return v.every(ok);
-    if (v && typeof v === 'object') return Object.entries(v).every(([k, x]) => !LONE_SURROGATE.test(k) && ok(x));
+    if (v && typeof v === 'object') return Object.values(v).every(ok);
     return true;
   };
   return ok(value) ? value : undefined;
@@ -596,7 +682,11 @@ export async function sha256(data: Uint8Array) {
 /** Inflates `raw` to at most `size` bytes (P11), or throws a `PackageError` naming `item`. */
 export type Inflater = (raw: Uint8Array, size: number, item: Details) => Uint8Array | Promise<Uint8Array>;
 
-/** Input is fed in slices this large, so one slice can inflate to at most about 1,032 times it. */
+/**
+ * Input is fed in slices this large. The reader sees the output only after the browser has inflated a slice, and one
+ * slice can inflate to about 1,032 times its size (16.9 MB), so P11's bound holds for what the reader keeps, while the
+ * browser may produce up to one slice's output past the declared size before the reader stops it.
+ */
 export const SLICE = 16 * 1024;
 
 /**

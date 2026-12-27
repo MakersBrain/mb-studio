@@ -34,7 +34,8 @@
     <p>
       Paste an OAuth access token for Drive API v3, then either the ID of a <code>.mbs</code> file the token can read,
       or pick a package to upload (scope <code>drive.file</code> is enough for a file this check uploads). The token
-      stays in this page and is sent only to <code>https://www.googleapis.com</code>. See README.md, "Real Drive".
+      stays in this page and is sent only to <code>https://www.googleapis.com</code>. The report leaves out the token,
+      the file ID and the upload session's ID. See README.md, "Real Drive". Revoke the token when you are done.
     </p>
     <label for="token">Access token</label>
     <input id="token" type="password" autocomplete="off" />

@@ -1,0 +1,77 @@
+probed 2026-12-27T00:42:51Z
+curl 8.22.0 (x86_64-pc-linux-gnu) libcurl/8.22.0 OpenSSL/3.6.5 zlib/1.3.2 brotli/1.2.0 zstd/1.5.7 libidn2/2.3.8 libpsl/0.21.5 libssh2/1.11.1 nghttp2/1.69.0 ngtcp2/1.22.1 nghttp3/1.15.0 mit-krb5/1.22.2
+
+== OPTIONS (preflight for GET with authorization, range and x-goog-drive-resource-keys)
+HTTP/2 200 
+access-control-allow-origin: http://localhost:47100
+vary: origin
+vary: referer
+vary: x-origin
+access-control-allow-methods: DELETE,GET,HEAD,OPTIONS,PATCH,POST,PUT
+access-control-allow-headers: authorization,range,x-goog-drive-resource-keys
+access-control-max-age: 3600
+date: Sun, 27 Dec 2026 00:42:51 GMT
+content-type: text/html
+server: ESF
+content-length: 0
+x-xss-protection: 0
+x-frame-options: SAMEORIGIN
+x-content-type-options: nosniff
+alt-svc: h3=":443"; ma=2592000,h3-29=":443"; ma=2592000
+
+== OPTIONS (preflight for the resumable upload's POST)
+HTTP/2 200 
+content-type: text/html
+x-guploader-uploadid: AEM5jnGZZ2tPSnU6OXWLypXhnnQVJLv4Q-LVKOaFGdilYgENYMcgxc3-CpUthT9iAUsa7sQ
+access-control-allow-headers: authorization,content-type,x-upload-content-length,x-upload-content-type
+access-control-allow-methods: DELETE,GET,HEAD,OPTIONS,PATCH,POST,PUT
+access-control-allow-origin: http://localhost:47100
+access-control-max-age: 3600
+date: Sun, 27 Dec 2026 00:42:51 GMT
+server: ESF
+vary: origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+x-xss-protection: 0
+expires: Sun, 27 Dec 2026 00:42:51 GMT
+cache-control: private, max-age=0
+content-length: 0
+alt-svc: h3=":443"; ma=2592000,h3-29=":443"; ma=2592000
+
+== POST resumable upload, invalid token
+HTTP/2 401 
+content-type: application/json; charset=UTF-8
+x-guploader-uploadid: AEM5jnHEHljW92mO1NNlSp07iK2MRJCqv30qcTI42H5e8P5jm0VCgfxPafPN4VuzmTpwl9nnXXmIEbH3bvemMk8lhD5xpUOyiB30dEcEcG7_ouc
+access-control-allow-origin: http://localhost:47100
+access-control-expose-headers: Content-Length, Date, Server, Transfer-Encoding, X-GUploader-UploadID, X-Google-Trace, date, server, vary, www-authenticate
+date: Sun, 27 Dec 2026 00:42:51 GMT
+server: ESF
+vary: origin
+www-authenticate: Bearer realm="https://accounts.google.com/", error="invalid_token"
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+x-xss-protection: 0
+content-length: 507
+alt-svc: h3=":443"; ma=2592000,h3-29=":443"; ma=2592000
+
+== OPTIONS (preflight for a chunk PUT with content-range)
+HTTP/2 404 
+content-type: text/plain; charset=utf-8
+x-guploader-uploadid: AEM5jnGQp4UBk0_fwdVcd_4ne15z5DmdkEg6IyqLWb7vXT5_IZRWIiqdmyZkcDKvOW3iLIB6
+content-length: 9
+date: Sun, 27 Dec 2026 00:42:51 GMT
+server: UploadServer
+alt-svc: h3=":443"; ma=2592000,h3-29=":443"; ma=2592000
+
+== PUT a chunk to a session URI that does not exist, no token
+HTTP/2 404 
+content-type: text/plain; charset=utf-8
+x-guploader-uploadid: AEM5jnEcOnTVLTKkZLkLp03ABZjktNbgfVfAREmjEbGiqSsZz_oRUlFZM3OhsVqGYtrUIqVmUxuzDdU
+access-control-allow-origin: http://localhost:47100
+access-control-allow-credentials: true
+access-control-expose-headers: Access-Control-Allow-Credentials, Access-Control-Allow-Origin, Access-Control-Expose-Headers, Content-Length, Content-Type, Date, Server, Transfer-Encoding, X-GUploader-UploadID, X-Google-Trace
+content-length: 9
+date: Sun, 27 Dec 2026 00:42:51 GMT
+server: UploadServer
+alt-svc: h3=":443"; ma=2592000,h3-29=":443"; ma=2592000
+

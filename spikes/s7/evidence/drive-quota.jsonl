@@ -1,0 +1,13 @@
+{"kind":"measured first page","package":"package-20p.mbs","bytes":50188116,"entries":27,"mergeGap":0,"mediaRequests":28,"bytesRead":2989094,"quotaUnits":5610,"shareOfMinute":0.017}
+{"kind":"measured first page","package":"package-20p.mbs","bytes":50188116,"entries":27,"mergeGap":65536,"mediaRequests":24,"bytesRead":2988966,"quotaUnits":4810,"shareOfMinute":0.015}
+{"kind":"measured first page","package":"package-20p.mbs","bytes":50188116,"entries":27,"mergeGap":1048576,"mediaRequests":20,"bytesRead":4340728,"quotaUnits":4010,"shareOfMinute":0.012}
+{"kind":"measured first page","package":"package-1004.mbs","bytes":51451012,"entries":1004,"mergeGap":0,"mediaRequests":967,"bytesRead":3266905,"quotaUnits":193410,"shareOfMinute":0.595}
+{"kind":"measured first page","package":"package-1004.mbs","bytes":51451012,"entries":1004,"mergeGap":65536,"mediaRequests":26,"bytesRead":4166297,"quotaUnits":5210,"shareOfMinute":0.016}
+{"kind":"measured first page","package":"package-1004.mbs","bytes":51451012,"entries":1004,"mergeGap":1048576,"mediaRequests":22,"bytesRead":5517955,"quotaUnits":4410,"shareOfMinute":0.014}
+{"kind":"computed step 5","package":"X3: 1,000 resources of 500,000 bytes","bytes":500224501,"mergeGap":0,"mediaRequests":1003,"bytesRead":168393,"quotaUnits":200600,"shareOfMinute":0.617}
+{"kind":"computed step 5","package":"X3: 1,000 resources of 500,000 bytes","bytes":500224501,"mergeGap":65536,"mediaRequests":1001,"bytesRead":188565,"quotaUnits":200200,"shareOfMinute":0.616}
+{"kind":"computed step 5","package":"X3: 1,000 resources of 500,000 bytes","bytes":500224501,"mergeGap":1048576,"mediaRequests":1,"bytesRead":499724565,"quotaUnits":200,"shareOfMinute":0.001}
+{"kind":"computed background copy","package":"package-20p.mbs","chunk":8388608,"mediaRequests":6,"quotaUnits":1200,"perResourceInstead":4600}
+{"kind":"computed background copy","package":"package-20p.mbs","chunk":33554432,"mediaRequests":2,"quotaUnits":400,"perResourceInstead":4600}
+{"kind":"computed background copy","package":"X3: 500 MB","chunk":8388608,"mediaRequests":60,"quotaUnits":12000,"perResourceInstead":200000}
+{"kind":"computed background copy","package":"X3: 500 MB","chunk":33554432,"mediaRequests":15,"quotaUnits":3000,"perResourceInstead":200000}

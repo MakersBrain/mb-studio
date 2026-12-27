@@ -12,7 +12,7 @@ import { benchPage, launch, load, root, startServers, summary, versions } from '
 
 const [browsers = 'chromium', rates = '1', runs = '5'] = process.argv.slice(2);
 const P20 = resolve(root, 'out/package-20p.mbs');
-const MODES = ['blob', 'blob-crc', 'fflate-sync', 'fflate-stream', 'zip-crate'];
+const MODES = ['blob', 'blob-verify', 'fflate-sync', 'fflate-stream', 'zip-crate'];
 const stop = await startServers();
 try {
   for (const name of browsers.split(',')) {

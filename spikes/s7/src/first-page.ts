@@ -47,18 +47,8 @@ export async function firstPage(
     const items = pageResources(document as StudioDocument, 0);
     return { document, items, data: await Promise.all(items.map((item) => reader.readResource(item))) };
   };
-  let result: Awaited<ReturnType<typeof content>>;
-  if (options.localHeaders === 'parallel') {
-    // Step 5 for the other entries runs beside the reads of steps 6 to 8. A step 5 refusal comes first in the
-    // contract's order, so it wins over any refusal of the content (a real reader would also order the step 5
-    // refusals by entry, which this spike does not need for its timings).
-    const headers = reader.checkLocalHeaders(reader.entries, false);
-    const [headerOutcome, contentOutcome] = await Promise.allSettled([headers, content()]);
-    if (headerOutcome.status === 'rejected') throw headerOutcome.reason;
-    if (contentOutcome.status === 'rejected') throw contentOutcome.reason;
-    await reader.checkLocalHeaders(reader.entries, true);
-    result = contentOutcome.value;
-  } else result = await content();
+  // With `localHeaders: 'parallel'`, step 5 runs beside these reads; its refusals still come first (afterStep5).
+  const result = await reader.afterStep5(content);
   const { document, items, data } = result;
   const t3 = performance.now();
   let decodeMs: number | undefined;

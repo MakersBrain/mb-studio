@@ -3,8 +3,13 @@
  * Writes a `.mbs` package as P19 of schema/studio-package.md says, as one `Blob` made of small header buffers and the
  * entries' bytes. A resource is a `Blob` too: a slice of the package it was opened from (a `File` on disk, or a blob
  * kept in IndexedDB), so a save copies unchanged entries without reading them into JavaScript and without inflating
- * anything. Only `document.json` and `meta.json` are new bytes; they are deflated with `CompressionStream` (or a deflater passed in),
- * and stored when deflate would beat P10's ratio of 100.
+ * anything. Only `document.json` and `meta.json` are new bytes; they are deflated with `CompressionStream` (or a
+ * deflater passed in), and stored when deflate would beat P10's ratio of 100.
+ *
+ * A slice is copied unread only when its bytes were checked in this session (`checkedCrc`): the reader read the entry
+ * and P11 and the SHA-256 passed (`Entry.checked`), or the blob store checked what it keeps. Any other resource is read
+ * once here and checked against its name's SHA-256 first, so a damaged entry the session never read is not copied
+ * into a package that Studio would then refuse (P19).
  */
 import { crc32 } from './crc32.ts';
 
@@ -12,8 +17,11 @@ export interface ResourceInput {
   sha256: string;
   /** The resource's bytes, as a Blob (a slice of a file, or an IndexedDB blob) or bytes in memory. */
   data: Blob | Uint8Array;
-  /** The CRC-32, when known from the package it comes from; otherwise the writer reads the bytes to compute it. */
-  crc?: number;
+  /**
+   * The CRC-32 the bytes were checked against in this session. Without it the writer reads the bytes, checks their
+   * SHA-256 against `sha256` and computes the CRC-32 itself.
+   */
+  checkedCrc?: number;
 }
 
 export interface WriteInput {
@@ -54,13 +62,13 @@ function dosTime(date: Date) {
   return { time, day };
 }
 
-/** CRC-32 of a Blob, read in 4 MiB parts. */
-export async function blobCrc32(blob: Blob) {
-  let crc = 0;
-  const part = 4 * 1024 * 1024;
-  for (let at = 0; at < blob.size; at += part)
-    crc = crc32(new Uint8Array(await blob.slice(at, at + part).arrayBuffer()), crc);
-  return crc;
+/** Reads a resource the session has not checked, checks its SHA-256 against its name and returns its CRC-32. */
+export async function checkResource(sha256: string, data: Blob | Uint8Array) {
+  const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  if (hex !== sha256) throw new Error(`resource ${sha256}: its bytes do not match its name; not copied`);
+  return crc32(bytes);
 }
 
 export async function writePackage(input: WriteInput) {
@@ -122,7 +130,7 @@ export async function writePackage(input: WriteInput) {
   const resources = [...input.resources].sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1));
   for (const resource of resources) {
     const size = resource.data instanceof Blob ? resource.data.size : resource.data.length;
-    const crc = resource.crc ?? (resource.data instanceof Blob ? await blobCrc32(resource.data) : crc32(resource.data));
+    const crc = resource.checkedCrc ?? (await checkResource(resource.sha256, resource.data));
     add('resources/' + resource.sha256, 0, crc, size, resource.data);
   }
   const directoryOffset = offset;

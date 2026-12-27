@@ -50,6 +50,6 @@ node:internal/modules/run_main:123
     ^
 
 browserContext.close: Target page, context or browser has been closed
-    at async file:///tmp/claude-1000/s/009373925217/scratchpad/s7/mb-studio/spikes/s7/tools/run-drive.mjs:80:13
+    at async file://spikes/s7/tools/run-drive.mjs:80:13
 
 Node.js v22.23.4

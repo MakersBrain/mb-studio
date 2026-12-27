@@ -16,6 +16,9 @@ import { resolve } from 'node:path';
 import { DRIVE, TOKEN, benchPage, control, controlLog, launch, load, root, startServers, versions } from './lib.mjs';
 
 const [browsers = 'chromium', runs = '3', whole = ''] = process.argv.slice(2);
+// ONLY=variant,...: run only these variants (the whole download and the uploads run only with `whole`).
+const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
+const wanted = (variant) => !only || only.has(variant);
 const SETTINGS = [
   { rttMs: 0, downBps: 0 },
   { rttMs: 80, downBps: 20e6 },
@@ -80,27 +83,36 @@ try {
             packagePath: resolve(root, 'out/package-20p.mbs'),
           });
           try {
-            await control(setting);
-            const before = load();
-            const cold = await page.evaluate(
-              ([base, fileId, token, c]) =>
-                window.s7.openHttpCold(base, fileId, token, { localHeaders: 'parallel', head: 131072 }, true, c),
-              [DRIVE, id, TOKEN, CACHE[name]],
-            );
-            console.log(
-              JSON.stringify({
-                engine,
-                ...setting,
-                id,
-                cache: CACHE[name],
-                variant: 'cold-parallel-head128k',
-                run,
-                load: before,
-                ...compact(cold),
-                server: server((await controlLog()).log),
-              }),
-            );
+            // `cold-parallel-head128k` reads the pinned head revision; `cold-unpinned-check` reads files.get media and
+            // checks `version` after the first page, the fallback if Drive serves only revisions kept forever.
+            for (const [variant, pin] of [
+              ['cold-parallel-head128k', true],
+              ['cold-unpinned-check', false],
+            ]) {
+              if (!wanted(variant)) continue;
+              await control(setting);
+              const before = load();
+              const cold = await page.evaluate(
+                ([base, fileId, token, c, p]) =>
+                  window.s7.openHttpCold(base, fileId, token, { localHeaders: 'parallel', head: 131072 }, p, c, !p),
+                [DRIVE, id, TOKEN, CACHE[name], pin],
+              );
+              console.log(
+                JSON.stringify({
+                  engine,
+                  ...setting,
+                  id,
+                  cache: CACHE[name],
+                  variant,
+                  run,
+                  load: before,
+                  ...compact(cold),
+                  server: server((await controlLog()).log),
+                }),
+              );
+            }
             for (const [variant, args] of Object.entries(WARM)) {
+              if (!wanted(variant)) continue;
               // Chromium with `default` queues the 967 header reads of pkg1004 one round trip each (81 s at 80 ms in
               // evidence/drive-chromium-cache-default-partial.jsonl); not repeated.
               if (id === 'pkg1004' && variant.endsWith('other-cache')) continue;

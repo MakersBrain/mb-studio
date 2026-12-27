@@ -13,7 +13,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { writePackage } from '../src/package-writer.ts';
@@ -237,7 +237,7 @@ async function write(name, document, bytes, thumbnail) {
   writeFileSync(file, Buffer.from(await blob.arrayBuffer()));
   const documentEntry = entries.find((e) => e.name === 'document.json');
   return {
-    file,
+    file: relative(studio, file),
     bytes: blob.size,
     entries: entries.length,
     documentJson: documentEntry.size,

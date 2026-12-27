@@ -1,0 +1,6 @@
+{"case":"long-names","fileMB":65.8,"result":"package.malformed","ms":231,"rssBeforeMB":243.9,"peakRssMB":244.1,"riseMB":0.2}
+{"case":"every-page","resources":23,"resourceBytesRead":50164543,"cacheChunks":5,"cacheBytesHeld":72295}
+{"case":"long-names","fileMB":65.8,"result":"package.malformed","ms":231,"rssBeforeMB":243.5,"peakRssMB":244.1,"riseMB":0.6}
+{"case":"every-page","resources":23,"resourceBytesRead":50164543,"cacheChunks":5,"cacheBytesHeld":72295}
+{"case":"long-names","fileMB":65.8,"result":"package.malformed","ms":234,"rssBeforeMB":244.2,"peakRssMB":244.6,"riseMB":0.4}
+{"case":"every-page","resources":23,"resourceBytesRead":50164543,"cacheChunks":5,"cacheBytesHeld":72295}

@@ -23,7 +23,7 @@ const rows = [
   ...table.invalid.map((row) => ({ ...row, dir: 'invalid' })),
 ];
 for (const inflate of ['native', 'fflate'])
-  for (const localHeaders of ['open', 'on-read']) {
+  for (const localHeaders of ['open', 'parallel', 'on-read']) {
     const results = [];
     for (const row of rows) {
       const blob = new Blob([readFileSync(resolve(fixtures, row.dir, row.file))]);

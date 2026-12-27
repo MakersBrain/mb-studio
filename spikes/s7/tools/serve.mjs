@@ -32,6 +32,8 @@ export const TOKEN = 'spike-s7-token';
 const files = {
   pkg20: { path: resolve(root, 'out/package-20p.mbs'), name: 'spike-20-pages.mbs' },
   pkg1004: { path: resolve(root, 'out/package-1004.mbs'), name: 'spike-1004-entries.mbs' },
+  // What an upload "creates": the mock keeps nothing, so it is pkg20 again, under an ID as long as Drive's.
+  'spike-uploaded-1AbCdEfGhIjKlMnOpQrStUv': { path: resolve(root, 'out/package-20p.mbs'), name: 'spike-uploaded.mbs' },
 };
 const settings = { rttMs: 0, downBps: 0, upBps: 0 };
 let log = [];
@@ -180,7 +182,10 @@ driveServer(async (req, res) => {
       'content-length': '0',
     });
   }
-  if (req.headers.authorization !== 'Bearer ' + TOKEN)
+  // A resumable session URI is its own credential: Google's examples send the PUT without a token (Studio's
+  // storage.ts sends one anyway), so the mock accepts both.
+  const session = url.pathname.startsWith('/upload/') && uploads.get(url.searchParams.get('upload_id'));
+  if (!session && req.headers.authorization !== 'Bearer ' + TOKEN)
     return send(
       401,
       {
@@ -206,7 +211,7 @@ driveServer(async (req, res) => {
     const body = await readBody(req);
     await pace('up', body.length);
     if (type === 'resumable') {
-      const session = uploads.get(url.searchParams.get('upload_id'));
+      if (!session) return send(404, { ...cors(req, JSON_EXPOSE) }, '{"error":{"code":404}}');
       const range = /bytes (\d+)-(\d+)\/(\d+|\*)/.exec(req.headers['content-range'] ?? '');
       session.received = range ? Number(range[2]) + 1 : session.received + body.length;
       entry.bytes = body.length;
@@ -221,7 +226,11 @@ driveServer(async (req, res) => {
     return send(
       200,
       { ...cors(req, JSON_EXPOSE), 'content-type': 'application/json; charset=UTF-8' },
-      JSON.stringify({ id: 'uploaded', size: String(body.length) }),
+      JSON.stringify({
+        id: 'spike-uploaded-1AbCdEfGhIjKlMnOpQrStUv',
+        size: String(session ? session.received : body.length),
+        headRevisionId: 'rev1',
+      }),
     );
   }
   const match = /^\/drive\/v3\/files\/([\w-]+)(?:\/revisions\/([\w-]+))?$/.exec(url.pathname);
@@ -233,6 +242,21 @@ driveServer(async (req, res) => {
       '{"error":{"code":404}}',
     );
   const size = statSync(file.path).size;
+  // REVISION_MEDIA=refuse: revisions.get media answers 403, as Drive may for a revision not marked "Keep Forever"
+  // (Google: "You can only download blob file content revisions that are marked as "Keep Forever""); the status and
+  // body Drive really sends are unknown until the real-Drive check runs.
+  if (match[2] && url.searchParams.get('alt') === 'media' && process.env.REVISION_MEDIA === 'refuse')
+    return send(
+      403,
+      { ...cors(req, JSON_EXPOSE), 'content-type': 'application/json; charset=UTF-8' },
+      '{"error":{"code":403,"message":"spike mock: this revision is not kept forever"}}',
+    );
+  if (match[2] && url.searchParams.get('alt') !== 'media')
+    return send(
+      200,
+      { ...cors(req, JSON_EXPOSE), 'content-type': 'application/json; charset=UTF-8' },
+      JSON.stringify({ id: match[2], size: String(size), keepForever: process.env.REVISION_MEDIA !== 'refuse' }),
+    );
   if (url.searchParams.get('alt') !== 'media')
     return send(
       200,

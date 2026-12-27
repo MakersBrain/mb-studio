@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE = resolve(root, 'out/package-20p.mbs');
-const MODES = ['whole-read', 'blob', 'blob-crc', 'fflate-sync', 'fflate-stream', 'zip-crate'];
+const MODES = ['whole-read', 'blob', 'blob-verify', 'fflate-sync', 'fflate-stream', 'zip-crate'];
 const hwm = () => Number(/VmHWM:\s+(\d+) kB/.exec(readFileSync('/proc/self/status', 'utf8'))[1]) * 1024;
 
 if (process.argv[2] !== 'child') {
@@ -63,11 +63,13 @@ if (process.argv[2] !== 'child') {
     const thumbnail = thumbnailEntry ? await reader.readEntry(thumbnailEntry) : undefined;
     const slice = (entry) => file.slice(entry.dataStart, entry.dataStart + entry.compressed);
     let blob;
-    if (mode === 'blob' || mode === 'blob-crc') {
+    if (mode === 'blob' || mode === 'blob-verify') {
+      // `blob` stands for the state after the background copy (every resource checked earlier in the session), which
+      // this process does not repeat, since it measures the writer; `blob-verify` checks each resource in the writer.
       const resources = entries.map((entry) => ({
         sha256: entry.hash,
         data: slice(entry),
-        crc: mode === 'blob' ? entry.crc : undefined,
+        checkedCrc: mode === 'blob' ? entry.crc : undefined,
       }));
       blob = (await writePackage({ document: json, meta, thumbnail, resources, deflate: 'native' })).blob;
     } else if (mode === 'fflate-sync') {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Shared by the runners: the servers, the browsers and the summaries. */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -39,9 +39,17 @@ export async function controlLog() {
   return (await fetch(`http://127.0.0.1:${PORT}/control`)).json();
 }
 
-const engines = { chromium, firefox, webkit };
+const engines = {
+  chromium: () => chromium.launch(),
+  firefox: () => firefox.launch(),
+  webkit: () => webkit.launch(),
+  // The web shell's own Chromium (156.0.8078.47 when this was written), beside Playwright's 147 build: the nearest this
+  // machine has to the repository's Playwright 1.62.1 set (Chromium 156, Firefox 153, WebKit 26.5), which needs Docker.
+  'chromium-shell': () =>
+    chromium.launch({ executablePath: execFileSync('sh', ['-c', 'command -v chromium'], { encoding: 'utf8' }).trim() }),
+};
 export async function launch(name) {
-  return engines[name].launch();
+  return engines[name]();
 }
 
 /**
