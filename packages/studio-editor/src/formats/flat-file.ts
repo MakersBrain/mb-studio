@@ -140,9 +140,11 @@ async function withData(resource: Resource, blobs: ReadonlyMap<Sha256, Blob | Ui
   if (resource.dataBase64 !== undefined) return resource;
   const source = blobs?.get(resource.sha256);
   if (source === undefined) throw flatFileError('format.resource_data_missing');
+  // A length that does not match is refused before a blob is read.
+  const size = source instanceof Uint8Array ? source.byteLength : source.size;
+  if (size !== resource.byteLength) throw flatFileError('format.resource_data_mismatch');
   const bytes = source instanceof Uint8Array ? new Uint8Array(source) : new Uint8Array(await source.arrayBuffer());
-  if (bytes.byteLength !== resource.byteLength || (await sha256Hex(bytes)) !== resource.sha256)
-    throw flatFileError('format.resource_data_mismatch');
+  if ((await sha256Hex(bytes)) !== resource.sha256) throw flatFileError('format.resource_data_mismatch');
   return { ...resource, dataBase64: encodeBase64(bytes) };
 }
 

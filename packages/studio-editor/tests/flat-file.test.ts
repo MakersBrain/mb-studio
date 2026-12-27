@@ -558,10 +558,23 @@ describe('writing resource bytes into a flat file (E3-16)', () => {
     expect(await refusal(writeFlatFile(document, new Map()))).toEqual(flatFileError('format.resource_data_missing'));
     const changed = bytes.slice();
     changed[0] ^= 1;
-    for (const wrong of [changed, bytes.subarray(1), new Blob([bytes, new Uint8Array(1)])])
+    for (const wrong of [changed, new Blob([changed]), bytes.subarray(1), new Blob([bytes, new Uint8Array(1)])])
       expect(await refusal(writeFlatFile(document, new Map([[resource.sha256, wrong]])))).toEqual(
         flatFileError('format.resource_data_mismatch'),
       );
+  });
+
+  it('refuses a blob of the wrong length without reading it', async () => {
+    const { document, blobs } = takeResourceData(await read(productLabel));
+    const [resource] = document.resources!;
+    const right = blobs.get(resource.sha256)!;
+    for (const wrong of [right.slice(1), new Blob([right, new Uint8Array(1)])]) {
+      const reads = [vi.spyOn(wrong, 'arrayBuffer'), vi.spyOn(wrong, 'bytes'), vi.spyOn(wrong, 'stream')];
+      expect(await refusal(writeFlatFile(document, new Map([[resource.sha256, wrong]])))).toEqual(
+        flatFileError('format.resource_data_mismatch'),
+      );
+      for (const spy of reads) expect(spy).not.toHaveBeenCalled();
+    }
   });
 
   it('refuses a file over 16 MiB, before reading the bytes when their base64 alone is too large', async () => {
