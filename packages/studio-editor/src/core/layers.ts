@@ -11,7 +11,7 @@ export type LayerIcon =
   | 'path'
   | 'line'
   | 'barcode'
-  | 'qr'
+  | 'qr-code'
   | 'image'
   | 'svg'
   | 'group';
@@ -38,8 +38,8 @@ export function layerLabel(element: LabelElement, document: LabelDocument): Laye
     case 'text':
       return withMeta(excerpt(element.text));
     case 'barcode':
-    case 'qr':
-      return withMeta(excerpt(element.value));
+    case 'qr-code':
+      return withMeta(excerpt(element.data));
     case 'image':
     case 'svg':
       return withMeta(document.resources.find((item) => item.id === element.resourceId)?.name);

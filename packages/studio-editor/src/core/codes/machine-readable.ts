@@ -20,7 +20,7 @@ export function machineReadableWarnings(element: MachineReadableElement): string
     warnings.push('This colour is too light for a thermal printer: the code will not print. Use a dark colour.');
   if (element.type === 'barcode') {
     try {
-      encodeBarcode(element.value, element.symbology);
+      encodeBarcode(element.data, element.symbology);
     } catch (error) {
       warnings.push(error instanceof Error ? error.message : String(error));
     }
@@ -30,7 +30,7 @@ export function machineReadableWarnings(element: MachineReadableElement): string
       warnings.push('Barcode width is under 20 mm; verify bar-width and quiet-zone readability.');
   } else {
     try {
-      encodeQr(element.value, element.errorCorrection);
+      encodeQr(element.data, element.errorCorrection);
     } catch (error) {
       warnings.push(error instanceof Error ? error.message : String(error));
     }

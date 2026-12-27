@@ -953,8 +953,8 @@ test(
         source.elements.push({
           id: 'qr',
           name: 'Code',
-          type: 'qr',
-          value: '00' + copies,
+          type: 'qr-code',
+          data: '00' + copies,
           errorCorrection: 'M',
           fitToBox: true,
           quietZone: 0,

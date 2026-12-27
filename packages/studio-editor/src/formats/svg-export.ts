@@ -153,8 +153,8 @@ function renderElement(
     if (!resource) return '';
     return `<image ${transform} x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" preserveAspectRatio="${element.type === 'image' && element.fit === 'stretch' ? 'none' : element.type === 'image' && element.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}"${element.type === 'image' && element.invert ? ' style="filter:invert(1)"' : ''} href="data:${resource.mimeType};base64,${resource.data}" xlink:href="data:${resource.mimeType};base64,${resource.data}"/>`;
   }
-  if (element.type === 'qr') {
-    const matrix = encodeQr(element.value, element.errorCorrection);
+  if (element.type === 'qr-code') {
+    const matrix = encodeQr(element.data, element.errorCorrection);
     const quiet = Math.max(0, Math.round(element.quietZone ?? DEFAULT_QR_QUIET_ZONE));
     const side = matrix.size + quiet * 2;
     const module = Math.min(width, height) / side;
@@ -168,11 +168,11 @@ function renderElement(
       )
       .join('');
     const fit = element.fitToBox ? ' data-mb-fit-to-box="true"' : '';
-    return `<g ${transform} data-mb="qr" data-mb-data="${escapeXml(element.value)}"${templateAttribute(source)} data-mb-error-correction="${element.errorCorrection}" data-mb-quiet-zone="${quiet}"${fit}><path d="${path}" fill="${escapeXml(element.color ?? 'black')}"/></g>`;
+    return `<g ${transform} data-mb="qr" data-mb-data="${escapeXml(element.data)}"${templateAttribute(source)} data-mb-error-correction="${element.errorCorrection}" data-mb-quiet-zone="${quiet}"${fit}><path d="${path}" fill="${escapeXml(element.color ?? 'black')}"/></g>`;
   }
   if (element.type === 'barcode') {
-    const encoded = encodeBarcode(element.value, element.symbology);
-    const textHeight = element.showText ? Math.min(height * 0.25, 4) : 0;
+    const encoded = encodeBarcode(element.data, element.symbology);
+    const textHeight = element.humanReadable ? Math.min(height * 0.25, 4) : 0;
     const barHeight = height - textHeight;
     const unit = width / encoded.pattern.length;
     let path = '';
@@ -182,10 +182,12 @@ function renderElement(
       if (index % 2 === 0) path += `M${n(cursor)} ${n(y)}h${n(barWidth)}v${n(barHeight)}h-${n(barWidth)}z`;
       cursor += barWidth;
     }
-    const label = element.showText
+    const label = element.humanReadable
       ? `<text x="${n(x + width / 2)}" y="${n(y + height - 0.4)}" text-anchor="middle" font-family="sans-serif" font-size="${n(Math.max(1, textHeight * 0.7))}" fill="${escapeXml(element.color ?? 'black')}">${escapeXml(encoded.text)}</text>`
       : '';
-    return `<g ${transform} data-mb="barcode" data-mb-data="${escapeXml(element.value)}"${templateAttribute(source)} data-mb-symbology="${element.symbology}" data-mb-human-readable="${element.showText}"><path d="${path}" fill="${escapeXml(element.color ?? 'black')}"/>${label}</g>`;
+    // The SVG keeps the v4 names, `qr` above and `upca` here, which earlier exports hold and imports.ts reads.
+    const symbology = element.symbology === 'upc-a' ? 'upca' : element.symbology;
+    return `<g ${transform} data-mb="barcode" data-mb-data="${escapeXml(element.data)}"${templateAttribute(source)} data-mb-symbology="${symbology}" data-mb-human-readable="${element.humanReadable}"><path d="${path}" fill="${escapeXml(element.color ?? 'black')}"/>${label}</g>`;
   }
   return '';
 }
@@ -230,7 +232,7 @@ function escapeXml(value: string): string {
 function templateAttribute(source: LabelElement | undefined): string {
   const value =
     source &&
-    (source.type === 'text' ? source.text : source.type === 'barcode' || source.type === 'qr' ? source.value : '');
+    (source.type === 'text' ? source.text : source.type === 'barcode' || source.type === 'qr-code' ? source.data : '');
   return value?.includes('{{') ? ` data-mb-template="${escapeXml(value)}"` : '';
 }
 function dashArray(dash: 'solid' | 'dashed' | 'dotted' | undefined): string {

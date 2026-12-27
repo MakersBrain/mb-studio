@@ -104,12 +104,12 @@ describe('local persistence', () => {
         id: 'bars',
         name: 'Bars',
         type: 'barcode',
-        value: 'MB-42',
+        data: 'MB-42',
         symbology: 'code128',
-        showText: true,
+        humanReadable: true,
         color: '#1f2a44',
       },
-      { ...common, id: 'qr', name: 'QR', type: 'qr', value: 'makersbrain', errorCorrection: 'M', color: '#003366' },
+      { ...common, id: 'qr', name: 'QR', type: 'qr-code', data: 'makersbrain', errorCorrection: 'M', color: '#003366' },
     ];
     const saved = serializeDocument(doc, emptyCarry());
     const sdk = JSON.parse(saved);

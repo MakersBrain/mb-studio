@@ -205,7 +205,10 @@
               toggle(element.id);
             }}>{collapsed.has(element.id) ? '▸' : '▾'}</button
           >{:else}<span class="fold" aria-hidden="true"></span>{/if}
-        <span class="type" title={element.type}><Icon name={layerIcon(element)} /></span>
+        <!-- A QR code's row keeps the title `qr` it had before the model took the v6 name (story E3-08). -->
+        <span class="type" title={element.type === 'qr-code' ? 'qr' : element.type}
+          ><Icon name={layerIcon(element)} /></span
+        >
         {#if renaming === element.id}
           <input
             class="rename"

@@ -31,7 +31,7 @@ describe('layer labels', () => {
     expect(layerLabel({ ...text, text: 'x'.repeat(40) }, document).meta).toHaveLength(24);
     expect(
       layerLabel(
-        { ...base, id: 'q', name: 'QR', type: 'qr', value: 'https://makersbrain.com', errorCorrection: 'M' },
+        { ...base, id: 'q', name: 'QR', type: 'qr-code', data: 'https://makersbrain.com', errorCorrection: 'M' },
         document,
       ).meta,
     ).toBe('https://makersbrain.com');
