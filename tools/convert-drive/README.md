@@ -32,19 +32,23 @@ copies, trashes or deletes a Drive file: its Drive client has no such call.
   reads it from `CONVERT_DRIVE_TOKEN`, or, when that is not set and the tool
   runs in a terminal, asks for it without echoing it. It never takes the
   token as an argument, never writes it to a file or the log (every file it
-  writes is checked), sends it only to `www.googleapis.com` with redirects
-  refused, and removes it from the converter's environment. Revoke the token
-  after the window.
+  writes is checked), and sends it only to `www.googleapis.com` with
+  redirects refused. It takes the variable out of its environment before
+  anything runs, so no child process, git or the converter, inherits it.
+  Revoke the token after the window.
 - **The scope.** The product owner names the folders and shared drives
   (D6): `--folder <id>` searches a folder and its subfolders,
   `--shared-drive <id>` a shared drive, and `--all` every drive the account
   sees, with the runbook's query. A file reached only through a shortcut is
   found where it lives, if that is in the scope.
 - **The output folder.** `--out` names a folder outside this repository. The
-  tool refuses one inside it (checked with `git rev-parse --show-toplevel`,
+  tool refuses one inside it (found with `git rev-parse --show-toplevel`,
   and by the tool's own place) or inside the Studio SDK checkout it reads,
-  following symbolic links, because the output holds the team's files and
-  their ids, names and owners.
+  because the output holds the team's files and their ids, names and owners.
+  It compares folders by device and inode, from the nearest existing folder
+  of `--out`, with its links resolved, up to the root, so a path through a
+  link, or spelled in another case on a file system that ignores case, is
+  still found inside.
 
 ## Running it
 
@@ -104,31 +108,51 @@ With `--update`, once every file is converted, for each converted file
    nobody edits during the window. Run the tool again for a refused file.
 2. Marks the head revision, the v5 content, `keepForever: true`, and stops
    the file if Drive does not confirm it.
-3. Uploads the converted bytes with `files.update` and `uploadType=media`,
+3. Writes the list with the kept revision and the outcome
+   `upload-unconfirmed` before the upload is sent, so that a run killed
+   between Drive's commit and its reply still leaves a list that `rollback`
+   reads.
+4. Uploads the converted bytes with `files.update` and `uploadType=media`,
    which keeps the id, name, folder, sharing and properties.
-4. Downloads the file again and compares its SHA-256 with the converted
-   file's.
+5. Downloads the file again and compares its SHA-256 with the converted
+   file's, and records the SHA-256 it read back.
+
+A file for which Drive gives no `headRevisionId` or `sha256Checksum` is
+converted for review but never updated (`no-checksum`), because the check
+of item 1 cannot be made. Studio files are binary content in Drive, which
+always has both, so look at the file in Drive: if it is not the Studio file
+it seems, leave it out; otherwise convert it by hand as the runbook says,
+or record it as not converted.
+
+Drive's busy answers (429, 500, 502, 503, 504, and a 403 whose reason is
+`rateLimitExceeded` or `userRateLimitExceeded`) are tried again, up to five
+times with a growing wait.
 
 `rollback` reads the private list of an update run and, for each file that
 run uploaded to, takes the v5 content from that run's `backup/` (or, when
 the backup is missing or damaged, from the revision it kept forever),
-checks it against the checksum recorded at the download, and then refuses
-the file if its content is no longer the converted bytes (someone saved it
-in Studio v6 since), skips it if it is already the v5 content, and
-otherwise repeats step 6's keep, upload and check with the v5 bytes. After
-more than one update run, roll back each of them: a file belongs to the run
-that updated it.
+checks it against the checksum recorded at the download, and then skips the
+file if it is already the v5 content, refuses it if its content is neither
+the bytes the update uploaded nor, for a `verify-failed` file, the bytes it
+read back (someone saved it in Studio v6 since), and otherwise repeats step
+6's keep, list, upload and check with the v5 bytes. It warns when the update
+run did not finish: that run's list names every file it sent an upload for,
+but check in Drive that no other file of its scope holds converted content.
+After more than one update run, roll back each of them: a file belongs to
+the run that updated it.
 
 ## What it writes
 
 Each run makes a new folder under `--out`, named by its start time and mode,
 such as `2027-01-15T090000Z-update`, readable by the owner only. It never
-writes over an earlier run.
+writes over an earlier run. The list and the record are written again after
+each file and before each upload, each to a temporary file then renamed, so
+a run that stops leaves both whole.
 
 | File | Holds | Public? |
 | --- | --- | --- |
 | `list.private.json` | Every file with its id, name, type, folders, owners or shared drive, the metadata at its download, its outcome, the converter's message, its notices, the converted bytes' SHA-256, the revision kept forever and the metadata after the update | No: it stays with the owner |
-| `record.public.json` | Counts and outcomes only: the mode, the Studio SDK commit, the `--converted-at` time, the outcomes, the reasons and v6 error codes of the files not converted, files that need a package, the notice codes, and which of `headRevisionId` and `sha256Checksum` moved | Yes: E3-46 commits it (runbook, step 8) |
+| `record.public.json` | Counts and outcomes only: the mode, the Studio SDK commit, the `--converted-at` time, the outcomes, the reasons and v6 error codes of the files not converted, files that need a package, the notice codes, and which of `headRevisionId` and `sha256Checksum` moved | Yes: E3-46 commits the record of every update run (runbook, step 8) |
 | `log.private.txt` | What the run printed, with file ids | No |
 | `backup/` | The downloaded v5 files (and those of another version), the backup of step 3 | No |
 | `converted/` | The converted documents and reports | No |
@@ -146,12 +170,17 @@ content: no file id, name, folder, owner, email or drive id.
 | `not-studio` | Not a Studio file; left out |
 | `skipped` | Given with `--skip` |
 | `changed-since-download` | Its `headRevisionId` or `sha256Checksum` moved; not updated: run again |
-| `update-failed`, `verify-failed`, `failed` | Drive refused a call, or the content read back differs: look at the file, and roll it back if it was changed |
+| `no-checksum` | Drive gave no `headRevisionId` or `sha256Checksum`; converted for review, never updated (see above) |
+| `upload-unconfirmed` | The run stopped after it sent the upload and before it recorded Drive's answer: roll that run back, or run again |
+| `update-failed`, `failed` | Drive refused a call: run again; a file whose upload may have landed is rolled back with its run |
+| `verify-failed` | The content read back differs from the converted bytes: roll the run back, which puts the v5 bytes back |
 | `rolled-back`, `would-roll-back`, `already-v5`, `changed-since-update`, `no-backup`, `rollback-failed` | Rollback outcomes |
 
-The exit status is 0 when the run finished and no file needs the owner, 1
-when one does (`failed`, `changed-since-download`, `update-failed`,
-`verify-failed`, `changed-since-update`, `no-backup`, `rollback-failed`),
+The exit status is 0 when the run finished and nothing needs the owner, 1
+when a file does (`failed`, `no-checksum`, `upload-unconfirmed`,
+`changed-since-download`, `update-failed`, `verify-failed`,
+`changed-since-update`, `no-backup`, `rollback-failed`) or Drive said the
+search was incomplete (name the folders and shared drives, and run again),
 and 2 when it refused to start or stopped early; the list and the record of
 a run that stopped say `"finished": false`.
 
@@ -164,7 +193,10 @@ No test contacts Google. They check the dry run, the update in place with
 the same ids, the revisions kept forever before each upload, the refusal of
 a file whose `headRevisionId` or `sha256Checksum` moved and not of one whose
 `version` moved, the rollback from the backup folder and from the kept
-revision, the public record, the output folder check and the token. With
+revision, a run killed by `SIGKILL` between Drive's commit and its reply
+and then rolled back, a file that reads back wrong, the public record, the
+output folder check, and the token, which no child process (a stand-in
+`git` on `PATH` records its environment) receives. With
 `CONVERT_V5` set to a converter built from the pin, one more test runs the
 real converter and its check over the corpus.
 
@@ -172,5 +204,6 @@ real converter and its check over the corpus.
 
 This tool lives only as long as the converter: E3-46 deletes it with
 `tools/convert-v5`, together with the `convert:drive` and
-`test:convert-drive` scripts, once the window has ended and its public
-record is committed.
+`test:convert-drive` scripts and the `test:convert-drive` entry of the
+`test` script, once the window has ended and the public records are
+committed.
