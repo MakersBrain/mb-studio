@@ -22,6 +22,7 @@
     "generate:model-types": "node scripts/generate-model-types.mjs",
     "check:v5-corpus": "tsc -p tools/convert-v5-corpus && vite-node tools/convert-v5-corpus/build.ts --check",
     "generate:v5-corpus": "vite-node tools/convert-v5-corpus/build.ts",
+    "convert:drive": "node tools/convert-drive/convert-drive.mjs",
     "check:runes": "node scripts/check-runes.mjs",
     "check:breakpoints": "node scripts/check-breakpoints.mjs",
     "lint": "eslint . --max-warnings 85 && npm run lint:css",
