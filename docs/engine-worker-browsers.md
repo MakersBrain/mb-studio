@@ -78,11 +78,19 @@ starts a format worker, and checks in each engine that:
 - progress arrives in order and only rises;
 - a cancelled call rejects at once with `engine.cancelled`. A worker that
   watches its signal answers the cancel within 100 ms and serves the next
-  call. A worker that never yields is terminated within 100 ms, and the next
-  call starts a new one;
+  call. The stub terminates a worker that never yields within 100 ms, and the
+  next call starts a new one;
 - a failure in the worker reaches the page as an `EngineError`: the adapter's
   own as it is, any other as `engine.unknown`, and a worker that throws
-  outside a call is replaced.
+  outside a call is replaced. Its error, which may quote the file, reaches
+  neither a `pageerror` nor the page's `window` error handlers.
+
+Chromium's `terminate()` lets a script that never yields run for up to about
+2 s more before it stops the thread; the spec measures it with a heartbeat on
+a broadcast channel (2,047 to 2,057 ms after the abort in the dev shell's
+Chromium). Nothing of the terminated worker reaches the caller meanwhile, but
+the thread still takes a core, so a format worker checks its signal between
+parts to stop promptly.
 
 The offline test stops the server and sets the browser context offline. In
 WebKit it only stops the server. Playwright's WebKit fails every navigation while
