@@ -516,6 +516,12 @@ Output    document + pages, records and copies + OutputProfile
                IPP, raw  engine.export or renderPage -> agent
 ```
 
+Decided 2026-12-27 (question 8 of the
+[E7 stories](stories/e7-ui.md#decisions-on-the-open-questions)): in release
+1.0 the export dialog downloads. Its Drive save (E7-16) comes after 1.0,
+unless E3-28's resumable package saves have landed and S7's real-Drive
+check has passed by the time E7-22 is done.
+
 ### 3.8 Extension points
 
 | Extension | Lives in | Today |
@@ -581,8 +587,12 @@ Output    document + pages, records and copies + OutputProfile
       layers or operations.
 - [ ] **Proof:** a read-only view of the output profile's result, opened from
       **Proof** in the meta bar, so an edit never lands on a proof (U6,
-      decided 2026-12-21). It replaces today's paper colour and thermal
-      preview, and labels call it Proof too once they open as v6 designs.
+      decided 2026-12-21). Labels call it Proof too once they open as v6
+      designs. Decided 2026-12-27 (E7 question 1): today's paper colour and
+      thermal preview become the status bar's read-only Proof mode (E3-44),
+      which stays beside the view as a quick check of the active output on
+      the canvas; the view adds the choice of output, "What changes" and the
+      whole sheet, and both draw through the same code.
 - [ ] **Licensing.** Ship only profiles that may be redistributed, such as
       ECI's FOGRA profiles. Do not ship Pantone libraries: users name a spot
       colour and give its fallback colour.
@@ -634,7 +644,11 @@ TypeScript reader must agree with.
       to parse. Switch to CBOR only if profiling shows a need.
 - [ ] **Flat `.mbs.json`** stays for test fixtures and small templates, such as
       the Sheets templates. Studio can open it and offers it under
-      **Export > Flat JSON**.
+      **Export > Flat JSON**. Decided 2026-12-27 (question 2 of the
+      [E3 stories](stories/e3-editor-v6.md#decisions-on-the-open-questions)):
+      a new design saves as a package; a design opened from a flat file
+      saves back to it, keeping its name and Drive id, while it fits in
+      16 MiB, and Studio offers to save a package when it no longer fits.
 
 **Media type and extension (C4, E1-20).** Decided on 2026-12-21 (question 9
 of the [E1 stories](stories/e1-v6-schema.md#decisions-on-the-open-questions)):
@@ -691,7 +705,8 @@ Drive reports.
   (`mbs.json`), one `secondaryExtension` (`json`) and no media types, and
   `docs/google-oauth-clients.md` repeats them. The web app manifest has no
   `file_handlers`, so nothing changes there; letting the installed app open
-  `.mbs` from the desktop is a separate choice.
+  `.mbs` from the desktop is a separate choice, which E3 question 10 left
+  out of E3 on 2026-12-27: it can follow 1.0 without a format change.
 
 ### 5.2 Format registry
 
@@ -836,11 +851,11 @@ There is no conversion service.
 | Format | Open / import | Export | Notes |
 | --- | --- | --- | --- |
 | `.mbs` (zip), `.mbs.json` (flat) | editable | yes | Native formats. |
-| SVG (with Inkscape layers) | editable groups, not just one path | per page | Extend `importedSvgElementFromSvg` to a full tree. |
-| PDF | editable pages (vector, text, images) | vector, multi-page, optional PDF/X later | Roadmap step 4. Evaluate PdfCraft and VectorCraft first. hayro already renders PDFs in the SDK. |
-| Illustrator `.ai` | editable when it has PDF content | no | Roadmap step 4. |
+| SVG (with Inkscape layers) | opened: editable groups, not just one path; placed: one graphic, per U6 | per page | Extend `importedSvgElementFromSvg` to a full tree. Decided 2026-12-27 (E5 question 1): placing keeps the file whole, except the single path, QR code and barcode that are editable today; opening reads the full tree. |
+| PDF | editable pages (vector, text, images) | vector, multi-page, optional PDF/X later | Roadmap step 4. Evaluate PdfCraft and VectorCraft first. hayro already renders PDFs in the SDK. In 1.0 (E5 question 3, decided 2026-12-27): pages open as colour pictures, or as the editable design when the PDF carries one (E5-22), and a first page is placed as a grey picture from the Assets panel only, reading U6 decision 6 as no editable placement in 1.0. |
+| Illustrator `.ai` | editable when it has PDF content | no | Roadmap step 4. In 1.0 (E5 question 4, decided 2026-12-27): pictures through its PDF content, one page per artboard, placed like a PDF; editable with E8. |
 | PPTX | editable slides as pages | later | Port `tools/pptx-to-label` to a TypeScript worker. |
-| PNG, JPEG, WebP, AVIF, GIF | placed | PNG, JPEG, WebP at a chosen DPI | Keep the original bytes when the browser can show them. Do not rasterise them to PNG. |
+| PNG, JPEG, WebP, AVIF, GIF | placed | PNG, JPEG, WebP at a chosen DPI | Keep the original bytes of PNG, JPEG, WebP and still GIF; AVIF and BMP become PNG with transparency kept, as do animated images, as their first frame (E5 question 2, decided 2026-12-27). |
 | TTF, OTF, WOFF, WOFF2 | font | embedded in PDF | Already supported. |
 | Cut and engrave (SVG, DXF) | no | yes | Paths on cut, score and engrave layers, from the spot channels. |
 | CSV, XLSX, SQLite, Parquet, JSON, Sheets | data | no | Already supported: the file readers are in the package's `data/workers/` (E0-17), Sheets in the PWA's Drive integration. No change. |
@@ -894,14 +909,17 @@ binding for a profile, on another device or on first use, Studio proposes the
 printer last used for a profile of the same kind and printer model, then
 asks once.
 
-Where today's settings go when E3 moves the editor to v6 (E1 changes no
-preference module):
+Where today's settings go once the editor is on v6 (E1 changes no
+preference module; decided 2026-12-27, question 5 of the
+[E6a stories](stories/e6a-outputs.md#decisions-on-the-open-questions): the
+bindings come with E6a-07, not E3, and E3 keeps today's single selected
+printer and writes a thermal profile's `printer.model` as intent only):
 
 - `defaultPrinterId` and `defaultRoute` (`preferences.ts:15-16`) become the
-  first binding of a thermal profile. `defaultPrinterId` is a printer model
-  id, so it chooses the profile, the one with that model or else one with no
-  model, and the binding's printer is the one the route saved (the agent's
-  connection or the cloud printer).
+  first binding of a thermal profile in E6a-07. `defaultPrinterId` is a
+  printer model id, so it chooses the profile, the one with that model or
+  else one with no model, and the binding's printer is the one the route
+  saved (the agent's connection or the cloud printer).
 - `continuousPrint` (per printer) stays a job option.
 - `sheet` preferences become the defaults Home offers for a `label-sheet`
   profile (E7).
@@ -941,8 +959,10 @@ that suits it.
 Release 1.0 (flyers and leaflets, price tags; decision D3):
 
 1. **Browser print dialog** with the vector PDF. No setup.
-2. **General imposition:** n-up and label sheets on any paper, with crop and
-   registration marks.
+2. **General imposition:** n-up and label sheets on any paper, with crop
+   marks. Decided 2026-12-27 (E6a question 7): registration marks are
+   hidden in 1.0 and offered on cutter outputs from 1.1; the engine still
+   draws `generic` marks when a file asks for them.
 
 Release 1.1 (shipping labels, print-and-cut):
 
@@ -976,12 +996,16 @@ Later:
       the size of the current page. One undo history per document: undoing a
       change on another page goes to that page. Selection is per page, and
       the clipboard is shared, so elements paste in place on another page
-      (U2, decided 2026-12-21).
+      (U2, decided 2026-12-21). Decided 2026-12-27 (E3 question 3): E3
+      builds it, the panel on desktop and tablet and the strip on phones
+      (E3-33 to E3-36).
 - [ ] **Panels that depend on the profile.** Dithering and its threshold
       appear for every black and white output (U4, decided 2026-12-21).
       Density, continuous length and printer presets appear only for thermal
       profiles. Bleed, crop marks and spot channels appear for print, PDF and
-      cutter profiles.
+      cutter profiles. Decided 2026-12-27 (E6a question 1): these are the
+      Output section of the inspector, which E7 builds with the meta bar's
+      output; E6a's Output panel form (U4) follows the same rules.
 - [ ] **Swatches panel** with global colours and spot channels.
 - [ ] **One export dialog.** Choose a format from the registry, set its
       options from `optionsSchema` and see a preview. Pages, records and
@@ -1016,10 +1040,12 @@ browser suite. Commit each move separately from behaviour changes, as the
    resource store by hash and the worker host. Thermal fixtures stay
    byte-identical. Leave the v3 import (`import_v3`, `import_v3_json`) out of
    both repositories: the editor stopped calling it on `main`.
-3. **Editor on v6.** Switch the editor to the generated types. Add pages,
-   profiles, the zip package and the blob store. Delete `sdk-document.ts`,
-   `editor-metadata.ts`, `thermal-svg.ts` and `thermal-qr.ts`. Evaluate
-   templates through the inline engine and delete the TypeScript copies.
+3. **Editor on v6.** Switch the editor to the generated types. Add pages
+   with the Pages panel and phone strip (U2; E3 question 3, decided
+   2026-12-27), profiles, the zip package and the blob store. Delete
+   `sdk-document.ts`, `editor-metadata.ts`, `thermal-svg.ts` and
+   `thermal-qr.ts`. Evaluate templates through the inline engine and
+   delete the TypeScript copies.
    Convert every known v5 file (D6): the existing Studio file, the Sheets integration
    templates such as `atelier-products.mbs.json`, the test fixtures, and any
    v5 files in the team's own Drive folders. When someone opens a v5 file
@@ -1031,6 +1057,10 @@ browser suite. Commit each move separately from behaviour changes, as the
    content (D6). Users start from their v6 files and choose Sheets library
    templates again, because mappings saved against them stop working
    ([Sheets template contract](../integrations/google-sheets/README.md#template-contract-for-v6-c3)).
+   Decided 2026-12-27 (E3 question 4): the clear also takes those
+   documents' data rows (`templates`) and blobs, and keeps the private
+   assets, preferences, favourites, the print job journal and the Drive
+   asset cache; Home says so once per browser profile.
 4. **Scene and backends.** Add the scene, native drawing of every element
    kind, RGBA rendering, the vector PDF backend with sRGB, grey and spot
    channels, and the SVG backend. Delete `svg-export.ts` and
@@ -1041,10 +1071,16 @@ browser suite. Commit each move separately from behaviour changes, as the
    original image bytes, add raster export at a chosen DPI, cut files and
    the PPTX port.
 6. **Outputs.** Build `output/` with `PrintTarget`, then work through
-   section 6.2. Add page languages to `mb-printer-core/language/`.
-7. **UI.** Add the Home chooser, the pages panel, swatches, the export dialog
-   and the panels that depend on the profile. This fits stage 5 or later of
-   the [UI port](mb-studio-ui-port-plan.md).
+   section 6.2. Add page languages to `mb-printer-core/language/`. E6a
+   also builds U4's Output panel and Review's Print tab, the print half of
+   U5 (E6a question 1, decided 2026-12-27).
+7. **UI.** Add the Home chooser, swatches, the export dialog, the Proof
+   view, the meta bar's output, and the Output section of the inspector
+   (the panels that depend on the profile). This fits stage 5 or later of
+   the [UI port](mb-studio-ui-port-plan.md). Decided 2026-12-27: the Pages
+   panel is phase 3's (E3 question 3), and U4's Output panel and Review's
+   Print tab are phase 6's (E6a question 1); E7 keeps U1, U3 and U6 and
+   shares U4 and U5 with E6a.
 8. **PDF and Illustrator editing, forms and signatures,** following roadmap
    step 4, as adapters on the new model.
 9. **On demand:** CMYK and PDF/X with soft proofing, ESC/Label colour labels
@@ -1099,6 +1135,32 @@ answers to the twelve E1 questions
   that are not text. Outline-font text follows the new layout engine, so
   its thermal fixtures are re-baselined once in phase 4 (spike S2).
 
+Settled on 2026-12-27, when the product owner accepted the recommended
+answers to the 42 questions of the
+[E3](stories/e3-editor-v6.md#decisions-on-the-open-questions),
+[E5](stories/e5-registries.md#decisions-on-the-open-questions),
+[E6a](stories/e6a-outputs.md#decisions-on-the-open-questions) and
+[E7](stories/e7-ui.md#decisions-on-the-open-questions) stories:
+
+- E3 builds the Pages panel and phone strip (U2). E6a builds U4's Output
+  panel and Review's Print tab and owns output bindings (E6a-07). E7 keeps
+  U1, U3 and U6 and builds the meta bar's output, the Output section of the
+  inspector, the export dialog, the Proof view and Home's New. E3-44's
+  Proof mode stays beside the Proof view (4.3, 6, 7, 8).
+- New designs save as `.mbs` packages; a flat file opened saves back flat
+  while it fits in 16 MiB (5.1). A placed SVG stays one graphic, a PDF page
+  can still be placed as a grey picture, and Illustrator files open as
+  pictures until E8 (5.2). Registration marks are hidden in 1.0 (6.2).
+- X2 is measured at 4x CPU throttling in desktop Chromium, with one phone
+  run before 1.0, and its 100-page PDF in 30 s is E4's vector PDF. An
+  engineering decision taken with the answers: E6a-04b and E6a-11 keep
+  their own budget, 100 imposed sheets in under 30 s at 4x, because
+  imposition is E6a's code (10.6).
+- E7 owns the message catalogue and the French batch for 1.0 (D7). Saving
+  an export to Drive comes after 1.0 unless its gates have passed by E7-22
+  (3.7). Measuring between two layers and a reference object for align and
+  distribute come after 1.0.
+
 Proposed in section 3, to confirm:
 
 - Every output is written once, in Rust, through the scene. Template
@@ -1132,12 +1194,12 @@ with another repository). Each item gives a recommended answer to start from.
 | E0 Layers and component split | 0 | 1.0 | nothing | written: [stories/e0-layers.md](stories/e0-layers.md) |
 | E1 v6 schema and contracts | 1 | 1.0 | S1 | written: [stories/e1-v6-schema.md](stories/e1-v6-schema.md); its twelve questions decided |
 | E2 SDK split and engine | 2 | 1.0 | S3, C1 | written: [stories/e2-sdk-split.md](stories/e2-sdk-split.md); its fifteen questions decided |
-| E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fourteen questions open |
+| E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fourteen questions decided |
 | E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | after S2 and S4 |
-| E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | written: [stories/e5-registries.md](stories/e5-registries.md); its nine questions open |
-| E6a Outputs: system print, imposition | 6 | 1.0 | E3, E4, E5 (U4 and U5 decided) | written: [stories/e6a-outputs.md](stories/e6a-outputs.md); its ten questions open |
+| E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | written: [stories/e5-registries.md](stories/e5-registries.md); its nine questions decided |
+| E6a Outputs: system print, imposition | 6 | 1.0 | E3, E4, E5 (U4 and U5 decided) | written: [stories/e6a-outputs.md](stories/e6a-outputs.md); its ten questions decided |
 | E6b Outputs: ZPL and TSPL, print-and-cut | 6 | 1.1 | S8, S9, S10, C2, C5 | after those items |
-| E7 UI: Home, pages, swatches, export, proof | 7 | 1.0 | U1 to U6 | written: [stories/e7-ui.md](stories/e7-ui.md); its nine questions open |
+| E7 UI: Home, swatches, export, proof | 7 | 1.0 | U1 to U6 | written: [stories/e7-ui.md](stories/e7-ui.md); its nine questions decided |
 | E8 PDF and Illustrator editing, forms, signatures | 8 | later | S5 | after S5 |
 | E9 CMYK, PDF/X, soft proofing | on demand | later | S6, a print shop partner | when a print shop needs it |
 | E10 Flow mode | on demand | later | S2 | when letters or booklets become a workflow |
@@ -1157,7 +1219,7 @@ D1 to D8 were settled with the product owner on 2026-12-20.
 | D4 | What does the document store? | The intent only: page size, colour space, marks, bleed and optionally a printer model and media preset. The device keeps the printer, route, pairing and tokens (`OutputBinding`, section 6). |
 | D5 | How do batches work with several pages? | Each record produces a full copy of every page. n-up imposition takes single-page designs first. Duplex printing is out of release 1. |
 | D6 | Which older files still open? | None. Known v5 files are converted once with a converter that is then deleted. A v5 file opened later shows that it uses an old format. The editor no longer opens v3 files (done on `main`); the SDK's v3 import is left out of the split (phase 2). |
-| D7 | Languages | English first. French copy is added in one batch before each release. |
+| D7 | Languages | English first. French copy is added in one batch before each release. For 1.0, E7 owns the message catalogue and the French batch (E7-24, E7-25a and E7-25b; E7 question 6, decided 2026-12-27). |
 | D8 | Pilot users | None for now. The team buys or borrows the printers and cutters that S8 and S10 need, and `mb-printer-emulator` covers the automated tests. Pilot users can be added later. |
 
 No success measures are defined for release 1.
@@ -1209,7 +1271,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
 | # | What | Recommended starting value |
 | --- | --- | --- |
 | X1 | Browsers | Chromium on desktop and Android: everything. Safari, iPadOS and Firefox: editing, export and system print, without Web Bluetooth, WebUSB or Web Serial. |
-| X2 | Performance on a mid-range phone | Open a 20-page document with 50 MB of images in under 3 s. Autosave under 100 ms. Export a 100-page PDF in under 30 s, with progress shown. |
+| X2 | Performance on a mid-range phone | Open a 20-page document with 50 MB of images in under 3 s. Autosave under 100 ms. Export a 100-page PDF in under 30 s, with progress shown. Decided 2026-12-27 (E3 question 7): measured at 4x CPU throttling in desktop Chromium (the median of five runs), plus one manual run on a mid-range Android phone before 1.0. The 100-page PDF target applies to E4's vector PDF. E3 records the raster batch PDF's time with progress shown. E6a's imposition keeps its own budget, 100 imposed sheets in under 30 s at 4x (E6a-04b, E6a-11). |
 | X3 | Limits | 200 pages, 50 MB per resource, 500 MB per package, 1,000 records per job (as today). |
 | X4 | Accessibility | Keyboard for every action, 44 px touch targets, screen reader names for pages and swatches. |
 | X5 | Font embedding | Respect the font's embedding permissions (OS/2 `fsType`). Text in a font that may not be embedded becomes outlines, and the export says so. |
@@ -2333,3 +2395,26 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   E6a-07 owns output bindings and E3 keeps today's selected printer; E6a-11
   moves the sheet PDF, which plan 5.2 gave to E5; E3 removes the v5
   `exportSheetPdf`. Nothing changes for users.
+- 2026-12-27 — The product owner accepted the recommended answers to all
+  42 questions of the E3, E5, E6a and E7 stories (14, 9, 10 and 9); each
+  file now records them under "Decisions on the open questions", and the
+  sentences that waited on an answer state it. Amended: 3.7 (Drive save
+  from the export dialog after 1.0 unless its gates pass), 4.3 (E3-44's
+  Proof mode stays beside the Proof view), 5.1 (new designs save as `.mbs`;
+  no desktop launch in E3), 5.2 (a placed SVG stays one graphic; PDF and
+  Illustrator files are pictures in 1.0; which images keep their bytes), 6
+  (bindings come with E6a-07), 6.2 (registration marks hidden in 1.0), 7
+  and 8 (the Pages panel in E3, the line between E6a and E7, what the
+  switch clears), 9, 10.1, D7 (E7's message catalogue and French batch)
+  and X2 (4x throttling in desktop Chromium and a phone run; the 100-page
+  PDF is E4's, and E6a's imposition keeps its own 30 s budget for 100
+  sheets). The runbook's step 8 now commits counts and outcomes only, and
+  dated notes in the redesign handoff, the UI port plan, the thumbnails
+  plan and the label sheets plan point to the answers that change them.
+  Left for the owner: listing the Drive folders and shared drives and
+  running E3-31's update in the window; S7's real-Drive check with a
+  `drive.file` token, then revoking it; the phone run; allowing a hotfix
+  branch in staging and production during the production freeze from
+  E3-23 to E3-49; the Google Cloud console registration of `.mbs` at
+  E3-32; E6a-01's device and paper checks; and E7's dark-screenshot and
+  French reviews. Nothing changes for users.

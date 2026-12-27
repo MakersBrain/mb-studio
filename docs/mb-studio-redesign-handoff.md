@@ -178,14 +178,19 @@ Decided on 19 December 2026:
   separately. Roadmap step 1 in the production editor is assigned to
   another contributor. Leave both alone here.
 
-Open questions, with proposals from 20 December 2026. The first awaits the
-user's decision; the second and third are accepted and implemented:
+Open questions, with proposals from 20 December 2026. The first was
+decided on 2026-12-27 (see its note); the second and third are accepted and
+implemented:
 
 1. Should Review for a design without data open Export directly, or a
    general preview first? Export still produces the thermal PNG, SVG and PDF.
    **Proposal: open Export directly, as the prototype does.** Show the
    page preview inside Export, so a separate preview step adds nothing.
    A label without data keeps the printer preview, because Print needs it.
+   Decided 2026-12-27 (question 5 of the
+   [E7 stories](stories/e7-ui.md#decisions-on-the-open-questions)):
+   Review opens on Print and **Export** opens the dialog; a design whose
+   default output is an image opens the dialog.
 2. Should **Save offline** copy a Drive item into This browser as a new
    item, or stay a cached copy of the Drive item as it is now?
    **Accepted and implemented: keep the cached copy.** The key stays
@@ -362,10 +367,17 @@ Decisions for group 2 (each was the recommended answer):
    **Decided: its own read-only view**, opened from **Proof** in the
    meta bar, so an edit never lands on a proof. If accepted, amend 4.3.
    Label documents still call the thermal view **Preview**. **Decided:
-   call it Proof everywhere** once labels open as v6 designs.
+   call it Proof everywhere** once labels open as v6 designs. Amended
+   2026-12-27 (question 1 of the
+   [E7 stories](stories/e7-ui.md#decisions-on-the-open-questions)):
+   E3-44's read-only Proof mode stays in the status bar beside the view.
 6. Can PDF and PowerPoint files be placed on a page, not only opened?
    **Decided: not in 1.0.** They open as new designs, and SVG, AI and
-   images can be placed.
+   images can be placed. Read on 2026-12-27 (questions 3 and 4 of the
+   [E5 stories](stories/e5-registries.md#decisions-on-the-open-questions)):
+   no editable placement in 1.0; a PDF's first page is still placed as a
+   grey picture from the Assets panel, and an AI file is a picture, badge
+   "Picture" rather than the prototype's "Editable", until E8.
 
 Checks on 21 December 2026: `test-u1-u6.mjs` opens the 26 views at
 1440 × 900, 1024 × 768, 768 × 1024 and 390 × 844. It checks for errors,
@@ -386,7 +398,8 @@ Still open:
 - On phones the Review bar hides the design name, as the existing Review
   does.
 - Canvas object hit areas and the pan and zoom buttons are under 44 px on
-  phones. They belong to the existing editor.
+  phones. They belong to the existing editor. Decided 2026-12-27 (E7
+  question 7): release 1.0 fixes them (E7-23).
 
 ## Reproduce and verify
 

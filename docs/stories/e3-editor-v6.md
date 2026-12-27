@@ -140,12 +140,13 @@ These apply to every E3 story, in addition to its own criteria:
 1. **Thermal output stays byte-identical.** The E2-02 plan records
    (mb-studio-sdk `fixtures/thermal-plan/`), the corpus thermal records
    (`tools/convert-v5/fixtures/expected/*.thermal.json` and
-   `fixtures/v6/converted/*.thermal.json`, wherever question 6 keeps
-   them), the WASM goldens and the protocol fixtures do not change. Two
-   changes are intended: E3-01 adds a raster to the `image-crop-small`
-   record, which today records the error "canvas is too large" (E1
-   question 4), and E3-43 makes new text use embedded DejaVu Sans, which
-   changes documents created after it and no fixture.
+   `fixtures/v6/converted/*.thermal.json`, and from E3-46
+   `fixtures/v6/corpus/`, where question 6 keeps them), the WASM goldens
+   and the protocol fixtures do not change. Two changes are intended:
+   E3-01 adds a raster to the `image-crop-small` record, which today
+   records the error "canvas is too large" (E1 question 4), and E3-43
+   makes new text use embedded DejaVu Sans, which changes documents
+   created after it and no fixture.
 2. **Nothing changes for users before E3-23.** Until the switch deploys, the
    editor opens, saves, previews, exports and prints v5 as today, and
    `npm run check:v5-corpus` passes in the form E3-07 gives it. Three small
@@ -279,8 +280,9 @@ document's unit, saved guides (W12), embedded DejaVu Sans for new text
 (W7) and the name Proof. Drive gets packages and thumbnails (E3-28,
 E3-29), and the owner registers the package type (E3-32).
 
-Question 1 asks the product owner to confirm this order against the
-alternative, a long-lived integration branch merged once.
+Question 1 asked the product owner to confirm this order against the
+alternative, a long-lived integration branch merged once; the owner
+confirmed it on 2026-12-27.
 
 ## Order
 
@@ -331,7 +333,7 @@ Track F, release           E3-31 run + E3-05 -> E3-46
   E3-15 the types are already aliases of the generated ones, so E3-33
   could start after E3-23 instead and save E3-25 and E3-26 on the longest
   chain (2 to 4 days), at the price of merging against the rename.
-  Question 14.
+  Question 14 keeps the order (decided 2026-12-27).
 - **Four agents.** One way to keep four busy: agent 1 takes track A, then
   E3-21 and E3-22; agent 2 takes E3-45 and the convergence chain; agent 3
   takes E3-16, E3-27, E3-17, E3-18, E3-19 and E3-20; agent 4 takes the
@@ -2040,8 +2042,8 @@ files").
      counts and outcomes: files converted, files not converted with their
      reasons, files that need a package, the SDK commit and the
      `--converted-at` time. The full list stays private with the owner.
-     The tool writes the two separately, and this story changes the
-     runbook's step 8 to say so. It also changes step 6, item 1 ("deploy
+     The tool writes the two separately, as the runbook's step 8 says
+     since 2026-12-27. This story also changes step 6, item 1 ("deploy
      Studio v6 and the Sheets add-on version that E3 ships with it",
      `docs/v6-schema/README.md:261`): no add-on version is needed, because
      the add-on opens the editor's origin (finding F10).
@@ -2992,12 +2994,14 @@ from the code, the stories follow the code:
 
 ## Questions for the product owner
 
-Each question has a recommended answer. None is decided yet; the stories
-are written to the recommended answers, and the ones that read a decision
-are named. Two questions of the first draft are settled and removed: the
-bindings (E6a-07 builds them; E3 keeps one selected printer), and
-`tools/pptx-to-label` (agreed with the E5 stories, E3-45). The name Proof
-is decided (U6, group 2, decision 5; E3-44).
+Each question has a recommended answer. All fourteen were decided on
+2026-12-27, when the product owner accepted every recommended answer; the
+last section records the decisions. The stories are written to those
+answers, and the ones that read a decision are named. Two questions of the
+first draft are settled and removed: the bindings (E6a-07 builds them; E3
+keeps one selected printer), and `tools/pptx-to-label` (agreed with the E5
+stories, E3-45). The name Proof is decided (U6, group 2, decision 5;
+E3-44).
 
 1. **How does the editor reach v6 while every push to `main` deploys?**
    Recommended: converge the in-memory model on `main` in nine steps with
@@ -3103,3 +3107,66 @@ is decided (U6, group 2, decision 5; E3-44).
     files the rename changes, and renaming after them would mean
     rebasing five large stories. The alternative starts E3-33 after E3-23
     and saves about 2 to 4 days on the longest chain.
+
+## Decisions on the open questions
+
+The product owner accepted every recommended answer on 2026-12-27. Each
+answer below is now the decision.
+
+1. **The way to v6 (E3-07 to E3-15, E3-23, E3-24).** Decided: the
+   in-memory model converges on `main` in nine steps with no behaviour
+   change (E3-07 to E3-15), each proved by `check:v5-corpus` and the
+   thermal records, with the carry of E3-07; then the files switch in one
+   release (E3-23, E3-24), with the Drive window right after. Each step is
+   at most L and is reviewed alone. No integration branch.
+2. **What Save writes (E3-23).** Decided: a new design saves as a package
+   (`.mbs`); a design opened from a flat `.mbs.json` saves back to that
+   file, keeping its name and Drive id, while it fits in 16 MiB, and Studio
+   offers to save a package when it no longer fits. **Export flat JSON**
+   writes a flat copy. Sheets templates stay flat (C3).
+3. **The Pages panel (E3-33 to E3-36).** Decided: E3 builds U2 as
+   accepted, the panel on desktop and tablet and the strip on phones. E7
+   keeps U1, U3 and U6 and shares U4 and U5 with E6a. Plan sections 7 and 8
+   (phase 7) are amended to match.
+4. **What the switch clears (E3-24).** Decided: the library, the
+   autosaves, the recent list and `makersbrain.sheets.layout`, as decided
+   on 2026-12-21, and also the data rows kept for those documents
+   (`templates`) and their blobs. The private assets, preferences,
+   favourites, the print job journal and the Drive asset cache stay. Home
+   shows one notice, once per browser profile.
+5. **The team's Drive files (E3-31).** Decided: the product owner lists the
+   folders and shared drives. The tool is a Node script in mb-studio
+   (`tools/convert-drive/`), run by the owner with an access token for an
+   account that may edit the files, dry run by default, and deleted with
+   the converter. A file over 16 MiB is converted to a package only when
+   the owner asks for it; by default it is recorded as not converted. The
+   record committed with E3-46 holds counts and outcomes only; the list of
+   files, with their ids, names, folders and owners, stays private with the
+   owner (finding F20). The runbook's step 8 is amended to match.
+6. **The corpus goldens (E3-46).** Decided: the 18 corpus documents and
+   their thermal records stay as `fixtures/v6/corpus/` in mb-studio-sdk;
+   the v5 inputs, the reports and the code are deleted.
+7. **X2 (E3-48).** Decided: measured at 4x CPU throttling in desktop
+   Chromium as the perf level (the median of five runs), plus one manual
+   run on a mid-range Android phone before release 1.0. The 100-page PDF target applies to
+   E4's vector PDF; E3 records the raster batch PDF's time with progress
+   shown.
+8. **The unit of new designs (E3-40).** Decided: millimetres for every new
+   design, as today, with the unit chosen in Page setup.
+9. **One thumbnail (E3-18, E3-29).** Decided: one image within the
+   package's limits (1,024 px, 512 KiB) for the package and the Drive hint,
+   rendered once per explicit save. Flat files get the hint too.
+10. **Opening `.mbs` from the desktop.** Decided: not in E3; it can follow
+    1.0 without a format change.
+11. **Printing a design with no thermal output (E3-38).** Decided: Studio
+    asks "This design has no thermal output. Add one for {printer}?";
+    **Add and print** adds a thermal profile from the selected printer as
+    one undo step, and **Cancel** changes nothing.
+12. **Image size (E3-04).** Decided: 50 MB per resource, decoded or not;
+    the pixel limits (25 megapixels, 100 pages) stay, and the 256 MiB store
+    still bounds the total.
+13. **Stable contracts (E3-23).** Decided: from E3-23's merge, which GitHub
+    Pages ships, and the handoff line says so; a change after it follows
+    `VERSIONING.md`.
+14. **Pages after the names (E3-33).** Decided: keep the order; E3-33
+    starts after E3-26.

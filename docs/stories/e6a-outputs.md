@@ -271,10 +271,12 @@ Where they meet                E6a-05 -> E6a-09 and E6a-10
   and E6a-04b), the other E6a-01 and then track B. The tracks meet first at
   E6a-09, which needs E6a-05's page marks, then at E6a-12b, which needs
   E6a-03's catalogue, and at E6a-11, which needs both sheet stories.
-- **Questions:** E6a-03 and E6a-12b read question 4, E6a-04a question 9,
-  E6a-05 questions 6 and 7, E6a-07 question 5, E6a-09 questions 2 and 3,
-  E6a-11 question 8, E6a-12a question 1, E6a-12b questions 1, 4, 6, 7 and
-  9, and the manual and paper checks question 10.
+- **Questions:** on 2026-12-27 the owner accepted every recommended answer
+  (see "Decisions on the open questions"). The stories that read a
+  decision are E6a-03 and E6a-12b (question 4), E6a-04a (question 9),
+  E6a-05 (questions 6 and 7), E6a-07 (question 5), E6a-09 (questions 2 and
+  3), E6a-11 (question 8), E6a-12a (question 1), E6a-12b (questions 1, 4,
+  6, 7 and 9), and the manual and paper checks (question 10).
 
 ## Stories
 
@@ -427,7 +429,8 @@ same wherever the engine runs, and every list of sheets is the same.
      `imposition.sheet.preset` row (`:76`) says where the catalogue is and
      that ids are stable; fix its stale lines (`sheet.rs:354` is now `:329`,
      `limits.rs:54` is now `:52`).
-  6. What Studio writes into a profile follows question 4.
+  6. Studio writes the catalogue's grid into a profile, not the preset id
+     (question 4).
 - **Acceptance criteria:**
   - The three ids give exactly today's slot rectangles (a unit test against
     `normalize.ts`'s expansion at `68cbc74`).
@@ -592,9 +595,10 @@ margins, so that it prints sharp and at exact size on my office printer.
     every record shows is embedded once (`pdfimages -list`).
   - The 50-record `o-a4` PDF has two A4 pages whose crop marks lie where
     the plan puts them (a render at 300 DPI, checked by pixel).
-  - X2: 1,000 records on a 10-slot sheet, 100 sRGB sheets, build in under
-    30 s in the engine worker at 4x, with rising progress; the same job in
-    mono at 300 DPI also passes.
+  - Imposition's own budget (X2's 100-page PDF in 30 s is E4's, E3
+    question 7): 1,000 records on a 10-slot sheet, 100 sRGB sheets, build
+    in under 30 s in the engine worker at 4x, with rising progress; the
+    same job in mono at 300 DPI also passes.
   - Two runs give the same bytes.
 - **Test level:** unit, contract, perf.
 - **Size:** L.
@@ -629,9 +633,10 @@ can trim the print cleanly and the print shop knows where to cut.
      of each side, in the marks' area of a page or the paper margin of a
      sheet, left out where it does not fit; `silhouette` rejects with
      `marks.registration_unsupported` (cutters are E6b, S10); `none` draws
-     nothing. Whether the Output panel offers them is question 7. A thermal
-     output draws no marks, though a converted label keeps v5's `generic`
-     setting (`model/generated.ts:575`, `studio-output-profile.md:73`).
+     nothing. The Output panel offers them only on cutter outputs, so not
+     in 1.0 (question 7). A thermal output draws no marks, though a
+     converted label keeps v5's `generic` setting
+     (`model/generated.ts:575`, `studio-output-profile.md:73`).
   4. Marks are black lines of 0.25 pt, whatever the colour space; they print
      on no spot plate in 1.0 (question 6).
   5. The plan carries the marks, which `planSheet` cannot today: its request
@@ -1006,8 +1011,9 @@ in any browser, so that I do not have to export a file and open it myself.
      `openPdfInNewWindow` does (`browser-files.ts:61-62`), so popup
      blockers allow it, and a download is always offered when it fails.
   2. What prints: the output's pages at their size, its colour space and
-     its marks and bleed (E6a-05). Special channels follow question 3. The
-     "System print" entry prints in colour without marks.
+     its marks and bleed (E6a-05). Special roles never print, and ink spots
+     set to `separate` print as `process` (question 3). The "System print"
+     entry prints in colour without marks.
   3. Progress in pages while the PDF is built, and "Stop", which cancels
      within one chunk and leaves no window open. After opening, the status
      never says that anything printed (shared criterion 7).
@@ -1068,8 +1074,8 @@ in any browser, so that I do not have to export a file and open it myself.
   - Stopped: "Stopped. Nothing was sent to the print dialog."
   - Too large: "This print has {n} pages. Print at most 1,000 pages at a
     time: choose fewer records, copies or pages."
-  - With question 3's answer: "Cut lines and other special channels are not
-    printed."
+  - Special channels (question 3): "Cut lines and other special channels
+    are not printed."
 
 ### E6a-10 Save an output as a file
 
@@ -1146,7 +1152,7 @@ printer.
      output". It opens E6a-12b's form for a new label sheet, filled from the
      `sheet` preferences (layout and fill order, `preferences.ts:18`) and
      the design's page; until E6a-12b lands it adds an output named "Label
-     sheet" with those values. Its colour follows question 8.
+     sheet" with those values. It starts in Colour, sRGB (question 8).
   7. The Print menu's "Label sheet…" (`App.svelte:703`) opens the Print tab
      on the first label sheet output, or on the offer of task 6.
   8. The app bar's primary button prints a label sheet default output
@@ -1172,8 +1178,9 @@ printer.
     arrow keys; Enter makes it the first slot.
   - Each of the three presets prints its slots within one 300 DPI dot of
     today's raster sheet.
-  - X2: 1,000 records on a 10-slot sRGB sheet print as 100 sheets in under
-    30 s at 4x, with rising progress.
+  - Imposition's own budget (X2's 100-page PDF in 30 s is E4's, E3
+    question 7): 1,000 records on a 10-slot sRGB sheet print as 100 sheets
+    in under 30 s at 4x, with rising progress.
   - The spec runs in the `engines` job.
   - Paper: question 10's plain-paper check of the price tags sheet passes
     on one office printer (`docs/label-sheet-qualification.md:49-73`).
@@ -1273,7 +1280,9 @@ edited.
      says so, from `measure` (question 6).
   4. Every change is a document command, with undo, redo and autosave, and
      the result validates like any edit (rule 11: at most 1,000 slots).
-  5. Choosing a catalogue sheet writes what question 4 decides.
+  5. Choosing a catalogue sheet writes its grid (`kind: grid`), and the
+     Output panel shows the preset's name when the grid matches it
+     (question 4).
 - **Acceptance criteria:**
   - Each kind's form shows only its fields; a label sheet with no page of
     the slot size cannot be saved and says why.
@@ -1407,7 +1416,7 @@ documents that leaves work to E6, E6a, phase 6 or "outputs":
 | --- | --- | --- |
 | Plan 6, routes (`browser-print` and `download` "come with E6a") | the two routes | E6a-07, E6a-09, E6a-10 |
 | Plan 6.2, release 1.0 item 1 | browser print dialog with the vector PDF | E6a-01, E6a-09 |
-| Plan 6.2, release 1.0 item 2 | n-up and label sheets on any paper, with crop and registration marks | E6a-03, E6a-04a, E6a-04b, E6a-05, E6a-11; registration marks in the Output panel: question 7 |
+| Plan 6.2, release 1.0 item 2 | n-up and label sheets on any paper, with crop and registration marks | E6a-03, E6a-04a, E6a-04b, E6a-05, E6a-11; registration marks hidden in the Output panel in 1.0, offered on cutter outputs from 1.1 (question 7) |
 | Plan 6.2, items 3 and 4 | ZPL and TSPL; print-and-cut and cut exports | E6b (release 1.1) |
 | Plan 6.2, items 5 to 7 | IPP Everywhere, ESC/POS, cutter languages | later, as the plan says |
 | Plan 6.2, "Turn `PrinterSdk` into a `PrintTarget`" | targets with capabilities and prepare, preview, submit; hide what a target cannot use | E6a-06 (capabilities), E6a-08 (hiding); Appendix D.1, P1 |
@@ -1491,7 +1500,7 @@ grows by that work or waits for a story that adds it.
 | P3 | Section 1: "Classic A4/Letter label sheets go through PDF" (`:36`). | Through a 300 DPI bilevel raster PDF without marks (`sheet.rs:405-436`, `export.rs:59`); only the legacy raster path, which mb-printer-cli calls, draws cut ticks (`sheet.rs:78`, `:648-686`). The editor's sheets are A4 or Letter only (`normalize.ts:5-8`), while v6 grids take any paper. |
 | P4 | ZPL and TSPL arrive in 1.1 (6.2, item 3). | TSPL exists for one model: `Protocol::Tspl` (mb-printer-sdk `capabilities.rs:160`, `protocol.rs:493-530`) prints the PM-241-BT (`printers.json:337-357`), "its supported print subset, not the full TSPL command language" (`docs/protocols/README.md:21`). E6b's TSPL work is for other printers and S8's choice. |
 | P5 | `mb-printer-core` has `language/` with a `PageLanguage` trait and `plan/` (3.2). | Neither exists: the protocols are one enum (`capabilities.rs:153-162`) handled in `protocol.rs`, and `page.rs` plans pages (`plan_pages`, `:357-368`). E2 found the same (E2 Appendix D, P8). E6b. |
-| P6 | "Where today's settings go when E3 moves the editor to v6": `defaultPrinterId` and `defaultRoute` become the first binding (6, `:896-903`; `output-binding.ts:15-24` says the same). | `output-binding.ts:3-5` says nothing stores or reads a binding before E6a, and `defaultRoute` chooses no route today (declared at `App.svelte:98`, set at `:143` and `:163`, restored at `:250` and saved at `:264`, never read to choose a route). The E3 and E6a stories give the move to E6a-07, and E3 keeps today's single selected printer (question 5 asks the owner to confirm). |
+| P6 | "Where today's settings go when E3 moves the editor to v6": `defaultPrinterId` and `defaultRoute` become the first binding (6, `:896-903`; `output-binding.ts:15-24` says the same). | `output-binding.ts:3-5` says nothing stores or reads a binding before E6a, and `defaultRoute` chooses no route today (declared at `App.svelte:98`, set at `:143` and `:163`, restored at `:250` and saved at `:264`, never read to choose a route). The E3 and E6a stories give the move to E6a-07, and E3 keeps today's single selected printer (question 5; the owner confirmed it on 2026-12-27). |
 | P7 | 5.2 maps "the sheet PDF and its print window" to the `pdf` adapter (E5, `:826`). | The window is a print path, as `formats/format-adapter.ts:64-65` says ("a `pdf` export that the system output then shows"), and the v6 sheet is a new export (E6a-04b). E6a-11 moves both: its label sheet target builds the sheet through `Engine.export` and prints it through the `browser-print` target (E6a-09), and E6a-13 deletes the old panel. E5 leaves the sheet PDF out of its move. |
 | P8 | X1: Safari, iPadOS and Firefox get system print (10.6). | No test can see a print dialog, and the `engines` job runs only `engine-worker.spec.ts` (`playwright.config.ts:45`, `scripts/engines-test.sh:18`). E6a-09 and E6a-11 add their specs with a stubbed dialog, and question 10 adds device checks. |
 | P9 | X3: 1,000 records per job "as today" (10.6). | The sheet path uses every record and ignores the quantity column (`SheetPanel.svelte:81`, `docs/user-guide.md:356-357`), and v5's sheet plan stops at 100 pages (`limits.rs:50`). E6a-04a and E6a-11 use the chosen records, the quantities and 1,000 labels per job. |
@@ -1522,13 +1531,15 @@ grows by that work or waits for a story that adds it.
 | R2 | Avery-branded presets (`l7160`, `l7163`, `a5160`, `:16055-16148`). | The catalogue is generic, and a branded preset needs a primary manufacturer specification (`docs/user-guide.md:384-390`). E6a-03 ships generic grids. |
 | R3 | Registration marks only on cutter outputs (`:17423-17433`). | Plan 6.2 lists registration marks for 1.0 sheets (item 2) and cutter registration marks for 1.1 (item 4). Question 7. |
 | R4 | Review's first slot stepper changes the output (`:18700-18708`). | `ExportRequest.firstSlot` overrides the profile's for one export (`engine.ts:295-296`), and group 2, decision 2 keeps the export dialog's one-off options out of the output. E6a-11 applies the first slot to one print. |
-| R5 | The synthetic "System print" target leaves spot channels out (`spots: 'omit'`, `:17962-17973`). | Question 3 recommends the schema's `process` rule instead, so ink spots still print. |
+| R5 | The synthetic "System print" target leaves spot channels out (`spots: 'omit'`, `:17962-17973`). | Question 3 decided the schema's `process` rule instead, so ink spots still print. |
 | R6 | Every system print target's row reads "System print dialog · Vector PDF" (`:18007-18008`), whatever its route. | E6a-08 keeps the prototype's row, and shows "Download" as the route of an output bound to Download, which the prototype's sample bindings have (`:16550-16556`) but its row does not show. |
-| R7 | Choosing a catalogue sheet writes `sheet: { preset: id }` (`:16251`, `:16474`, `:16530`, `:18625`, `:18862`). | Question 4 recommends writing the grid, so that a file opens in a Studio that lacks a newer preset. |
+| R7 | Choosing a catalogue sheet writes `sheet: { preset: id }` (`:16251`, `:16474`, `:16530`, `:18625`, `:18862`). | Question 4 decided to write the grid, so that a file opens in a Studio that lacks a newer preset. |
 
 ## Questions for the product owner
 
-Each question has a recommended answer.
+Each question has a recommended answer. All ten were decided on
+2026-12-27, when the product owner accepted every recommended answer; the
+last section records the decisions.
 
 1. **Where is the line between E6a and E7 for U4 and U5?** Both epics are
    blocked by U4 and U5 (plan 10.4), and plan 8 gives phase 7 "the export
@@ -1642,3 +1653,72 @@ Each question has a recommended answer.
     tolerance as "a measured product decision"
     (`classic-printer-label-sheets-plan.md:1069-1070`), and the
     qualification checklist asks for one (`label-sheet-qualification.md:21`).
+
+## Decisions on the open questions
+
+The product owner accepted every recommended answer on 2026-12-27. Each
+answer below is now the decision.
+
+1. **The line between E6a and E7 for U4 and U5.** Decided: E6a builds U4's
+   Output panel, its list, default and On this device (E6a-12a) and its new
+   and edit form (E6a-12b), and Review's Print tab (E6a-08). E7 builds the
+   meta bar's output and the Output section of the inspector, the export
+   dialog, U6's Proof view and Home's **New** with its default outputs.
+   Plan 7's "Panels that depend on the profile" means that Output section
+   of the inspector, while the same rules (density only for thermal, bleed
+   and crop marks for print and PDF) shape E6a-12b's form. Review keeps its
+   Export tab until E7's dialog lands.
+2. **The print dialog or a new tab (E6a-09).** Decided: yes, per browser,
+   from E6a-01's measurements. Where a hidden frame prints every page at
+   100%, the button opens the dialog; elsewhere it opens the PDF in a new
+   tab with the copy "Choose Print there and keep the scale at 100%". The
+   raster fallback is used only if a browser can do neither.
+3. **Special channels through the system print dialog (E6a-09).**
+   Decided: through `browser-print` the special roles never print; ink
+   spots set to `separate` print as `process`, each in its fallback colour,
+   and `omit` stays `omit`. The "System print" entry uses `process`. Review
+   says "Cut lines and other special channels are not printed." A download
+   keeps the output's setting.
+4. **A sheet preset id or its grid (E6a-03, E6a-12b).** Decided: Studio
+   writes the catalogue's grid (`kind: grid`), and the Output panel shows
+   the preset's name when the grid matches an entry. A `preset` written by
+   another program still prints through the engine's catalogue.
+5. **Output bindings (E6a-07).** Decided: confirmed. E3 keeps today's
+   single selected printer and writes `printer.model` into a thermal
+   profile as intent only; E6a-07 stores bindings and moves
+   `defaultPrinterId` and `defaultRoute` into them.
+6. **Crop and registration marks (E6a-05).** Decided: crop marks are black
+   lines of 0.25 pt, 5 mm long, starting 3 mm from the trim, or at the
+   bleed edge when the bleed is output and wider; a generic registration
+   target is a 5 mm circle with a cross at the middle of each side; a grid
+   sheet gets its marks in the paper margins only; marks print in black
+   only in 1.0; marks on every plate (the PDF `All` colourant) wait for E9
+   and print shops. A `page-print` output leaves its marks and bleed out when
+   the page with them is larger than both A4 and Letter, in either
+   orientation, and its form and Review say so; a `pdf` output always keeps
+   them. Catalogue sheets with small margins get shortened marks or none,
+   and the preview reports the marks left out; plain paper grids with
+   margins get their marks in full.
+7. **Registration marks in 1.0 (E6a-05, E6a-12b).** Decided: the Output
+   panel offers them only on cutter outputs, as the prototype does, so they
+   are hidden in 1.0; the engine draws `generic` marks on any print output
+   whose file asks for them.
+8. **The colour of a label sheet output made from a thermal label
+   (E6a-11).** Decided: Colour (sRGB); Black and white stays one choice
+   away and gives today's look, dithered at 300 DPI.
+9. **`fillOrder` on an explicit sheet (E6a-04a, E6a-12b).** Decided: slots
+   in their order, as v5; a description says that `fillOrder` applies to
+   grids and presets, and the Output panel disables Fill order for an
+   explicit sheet.
+10. **Device and paper checks (E6a-01, E6a-09, E6a-11).** Decided: CI
+    checks the PDF and the click with a stubbed dialog in Chromium, Firefox
+    and WebKit; the owner runs E6a-01's checklist once before 1.0 on Safari
+    on macOS, Safari on iPadOS and Chrome on Android, and prints the price
+    tags sheet on plain paper on one office printer, accepting crop marks
+    and slot edges within 1 mm of where they belong. A browser nobody can
+    run is recorded as not measured and prints through the new tab.
+
+One engineering decision was taken with these answers. E6a-04b and E6a-11
+keep their own budget, 100 imposed sheets in under 30 s at 4x, because
+imposition is E6a's code. Plain PDF speed, X2's 100 pages in 30 s, is E4's
+(E3 question 7), and E6a-09 only records its time.

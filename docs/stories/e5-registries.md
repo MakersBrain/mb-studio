@@ -1661,6 +1661,8 @@ and place as its PDF pages do, so that I do not have to convert it first.
     Keeps: "Artwork saved with PDF compatibility". Changes: "Artboards
     become pages", "Artwork becomes pictures at 300 dpi". Left out:
     "Illustrator-only effects, appearances and symbols as live objects".
+    Hint (question 4): "For editable artwork, save an SVG from Illustrator
+    and open it."
 
 ### E5-24 Move La Poste to the `laposte` adapter
 
@@ -2218,7 +2220,9 @@ stories and the code at `68cbc74`.
 
 ## Questions for the product owner
 
-Each question has a recommended answer.
+Each question has a recommended answer. All nine were decided on
+2026-12-27, when the product owner accepted every recommended answer; the
+last section records the decisions.
 
 1. **When an SVG is placed on a page, is it one graphic or editable groups
    (E5-15, E5-17, E5-25)?** U6 says "Placed on this page as one graphic";
@@ -2291,3 +2295,48 @@ Each question has a recommended answer.
    the next major release after 1.0, with the other deprecations then
    pending. Alternative: release a major version at the end of E5, which
    would be the package's second major in one release cycle.
+
+## Decisions on the open questions
+
+The product owner accepted every recommended answer on 2026-12-27. Each
+answer below is now the decision.
+
+1. **SVG placed on a page (E5-15, E5-17, E5-25).** Decided: follow U6.
+   Placing keeps the file whole, as today, except the single path, QR code
+   and barcode that today's import already makes editable (D1). Opening
+   reads the full tree, from Home or with "Open as a new design" in the
+   editor. Placing as editable groups can come later if makers ask.
+2. **Image types that keep their bytes (E5-11, E5-12).** Decided: PNG,
+   JPEG, WebP and still GIF. AVIF and BMP become PNG with transparency
+   kept, as do animated images, as their first frame, and v6 rule 2 widens
+   to match. Every backend honours a JPEG's EXIF orientation, and the print
+   projection for the local agent and the cloud converts WebP, GIF and
+   rotated JPEGs to PNG.
+3. **A PDF page placed as a picture (E5-21).** Decided: Studio 1.0 keeps
+   it, from the Assets panel only, as a grey `raster` import (D1), and reads
+   U6 decision 6 as "no editable placement in 1.0". Opening a PDF from Home
+   gives a design of colour picture pages, or the editable design when the
+   PDF carries one (E5-22); editable PDF pages are E8.
+4. **Illustrator files (E5-23).** Decided: accepted in 1.0 as pictures
+   through their PDF content, one page per artboard, placed from the Assets
+   panel like a PDF, with the badge "Picture"; editable with E8. The notice
+   tells the maker to export SVG for an editable copy.
+5. **When the printer module loads (E5-31).** Decided: on the first
+   thermal label, printer view, print, Home's New label section or thermal
+   PNG, so that a flyer or poster session never loads it; a label session
+   loads it at start as today.
+6. **The import notice for images and fonts (E5-25).** Decided: no notice
+   for an image or font that arrives whole. The notice shows when a file
+   opens as a new design (a Studio file only when it returns a notice),
+   when the editor offers Open or Place, and when an import changed or left
+   something out.
+7. **The PowerPoint import in 1.0 (E5-27, E5-28).** Decided: what the tool
+   carries, plus theme colours as swatches and gradients; tables, charts,
+   SmartArt, video and sound are left out with a notice, whose copy is the
+   one question 7 gives. Canva's exports are the test files.
+8. **Drive's Open with for SVG, PDF and PowerPoint files (E5-09).**
+   Decided: not in 1.0. Open with stays for Studio files, and other files
+   open from Home or the Assets panel.
+9. **The old root exports (E5-29).** Decided: deprecated in E5 as wrappers
+   over the adapters, and removed in the next major release after 1.0, with
+   the other deprecations then pending.
