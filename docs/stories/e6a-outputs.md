@@ -380,8 +380,8 @@ it means.
 - **Test level:** unit.
 - **Size:** S.
 - **Depends on:** nothing. It must merge before the first story that writes
-  or reads `media.preset`, in E3 or E6a-12b (E1 Appendix C.4 placed it
-  "before E6a reads `media.preset`").
+  or reads `media.preset`, in E6a-12b or E7's Home, as E3 writes none (E1
+  Appendix C.4 placed it "before E6a reads `media.preset`").
 - **English copy:** none.
 
 ### E6a-03 One sheet catalogue, in the engine
@@ -1034,9 +1034,9 @@ in any browser, so that I do not have to export a file and open it myself.
     fixture lists "M110 40 × 25" and "System print"; a converted label lists
     its thermal output and "System print".
   - The leaflet's "Office printer" output (page print, no marks) with 50
-    records prints as a 100-page PDF in record order, each page
-    148 × 210 mm, built in under 30 s at 4x with rising progress (X2), with
-    selectable text. Its "Print shop PDF" output, printed the same way,
+    records prints as a 100-page PDF of 148 × 210 mm pages in record order,
+    with selectable text, rising progress and its time at 4x recorded (X2's
+    30 s is E4's). Its "Print shop PDF" output, printed the same way,
     gives 164 × 226 mm pages with crop marks (E6a-05).
   - When the browser blocks the window, the copy and a "Download PDF"
     button appear, and the PDF is not lost.
@@ -1414,7 +1414,7 @@ documents that leaves work to E6, E6a, phase 6 or "outputs":
 | Plan 6.2, cloud job contract | rendered pages and a profile in the cloud job | E6b (C2); non-thermal outputs cannot use the cloud in 1.0 |
 | Plan 8, phase 6, "Add page languages to `mb-printer-core/language/`" | the `PageLanguage` trait and new languages | E6b: 1.0 adds no language, so the trait arrives with the first new one; Appendix D.1, P5 |
 | Plan 3.4 and 3.7, `OutputService`, `ExportService`, `PrintService` in `output/` | the output services | E6a-06 (`OutputService` with print targets); file export runs through E5's registry, and E6a-10's `download` target calls it |
-| Plan 3.7, "file engine.export -> download or Drive save" (`:513`) | the file branch of `OutputService` | the download: E6a-10. Saving an export to Drive is not a route in E6a ("Routes by output kind"): it belongs with E7's export dialog, beside today's Drive save of the design, and has no story yet |
+| Plan 3.7, "file engine.export -> download or Drive save" (`:513`) | the file branch of `OutputService` | the download: E6a-10. Saving an export to Drive is not a route in E6a ("Routes by output kind"): it belongs with E7's export dialog, beside today's Drive save of the design, where E7 writes it as an optional story |
 | Plan 3.5, output sections in the Inspector | sections for the output profile | E7 ("panels that depend on the profile", plan 7); question 1 |
 | Plan 7, batches (D5) | each record a full copy of every page; one batch to a PDF, n-up sheets or a thermal job | E6a-04a, E6a-04b, E6a-06, E6a-08, E6a-09, E6a-11 |
 | Plan 10.4, U4 and U5 block E6a | output profiles, Review's print tab | E6a-08, E6a-12a, E6a-12b; the export dialog, the meta bar's output and the Output section of the inspector are E7's (question 1) |
