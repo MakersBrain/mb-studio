@@ -17,9 +17,9 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   stream; where it does not, packages are refused with "This browser cannot
   open Studio designs (.mbs) safely. Update it, or open a .mbs.json file."
   It holds no more than it uses: no read but the end of the file and the
-  central directory is longer than 8 MiB, data longer than that is read in
-  pieces of 1 MiB as it is inflated, and each image goes on in a buffer of
-  its own. The `/engine` exports gain `openPackage` with `OpenPackageOptions`,
+  central directory is longer than 8 MiB, data that no such read holds is
+  read in pieces of 1 MiB as it is inflated, and each image goes on in a
+  buffer of its own. The `/engine` exports gain `openPackage` with `OpenPackageOptions`,
   `OpenedPackage`, `PackageEntry`, `PackageEntryRole`, `PackageResource`,
   `PackageSinks` and `PackageValidator`; the sources `blobSource`,
   `bytesSource` and `fileHandleSource` with `PackageSource` and
