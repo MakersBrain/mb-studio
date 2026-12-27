@@ -2583,6 +2583,27 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   `date:%d%`, 46-digit numbers and a field name with a leading U+FEFF,
   unquotes an unterminated `default:"none`, and only `placeholder_fields`
   trims as JavaScript does.
+- 2026-12-27 — E3-16 is done: `formats/flat-file.ts` reads and writes v6
+  `.mbs.json` files, and nothing calls it until E3-23 opens and saves v6
+  and E5-08 wraps it as the `mbs-json` adapter. `generate:model-types` now
+  also writes `model/generated-defaults.ts`, the schema's defaults and the
+  optional arrays and maps the canonical form leaves out, and
+  `check:model-types` checks it; the generator fails on a schema `default`
+  the table does not hold. Reading then writing gives the bytes of the
+  converter's 18 corpus goldens and four known files; a one-member change
+  of every file, checked against the Studio module, proves each entry of
+  the table. Found: the `fixtures/v6/valid` files are written by hand, not
+  in canonical form (keys in schema order, the defaults it writes left
+  out, and `"values": []` on a `Z` command), so they write the module's
+  document in canonical form, a fixed point, rather than their own bytes,
+  and E3-16's first criterion now says so; the module reads 47 path
+  numbers of `shapes-drawn` one unit in the last place off, so the reader
+  keeps the file's own numbers after `validate` accepts it; as in the Rust
+  types, a radial gradient's `angle` has no default; the writer refuses a
+  string that is not well-formed Unicode, which the module would refuse.
+  The refusals carry `format.*` codes of `flat-file.ts` for E5-08 to move
+  into `format-errors.ts`, and the writer takes resource bytes from blobs
+  until E3-20's store. Nothing changes for users.
 - 2026-12-27 — S2 follow-up 1, the soft hyphen, is recorded
   ([record](spikes/s2-text-layout.md#soft-hyphen-fix-2026-12-27), evidence
   at `mb-printer-sdk` branch `spike/s2-soft-hyphen`, commit `ce49ea3`):

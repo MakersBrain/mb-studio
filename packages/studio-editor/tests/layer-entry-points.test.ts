@@ -35,6 +35,10 @@ const INTERNAL = [
   'output/cloud-print/schema.ts',
   'sources/asset-catalog/schema.ts',
   'model/generated.ts',
+  // The defaults generated beside the v6 types, and the flat file reader and writer of E3-16 that use them: unused
+  // until E3-23 opens and saves v6 files, and E5-08 wraps them as the `mbs-json` adapter.
+  'model/generated-defaults.ts',
+  'formats/flat-file.ts',
   'output/output-binding.ts',
   'engine/host.ts',
   'engine/document-methods.ts',

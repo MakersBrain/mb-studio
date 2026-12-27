@@ -1165,9 +1165,15 @@ saves bytes that match the converter's.
   3. This decides E2-40's open point: saving always writes the canonical
      bytes of the document in memory, never the bytes that were opened.
 - **Acceptance criteria:**
-  - Reading then writing each converted golden (the 18 corpus documents,
-    the four known files, and `fixtures/v6/valid/*.json`) gives its bytes
-    exactly.
+  - Reading then writing each of the 22 converted goldens (the 18 corpus
+    documents in `tools/convert-v5/fixtures/expected` and the four known
+    files in `fixtures/v6/converted`) gives its bytes exactly. The
+    `fixtures/v6/valid/*.json` files are written by hand, not in the
+    canonical form (their keys are in schema order, they leave out the
+    defaults it writes, and one writes the empty `values` of a `Z`
+    command), so for each of them the output equals the Studio module's
+    document for it in the canonical form, and reading that output and
+    writing it again gives the same bytes.
   - A key outside the Basic Multilingual Plane sorts by code point (a unit
     test).
   - A v5 file, a v4 file, a `package.json` and a file over 16 MiB are
