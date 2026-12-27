@@ -12,8 +12,12 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   instead of `'upca'`, and `BarcodeElement.showText` is `humanReadable`.
   The `InsertType`, `LayerIcon` and `Icon` name `'qr'` is `'qr-code'`
   (`insertLabels['qr-code']` is still "QR"), `encodeBarcode` takes
-  `'upc-a'`, and `ImportedSvgElement` has the new names. The v5 files, the
-  thermal input and exported SVGs, which keep `data-mb="qr"` and
+  `'upc-a'`, and `ImportedSvgElement` has the new names. A QR code on the
+  canvas has the class `element qr-code` instead of `element qr`, and
+  inserting one records the history label `Add qr-code` instead of
+  `Add qr`, which `EditorStore.undoLabel` reads and nothing shows; a QR
+  code's layer row keeps the title `qr` (`layerTypeTitle`, new). The v5
+  files, the thermal input and exported SVGs, which keep `data-mb="qr"` and
   `data-mb-symbology="upca"`, do not change, and an entry an earlier build
   stored in the browser still converts to the file it was. Nothing changes
   for users.
