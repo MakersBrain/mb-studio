@@ -2555,7 +2555,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   users.
 - 2026-12-27 — S2 follow-up 1, the soft hyphen, is recorded
   ([record](spikes/s2-text-layout.md#soft-hyphen-fix-2026-12-27), evidence
-  at `mb-printer-sdk` branch `spike/s2-soft-hyphen`, commit `1d0db73`):
+  at `mb-printer-sdk` branch `spike/s2-soft-hyphen`, commit `ce49ea3`):
   linebender/parley#999 (approved, not released) counts the hyphen's width
   when it breaks and draws the hyphen, with U+002D or nothing as the
   fallback. Over every soft-hyphen frame at 28 to 42 mm, in four alignments

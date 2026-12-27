@@ -262,7 +262,7 @@ released; head `8c1b36c`: 17 commits on parley's main 12 commits after
 0.14.0, so a pin to it also carries those 12 unreleased commits) against
 0.14.0 with the spike's own hyphen, and against linebender/parley#827, the
 other candidate. The evidence is on `mb-printer-sdk` branch
-`spike/s2-soft-hyphen` (commit `1d0db73`, `spikes/s2/data/shy-*.txt`). The
+`spike/s2-soft-hyphen` (commit `ce49ea3`, `spikes/s2/data/shy-*.txt`). The
 spike gained a soft-hyphen check (`s2-outputs shy`) over every frame with a
 soft hyphen (1,683 soft hyphens: the stress frame plus generated French and
 English text and edge cases, type of 3.1 to 7 mm), at box widths of 28 to
