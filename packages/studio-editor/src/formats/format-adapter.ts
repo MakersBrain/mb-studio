@@ -2,9 +2,9 @@
 /**
  * The format adapter contract of the universal editor plan (5.2, story E1-10): one adapter per file format, found
  * through one `FormatRegistry` by the File menu, drag and drop, Drive "Open with", the Assets chooser and the Sheets
- * handoff. Types only, written against the generated v6 types. Nothing implements them yet, and no entry point
- * exports them until E5 moves today's paths into adapters one at a time (tests/layer-entry-points.test.ts lists the
- * file as internal).
+ * handoff. Types only, written against the generated v6 types. `@makersbrain/studio-editor/formats` exports them since
+ * story E5-06, with the registry that implements `FormatRegistry` (`createFormatRegistry`, `registry.ts`); the
+ * adapters come one at a time, as E5's later stories move today's paths into them.
  *
  * - `open` turns a file into a whole document: its structure and its resources as blobs by hash (plan 3.7), which
  *   persistence stores and the editor sends once to `Engine.putResource`. Not the document alone, as plan 5.2 first
@@ -21,6 +21,10 @@
  * - `fidelity` says how a file's content arrives, and is shown to the user before an import. An adapter that opens
  *   or imports content must declare it; the font adapter and an adapter that only exports cannot (`FormatAdapter`
  *   is the union of the three kinds).
+ * - An adapter that exports also declares what the export dialog of E7-13a and E7-13b draws (E5-06): its `label`,
+ *   `description` and `badge`, its options in the subset of `options-schema.ts`, the output profile kinds it takes
+ *   settings from, and how a profile sets its options and its options a profile (`optionsFromProfile`,
+ *   `exportProfile`, `baseProfile`). `Fidelity` describes how a file is read, so an export declares none.
  * - Every method rejects with an `EngineError` (engine/engine.ts), so a format error crosses a worker as the
  *   engine's do; the package reader uses the `package.*` codes of mb-studio-sdk's `schema/studio-package.md`.
  *
@@ -81,15 +85,14 @@
  *
  * Bytes: an import's resources are `Uint8Array`, because they come out of the engine as bytes (`Engine.importPdf`)
  * and go straight to `Engine.putResource`; an open's and an export's resources are `Blob`s, which persistence stores
- * as is and an adapter reads only when it needs the bytes.
+ * as is and an adapter reads only when it needs the bytes. An export returns its file as a `Blob` too (E5-06), so
+ * that a package or a zip of pages is assembled from the resources' blobs without one large copy. `open` and
+ * `import` take a `File`, which a reader can slice without reading it whole; an adapter with `openRange` (the `mbs`
+ * package) also opens a `RangeSource`, so that a package in Drive is read in parts through E3's package reader.
  *
- * Open for E3 and E5:
- * - Adapters take a whole `File` and export a whole `Uint8Array`. That rules out plan 5.1's lazy Drive reads with
- *   HTTP range requests and makes the `mbs` export assemble the zip in memory. Acceptable for now; revisit when E3
- *   writes the package reader and writer and E5 the registry.
- * - A `runsIn: 'worker'` adapter cannot receive the page's `FormatContext`: the engine object, the `AbortSignal` and
- *   the `onProgress` callback do not cross `postMessage`. The registry needs a page-side stub that forwards the call,
- *   the cancellation and the progress, as the engine's envelope does (E5).
+ * Open for E5: a `runsIn: 'worker'` adapter cannot receive the page's `FormatContext`: the engine object, the
+ * `AbortSignal` and the `onProgress` callback do not cross `postMessage`. E5-07 adds the page-side stub that
+ * forwards the call, the cancellation and the progress, as the engine's envelope does.
  */
 import type {
   Engine,
@@ -99,7 +102,8 @@ import type {
   ImportedContent,
   ImportedResource,
 } from '../engine/engine.js';
-import type { Font, Sha256, StudioDocument } from '../model/generated.js';
+import type { Font, OutputProfile, Sha256, StudioDocument } from '../model/generated.js';
+import type { OptionsSchema, OptionValue } from './options-schema.js';
 
 /**
  * How a file's content arrives in the document, shown to the user before an import (plan 5.2).
@@ -164,13 +168,47 @@ export interface FontImportResult {
 }
 
 /**
- * Options of `export`: what `Engine.export` takes, less the format, which is the adapter's. Absent `profile`: the
- * document's `defaultOutput`, else its first output. The native formats ignore the profile, pages and copies, and
- * store the records as the document's `data.records` (today's Export JSON with records).
+ * A file read in parts: a `.mbs` package in Drive, which E3's package reader reads with range requests (E3-17,
+ * E3-28). Its `size` and `read` are the reader's range source; its `name`, and its media type where it has one, are
+ * matched as a `File`'s are. Only an adapter with `openRange` opens one.
+ */
+export interface RangeSource {
+  readonly name: string;
+  /** The media type, such as Drive's `mimeType`. Absent or empty: unknown, as a `File`'s empty `type`. */
+  readonly type?: string;
+  readonly size: number;
+  /** `length` bytes from `offset`, fewer only at the end of the file. */
+  read(offset: number, length: number): Promise<Uint8Array>;
+}
+
+/**
+ * Options of `export`: what `Engine.export` takes, less the format, which is the adapter's. The native formats
+ * ignore the profile, pages and copies, and store the records as the document's `data.records` (today's Export JSON
+ * with records).
+ *
+ * `profile` names the output the settings come from (E5-06). For an adapter with a `baseProfile`, an absent
+ * `profile`, one the document does not have, or one whose kind is not in the adapter's `acceptsOutputKinds` means
+ * the `baseProfile`, never the document's default output: a PDF of a design whose only output is a thermal label is
+ * not drawn with that mono 203 dpi profile. The registry makes the profile the export draws with
+ * (`resolveExportProfile`) and gives it to the adapter as `AdapterExportOptions.outputProfile`.
  */
 export interface ExportOptions extends Partial<Omit<ExportRequest, 'format'>> {
-  /** The adapter's own settings, which its `optionsSchema` describes and the export dialog collects. */
+  /**
+   * The adapter's own settings, which its `optionsSchema` describes and the export dialog collects. With an output
+   * chosen, only the options the maker changed; with "This export only", every value the dialog shows (E7-13a).
+   */
   settings?: Record<string, unknown>;
+}
+
+/** What the registry calls an adapter's `export` with: the caller's options and the profile the export draws with. */
+export interface AdapterExportOptions extends ExportOptions {
+  /**
+   * The profile the export draws with, a copy the design never stores: the output `profile` names, or else the
+   * adapter's `baseProfile`, with `settings` applied by the adapter's `exportProfile` (`resolveExportProfile`). The
+   * adapter sends it to the engine; it never writes it into the document it exports. Absent for an adapter without a
+   * `baseProfile`, such as the native formats, and when an adapter's `export` is called without the registry.
+   */
+  readonly outputProfile?: OutputProfile;
 }
 
 /** What `export` returns: one file. Several files come as one zip. */
@@ -178,9 +216,40 @@ export interface ExportResult {
   /** The suggested file name, such as `studioFileName`'s `Label.mbs.json` or `label.pdf`. */
   name: string;
   mediaType: string;
-  bytes: Uint8Array;
+  /** The file, assembled from the resources' blobs without one large copy (E5-06). */
+  blob: Blob;
   /** What the format could not keep, such as what an SVG export leaves out. */
   notices: EngineError[];
+}
+
+/** An output profile kind (the v6 schema's `outputProfile.kind`). */
+export type OutputKind = OutputProfile['kind'];
+
+/** How the export dialog marks a format, shown as "Vector", "Image" or "Editable" (`EXPORT_BADGE_LABELS`). */
+export type ExportBadge = 'vector' | 'image' | 'editable';
+
+/** A profile value that no option of the adapter's schema can show, such as a thermal label's 203 dpi. */
+export interface ProfileValue {
+  /** The option it shows under: a property of the adapter's `optionsSchema`, such as `dpi`. */
+  key: string;
+  /** That option's title, such as "Resolution". */
+  label: string;
+  /** The value as the dialog shows it after "From {output}: ", such as "203 dpi", "Black and white" or "CMYK". */
+  display: string;
+}
+
+/** What a profile implies for an export's options (`optionsFromProfile`). */
+export interface ProfileOptions {
+  /**
+   * The value of each option the profile implies, by property of the adapter's `optionsSchema`. An option the
+   * profile does not imply is absent, and the dialog shows its default; so is an option `profileValues` lists.
+   */
+  settings: Record<string, OptionValue>;
+  /**
+   * The profile values no option can show. Each stays with the profile: the adapter sends the engine nothing for it
+   * unless the maker changes the option, and "This export only" does not carry it.
+   */
+  profileValues: ProfileValue[];
 }
 
 /** Where an adapter runs: on the page, in the engine's worker, or as calls into the render module. */
@@ -203,24 +272,67 @@ export interface FormatAdapterInfo {
    * adapter also reads, and only the La Poste panel asks for it.
    */
   readonly explicit?: true;
-  /** Describes `ExportOptions.settings`, and drives the export dialog. */
-  readonly optionsSchema?: unknown;
+  /** Describes `ExportOptions.settings`, and drives the export dialog: inside the subset of `options-schema.ts`. */
+  readonly optionsSchema?: OptionsSchema;
   /** Describes `ReadOptions.settings`. */
   readonly readOptionsSchema?: unknown;
   readonly runsIn: FormatRuntime;
   /** Writes a document in this format. */
   export?: ExportMethod;
+
+  // The export contract (E5-06), which the export dialog of E7-13a and E7-13b draws. The registry refuses an adapter
+  // with `export` that lacks `label`, `description` or `badge`, and one that accepts output kinds without a
+  // `baseProfile`.
+
+  /** The format's name in the export dialog, such as "PDF". Required with `export`. */
+  readonly label?: string;
+  /** One line of at most 80 characters under the name, such as "Every page in one file. Prints at exact size." */
+  readonly description?: string;
+  /** Required with `export`. */
+  readonly badge?: ExportBadge;
+  /**
+   * The output profile kinds whose settings the export takes, listed under "Settings from". Absent or empty: none,
+   * as for the native formats and SVG, and the dialog hides "Settings from".
+   */
+  readonly acceptsOutputKinds?: readonly OutputKind[];
+  /**
+   * The profile "This export only" starts from, and the one an export draws with when its `profile` is absent or
+   * not of an accepted kind. Absent for the native formats, which ignore the profile.
+   */
+  readonly baseProfile?: OutputProfile;
+  /**
+   * The option values a profile implies, and the profile values no option can show with their display values, so
+   * the dialog shows "From {output}: {value}" without a mapping of its own. Absent: no option follows the profile,
+   * and every option starts at its default.
+   */
+  optionsFromProfile?(profile: OutputProfile): ProfileOptions;
+  /**
+   * Applies the settings to `profile`, a copy the adapter may change or replace, and returns the profile the export
+   * draws with, which the design never stores. A setting that is no profile field, such as the PDF's embedded
+   * design or the SVG's text outlines, stays out of the profile and goes into the adapter's request. E7-14's preview
+   * renders through the same step (`resolveExportProfile`), so the preview and the export cannot disagree. Absent:
+   * the profile unchanged.
+   */
+  exportProfile?(profile: OutputProfile, settings: Readonly<Record<string, unknown>>): OutputProfile;
+  /** True only where copies mean something, such as a PDF: the dialog shows Copies per record. */
+  readonly takesCopies?: boolean;
 }
 
 /** Writes the document, with the bytes of the resources it lists (the pair `open` returns), as one file. */
 export type ExportMethod = (
   document: StudioDocument,
   blobs: ReadonlyMap<Sha256, Blob>,
-  options: ExportOptions,
+  options: AdapterExportOptions,
   context: FormatContext,
 ) => Promise<ExportResult>;
 /** The file becomes a document: the editor's, except for `laposte`, whose document goes to output. */
 export type OpenMethod = (file: File, options: ReadOptions, context: FormatContext) => Promise<OpenResult>;
+/** A file read in parts becomes a document, as `OpenMethod`. */
+export type OpenRangeMethod = (
+  source: RangeSource,
+  options: ReadOptions,
+  context: FormatContext,
+) => Promise<OpenResult>;
 /** The file's content is placed on the current page. */
 export type ImportMethod = (file: File, options: ReadOptions, context: FormatContext) => Promise<ImportResult>;
 
@@ -228,6 +340,8 @@ export type ImportMethod = (file: File, options: ReadOptions, context: FormatCon
 export interface ContentAdapterInfo extends FormatAdapterInfo {
   /** The best fidelity the adapter reads at, shown before an import. */
   readonly fidelity: Fidelity;
+  /** Opens a file read in parts, such as a package in Drive: only `mbs`, which also has `open`. */
+  openRange?: OpenRangeMethod;
 }
 /** An adapter that opens or imports content, or both, and may also export. It must say how faithfully. */
 export type ContentAdapter = ContentAdapterInfo &
@@ -240,6 +354,7 @@ export type ContentAdapter = ContentAdapterInfo &
 export interface FontAdapter extends FormatAdapterInfo {
   readonly fidelity?: never;
   open?: never;
+  openRange?: never;
   import(file: File, options: ReadOptions, context: FormatContext): Promise<FontImportResult>;
 }
 
@@ -247,35 +362,66 @@ export interface FontAdapter extends FormatAdapterInfo {
 export interface ExportAdapter extends FormatAdapterInfo {
   readonly fidelity?: never;
   open?: never;
+  openRange?: never;
   import?: never;
   export: ExportMethod;
+  readonly label: string;
+  readonly description: string;
+  readonly badge: ExportBadge;
 }
 
 /** A format adapter: one of the three kinds. */
 export type FormatAdapter = ContentAdapter | FontAdapter | ExportAdapter;
 
-/** An adapter of any kind that exports. */
-export type ExportingAdapter = FormatAdapter & { export: ExportMethod };
+/** An adapter of any kind that exports, with the names the export dialog shows, which the registry requires. */
+export type ExportingAdapter = FormatAdapter & {
+  export: ExportMethod;
+  readonly label: string;
+  readonly description: string;
+  readonly badge: ExportBadge;
+};
 
 /** The adapters that can read a file: the content adapters and the font adapter. */
 export type ReadingAdapter = ContentAdapter | FontAdapter;
 
+/** One entry of the `types` of a File System Access picker: the registry gives one per adapter. */
+export interface FilePickerType {
+  /** The adapter's `label`, where it has one. */
+  description?: string;
+  /** Media types, each with the adapter's extensions, with their dots: `{ 'application/json': ['.mbs.json'] }`. */
+  accept: Record<string, string[]>;
+}
+
 /**
  * The one registry every open, import and export goes through (plan 5.2). It picks the adapter by extension, then
  * media type, then `sniff`, and never picks an `explicit` adapter on its own. Each method rejects with an
- * `EngineError` when no adapter takes the file or the id.
+ * `EngineError` when no adapter takes the file or the id (the `format.*` codes of `format-errors.ts`), when the
+ * adapter rejects, and when the adapter's result breaks the contract (`format.invalid_result`).
  */
 export interface FormatRegistry {
   /** Every adapter, in the order they were registered. */
   readonly adapters: readonly FormatAdapter[];
+  /** Any adapter by id, an `explicit` one included. */
   get(id: string): FormatAdapter | undefined;
-  /** The adapters that can take the file for the operation, best first. Reads the file's first bytes for `sniff`. */
-  match(file: File, operation: 'open'): Promise<ContentAdapter[]>;
+  /**
+   * The adapters that can take the file for the operation, best first: those whose extension the name ends with,
+   * the longest extension first; then those that list its media type; then those whose `sniff` accepts its first
+   * bytes (at most 4,096), read only when an adapter is left to sniff. A `RangeSource` opens only with an adapter
+   * that has `openRange`.
+   */
+  match(file: File | RangeSource, operation: 'open'): Promise<ContentAdapter[]>;
   match(file: File, operation: 'import'): Promise<ReadingAdapter[]>;
-  /** The adapters that export, for the File menu's Export and the export dialog. */
+  /** The adapters that export, for the File menu's Export and the export dialog, in the order they were registered. */
   exporters(): ExportingAdapter[];
+  /**
+   * The `accept` attribute of a file input for the adapters `match` may pick for the operation (E5-06): their
+   * extensions, with their dots, then their media types, such as `.mbs.json,.mbs,application/json`.
+   */
+  accept(operation: 'open' | 'import'): string;
+  /** The `types` of `showOpenFilePicker` for the same adapters, one per adapter (E5-06). */
+  pickerTypes(operation: 'open' | 'import'): FilePickerType[];
   /** Opens with the adapter `id`, or else the best match. */
-  open(file: File, options: ReadOptions, context: FormatContext, id?: string): Promise<OpenResult>;
+  open(file: File | RangeSource, options: ReadOptions, context: FormatContext, id?: string): Promise<OpenResult>;
   /** Imports with the adapter `id`, or else the best match. */
   import(
     file: File,
@@ -283,6 +429,7 @@ export interface FormatRegistry {
     context: FormatContext,
     id?: string,
   ): Promise<ImportResult | FontImportResult>;
+  /** Exports with the adapter `id`, which draws with the profile `resolveExportProfile` makes. */
   export(
     id: string,
     document: StudioDocument,
