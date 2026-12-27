@@ -41,7 +41,7 @@ Spike S7 reported while these stories were reviewed: its record,
 [`docs/spikes/s7-zip-package.md`](../spikes/s7-zip-package.md), is on the
 branch `docs/s7-zip-package` (pull request #100, revised after its
 review), with the spike's code in `spikes/s7/` of the branch
-`spike/s7-zip-package` (`9086b31`). The package stories follow its recommendation: no
+`spike/s7-zip-package` (`b444490`). The package stories follow its recommendation: no
 zip library; the engine worker reads and writes the package in TypeScript,
 inflating with the browser's `DecompressionStream`, hashing with
 `crypto.subtle`, and saving by building a `Blob` that reuses slices of the
@@ -1174,7 +1174,7 @@ large designs open fast and untrusted packages are refused safely.
 - **Serves:** A, B.
 - **Tasks:**
   1. Move the S7 spike's reader (`spikes/s7/src/`, branch
-     `spike/s7-zip-package` at `9086b31`) into `packages/studio-editor`
+     `spike/s7-zip-package` at `b444490`) into `packages/studio-editor`
      (a `package/` module), imported only by the engine worker
      (`apps/pwa/src/app/engine-worker.ts`). It is TypeScript with no zip
      library: it makes every check of the contract itself, in the
