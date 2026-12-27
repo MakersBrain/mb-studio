@@ -107,6 +107,10 @@ file, and the grid check below confirms it before E3:
   follows section 2 (about 1,600 pixels wide, under 2 MB); the entry is at
   most 1,024 pixels on its long side and 512 KiB. E3 can render once from
   the safe snapshot of section 2 and scale the image down for the entry.
+  Decided 2026-12-27 (question 9 of the
+  [E3 stories](stories/e3-editor-v6.md#decisions-on-the-open-questions)):
+  one image within the entry's limits serves as both, rendered once per
+  explicit save, and flat files get the same hint.
 - Drive may show the zip's contents or no preview in its full-screen
   viewer, as it may show JSON for a flat file.
 - Repeat the grid check of section 1 with a package copy before the E3
