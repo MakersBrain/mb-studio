@@ -206,7 +206,7 @@ What each story needs from E3 and E4, by deliverable:
 | --- | --- |
 | E3's v6 document in the editor (the generated types, pages) | E5-01 to E5-05, E5-08, E5-10, E5-12, E5-15, E5-21, E5-27 |
 | E3's flat file and package readers and writers, with the blob store and the ranged package reader | E5-08, E5-09, E5-22 |
-| E3's generic zip module | E5-13, E5-15 (several files as one zip) |
+| E3-18's generic zip module | E5-13, E5-14, E5-15 (several pages or records as one zip) |
 | E3's v6 to v5 print projection for the agent and the cloud | E5-11 |
 | E3's v6 `Engine.importPdf` and `Engine.importLaPoste` (E2 question 12) | E5-21, E5-24 |
 | E4's `Engine.export` with the vector PDF backend | E5-11, E5-20; E5-22 needs the backend to attach the package (plan 3.2) |
@@ -239,8 +239,10 @@ What each story needs from E3 and E4, by deliverable:
   label sheet output, built through E6a-04b ("Draw imposed sheets to
   PDF"), and E6a-13 deletes the panel afterwards. E6a's outputs export
   through E5's `pdf` adapter (E5-20).
-- **E6a and E7.** The adapters declare `optionsSchema`
-  (`format-adapter.ts:206-207`), which E7's export dialog draws; until E7
+- **E6a and E7.** The adapters declare the export contract of E5-06 (an
+  options schema in a fixed subset, a label, a one-line description, a
+  badge, the output kinds they take settings from and how a profile sets
+  their options), which E7-13's export dialog draws; until E7
   the File menu keeps today's export buttons, each routed through its
   adapter. E5-31 loads the printer module on first use, which E2 left to
   E5 and E6a's stories leave to E5 too; E6a's print targets need nothing
@@ -493,10 +495,51 @@ goes through one place and a host can add an adapter.
   5. `ExportResult` returns a `Blob` instead of a `Uint8Array`, and `open`
      and `import` keep taking a `File`; for `.mbs`, `open` also accepts
      E3's ranged source (see "Engineering choices in these stories").
-  6. `StudioServices` (`services.ts:55-59`) gets `formats?: FormatRegistry`,
+  6. The export contract that E7-13's export dialog draws, written here so
+     that the adapters of E5-08, E5-13, E5-14, E5-15 and E5-20 fill it
+     before E7 exists. E1's contract has none of it: `optionsSchema` is
+     `unknown` (`format-adapter.ts:206-207`), an export adapter declares no
+     fidelity (`fidelity?: never`, `:250-255`), and `Fidelity` describes
+     how a file is read (`:110`).
+     - The options schema subset, in `formats/options-schema.ts`: a JSON
+       Schema object with `additionalProperties: false` whose properties
+       are each a boolean (`type: 'boolean'`) or an enumeration (`type:
+       'string'` or `'integer'`, its values a `oneOf` of `{ const, title }`),
+       each with a `title`, a `default` and at most a one-line
+       `description`; nothing nested, and no free text or numbers.
+       `optionsSchema` takes that type instead of `unknown`, and
+       `isOptionsSchema(value)` checks a value against the subset.
+       `readOptionsSchema` is unchanged.
+     - On `FormatAdapterInfo`, for an adapter that exports: `label`, the
+       format's name ("PDF"); `description`, one line of at most 80
+       characters; and `badge`, one of `vector`, `image` and `editable`,
+       shown as "Vector", "Image" and "Editable", as in the prototype's
+       export list (`single-inspector.html:17617-17768`). The registry
+       refuses an adapter with `export` that lacks one, when it is made.
+     - Per export adapter: `acceptsOutputKinds`, the output profile kinds
+       (the v6 schema's `outputProfile.kind`: `thermal`, `label-sheet`,
+       `page-print`, `pdf`, `image`, `cut`) whose settings it takes,
+       listed under "Settings from" (the prototype filters them,
+       `:17845-17852`); `optionsFromProfile(profile)`, the settings such a
+       profile implies; `baseProfile`, the profile "This export only"
+       starts from when the design has no output of an accepted kind
+       (absent for the native formats, which ignore the profile); and
+       `takesCopies`, true only where copies mean something.
+     - `ExportOptions` changes its fallback. Today an absent `profile` means
+       the document's default output, else its first (`:166-169`), so a PDF
+       of a design whose only output is a thermal label would be drawn with
+       that mono 203 dpi profile. Now an absent `profile`, or one whose kind
+       the adapter does not accept, means the adapter's `baseProfile`.
+       Settings come from `optionsFromProfile` of that profile, and
+       `ExportOptions.settings` overrides them with only what the maker
+       changed; the dialog sends nothing else. A profile value that an
+       enumeration cannot show, such as a thermal label's 203 dpi or a
+       CMYK colour space, is not mapped: it stays with the profile, and the
+       adapter sends the engine nothing for it unless the maker changes it.
+  7. `StudioServices` (`services.ts:55-59`) gets `formats?: FormatRegistry`,
      as asset sources are a service (`:37`); `ui/default-services.ts` builds
      the default registry from the adapters the later stories add.
-  7. `formats/index.ts` exports the contract types and the registry;
+  8. `formats/index.ts` exports the contract types and the registry;
      `tests/layer-entry-points.test.ts:44` drops `format-adapter.ts` from its
      internal list; `tests/fixtures/root-exports.json` is unchanged, because
      the root does not export the registry.
@@ -506,6 +549,16 @@ goes through one place and a host can add an adapter.
     refused; a result above the adapter's fidelity rejects; each code of
     `format-errors.ts` has its message and collides with no engine code;
     `pickerTypes('open')` and `accept('open')` list the same extensions.
+  - Unit tests of the export contract: `isOptionsSchema` refuses a nested
+    object, a number property, an enumeration without titles and a
+    property without a `title`; a test over the default registry checks
+    that every adapter's schema is inside the subset and that every
+    adapter that exports has a `label`, `description` and `badge`, so each
+    later story's adapter is checked when it is added; with a test PDF
+    adapter, the export of a design whose only output is a thermal profile
+    uses the base profile, a setting the maker did not change follows the
+    chosen profile, and a profile value outside an enumeration reaches the
+    engine unchanged.
   - The packed tarball exports `createFormatRegistry` and the types from
     `/formats` (`npm run test:package`).
 - **Test level:** unit, package.
@@ -518,6 +571,7 @@ goes through one place and a host can add an adapter.
     cannot be placed on a page."
   - `format.too_large`: "The file is larger than Studio accepts."
   - `format.unsupported_in_browser`: "This browser cannot write this format."
+  - The badges: "Vector", "Image", "Editable".
 
 ### E5-07 Run worker adapters through a page-side stub
 
@@ -600,6 +654,11 @@ one path for Studio's own formats.
      functions.
   4. The opened blobs go to E3's blob store and each to `putResource` once
      (plan 3.7).
+  5. The export contract of E5-06: `mbs` is "Studio package" and
+     `mbs-json` "Studio flat file", both with the badge `editable` and the
+     descriptions below (`single-inspector.html:17743-17759`); neither
+     takes settings from an output (`acceptsOutputKinds` empty, no
+     `baseProfile`) or copies.
 - **Acceptance criteria:**
   - A design opened from `.mbs` and from `.mbs.json` gives the same document
     value and the same blobs (plan 5.2).
@@ -893,8 +952,20 @@ image it asks for.
      `format: 'png'` and `dpi` (`engine/engine.ts:283-297`). Its
      `optionsSchema` holds the prototype's options
      (`single-inspector.html:17650-17676`): Resolution 150, 300 or 600 dpi;
-     Colour, Grey or Black and white; Transparent background.
-  2. For a thermal profile the PNG holds the printer's dots, as Export PNG
+     Colour, Grey or Black and white; Transparent background. Its export
+     contract (E5-06): label "PNG", badge `image`, the description below;
+     settings from `image` and `thermal` outputs, as the prototype offers
+     them (`:17849-17850`); `optionsFromProfile` maps the colour space
+     (`mono` to Black and white, `grey` to Grey, `srgb` to Colour) and a
+     dpi of 150, 300 or 600 to the resolution; the base profile is an
+     `image` profile in sRGB at 300 dpi; no copies.
+  2. The resolution of a profile the choice cannot show stays the
+     profile's. The adapter sets `ExportRequest.dpi`, which is separate
+     from the profile (`engine/engine.ts:293-294`: "Absent: the profile's
+     dpi"), only from a resolution the maker changed. So with the settings
+     from a thermal output the PNG is at that output's dpi, such as 203,
+     and the dialog's untouched default of 300 is not sent.
+  3. For a thermal profile the PNG holds the printer's dots, as Export PNG
      does today (`App.svelte:388-399`, `printer-sdk-adapter.ts:538`). After
      E4 the dithering lives only in the printer module: the worker renders
      the page (`Engine.renderPage`) and the printer module's `prepare`
@@ -904,15 +975,18 @@ image it asks for.
      `printers(): Promise<PrinterClient>`, which loads the printer module
      on first use (E5-31's loader once it lands, `loadPrinterSdk` until
      then).
-  3. Export print PNG (`App.svelte:411-420`, `ui/canvas/print-image.ts:35`)
+  4. Export print PNG (`App.svelte:411-420`, `ui/canvas/print-image.ts:35`)
      becomes the `png` adapter with the document's print profile at 300 dpi,
      bleed included. `print-image.ts` draws through `exportSvg`, which E4
      deletes; if E4 has not removed `print-image.ts`, this story does
      (Appendix C, P3). The pHYs chunk that `withResolution` writes (`:124`)
      stays.
-  4. Several pages download as one zip of one PNG per page, written with
-     E3's generic zip module.
-  5. Until E7's export dialog, the File menu's Export PNG and Export print
+  5. Records and pages: `png` writes one page and takes one record
+     (`engine/engine.ts:287-290`), so several pages or records give one PNG
+     per record and page, one engine call each, downloaded as one zip
+     written with E3-18's generic zip module and named by record and page
+     number. At most X3's 1,000 records. Copies do not apply to an image.
+  6. Until E7's export dialog, the File menu's Export PNG and Export print
      PNG buttons call the adapter with today's choices.
 - **Acceptance criteria:**
   - `tests/browser/print-shop.spec.ts:99` ('the print PNG is 300 DPI
@@ -923,6 +997,11 @@ image it asks for.
   - A 600 dpi export of an A4 page without bleed gives 4961 x 7016 pixels
     with a pHYs chunk of 600 dpi; a page over the canvas limits of
     `print-image.ts:18-20` is refused with `format.too_large`.
+  - With the settings from a 203 dpi thermal output and the resolution
+    untouched, the PNG is at 203 dpi and the request carries no `dpi`; with
+    the resolution changed to 300, it is at 300 dpi.
+  - Three records of a two-page design give one zip of six PNGs, named by
+    record and page.
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E5-06; E4's RGBA raster backend and `PrinterClient.prepare`
@@ -951,11 +1030,17 @@ email and the web.
      specification allows; the adapter checks the type it got, is not offered
      in that browser, and refuses with `format.unsupported_in_browser` if
      called.
+  4. The export contract of E5-06 and the rules for profiles, resolution,
+     records and copies follow E5-13's `png`: labels "JPEG" and "WebP",
+     badge `image`, the descriptions below, settings from `image` and
+     `thermal` outputs, the resolution mapped only when it is 150 or 300,
+     one file per record and page in one zip, no copies.
 - **Acceptance criteria:**
   - A JPEG and a WebP export of a fixture decode to the page's size, and the
     JPEG has no alpha.
   - In each of E2-33's browser projects, `exporters()` lists WebP only where
     the encoder returned `image/webp`.
+  - Both schemas pass E5-06's subset test.
 - **Test level:** unit, browser.
 - **Size:** S.
 - **Depends on:** E5-13.
@@ -987,8 +1072,15 @@ adapter, so that the full SVG reader can be added behind the same adapter.
      in `sources/asset-placement.ts:136`, `sources/external.ts:107` and the
      Drive calls of E5-12; "SVG logos imported from Drive or the catalogue
      stay intact", `docs/user-guide.md:117-120`).
-  3. `export` calls E4's SVG backend, one page per file; several pages
-     download as one zip, written with E3's generic zip module. The option
+  3. `export` calls E4's SVG backend, one page per file: `svg` writes one
+     page and takes one record (`engine/engine.ts:287-290`), so several
+     pages or records give one SVG per record and page, one engine call
+     each, downloaded as one zip written with E3-18's generic zip module.
+     Copies do not apply. Its export contract (E5-06): label "SVG", badge
+     `vector`, the description below; no "Settings from"
+     (`acceptsOutputKinds` empty, as in the prototype, `:17845-17852`); the
+     base profile is the prototype's for SVG, sRGB with spot channels kept
+     separate and no marks (`:17936`). The option
      Text, Keep as text or Convert to
      outlines (`single-inspector.html:17725-17741`), is offered if E4's
      backend has it.
@@ -1011,6 +1103,7 @@ adapter, so that the full SVG reader can be added behind the same adapter.
     the Assets panel gives an editable QR code and barcode.
   - The cases of `tests/svg-export.test.ts` that E4 keeps run through the
     adapter; the local SVG import of `editor.spec.ts:1125` passes.
+  - Two records of a two-page design export as one zip of four SVGs.
   - Corpus: a single path, an editor QR, an editor barcode, a multi-shape
     drawing (placed whole), a file with a script (refused until E5-16; then
     placed, because a placed SVG is safe without the check: the canvas shows
@@ -1313,7 +1406,14 @@ go through one adapter, so that every PDF Studio writes has the same options.
      channels (Keep separate, Print as colour, Leave out), Colour (sRGB,
      Grey), and "Include the Studio design so it reopens editable" when E4's
      backend attaches the package. The options apply to a copy of the
-     profile for this export only (group 2, decision 2).
+     profile for this export only (group 2, decision 2). Its export
+     contract (E5-06): label "PDF", badge `vector`, the description below;
+     settings from `pdf`, `page-print` and `cut` outputs, as the prototype
+     offers them (`:17847-17848`); `optionsFromProfile` maps `marks.crop`,
+     `marks.bleed`, `colour.spots` and a colour space of `srgb` or `grey`,
+     leaving `mono` and `cmyk` to the profile; the base profile is a `pdf`
+     profile in sRGB, spots printed as colour, without marks; copies
+     apply.
   2. Route through it: Export PDF (`App.svelte:388-399`); the batch PDF
      (`ui/components/BatchPanel.svelte:217-231`,
      `output/print/batch-pdf.ts:27`) and Review's
@@ -1331,6 +1431,9 @@ go through one adapter, so that every PDF Studio writes has the same options.
      output, built through E6a-04b's imposed sheets, and E6a-13 deletes the
      panel. E6a's outputs then export through this adapter.
 - **Acceptance criteria:**
+  - The PDF of a design whose only output is a thermal label, exported
+    with "This export only", uses the base profile (sRGB, no marks), not
+    the thermal profile's mono colour space.
   - A thermal label's PDF has today's physical page size; once E6a-04a's
     quantity rule is in `export`, the batch PDF of `tests/batch-pdf.test.ts`
     has the same page count and sizes, quantities included.
@@ -1817,7 +1920,9 @@ layers exported as SVG or DXF, so that my cutter's software can read them.
      tolerance.
   2. `formats/adapters/cut.ts` (export only), hidden in 1.0 like every
      cutter output (U6 decision 4) and offered once E6b's cutter outputs
-     ship.
+     ship. Its export contract (E5-06): label "Cut file (SVG, DXF)", badge
+     `vector`, the description below (`single-inspector.html:17761-17768`),
+     settings from `cut` outputs, no copies.
   3. The file conventions (layer names, units, registration marks) follow
      what S10 finds for the chosen cutters.
 - **Acceptance criteria:**
