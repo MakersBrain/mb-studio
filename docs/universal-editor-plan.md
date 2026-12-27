@@ -2654,3 +2654,34 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   roll forward and do not revert: a build without it shows an empty
   library and its canvas throws on a recovered v5 autosave, though nothing
   stored is lost. Nothing changes for users.
+- 2026-12-28 — E3-09 is done: the model has no `zIndex` or `groupId`, a
+  group lists its children in `children`, and the element list is the
+  paint order, bottom first; `indexDocument` derives each element's place
+  and parent (`paintIndex`, `parentGroup`). Reading v5 sorts the elements
+  stably on `zOrder`, ties in array order (`v5PaintOrder`), and keeps each
+  group's `children` as the file lists them; saving writes `zOrder` from
+  the position and `groupId` from the group that lists the element. The
+  thermal fallback keeps its v4 shape, with `zIndex` and `groupId` written
+  from the list in the key order the file held, which the carry keeps
+  (`fallbackKeys`), so a file's bytes change only where its `zOrder` had
+  gaps, repeats or an array order unlike the paint order: the elements,
+  their editor state and their generated drawings are reordered and
+  `zOrder` renumbered. The fixtures in
+  `packages/studio-editor/tests/fixtures/paint-order/` hold an entry with
+  all three and what the build before made of it: the file saves to that
+  form, prints the same raster, and the converter (run when MB_CONVERT_V5
+  names a built `convert-v5`; run locally at 16d268b) gives the same v6
+  document before and after. An entry stored before E3-07 converts through
+  a frozen mapping of its `zIndex`, `groupId` and `childIds` to today's
+  model (`formats/stored-paint-order.ts`), not a frozen writer, and is
+  written with today's writer: `check:v5-corpus` stays byte for byte, and
+  an entry with gaps converts with the same renumbering. That mapping moves
+  into E3-08's frozen reader of stored entries once both are merged.
+  Commands keep `children` in paint order: a new element goes on top,
+  `reorderElement` moves the element in the list, a duplicate goes above
+  its source with each copied tree in one block above the topmost element
+  of its source and the copy of a grouped element in that group, a new
+  group goes above its topmost child, and `patchElement` refuses
+  `children`. Users see the Layer field show and edit the paint position,
+  counted from 1 at the bottom, and a duplicate appear just above its
+  source, inside its group; a paste now goes on top.
