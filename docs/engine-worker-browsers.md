@@ -64,6 +64,26 @@ The release build is `apps/pwa/dist`, built by `npm run build`. The tests serve
 it from their own server (`tests/browser/release-server.ts`), so the build has
 its service worker and engine precache.
 
+### Format workers
+
+`tests/browser/format-worker.spec.ts` (story E5-07) runs in the `chromium`,
+`firefox` and `webkit` projects too, and `npm run test:engines` runs it with
+this spec. It starts a test format worker
+(`packages/studio-editor/tests/helpers/format-test-worker.ts`) behind the
+page-side stub of a `runsIn: 'worker'` adapter (`workerAdapter`), as a host
+starts a format worker, and checks in each engine that:
+
+- a file goes to the worker and comes back, with its name and type, and the
+  bytes the worker returns are transferred, not copied;
+- progress arrives in order and only rises;
+- a cancelled call rejects at once with `engine.cancelled`. A worker that
+  watches its signal answers the cancel within 100 ms and serves the next
+  call. A worker that never yields is terminated within 100 ms, and the next
+  call starts a new one;
+- a failure in the worker reaches the page as an `EngineError`: the adapter's
+  own as it is, any other as `engine.unknown`, and a worker that throws
+  outside a call is replaced.
+
 The offline test stops the server and sets the browser context offline. In
 WebKit it only stops the server. Playwright's WebKit fails every navigation while
 the context is offline, even one the service worker answers.
