@@ -2602,5 +2602,8 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   the registry yet: the browser test runs Studio Home and the editor in the
   test host `?test-host=import-notice` with an adapter written for the test,
   and E5-08, E5-12, E5-15 and E5-26 route the real entry points through
-  `readImport` and the dialog, with each format's copy. No visual baseline
-  was added. Nothing changes for users.
+  `readImport` and the dialog, with each format's copy. E5-07's
+  `WorkerAdapterInfo` does not declare `notice`, so E5-27 adds it there for
+  the PowerPoint adapter; `workerAdapter` already hands every declared
+  member to the page-side adapter. No visual baseline was added. Nothing
+  changes for users.
