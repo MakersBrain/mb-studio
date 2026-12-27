@@ -76,6 +76,8 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
     if (options.root()?.checkVisibility?.() === false) return;
     const target = event.target as HTMLElement;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
+    // A modal dialog takes every key pressed in it: Delete on its button must not remove the selection behind it.
+    if (target.closest?.('[aria-modal="true"]')) return;
     const editor = options.editor;
     const modifier = event.ctrlKey || event.metaKey;
     if (editor.tool === 'nodes') {
