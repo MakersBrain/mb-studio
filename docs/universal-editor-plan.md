@@ -2626,23 +2626,30 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   parley release carries #999. The canvas draws the engine's hyphen glyph,
   not always U+2010. With this, the soft-hyphen gate before E4 is met,
   except for the open case. Nothing changes for users.
-- 2026-12-27 — E3-17: the `.mbs` reader is in
+- 2026-12-28 — E3-17: the `.mbs` reader is in
   `packages/studio-editor/src/engine/package/`, exported from `/engine`
   (`openPackage` in eager and lazy mode, the range sources, `PackageError`
   with the contract's codes and messages, `checkDeflateFloor`), and the
-  engine worker checks the browser floor when it starts. Over the fixtures of
-  the Studio SDK pin it gives the results of `VALID` and `INVALID` in Vitest
-  and Chromium, with Firefox and WebKit left to CI's engines job, and the
-  seven built cases through a TypeScript port of the SDK's writer. A port of
-  S7's generator builds the 3,315 differential packages byte for byte;
-  against the reference reader's results, made locally, only S7's 97
-  divergences differ in Chromium, and 8 more in Node. The pinned SDK has no
-  test over a folder, so CI checks the known divergences and compares with
-  the reference only when `MB_PACKAGE_REFERENCE` names its results, until
-  the SDK adds one. A lazy open of 20 pages and 50 MB reads no image; the
-  first page takes 126 ms at 4x in Chromium with `putResource` (opt-in
+  engine worker, which alone may import it in `apps/pwa` (a lint rule),
+  checks the browser floor when it starts. Over the fixtures of the Studio
+  SDK pin it gives the results of `VALID` and `INVALID` in Vitest and
+  Chromium, with Firefox and WebKit left to CI's engines job, and the seven
+  built cases through a TypeScript port of the SDK's writer. A port of S7's
+  generator builds the 3,315 differential packages byte for byte, and every
+  run compares the reader, in every mode, with the reference reader's
+  results committed with the packages' SHA-256
+  (`tests/fixtures/package-reference.json`): only S7's 97 divergences differ
+  in Chromium, and 8 more in Node. The pinned SDK has no test over a folder,
+  so `scripts/package-reference.sh` makes that file again on each pin from a
+  crate that includes the reference reader; the SDK's own
+  `tests/package_folder.rs`, proposed with this story, is to replace it, for
+  E3-18's reference run too. Long names are keyed by SHA-256 (1,004 names
+  built to share one FNV-1a hash took 55 s), no read but the tail's and the
+  central directory's exceeds 8 MiB, data no merged read holds comes in
+  pieces of 1 MiB, and a lazy open of 20 pages and 50 MB reads no image.
+  The first page takes 102 ms at 4x in Chromium with `putResource` (opt-in
   `PACKAGE_PERF=1`), and memory after the long-name files grows by 0.1 and
-  0.7 MB. Nesting past P13's bound gives the reference's `document_invalid`
-  (`meta_ignored` in `meta.json`), not the story's `malformed`. E3-19 and
-  E3-04 wire the sinks, E3-23 the open and its message, E3-28 the Drive
-  source. Nothing changes for users.
+  0.6 MB. Nesting past P13's bound gives the reference's `document_invalid`
+  (`meta_ignored` in `meta.json`), not `malformed`; E3-17's task 7 is
+  amended. E3-19 and E3-04 wire the sinks, E3-23 the open and its message,
+  E3-28 the Drive source. Nothing changes for users.

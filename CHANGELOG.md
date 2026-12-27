@@ -16,7 +16,10 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   checks once when it starts that the browser refuses bytes after a deflate
   stream; where it does not, packages are refused with "This browser cannot
   open Studio designs (.mbs) safely. Update it, or open a .mbs.json file."
-  The `/engine` exports gain `openPackage` with `OpenPackageOptions`,
+  It holds no more than it uses: no read but the end of the file and the
+  central directory is longer than 8 MiB, data longer than that is read in
+  pieces of 1 MiB as it is inflated, and each image goes on in a buffer of
+  its own. The `/engine` exports gain `openPackage` with `OpenPackageOptions`,
   `OpenedPackage`, `PackageEntry`, `PackageEntryRole`, `PackageResource`,
   `PackageSinks` and `PackageValidator`; the sources `blobSource`,
   `bytesSource` and `fileHandleSource` with `PackageSource` and
@@ -24,7 +27,8 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   `packageOpenMessage`, `PACKAGE_REFUSALS`, `PACKAGE_NOTICES`,
   `PACKAGE_UNSUPPORTED_BROWSER` and its message, with the code and wire
   types; `checkDeflateFloor`; and `PACKAGE_MIMETYPE`, `PACKAGE_LIMITS`,
-  `DEFAULT_MERGE_GAP` and `DEFAULT_TAIL`.
+  `DEFAULT_MERGE_GAP`, `DEFAULT_MERGE_LIMIT`, `DEFAULT_READ_CHUNK` and
+  `DEFAULT_TAIL`.
 - **Saving to Drive again no longer reports a change in Drive.** Drive moves
   a file's `version` by itself within seconds of each upload, without changing
   its content, so every save to Drive after the first in a session opened the
