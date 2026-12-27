@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { FormatAdapter } from '../formats/format-adapter.js';
+import { createFormatRegistry } from '../formats/registry.js';
 import { EditorDatabase } from '../persistence/database.js';
 import type { StudioAssetServices } from '../services.js';
 import { createBrowserAssetSource } from '../sources/browser.js';
@@ -17,9 +19,16 @@ export interface DefaultServicesOptions {
 }
 
 /**
- * What the editor uses when the host gives no asset library or asset sources: a library in a new `EditorDatabase`,
- * and sources for This browser and the `resourceProvider` connection. The sources are built the first time they are
- * read, so an editor whose host gives sources opens no second database.
+ * The format adapters of the editor's default registry, in the order `match` breaks ties and the export dialog lists
+ * them. E5's stories add each adapter here as they move today's paths into it (E5-08 onwards).
+ */
+const formatAdapters: FormatAdapter[] = [];
+
+/**
+ * What the editor uses when the host gives no asset library, asset sources or format registry: a library in a new
+ * `EditorDatabase`, sources for This browser and the `resourceProvider` connection, and the format registry of the
+ * editor's adapters. The sources are built the first time they are read, so an editor whose host gives sources opens
+ * no second database.
  */
 export function createDefaultServices({
   library = createAssetLibrary(new EditorDatabase()),
@@ -53,5 +62,6 @@ export function createDefaultServices({
         return (sources ??= defaultSources());
       },
     },
+    formats: createFormatRegistry(formatAdapters),
   };
 }

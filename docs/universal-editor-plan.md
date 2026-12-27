@@ -2471,3 +2471,25 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   and E3-23 must keep both passing without changing the references
   ([README](../integrations/google-sheets/README.md#tests-of-the-contract)).
   Nothing changes for users.
+- 2026-12-27 — E5-06: the format registry. `createFormatRegistry`
+  (`formats/registry.ts`) is exported from `@makersbrain/studio-editor/formats`
+  with E1-10's adapter contract, which is no longer internal. It matches by
+  extension (longest first), then media type, then `sniff` over at most
+  4,096 bytes read with `slice`, and never picks an `explicit` adapter. When
+  it is made it refuses a duplicate id, an export without `label`,
+  `description` and `badge`, and an options schema outside the subset. It
+  checks each result (fidelity, an open's blobs) and rejects with
+  `EngineError`s only. `accept` and `pickerTypes` give file inputs and
+  pickers their lists. The export contract that E7-13a, E7-13b and E7-14
+  draw is in place: the options schema subset (`formats/options-schema.ts`),
+  `acceptsOutputKinds`, `optionsFromProfile` with display values,
+  `exportProfile`, `baseProfile`, `takesCopies`, an absent or unaccepted
+  `profile` meaning the base profile, and `resolveExportProfile` for the
+  export and the preview alike. `ExportResult` returns a `Blob`, and `open`
+  also takes a `RangeSource` through an adapter's `openRange`.
+  `formats/format-errors.ts` holds the `format.*` codes, plus one the story
+  did not name, `format.invalid_result`, for a result that breaks the
+  contract. `StudioServices.formats` and `createDefaultServices` give the
+  registry, which stays empty until E5-08 adds the first adapters, so no
+  input or picker uses `accept` or `pickerTypes` yet. Nothing changes for
+  users.

@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { join, posix } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { build } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
@@ -264,6 +265,83 @@ if (JSON.stringify(table.rows) !== '[["0018","Mug"]]') throw new Error('the text
     `plain Node loaded ${data.stdout.trim()} /data exports without a data file reader and the ` +
       `${Object.keys(WORKERS).length} data worker entries with their handlers`,
   );
+
+  // The format registry and its contract (docs/stories/e5-registries.md, E5-06): /formats exports
+  // createFormatRegistry, which plain Node loads and runs from the tarball, and the contract's types, which a
+  // consumer compiles against the packed declarations.
+  await writeFile(
+    join(temporary, 'formats.mjs'),
+    `import { createFormatRegistry, formatError, isOptionsSchema } from '@makersbrain/studio-editor/formats';
+const registry = createFormatRegistry([
+  { id: 'text', extensions: ['txt'], mimeTypes: ['text/plain'], fidelity: 'placed', runsIn: 'main',
+    import: async () => ({ pages: [], resources: [], fidelity: 'placed', notices: [] }) },
+]);
+const matched = await registry.match(new File(['x'], 'notes.txt'), 'import');
+if (matched.map((adapter) => adapter.id).join() !== 'text') throw new Error('the packed registry matched ' + matched);
+if (registry.accept('import') !== '.txt,text/plain') throw new Error('the packed registry accepts ' + registry.accept('import'));
+if (formatError('format.unknown_file').message !== 'Studio cannot open this kind of file.')
+  throw new Error('the packed format errors lost their messages');
+if (isOptionsSchema({ type: 'object', properties: {} })) throw new Error('isOptionsSchema took a schema outside the subset');
+`,
+  );
+  await exec(process.execPath, ['formats.mjs'], { cwd: temporary });
+  await writeFile(
+    join(temporary, 'formats-types.ts'),
+    `import { createFormatRegistry, resolveExportProfile, type FormatErrorCode } from '@makersbrain/studio-editor/formats';
+import type {
+  ExportAdapter,
+  ExportResult,
+  FormatAdapter,
+  FormatContext,
+  FormatRegistry,
+  OptionsSchema,
+  ProfileOptions,
+  RangeSource,
+} from '@makersbrain/studio-editor/formats';
+const optionsSchema: OptionsSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { bleed: { type: 'boolean', title: 'Include bleed', default: false } },
+};
+const png: ExportAdapter = {
+  id: 'png',
+  extensions: ['png'],
+  mimeTypes: ['image/png'],
+  runsIn: 'render-wasm',
+  label: 'PNG',
+  description: 'One image per page.',
+  badge: 'image',
+  optionsSchema,
+  export: async (): Promise<ExportResult> => ({ name: 'a.png', mediaType: 'image/png', blob: new Blob([]), notices: [] }),
+};
+const adapters: FormatAdapter[] = [png];
+const registry: FormatRegistry = createFormatRegistry(adapters);
+const source: RangeSource = { name: 'a.mbs', size: 0, read: async () => new Uint8Array() };
+export const checks: [FormatRegistry, RangeSource, ProfileOptions | undefined, FormatErrorCode, FormatContext | undefined] = [
+  registry,
+  source,
+  undefined,
+  'format.unknown_file',
+  undefined,
+];
+export const profile = resolveExportProfile(png, { outputs: [] });
+`,
+  );
+  const program = ts.createProgram([join(temporary, 'formats-types.ts')], {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ES2022,
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+    types: [],
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+  });
+  const diagnostics = ts
+    .getPreEmitDiagnostics(program)
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+  if (diagnostics.length) throw new Error(`a consumer of /formats does not compile:\n  ${diagnostics.join('\n  ')}`);
+  console.log('plain Node ran createFormatRegistry from /formats, and a consumer compiled against its contract types');
 
   await writeFile(join(temporary, 'index.html'), '<div id="app"></div><script type="module" src="/main.js"></script>');
   await writeFile(
