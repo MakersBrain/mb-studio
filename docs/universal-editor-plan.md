@@ -1194,7 +1194,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E0 Layers and component split | 0 | 1.0 | nothing | written: [stories/e0-layers.md](stories/e0-layers.md) |
 | E1 v6 schema and contracts | 1 | 1.0 | S1 | written: [stories/e1-v6-schema.md](stories/e1-v6-schema.md); its twelve questions decided |
 | E2 SDK split and engine | 2 | 1.0 | S3, C1 | written: [stories/e2-sdk-split.md](stories/e2-sdk-split.md); its fifteen questions decided |
-| E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fourteen questions decided |
+| E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fifteen questions decided |
 | E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | after S2 and S4 |
 | E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | written: [stories/e5-registries.md](stories/e5-registries.md); its nine questions decided |
 | E6a Outputs: system print, imposition | 6 | 1.0 | E3, E4, E5 (U4 and U5 decided) | written: [stories/e6a-outputs.md](stories/e6a-outputs.md); its ten questions decided |
@@ -1234,7 +1234,7 @@ No success measures are defined for release 1.
 | S4 | PDF backend: krilla or pdf-writer. Check font subsetting, spot colours, embedded files (the Studio package), PDF/X readiness and WASM size. | A two-page PDF with text, a gradient, an image, a spot colour and the embedded package, checked in two PDF readers. Done: [record](spikes/s4-pdf-backend.md). | E4 |
 | S5 | PdfCraft and VectorCraft against our PDF, `.ai` and Inkscape fixtures (roadmap step 4) | A fixture report and a pinned revision, or a rejection | E8 |
 | S6 | Colour engine in WASM: moxcms, qcms or lcms2 | One RGB to FOGRA39 conversion checked against a reference | E9 only |
-| S7 | Zip package: fflate in TypeScript or the zip crate in WASM. Reading parts of a Drive file with HTTP range requests. | A 50 MB package opened lazily from disk and from Drive. Done from disk in Chromium, Firefox and WebKit and from a Drive-like server: a TypeScript reader and writer in the engine worker, no zip library. A run against the real Drive with the product owner's token and a phone run are still gates before E3 ships Drive packages (the switch release): [record](spikes/s7-zip-package.md). | E3 |
+| S7 | Zip package: fflate in TypeScript or the zip crate in WASM. Reading parts of a Drive file with HTTP range requests. | A 50 MB package opened lazily from disk and from Drive. Done from disk in Chromium, Firefox and WebKit and from a Drive-like server: a TypeScript reader and writer in the engine worker, no zip library. The real-Drive and phone gates passed on 2026-12-27 (Chrome and Firefox on a Mac, Chromium on Linux, Chrome on an Android phone; Safari not run, and the gate did not require it): check `headRevisionId` and size, not `version`; `no-store` in every engine; several ranges in one request fail; revisions read without "Keep Forever" but stay unpinned; the four `rangeFirst100*` waited 1.0 to 1.8 s for their first byte (every ranged read 0.87 to 1.84 s), so fewest sequential requests and a local copy keyed by `headRevisionId`. X2's 3 s covers opening from disk and reopening from the local copy, not a first open from Drive (3.2 to 7.3 s after the metadata request), as E3 question 15 decided on 2026-12-27: [record](spikes/s7-zip-package.md). | E3 |
 | S8 | ZPL and TSPL: raster commands, which printers to buy or borrow, emulator support in `mb-printer-emulator` | A plan for one model of each, and an emulator capture | E6b |
 | S9 | Security model for the agent's raw TCP and IPP printing: which hosts and ports, approval by the user, allowed origins | A decision record reviewed against the existing `allowed_origins` model | E6b |
 | S10 | Print-and-cut: which cutter families to support first. Silhouette uses its own registration marks. Cricut needs the artwork uploaded to Design Space, which adds its own marks. Roland and Mimaki read a `CutContour` spot in a PDF. Lasers take SVG or DXF. | A test print and cut on one machine of each chosen family, which the team buys or borrows (D8) | E6b |
@@ -2418,3 +2418,33 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   E3-23 to E3-49; the Google Cloud console registration of `.mbs` at
   E3-32; E6a-01's device and paper checks; and E7's dark-screenshot and
   French reviews. Nothing changes for users.
+- 2026-12-27 — S7's real-Drive and phone gates passed
+  ([record](spikes/s7-zip-package.md#real-drive-and-phone-runs-2026-12-27),
+  evidence at spike commit `139332c`): the owner's `drive.file` token, since
+  revoked, in Chrome 159 and Firefox 156 on a Mac, headless Chromium 147 on
+  the workstation and Chrome 159 on a Pixel 9 Pro. Safari was not run, and
+  the gate did not require it; no WebKit engine ran against the real Drive.
+  A resumable upload exposes `Location` and `Range` on each 308; ranges
+  answer 206, eight in parallel and with the resource-keys header; lazy
+  opens finish unchanged. Findings: in the one run that recorded it, Drive
+  moved `version` from 1 to 2 within 40 s of a resumable create with the
+  content unchanged, so E3-28 checks `headRevisionId` and size for opens and
+  for `update`'s conflict check, and E3-31's conversion check uses
+  `headRevisionId` and `sha256Checksum`; the four `rangeFirst100*` waited
+  1.0 to 1.8 s for their first byte (every ranged read 0.87 to 1.84 s), so
+  the first page took 3.2 to 7.3 s after a 0.5 to 1 s metadata request (4.5
+  to 7.4 s with it and the check where the open did not start again, against
+  the mock's 1.9 s), and E3-28 now asks for the first page within two waves
+  after the metadata request against a mock Drive that waits 1 s before each
+  first byte, a recorded open time and a local copy keyed by
+  `headRevisionId`; `default` and `no-cache` make Chromium queue same-URL
+  requests (an open with `no-cache` took 30 to 36 s), so every engine keeps
+  `no-store`; several ranges in one request fail; revisions read without
+  "Keep Forever", against Google's documentation, and opens stay unpinned.
+  The gate lines of E3-28 and E3-49 are marked done. E3 question 15, whether
+  X2's 3 s applies to a first open from Drive, which no run met, was decided
+  the same day with its recommended answer: 3 s for opening from disk and
+  for reopening from the local copy; no fixed seconds target for a first
+  open from Drive in 1.0, but E3-28's bound of two waves against the 1 s
+  mock, and E3-48 records the real time on the phone. Nothing changes for
+  users.
