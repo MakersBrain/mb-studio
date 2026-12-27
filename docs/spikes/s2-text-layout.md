@@ -25,9 +25,12 @@ text frame, as the PDF and thermal backends do, once two gates are passed
 before E4 starts: a run of the same harness on a real mid-range phone, run on
 2026-12-27 on a flagship throttled to stand in for one, which shows the layout
 and painting budgets but shows the keystroke budget on the flagship only; and a
-soft-hyphen fix in parley (below), still open. At 4x throttling with 200 frames, a keystroke relays out and repaints its frame in 5.5 ms (p95 6.0 to 9.6;
-budget 16 ms), and the frames in view paint in 4.8 ms. Laying out all 200 frames
-takes 81 ms (p95 100 to 111 ms; budget 100 ms), and laying out and painting
+soft-hyphen fix in parley, found on 2026-12-27 in linebender/parley#999,
+approved but unreleased, which E4 pins until a parley release carries it
+(below, "Soft hyphen fix"). At 4x throttling with 200 frames, a keystroke
+relays out and repaints its frame in 5.5 ms (p95 6.0 to 9.6; budget 16 ms),
+and the frames in view paint in 4.8 ms. Laying out all 200 frames takes 81 ms
+(p95 100 to 111 ms; budget 100 ms), and laying out and painting
 them all takes about 200 ms, four times today's CSS canvas: open a page and
 switch records with the frames in view first and the rest after. Parley breaks
 exactly like our own UAX #14 breaker, and like Chromium except where Chromium
@@ -252,6 +255,79 @@ would take about 17 to 18 ms, just over the budget. So the run shows the
 keystroke budget met on a flagship and does not show it on a mid-range phone;
 X2's manual run on a mid-range Android phone before 1.0 is where it is shown.
 
+## Soft hyphen fix (2026-12-27)
+
+Follow-up 1 tested linebender/parley#999 (approved and mergeable, not
+released; head `8c1b36c`, on parley's main 29 commits after 0.14.0) against
+0.14.0 with the spike's own hyphen, and against linebender/parley#827, the
+other candidate. The evidence is on `mb-printer-sdk` branch
+`spike/s2-soft-hyphen` (commit `1d0db73`, `spikes/s2/data/shy-*.txt`). The
+spike gained a soft-hyphen check (`s2-outputs shy`) over every frame with a
+soft hyphen (1,683 soft hyphens: the stress frame plus generated French and
+English text and edge cases), at box widths of 28 to 42 mm in 0.5 mm steps,
+in the four alignments, with three faces: DejaVu Sans, DejaVu Sans without
+U+2010, and DejaVu Sans without U+2010 and U+002D. The tolerance is 0.5 µm.
+
+With #999, parley counts the hyphen's width when it breaks and draws the
+hyphen itself, and every check passes on 37,844 lines that end at a soft
+hyphen (DejaVu Sans):
+
+- no line passes the box (worst 0.012 µm), and right, centred and justified
+  lines end where they should, hyphen included;
+- the hyphen's cluster maps to the soft hyphen;
+- a face without U+2010 gets U+002D, and a face with neither gets no hyphen,
+  never glyph 0;
+- a soft hyphen not at a line end draws nothing and takes no width (145,124
+  cases), a break at a space after a soft hyphen draws no hyphen (292 of
+  292), and one-line paragraphs are identical to 0.14.0 (132 of 132).
+
+The spike's own hyphen on 0.14.0 fails most of these: 19,258 of 41,288
+hyphenated lines pass the box, by up to 2.5 mm; no right or centred line is
+aligned; 9,604 of 9,606 justified lines with a space are wrong; it draws a
+hyphen at a break after a soft hyphen and at a paragraph end; and a face
+without U+2010 gets glyph 0. On the soft-hyphens frame, "9 of 39 left line
+ends past the box" (above, in "Evidence") becomes 0 of 36. Against Chromium
+on 480 frames, #999 agrees on 436 and 0.14.0 with the wrapper on 87; of the
+44 differences, 35 are width ties of up to 0.12 % and 9 are lines where
+Chromium counts a hyphen it does not draw.
+
+Nothing else moved: the fixtures, stress, 200-frame and keystroke sets give
+the same glyphs as 0.14.0, except the soft-hyphens frame, which keeps its
+breaks. The release WASM grows by 24 bytes gzip, the desktop bench at 4x is
+unchanged within noise (layout of 200: median 86.0 against 85.5 ms), and
+native layout of text with two to four soft hyphens per word is about 26 %
+slower (6.4 against 5.1 ms) while text without them costs nothing.
+
+One case is left. When a line's only break opportunity is a soft hyphen,
+#999 keeps it even if the hyphen does not fit, so in boxes of 17 mm or less
+such a line can pass the box by up to one hyphen's width, and is then not
+right-aligned or centred either: 10,876 of 447,264 hyphenated lines over
+8 to 80 mm in 0.25 mm steps, worst 2.5 mm, none above 17 mm. Narrow labels
+have boxes that narrow. A one-line change to that rule, applied when
+`overflow-wrap` is not `normal`, leaves 100 lines, all two soft hyphens in a
+row at 8 mm, and changes nothing at 28 to 42 mm or in the four line-break
+sets (`data/shy-firstopp.txt`). It is not upstream.
+
+#827 is not a candidate: it is built on parley before 0.11 and conflicts
+with main; it gives soft hyphens away from a line end a width (2,772
+cases); it changes 4 of 33 unwrapped layouts and 16 of 132 one-line
+paragraphs; and it rarely breaks inside an f-ligature.
+
+**How E4 depends on it.** Tested in a scratch mb-studio-sdk: mb-studio-render
+can depend on `parley = "0.14"` behind a feature, with a workspace
+`[patch.crates-io]` pin to the #999 commit. The workspace's CI (fmt, clippy,
+doc, tests, the wasm32 builds, the crate boundary check) passes, and the
+dependency inventory regenerates with no unknown licence (the parley crates
+are Apache-2.0 OR MIT, harfrust MIT; icu moves to 2.4). But `cargo package`
+drops `[patch]`, so the packaged crate builds against crates.io's 0.14.0
+without the fix, and a git dependency with or without a version does no
+better. So E4 keeps the soft-hyphen tests in the workspace, where losing the
+pin fails CI, keeps them out of the archive test, and no release of
+mb-studio-render relies on soft hyphens until a parley release carries #999;
+then the version moves and the patch goes. The canvas must draw the
+character of the engine's glyph (U+2010, U+002D or none), not always U+2010
+as the spike's piece mode does.
+
 ## Options rejected
 
 - **Our own breaker on rustybuzz.** Same breaks as parley and half its size,
@@ -359,6 +435,12 @@ X2's manual run on a mid-range Android phone before 1.0 is where it is shown.
 
 1. Fix the soft hyphen in parley, counting the hyphen's width in the breaker,
    before E4; until then the spike's wrapper is a known defect, not a patch.
+   Done 2026-12-27 ("Soft hyphen fix"): linebender/parley#999 fixes it
+   (width counted in the breaker, the hyphen drawn by parley, U+002D or
+   nothing as the fallback), and E4 pins it through a workspace patch until a
+   parley release carries it. Left: in boxes of 17 mm or less, a line whose
+   only opportunity is the soft hyphen can pass the box by one hyphen's
+   width.
 2. Run the harness on a real mid-range Android phone before E4 starts. Run on
    2026-12-27 on a Pixel 9 Pro, a flagship, at 1x, 2x and 4x, 2x standing in
    for a mid-range phone ("Phone run"): every X2 text budget met; the
