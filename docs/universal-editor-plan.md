@@ -2448,3 +2448,20 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   open from Drive in 1.0, but E3-28's bound of two waves against the 1 s
   mock, and E3-48 records the real time on the phone. Nothing changes for
   users.
+- 2026-12-27 — E3-16 is done: `formats/flat-file.ts` reads and writes v6
+  `.mbs.json` files, and nothing calls it until E3-23 opens and saves v6
+  and E5-08 wraps it as the `mbs-json` adapter. `generate:model-types` now
+  also writes `model/generated-defaults.ts`, the schema's defaults and the
+  optional arrays and maps the canonical form leaves out, and
+  `check:model-types` checks it. Reading then writing gives the bytes of
+  the converter's 18 corpus goldens and four known files; a one-member
+  change of every file, checked against the Studio module, proves each
+  entry of the table. Found: the `fixtures/v6/valid` files are written by
+  hand in schema order, not in canonical form, so they read and write to
+  their canonical form, which is a fixed point, rather than to their own
+  bytes; the module reads 47 path numbers of `shapes-drawn` one unit in the
+  last place off, so the reader keeps the file's own numbers after
+  `validate` accepts it; as in the Rust types, a radial gradient's `angle`
+  has no default. The refusals carry `format.*` codes of the module's own
+  for E5-08 to move into `format-errors.ts`, and the writer takes resource
+  bytes from blobs until E3-20's store. Nothing changes for users.
