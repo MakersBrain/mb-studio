@@ -7,6 +7,7 @@ import {
 } from '../../../apps/pwa/src/app/document-session.svelte.js';
 import { createEditorStore, defaultDocument, updateDocument, type LabelDocument } from '../src/index.js';
 import { effectScope } from './helpers/runes.svelte.js';
+import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -25,14 +26,14 @@ function fixture() {
   const editor = createEditorStore(defaultDocument());
   const recovered = defaultDocument();
   const database = {
-    autosave: vi.fn(async (_document: LabelDocument) => {}),
-    latestAutosave: vi.fn(async () => ({ document: recovered, savedAt: '2026-01-01T00:00:00Z' })),
+    autosave: vi.fn(async (_document: LabelDocument, _carry: V5Carry) => {}),
+    latestAutosave: vi.fn(async () => ({ document: recovered, carry: emptyCarry(), savedAt: '2026-01-01T00:00:00Z' })),
     saveRecent: vi.fn(async () => {}),
-    saveDocument: vi.fn(async (_document: LabelDocument) => {}),
+    saveDocument: vi.fn(async (_document: LabelDocument, _carry: V5Carry) => {}),
     saveTemplate: vi.fn(async () => {}),
   };
   const files: DocumentSessionDependencies['files'] = {
-    open: vi.fn(async () => ({ document: defaultDocument() })),
+    open: vi.fn(async () => ({ document: defaultDocument(), carry: emptyCarry() })),
     save: vi.fn(async () => undefined),
   };
   const prepare = vi.fn(async (document: LabelDocument) => ({ document }));
@@ -60,7 +61,7 @@ describe('PWA document session', () => {
       f.order.push('picked');
       beforeCheck?.();
       f.order.push('check');
-      return { document: next };
+      return { document: next, carry: emptyCarry() };
     });
     expect(await f.session.open()).toBe(true);
     expect(f.order).toEqual(['picked', 'replacing', 'check', 'ended']);
@@ -92,7 +93,7 @@ describe('PWA document session', () => {
     flushSync();
     await vi.advanceTimersByTimeAsync(2000);
     expect(f.database.autosave).not.toHaveBeenCalled();
-    restore.resolve({ document: f.recovered, savedAt: '2026-01-01T00:00:00Z' });
+    restore.resolve({ document: f.recovered, carry: emptyCarry(), savedAt: '2026-01-01T00:00:00Z' });
     await start;
     flushSync();
     expect(f.editor.document.id).toBe(f.recovered.id);
@@ -103,7 +104,7 @@ describe('PWA document session', () => {
     f.editor.execute(updateDocument({ title: 'pending edit' }));
     flushSync();
     await f.dispose();
-    expect(f.database.autosave).toHaveBeenLastCalledWith(f.editor.document);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(f.editor.document, f.editor.carry);
     await vi.advanceTimersByTimeAsync(6000);
     expect(f.database.autosave).toHaveBeenCalledTimes(2);
   });
@@ -111,14 +112,15 @@ describe('PWA document session', () => {
   it('saves the captured document while edits arrive during preparation', async () => {
     const f = fixture();
     const snapshot = f.editor.document;
+    const carry = f.editor.carry;
     const prepared = deferred<{ document: LabelDocument }>();
     f.prepare.mockReturnValue(prepared.promise);
     const saving = f.session.save();
     f.editor.execute(updateDocument({ title: 'new edit' }));
     prepared.resolve({ document: snapshot });
     await saving;
-    expect(f.files.save).toHaveBeenCalledWith(snapshot, undefined);
-    expect(f.database.saveDocument).toHaveBeenCalledWith(snapshot);
+    expect(f.files.save).toHaveBeenCalledWith(snapshot, carry, undefined);
+    expect(f.database.saveDocument).toHaveBeenCalledWith(snapshot, carry);
     expect(f.editor.document.title).toBe('new edit');
   });
 
@@ -128,11 +130,11 @@ describe('PWA document session', () => {
     vi.mocked(f.files.save).mockReturnValueOnce(write.promise);
     const first = f.session.save();
     await Promise.resolve();
-    f.editor.replace(structuredClone(f.editor.document));
+    f.editor.replace(structuredClone(f.editor.document), emptyCarry());
     write.resolve({ getFile: vi.fn(), createWritable: vi.fn() });
     await first;
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, undefined);
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, f.editor.carry, undefined);
   });
 
   it('persists records under a new copy ID even when the template object is unchanged', async () => {
@@ -150,7 +152,7 @@ describe('PWA document session', () => {
       [original.id, original.template],
       ['copy', original.template],
     ]);
-    expect(f.database.autosave).toHaveBeenLastCalledWith(f.editor.document);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(f.editor.document, f.editor.carry);
   });
 
   it('cancels a pending template write when disposed', async () => {
@@ -162,7 +164,7 @@ describe('PWA document session', () => {
     await f.dispose();
     await vi.advanceTimersByTimeAsync(2000);
     expect(f.database.saveTemplate).not.toHaveBeenCalled();
-    expect(f.database.autosave).toHaveBeenCalledWith(f.editor.document);
+    expect(f.database.autosave).toHaveBeenCalledWith(f.editor.document, f.editor.carry);
   });
 
   it('reports persistence failure without marking an unsaved snapshot saved', async () => {

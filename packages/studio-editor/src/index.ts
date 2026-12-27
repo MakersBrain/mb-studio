@@ -43,6 +43,7 @@ export * from './core/codes/machine-readable.js';
 export * from './engine/materialization.js';
 export * from './engine/sdk-document.js';
 export * from './core/clipboard.js';
+export * from './core/v5-carry.js';
 export * from './persistence/database.js';
 export * from './preferences.js';
 export * from './services.js';

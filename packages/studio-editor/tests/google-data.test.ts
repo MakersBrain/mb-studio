@@ -5,6 +5,7 @@ import * as google from '../../../apps/pwa/src/integrations/google-drive/google.
 import { createDrive, DriveExpired } from '../../../apps/pwa/src/integrations/google-drive/index.js';
 import { createDriveSession } from '../../../apps/pwa/src/integrations/google-drive/session.svelte.js';
 import { createEditorStore, defaultDocument, type LabelDocument } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 const sheet = { id: 'products', version: '4', name: 'Stock', mimeType: google.spreadsheetType };
 const tab = "Store's 2026";
@@ -32,7 +33,7 @@ function fixture() {
   const drive = createDrive(config);
   const editor = createEditorStore(defaultDocument());
   const files = {
-    open: vi.fn(async () => ({ document: defaultDocument() })),
+    open: vi.fn(async () => ({ document: defaultDocument(), carry: emptyCarry() })),
     save: vi.fn(async () => undefined),
   };
   const prepare = vi.fn(async (document: LabelDocument) => ({ document }));
@@ -142,10 +143,13 @@ describe('read-only Google Drive data', () => {
       .mockResolvedValueOnce(Response.json(file))
       .mockResolvedValueOnce(Response.json({}))
       .mockResolvedValueOnce(Response.json(file));
-    files.open.mockResolvedValueOnce({ document: layout });
+    const carry = emptyCarry();
+    files.open.mockResolvedValueOnce({ document: layout, carry });
     const loaded = await session.pickTemplate(signal);
-    expect(loaded?.template?.records).toEqual([]);
-    expect(loaded?.id).not.toBe(layout.id);
+    expect(loaded?.document.template?.records).toEqual([]);
+    expect(loaded?.document.id).not.toBe(layout.id);
+    // The layout keeps the element ids, so it keeps the carry it was read with (story E3-07).
+    expect(loaded?.carry).toBe(carry);
     expect(editor.document).toBe(original);
     expect(session.saveState).toBe('');
     expect(files.save).not.toHaveBeenCalled();

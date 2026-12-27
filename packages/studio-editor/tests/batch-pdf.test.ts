@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { toThermalDocument } from '../src/engine/sdk-document.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 function label(width: number) {
   const document = defaultDocument();
@@ -17,7 +18,7 @@ function label(width: number) {
 describe('studio editor batch PDF', () => {
   it('keeps label order and physical dimensions across SDK requests and renders each row once', async () => {
     const exportPdf = vi.fn(async (documents: LabelDocument[]) =>
-      renderBatchPdf(JSON.stringify(documents.map(toThermalDocument))),
+      renderBatchPdf(JSON.stringify(documents.map((document) => toThermalDocument(document, emptyCarry())))),
     );
     const jobs = Array.from({ length: 101 }, (_, index) => ({
       document: label(20 + (index % 3)),
@@ -35,7 +36,7 @@ describe('studio editor batch PDF', () => {
     Array.from({ length: 300 }, (_, index) => ({ document: label(20 + (index % 7)), copies: index === 0 ? 2 : 1 }));
   const nodeExport = () =>
     vi.fn(async (documents: LabelDocument[], _call?: { signal?: AbortSignal }) =>
-      renderBatchPdf(JSON.stringify(documents.map(toThermalDocument))),
+      renderBatchPdf(JSON.stringify(documents.map((document) => toThermalDocument(document, emptyCarry())))),
     );
 
   it('reports progress that only rises to the total, and gives the same bytes as without it', async () => {
@@ -80,7 +81,7 @@ describe('studio editor batch PDF', () => {
     const second = nodeExport();
     second.mockImplementation(async (documents) => {
       if (second.mock.calls.length === 2) during.abort();
-      return renderBatchPdf(JSON.stringify(documents.map(toThermalDocument)));
+      return renderBatchPdf(JSON.stringify(documents.map((document) => toThermalDocument(document, emptyCarry()))));
     });
     await expect(exportBatchPdf({ exportPdf: second }, records(), { signal: during.signal })).rejects.toMatchObject({
       name: 'AbortError',

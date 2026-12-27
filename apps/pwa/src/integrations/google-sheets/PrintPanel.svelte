@@ -15,8 +15,19 @@
     type Recovery,
   } from './printing.js';
   import { mediaSize, type Preview } from './preview.js';
-  import type { PrinterDefinition } from '@makersbrain/studio-editor';
-  let { jobs, model, onBusy }: { jobs: Preview[]; model: string; onBusy: (busy: boolean) => void } = $props();
+  import type { PrinterDefinition, V5Carry } from '@makersbrain/studio-editor';
+  let {
+    jobs,
+    carry,
+    model,
+    onBusy,
+  }: {
+    jobs: Preview[];
+    /** The carry of the template the jobs were resolved from (story E3-07). */
+    carry: V5Carry;
+    model: string;
+    onBusy: (busy: boolean) => void;
+  } = $props();
   const total = $derived(jobs.reduce((n, j) => n + j.copies, 0));
   const printIssue = $derived(jobs.find((job) => job.printIssue)?.printIssue);
   const methods = [
@@ -133,7 +144,7 @@
     setBusy(true);
     message = tr('Checking all rows before sending…', 'Contrôle de toutes les lignes avant envoi…');
     try {
-      message = await printReviewed(run, list, abort.signal, (row, done) => {
+      message = await printReviewed(run, list, carry, abort.signal, (row, done) => {
         message = tr(
           `Row ${row} · ${done} / ${labels(total)} sent`,
           `Ligne ${row} · ${done} / ${labels(total)} ${total === 1 ? 'envoyée' : 'envoyées'}`,

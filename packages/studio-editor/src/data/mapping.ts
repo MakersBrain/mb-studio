@@ -3,11 +3,17 @@ import { uuid, type LabelDocument, type TemplateData } from '../model/model.js';
 import { emptyLayout } from '../core/template/layout.js';
 import { documentInputs } from '../core/template/placeholders.js';
 import { DERIVED_NAME } from '../core/template/derived.js';
+import type { V5Carry } from '../core/v5-carry.js';
 import type { DataTable } from './source.js';
 
 export interface DataDraft {
   document: LabelDocument;
   quantity: string;
+  /**
+   * The carry of the template the draft was laid out from (story E3-07): the draft keeps its element ids, so the
+   * template's carry applies. Absent, the draft has none.
+   */
+  carry?: V5Carry;
 }
 export interface Binding {
   name: string;

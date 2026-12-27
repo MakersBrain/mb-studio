@@ -9,6 +9,7 @@ import {
   type PrinterDefinition,
 } from '../src/index.js';
 import { EditorDatabase, isLocalApiJobDetails, JobJournal } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 const printer: PrinterDefinition = {
   id: 'm110',
   displayName: 'M110',
@@ -176,6 +177,7 @@ describe('mb-printer local API contract', () => {
     vi.stubGlobal('fetch', fetch);
     const progress: unknown[] = [];
     const result = await new LocalApiPrintRoute({ token: () => 'token-1', connection: () => connection }).print({
+      carry: emptyCarry(),
       document: defaultDocument(),
       printer,
       copies: 1,
@@ -369,7 +371,7 @@ it('bypasses the browser HTTP cache for every loopback API request', async () =>
   const wifi = await route.brotherWifiStatus('desk one');
   const scan = await route.brotherWifiScan('desk one');
   const report = await route.brotherReport('desk one');
-  await route.submit({ document: defaultDocument(), printer, copies: 1 });
+  await route.submit({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   await route.job('job-1');
   await route.cancel('job-1');
   await route.events('job-1', () => {});
@@ -409,7 +411,7 @@ it('persists and reuses the exact local submission after an ambiguous POST', asy
     }),
   );
   const route = new LocalApiPrintRoute({ token: () => 'token-1', connection: () => connection, journal });
-  expect((await route.print({ document, printer, copies: 2 })).outcome).toBe('outcome-unknown');
+  expect((await route.print({ carry: emptyCarry(), document, printer, copies: 2 })).outcome).toBe('outcome-unknown');
   const persisted = (await journal.recover()).find((job) => job.documentId === document.id)!;
   expect(isLocalApiJobDetails(persisted.details)).toBe(true);
   if (!isLocalApiJobDetails(persisted.details)) throw new Error('missing local snapshot');
@@ -484,6 +486,7 @@ it('preserves capability-checked continuous options in the local-service wire sn
     }),
   );
   await new LocalApiPrintRoute({ token: () => 'token', connection: () => ({ ...connection, model: 'ql' }) }).submit({
+    carry: emptyCarry(),
     document,
     printer: definition,
     copies: 1,
@@ -566,6 +569,7 @@ it('submits a continuous document array as one native local-service batch', asyn
   });
   expect((await route.negotiateCapabilities()).features).toContain('native-document-batch');
   const result = await route.printBatch!({
+    carry: emptyCarry(),
     documents: [first, second],
     printer: definition,
     copies: 1,

@@ -5,6 +5,7 @@
   import type { CloudPrintClient, CloudPrintJob, CloudPrinter } from '../../output/cloud-print/client.js';
   import type { CloudPrintRoute } from '../../output/print/cloud.js';
   import type { LabelDocument } from '../../model/model.js';
+  import { emptyCarry, type V5Carry } from '../../core/v5-carry.js';
   import type { PrinterDefinition } from '../../engine/sdk-types.js';
 
   interface Props {
@@ -13,6 +14,8 @@
     client: CloudPrintClient;
     route: CloudPrintRoute;
     document: LabelDocument;
+    /** The carry kept beside `document` (story E3-07), which the cloud job is written with. */
+    carry?: V5Carry;
     printer: PrinterDefinition | undefined;
     selectedId?: string;
     onPrinter?: (printer: CloudPrinter | undefined) => void;
@@ -22,6 +25,7 @@
     client,
     route,
     document,
+    carry = emptyCarry(),
     printer,
     selectedId = $bindable(''),
     onPrinter = () => {},
@@ -71,7 +75,7 @@
     printing = true;
     status = selected()?.online ? 'Submitting cloud print…' : 'Queueing cloud print for an offline printer…';
     try {
-      const result = await route.print({ document, printer, copies: 1 });
+      const result = await route.print({ document, carry, printer, copies: 1 });
       status =
         result.outcome === 'completed'
           ? `Printed ${result.bytesSent} bytes.`

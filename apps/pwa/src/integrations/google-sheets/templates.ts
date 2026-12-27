@@ -5,11 +5,13 @@ import { loadPrinterSdk } from '../../app/printer-sdk.js';
 import { validTemplate, type TemplateRef } from './handoff.js';
 import { invalidMediaMessage, maxTemplateBytes, validMedia } from './preview.js';
 
+/** A layout read from a Studio file, with the carry it was read with (story E3-07), which keeps its element ids. */
 export async function readLayout(file: File) {
   if (file.size > maxTemplateBytes)
     throw new Error(tr('Choose a file up to 8 MiB.', 'Choisissez un fichier de 8 Mio au maximum.'));
   try {
-    return emptyLayout((await openDocument(file, await loadPrinterSdk())).document);
+    const { document, carry } = await openDocument(file, await loadPrinterSdk());
+    return { document: emptyLayout(document), carry };
   } catch {
     throw new Error(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
   }

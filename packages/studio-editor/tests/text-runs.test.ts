@@ -20,6 +20,7 @@ import { mergeText } from '../src/core/template/materialize.js';
 import { patchElement } from '../src/core/commands.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
 import { defaultDocument, downgradeSdkDocument, exportSvg, fromSdkDocument, toSdkDocument } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 const face = (id: string, file: string, weight: number): FontResource => ({
   id,
@@ -200,7 +201,7 @@ describe('text runs in documents', () => {
   const styled = text({ runs: [{ text: 'Hello ' }, { text: 'world', ...boldFace, color: '#c0392b', fontSize: 6 }] });
 
   it('write SDK runs and read back the exact editor runs', () => {
-    const sdk = toSdkDocument(label(styled));
+    const sdk = toSdkDocument(label(styled), emptyCarry());
     expect(sdk.elements[0].runs).toEqual([
       { text: 'Hello ' },
       { text: 'world', fontResource: 'inter-700', fontSize: 6000, color: '#c0392b' },
@@ -209,7 +210,7 @@ describe('text runs in documents', () => {
   });
 
   it('are accepted and printed by the printer SDK, and by a v4 one as a drawing', () => {
-    const sdk = toSdkDocument(label(styled));
+    const sdk = toSdkDocument(label(styled), emptyCarry());
     expect(JSON.parse(validateDocument(JSON.stringify(sdk)))).toEqual([]);
     expect(renderPng(JSON.stringify(sdk)).length).toBeGreaterThan(0);
     const old = downgradeSdkDocument(sdk);
@@ -219,7 +220,7 @@ describe('text runs in documents', () => {
 
   it('name the face a run prints in whenever it is not the box face, null for the built-in one', () => {
     const builtin = text({ runs: [{ text: 'Hello ' }, { text: 'world', fontFamily: 'sans-serif', fontWeight: 400 }] });
-    const sdk = toSdkDocument(label(builtin));
+    const sdk = toSdkDocument(label(builtin), emptyCarry());
     expect(sdk.elements[0].runs).toEqual([{ text: 'Hello ' }, { text: 'world', fontResource: null }]);
     expect(JSON.parse(validateDocument(JSON.stringify(sdk)))).toEqual([]);
     expect(fromSdkDocument(sdk).elements[0]).toMatchObject({ runs: builtin.runs });
@@ -235,7 +236,7 @@ describe('text runs in documents', () => {
       text({ fontResourceId: undefined, runs: [{ text: 'Hello ' }, { text: 'world', fontStyle: 'italic' }] }),
     );
     document.fonts = [regular, italic];
-    expect(toSdkDocument(document).elements[0]).toMatchObject({
+    expect(toSdkDocument(document, emptyCarry()).elements[0]).toMatchObject({
       fontResource: 'inter-400',
       runs: [{ text: 'Hello ' }, { text: 'world', fontResource: 'inter-400i', fontStyle: 'italic' }],
     });
@@ -261,7 +262,9 @@ describe('text runs in documents', () => {
     // Every row's run in that face gets the same one, ASCII or not; the box keeps its own face.
     for (const row of rows) {
       expect(row.elements[0]).toMatchObject({ fontResourceId: 'inter-400' });
-      expect((toSdkDocument(row).elements[0].runs as unknown[])[0]).toMatchObject({ fontResource: 'dejavu-700' });
+      expect((toSdkDocument(row, emptyCarry()).elements[0].runs as unknown[])[0]).toMatchObject({
+        fontResource: 'dejavu-700',
+      });
     }
     expect(element.runs![0].fontResourceId).toBeUndefined();
     // Text the built-in face can show is left alone.
@@ -272,14 +275,14 @@ describe('text runs in documents', () => {
   });
 
   it('read runs another program changed from the SDK fields', () => {
-    const sdk = toSdkDocument(label(styled));
+    const sdk = toSdkDocument(label(styled), emptyCarry());
     sdk.elements[0].runs = [{ text: 'Hello ', color: '#00ff00' }, { text: 'world' }];
     const element = fromSdkDocument(sdk).elements[0] as TextElement;
     expect(element.runs).toEqual([{ text: 'Hello ', color: '#00ff00' }, { text: 'world' }]);
   });
 
   it('send styled text to a v4 printer as an outline drawing', () => {
-    const sdk = downgradeSdkDocument(toSdkDocument(label(styled)));
+    const sdk = downgradeSdkDocument(toSdkDocument(label(styled), emptyCarry()));
     const element = sdk.elements[0];
     expect(element).toMatchObject({ id: 'text', type: 'svg' });
     expect(element.runs).toBeUndefined();
@@ -298,7 +301,7 @@ describe('text runs in documents', () => {
     });
     const document = label(unembedded);
     document.fonts = [];
-    const plain = downgradeSdkDocument(toSdkDocument(document)).elements[0];
+    const plain = downgradeSdkDocument(toSdkDocument(document, emptyCarry())).elements[0];
     expect(plain).toMatchObject({ type: 'text', text: 'Hello world' });
     expect(plain.runs).toBeUndefined();
   });

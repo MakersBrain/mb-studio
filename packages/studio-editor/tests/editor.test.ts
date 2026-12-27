@@ -33,6 +33,7 @@ import {
   type LabelElement,
 } from '../src/index.js';
 import { setPathSegmentKind } from '../src/core/geometry/path-operations.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 const shape = (id: string, x: number): LabelElement => ({
   id,
   name: id,
@@ -371,7 +372,7 @@ describe('editor commands and history', () => {
         constraints: [{ kind: 'zone', value: 'right' }],
       },
     ];
-    const canonical = toSdkDocument(doc);
+    const canonical = toSdkDocument(doc, emptyCarry());
     const constraints = (id: string) => canonical.elements.find((item) => item.id === id)?.constraints;
     expect(constraints('svg')).toMatchObject({ preserveAspect: true });
     expect(constraints('contain')).toMatchObject({ preserveAspect: true });
@@ -438,7 +439,7 @@ describe('editor commands and history', () => {
     expect(doc.elements.find((item) => item.id === 'a')?.transform).toMatchObject({ x: 0, y: 1 });
     doc = setLocked([command.createdId], false).apply(doc);
     doc = setVisibility([command.createdId], false).apply(doc);
-    const canonical = toSdkDocument(doc);
+    const canonical = toSdkDocument(doc, emptyCarry());
     expect(canonical.elements.find((item) => item.id === 'a')).toMatchObject({ visible: false });
     expect(doc.elements.find((item) => item.id === 'a')?.visible).toBe(true);
   });
@@ -448,7 +449,7 @@ describe('editor commands and history', () => {
     doc = groupElements(['a', 'b']).apply(doc);
     const group = doc.elements.find((item) => item.type === 'group')!;
     doc = alignElementsToBounds([group.id], 'right', { x: 0, y: 0, width: 50, height: 30 }).apply(doc);
-    const canonical = toSdkDocument(doc);
+    const canonical = toSdkDocument(doc, emptyCarry());
     const encodedGroup = canonical.elements.find((item) => item.id === group.id)!;
     expect(encodedGroup.transform).toMatchObject({ x: 0, y: 0, rotationMillidegrees: 0 });
     expect(canonical.elements.find((item) => item.id === 'a')?.transform).toMatchObject({ x: 35000 });

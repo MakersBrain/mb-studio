@@ -20,6 +20,7 @@ import {
   type ProtocolPlan,
 } from '../src/index.js';
 import { createPrinterMethods, type PrinterSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 const printer: PrinterDefinition = {
   id: 'p',
   displayName: 'P',
@@ -70,7 +71,7 @@ it('classifies a rejected first write as potentially accepted', async () => {
     async () => transport,
     'usb',
   );
-  const result = await route.print({ document: defaultDocument(), printer, copies: 1 });
+  const result = await route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   expect(result.outcome).toBe('outcome-unknown');
   expect(result.bytesSent).toBe(0);
 });
@@ -107,7 +108,7 @@ describe('printing', () => {
       async () => transport,
       'bluetooth',
     );
-    const result = await route.print({ document: defaultDocument(), printer, copies: 1 });
+    const result = await route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
     expect(result.outcome).toBe('completed');
     expect(writes).toEqual([4, 4, 2]);
   });
@@ -142,7 +143,9 @@ describe('printing', () => {
       async () => transport,
       'usb',
     );
-    expect((await route.print({ document: defaultDocument(), printer, copies: 1 })).outcome).toBe('outcome-unknown');
+    expect((await route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 })).outcome).toBe(
+      'outcome-unknown',
+    );
   });
 });
 it('keeps Brother USB commands whole, chunks raster at 64 bytes, and tolerates absent status', async () => {
@@ -188,7 +191,7 @@ it('keeps Brother USB commands whole, chunks raster at 64 bytes, and tolerates a
     async () => transport,
     'usb',
   );
-  const result = await route.print({ document: defaultDocument(), printer, copies: 1 });
+  const result = await route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   expect(result.outcome).toBe('completed');
   expect(writes).toEqual([200, 64, 64, 2]);
 });
@@ -412,7 +415,7 @@ it('paces a raster after every physical transport fragment', async () => {
     async () => transport,
     'bluetooth',
   );
-  const printing = route.print({ document: defaultDocument(), printer, copies: 1 });
+  const printing = route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   await vi.runAllTimersAsync();
   expect((await printing).outcome).toBe('completed');
   // Two 128-byte logical chunks become seven 20-byte writes each. The SDK
@@ -438,11 +441,13 @@ it('asks for a streamed plan on serial and a paced one on bluetooth', async () =
     return { protocol: 'm110', totalBytes: 0, actions: [] };
   };
   await new DirectPrintRoute(fake, async () => transport('serial'), 'serial').print({
+    carry: emptyCarry(),
     document: defaultDocument(),
     printer,
     copies: 1,
   });
   await new DirectPrintRoute(fake, async () => transport('bluetooth'), 'bluetooth').print({
+    carry: emptyCarry(),
     document: defaultDocument(),
     printer,
     copies: 1,
@@ -476,7 +481,7 @@ it('reuses one explicit connection for status and printing until disconnect', as
   await route.connect();
   expect(route.connected).toBe(true);
   await route.queryStatus(printer);
-  await route.print({ document: defaultDocument(), printer, copies: 1 });
+  await route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   expect(connect).toHaveBeenCalledOnce();
   expect(disconnect).not.toHaveBeenCalled();
   await route.disconnect();
@@ -491,6 +496,7 @@ it('stops a shared batch immediately on an ambiguous outcome', async () => {
     .mockResolvedValueOnce({ outcome: 'outcome-unknown', lastCompletedAction: 0, bytesSent: 2 });
   const route = { id: 'test', label: 'Test', isSupported: () => true, print };
   const result = await executeBatch({
+    carry: emptyCarry(),
     documents: [defaultDocument(), defaultDocument(), defaultDocument()],
     route,
     printer,
@@ -505,6 +511,7 @@ it('never emulates cut-after-job with separate print jobs', async () => {
   const route = { id: 'test', label: 'Test', isSupported: () => true, print };
   await expect(
     executeBatch({
+      carry: emptyCarry(),
       documents: [defaultDocument(), defaultDocument()],
       route,
       printer,
@@ -557,6 +564,7 @@ it('uses the stable native-batch route error code', async () => {
   const route = { id: 'test', label: 'Test', isSupported: () => true, print: vi.fn() };
   await expect(
     executeBatch({
+      carry: emptyCarry(),
       documents: [defaultDocument()],
       route,
       printer,
@@ -572,6 +580,7 @@ it('uses one native route call when batch support is available', async () => {
   const route = { id: 'native', label: 'Native', isSupported: () => true, print, printBatch };
   const documents = [defaultDocument(), defaultDocument()];
   const result = await executeBatch({
+    carry: emptyCarry(),
     documents,
     route,
     printer,
@@ -619,7 +628,7 @@ it('direct native batch asks the SDK for one plan and executes it once', async (
   second.media.height = 45;
   second.media.printableBounds.height = 45;
   const documents = [defaultDocument(), second];
-  expect((await route.printBatch!({ documents, printer, copies: 1 })).outcome).toBe('completed');
+  expect((await route.printBatch!({ carry: emptyCarry(), documents, printer, copies: 1 })).outcome).toBe('completed');
   expect(planBatch).toHaveBeenCalledOnce();
   expect(plannedHeights).toEqual([30, 45]);
 });
@@ -653,8 +662,12 @@ describe('a direct print through planPrint (E2-45a)', () => {
     const { fake, planPrint, route } = setup();
     const signal = new AbortController().signal;
     const documents = [defaultDocument(), defaultDocument()];
-    expect((await route.print({ document: documents[0], printer, copies: 2, signal })).outcome).toBe('completed');
-    expect((await route.printBatch!({ documents, printer, copies: 1, signal })).outcome).toBe('completed');
+    expect(
+      (await route.print({ carry: emptyCarry(), document: documents[0], printer, copies: 2, signal })).outcome,
+    ).toBe('completed');
+    expect((await route.printBatch!({ carry: emptyCarry(), documents, printer, copies: 1, signal })).outcome).toBe(
+      'completed',
+    );
     expect(fake.plan).not.toHaveBeenCalled();
     expect(planPrint.mock.calls.map(([source, , options, call]) => [source.documents.length, options, call])).toEqual([
       [1, expect.objectContaining({ copies: 2, streaming: true }), { signal }],
@@ -673,6 +686,7 @@ describe('a direct print through planPrint (E2-45a)', () => {
       const request = {
         document: defaultDocument(),
         documents: [defaultDocument()],
+        carry: emptyCarry(),
         printer,
         copies: 1,
         signal: abort.signal,
@@ -716,7 +730,9 @@ describe('a direct batch of labels too large for one plan', () => {
   it('prints as several jobs, every label once and in order', async () => {
     const { planBatch, transport, route } = setup();
     const documents = Array.from({ length: 240 }, label);
-    await expect(executeBatch({ documents, route, printer: brother, copies: 1 })).resolves.toMatchObject({
+    await expect(
+      executeBatch({ carry: emptyCarry(), documents, route, printer: brother, copies: 1 }),
+    ).resolves.toMatchObject({
       completed: 240,
       result: { outcome: 'completed' },
     });
@@ -732,7 +748,9 @@ describe('a direct batch of labels too large for one plan', () => {
     const plan = await planBatch([]);
     planBatch.mockResolvedValueOnce(plan).mockRejectedValueOnce(new Error('range: brother maximum rows'));
     const documents = Array.from({ length: 240 }, label);
-    await expect(executeBatch({ documents, route, printer: brother, copies: 1 })).resolves.toMatchObject({
+    await expect(
+      executeBatch({ carry: emptyCarry(), documents, route, printer: brother, copies: 1 }),
+    ).resolves.toMatchObject({
       completed: 230,
       result: { outcome: 'failed', error: 'range: brother maximum rows' },
     });
@@ -742,11 +760,15 @@ describe('a direct batch of labels too large for one plan', () => {
     const { planBatch, transport, route } = setup();
     const documents = Array.from({ length: 240 }, label);
     documents[239].media.shape = 'continuous';
-    await expect(executeBatch({ documents, route, printer: brother, copies: 1 })).rejects.toThrow();
+    await expect(
+      executeBatch({ carry: emptyCarry(), documents, route, printer: brother, copies: 1 }),
+    ).rejects.toThrow();
     expect(planBatch).not.toHaveBeenCalled();
     planBatch.mockRejectedValueOnce(new Error('batch label count exceeds cut-every range'));
     const many = Array.from({ length: 240 }, label);
-    await expect(executeBatch({ documents: many, route, printer: brother, copies: 2 })).resolves.toMatchObject({
+    await expect(
+      executeBatch({ carry: emptyCarry(), documents: many, route, printer: brother, copies: 2 }),
+    ).resolves.toMatchObject({
       completed: 0,
       result: { outcome: 'failed', error: 'batch label count exceeds cut-every range' },
     });
@@ -778,6 +800,7 @@ it('direct native batch reports document and copy coordinates with action bytes'
   expect(
     (
       await route.printBatch!({
+        carry: emptyCarry(),
         documents: [defaultDocument(), defaultDocument()],
         printer,
         copies: 2,
@@ -850,9 +873,9 @@ function queuedRoute() {
 it('keeps single print, batch, status, and disconnect operations exclusive', async () => {
   const { route, transport, writes, started, release } = queuedRoute();
   await route.connect();
-  const first = route.print({ document: defaultDocument(), printer, copies: 1 });
+  const first = route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   await started.promise;
-  const batch = route.printBatch({ documents: [defaultDocument()], printer, copies: 1 });
+  const batch = route.printBatch({ carry: emptyCarry(), documents: [defaultDocument()], printer, copies: 1 });
   const status = route.queryStatus(printer);
   const disconnect = route.disconnect();
   await Promise.resolve();
@@ -870,12 +893,12 @@ it('keeps single print, batch, status, and disconnect operations exclusive', asy
 
 it('skips cancelled jobs and status queries waiting behind a print', async () => {
   const { route, fake, writes, started, release } = queuedRoute();
-  const first = route.print({ document: defaultDocument(), printer, copies: 1 });
+  const first = route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   await started.promise;
   const controller = new AbortController();
   const request = { printer, copies: 1, signal: controller.signal };
-  const single = route.print({ ...request, document: defaultDocument() });
-  const batch = route.printBatch({ ...request, documents: [defaultDocument()] });
+  const single = route.print({ carry: emptyCarry(), ...request, document: defaultDocument() });
+  const batch = route.printBatch({ carry: emptyCarry(), ...request, documents: [defaultDocument()] });
   const status = expect(route.queryStatus(printer, request)).rejects.toMatchObject({ name: 'AbortError' });
   controller.abort();
   release.resolve();
@@ -894,7 +917,7 @@ it('releases exclusivity after a rejected status query', async () => {
     throw new Error('status unavailable');
   };
   const status = expect(route.queryStatus(printer)).rejects.toThrow('status unavailable');
-  const printing = route.print({ document: defaultDocument(), printer, copies: 1 });
+  const printing = route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
   await status;
   await started.promise;
   release.resolve();
@@ -909,9 +932,9 @@ it('does not send queued jobs after an ambiguous print outcome', async () => {
     lastCompletedAction: 0,
     potentiallyAcceptedWrite: true,
   }));
-  const first = route.print({ document: defaultDocument(), printer, copies: 1 });
-  const second = route.print({ document: defaultDocument(), printer, copies: 1 });
-  const batch = route.printBatch({ documents: [defaultDocument()], printer, copies: 1 });
+  const first = route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
+  const second = route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
+  const batch = route.printBatch({ carry: emptyCarry(), documents: [defaultDocument()], printer, copies: 1 });
   expect((await first).outcome).toBe('outcome-unknown');
   expect(await second).toMatchObject({ outcome: 'failed', bytesSent: 0 });
   expect(await batch).toMatchObject({ outcome: 'failed', bytesSent: 0 });
@@ -929,7 +952,13 @@ for (const batch of [false, true]) {
     fake.planBatch = failure;
     const acquire = vi.fn(async () => transport);
     const route = new DirectPrintRoute(fake, acquire, 'usb');
-    const request = { document: defaultDocument(), documents: [defaultDocument()], printer, copies: 1 };
+    const request = {
+      document: defaultDocument(),
+      documents: [defaultDocument()],
+      carry: emptyCarry(),
+      printer,
+      copies: 1,
+    };
     const print = () => (batch ? route.printBatch(request) : route.print(request));
     expect(await print()).toMatchObject({ outcome: 'failed', bytesSent: 0, error: 'planning failed' });
     expect(await print()).toMatchObject({ outcome: 'failed', bytesSent: 0 });
@@ -947,12 +976,13 @@ for (const batch of [false, true]) {
     const request = {
       document: defaultDocument(),
       documents: [defaultDocument()],
+      carry: emptyCarry(),
       printer,
       copies: 1,
       signal: abort.signal,
     };
     const first = batch ? route.printBatch(request) : route.print(request);
-    const queued = route.print({ document: defaultDocument(), printer, copies: 1 });
+    const queued = route.print({ carry: emptyCarry(), document: defaultDocument(), printer, copies: 1 });
     expect(await first).toMatchObject({ outcome: 'cancelled-partial', bytesSent: 1 });
     expect(await queued).toMatchObject({
       outcome: 'failed',
@@ -977,6 +1007,7 @@ for (const batch of [false, true]) {
     const request = {
       document: defaultDocument(),
       documents: [defaultDocument()],
+      carry: emptyCarry(),
       printer,
       copies: 1,
       signal: abort.signal,
@@ -1040,7 +1071,11 @@ describe('what a Brother printer replies before a job', () => {
     fake.statusPlan = async () => adaptSdkProtocolPlan('brother', label.slice(0, 2));
     fake.parseStatus = createPrinterMethods(printerNode as unknown as PrinterSdkWasm).parseStatus;
     const route = new DirectPrintRoute(fake, async () => transport, 'usb');
-    return { route, writes, print: () => route.print({ document: defaultDocument(), printer: brother, copies }) };
+    return {
+      route,
+      writes,
+      print: () => route.print({ carry: emptyCarry(), document: defaultDocument(), printer: brother, copies }),
+    };
   };
 
   it('stops before the label when the printer cannot print', async () => {
@@ -1102,7 +1137,9 @@ describe('what a Brother printer replies before a job', () => {
     const documents = Array.from({ length: 5 }, () => defaultDocument());
     route.batchJobs = ({ documents: labels }) => [labels.slice(0, 3), labels.slice(3)];
     await route.connect();
-    await expect(executeBatch({ documents, route, printer: brother, copies: 1 })).resolves.toMatchObject({
+    await expect(
+      executeBatch({ carry: emptyCarry(), documents, route, printer: brother, copies: 1 }),
+    ).resolves.toMatchObject({
       completed: 3,
       result: { outcome: 'failed', printerErrors: ['no media'] },
     });

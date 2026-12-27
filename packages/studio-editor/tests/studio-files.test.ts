@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultDocument } from '../src/model/index.js';
 import { isStudioFileName, openDocument, serializeDocument, studioFileName } from '../src/formats/files.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 describe('MakersBrain Studio filenames', () => {
   it('uses one suffix for new files, templates and copies', () => {
@@ -19,7 +20,7 @@ describe('MakersBrain Studio filenames', () => {
 
 describe('opening a Studio file (E2-47)', () => {
   afterEach(() => vi.unstubAllGlobals());
-  const text = () => serializeDocument(defaultDocument());
+  const text = () => serializeDocument(defaultDocument(), emptyCarry());
   /** A validator and a `beforeCheck` that record the order they run in, with what the picker did. */
   function recorder() {
     const order: string[] = [];

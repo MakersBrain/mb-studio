@@ -31,6 +31,11 @@ export interface Command {
   /** Consecutive commands with the same key form one user-visible undo step. */
   readonly coalesceKey?: string;
   apply(document: LabelDocument): LabelDocument;
+  /**
+   * The elements the last `apply` copied: each new id with the id of the element it copies, so the values kept beside
+   * the document by element id (the v5 carry, `core/v5-carry.ts`) follow the copy. Read after `apply`.
+   */
+  readonly copied?: ReadonlyMap<Id, Id>;
 }
 export interface CreatedElementCommand extends Command {
   /** Stable identity allocated when the command is created, for post-command selection. */
@@ -686,10 +691,13 @@ export const rotateSelection = (ids: Iterable<Id>, center: Point, degrees: numbe
 };
 export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 1 }): Command => {
   const selected = new Set(ids);
+  const copied = new Map<Id, Id>();
   return {
     label: 'Duplicate elements',
+    copied,
     apply: (doc) =>
       changed(doc, (copy) => {
+        copied.clear();
         const include = (id: Id) => {
           if (selected.has(id)) return;
           selected.add(id);
@@ -706,6 +714,7 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
         for (const [index, item] of source.entries()) {
           const duplicate = structuredClone(item);
           duplicate.id = replacements.get(item.id)!;
+          copied.set(duplicate.id, item.id);
           duplicate.name = `${item.name} copy`;
           duplicate.transform.x += offset.x;
           duplicate.transform.y += offset.y;

@@ -18,6 +18,7 @@ import {
   type Point,
   type Resource,
   type ResourceOrigin,
+  type V5Carry,
 } from '@makersbrain/studio-editor';
 import { DriveError } from './google.js';
 import { invalid, type StorageFile } from './storage.js';
@@ -197,8 +198,9 @@ export async function checkEmbedded(document: LabelDocument) {
     if (resource.sha256 !== asset.digest || asset.link) throw invalid();
   }
 }
-function fits(document: LabelDocument) {
-  return new Blob([JSON.stringify(toSdkDocument(document), null, 2), '\n']).size <= labelLimit;
+/** Whether `document`, written with its carry (story E3-07), stays within the Drive label limit. */
+function fits(document: LabelDocument, carry: V5Carry) {
+  return new Blob([JSON.stringify(toSdkDocument(document, carry), null, 2), '\n']).size <= labelLimit;
 }
 async function smaller(file: File) {
   const bitmap = await createImageBitmap(file);
@@ -300,7 +302,7 @@ export async function placeAsset(
   }
   signal.throwIfAborted();
   if (editor.document !== doc) throw invalid();
-  if (!fits(command.apply(doc))) {
+  if (!fits(command.apply(doc), editor.carry)) {
     if (!['image/jpeg', 'image/png'].includes(asset.file.type) || asset.file.size < 256 * 1024) throw tooLarge();
     requireConfirmation(
       tr(

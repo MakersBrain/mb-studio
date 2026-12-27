@@ -20,7 +20,7 @@
     title?: string;
     sdk: PrinterSdk;
     route: PrintRoute | undefined;
-    printRequest: Omit<PrintRequest, 'document'> | undefined;
+    printRequest: Omit<PrintRequest, 'document' | 'carry'> | undefined;
   } = $props();
   let format: LaPosteFormat = $state('L24A');
   let inspection: LaPosteInspection | undefined = $state.raw();

@@ -33,6 +33,7 @@ import { createWorkerSdk, serveEngine, type EngineWorkerEndpoint, type PageSdk }
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 /**
  * Each resource sent to the engine worker once (src/engine/resource-store.ts, story E2-31) and into the Studio module's
@@ -1140,7 +1141,9 @@ describe('retaining only the open documents resources (E2-47)', () => {
     await sdk.validate(open.document);
     // The open path: `replacing`, then the file's check (`validateCanonical`), then the replace.
     const leaving = retainer.replacing(source);
-    const file = new File([serializeDocument(labelWith(b))], 'next.mbs.json', { type: 'application/json' });
+    const file = new File([serializeDocument(labelWith(b), emptyCarry())], 'next.mbs.json', {
+      type: 'application/json',
+    });
     const opened = await openDocument(file, sdk);
     open.session = 2;
     open.document = opened.document;
@@ -1278,7 +1281,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
       },
     } as unknown as PrintRoute;
     const printer = { id: 'p', protocols: ['brother'] } as unknown as PrinterDefinition;
-    await executeHeldBatch(sdk, { documents: labels, route, printer, copies: 1 });
+    await executeHeldBatch(sdk, { carry: emptyCarry(), documents: labels, route, printer, copies: 1 });
     expect(during).toEqual([FIXTURE.resources[0].sha256]);
     retainer.changed();
     await vi.waitFor(() => expect(retain.mock.calls.at(-1)).toEqual([[]]), { timeout: 2_000 });
