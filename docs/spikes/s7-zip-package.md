@@ -4,15 +4,28 @@
 
 Decision record for spike S7 of the [universal editor
 plan](../universal-editor-plan.md#103-spikes). Spike code: branch
-`spike/s7-zip-package` of `mb-studio`, commit `40220cc`, folder `spikes/s7/`
-(its own `package.json` and Cargo workspace, outside the product build), with
-logs in `spikes/s7/evidence/` and the commands in `spikes/s7/README.md`. It
-builds the Studio module from mb-studio-sdk `16d268b`, the commit in
-`.github/studio-sdk-ref`, and reads the package contract,
-`schema/studio-package.md`, and its fixtures from there. The test packages
-(50 MB of generated JPEGs) are not committed; `npm run generate` writes them
-again. Run on 2026-12-26 (UTC) on a 24-thread desktop (i7-13700K) shared with
+`spike/s7-zip-package` of `mb-studio`, folder `spikes/s7/` (its own
+`package.json` and Cargo workspace, outside the product build), with logs in
+`spikes/s7/evidence/` and the commands in `spikes/s7/README.md`: commit
+`40220cc` for the first version of this record, and `9086b31` for the
+fixes an independent review asked for. It builds the Studio module from
+mb-studio-sdk `16d268b`, the commit in `.github/studio-sdk-ref`, and reads
+the package contract, `schema/studio-package.md`, and its fixtures from
+there. The test packages (50 MB of generated JPEGs) are not committed;
+`npm run generate` writes them again. Run on 2026-12-26 and, after the
+review, on 2026-12-27 (UTC), on a 24-thread desktop (i7-13700K) shared with
 other work; each log line carries the load average.
+
+The review reran the measurements in its own clone (they reproduced) and
+wrote a differential test of 3,306 packages with the reference reader's
+results. That test found three faults in the reader that the 83 fixtures
+miss: the order of refusals in `parallel` mode, JSON that a duplicate member
+hides, and deep nesting. The review also showed that the record's claim that
+an open can pin Drive's head revision was wrong, and asked for the quota, the
+browser floor, the writer's copies and the reader's memory to be measured.
+This version answers each point; the review's generator and harness are now
+part of the spike
+(`rust/check/src/bin/diff-cases.rs`, `tools/diff-test.mjs`).
 
 ## Question
 
@@ -35,10 +48,15 @@ or `fetch` with `Range` for Drive) that makes the contract's checks itself and
 inflates its two deflated entries, `document.json` and `meta.json`, with the
 browser's `DecompressionStream('deflate-raw')`; SHA-256 from `crypto.subtle`;
 and a writer that builds the new package as a `Blob` of new header bytes and
-slices of the opened file, so unchanged entries are copied without being read.
-The spike's reader and writer are 5,452 bytes brotli in the engine worker's
-chunk, add nothing to the Studio module, and return the reference reader's
-result for all 83 fixture rows in Chromium 147, Firefox 148 and WebKit 26.4.
+slices of the opened file, so entries checked in the session are copied
+without being read again. The spike's reader and writer are 5,904 bytes
+brotli in the engine worker's chunk and add nothing to the Studio module.
+They return the reference reader's result for all 83 fixture rows in Chromium
+147 and 156, Firefox 148 and WebKit 26.4, and for 3,218 of the differential
+test's 3,315 packages in each of them; the other 97 are deflate streams with
+a distance before the start of the output, which the reference inflates and
+the browsers' zlib refuses (an SDK follow-up). `deflate-raw` sets the floor:
+Chrome 103, Firefox 113, Safari 16.4.
 
 No library, because the contract's checks are most of a reader and none of the
 three candidates makes them: of the 68 invalid fixtures, fflate's `unzipSync`
@@ -49,38 +67,57 @@ directory, a deflated `mimetype`, and entries compressed 222 and 136 times,
 which they inflate. What a library adds is inflate and CRC-32, which the
 browser covers. fflate's `Inflate` cannot see bytes after the final block
 (P11), its streaming `Zip` writes packages that P9 refuses, and its other API
-takes the whole file. The zip crate (41.5 KB brotli more in the Studio module)
-and rc-zip (143 KB) read from WASM memory: the whole package copied in, and
-the module's memory grows by 53 MB to open it and 102 MB to rewrite it, and
-WebAssembly memory never shrinks.
+takes the whole file. The zip crate would add 41.5 KB brotli to every load of
+the Studio module (rc-zip 143 KB) and still need the contract's checks around
+it; to read lazily it would need synchronous range reads under `Read + Seek`,
+which block the worker.
 
-From disk the first page (steps 1 to 5, `document.json` validated by the
-Studio module, page 1's four resources read and checked) takes 47 ms in
-Chromium, 168 ms at 4x CPU throttling and 250 ms at 6x, 59 ms in Firefox and
-45 ms in WebKit, and reads 2.86 MB of the 50.2 MB file. About half of it is
-the v6 validation. A `FileSystemFileHandle` reads like an input `File`. A save
-to the same handle makes the old `File` unreadable, so the reader then moves
-to the new file.
+From disk the first page takes 47 ms in Chromium, 168 ms at 4x CPU throttling
+and 250 ms at 6x, 59 ms in Firefox and 45 ms in WebKit, and reads 2.86 MB of
+the 50.2 MB file. "First page" here is steps 1 to 5, `document.json` read
+and validated by the Studio module, and page 1's four resources read and
+checked, on the page's main thread: it leaves out `putResource` (17, 60 and
+90 ms more at 1x, 4x and 6x), the notices and rendering. CDP's throttling
+slows only the main thread, so the same open in a dedicated worker stays at
+44 to 47 ms "at 6x"; a phone is the real measure. About half of the time is
+the v6 validation. A `FileSystemFileHandle` reads like an input `File`. A
+save to the same handle makes the old `File` unreadable, so the reader then
+moves to the new file.
 
 From Drive, range reads work from a page with a bearer token as far as an
-unauthenticated probe can show: Drive's preflight allows `authorization` and
-`range`, and its media server exposes `Content-Length` but not
-`Content-Range`, so the size comes from the file's metadata. Pin the
-revision (`revisions/{headRevisionId}?alt=media`). Choose the fetch cache mode
-per engine: Chromium preflights every request with `no-store` and runs
-requests for one URL one at a time with `default`. Against a Drive-like server
-at 80 ms and 20 Mbit/s the first page shows 1.8 s after the metadata request
-starts, against 20.4 s for today's whole download; at 300 ms and 20 Mbit/s,
-3.1 s. **Gates left:** the same check against the real Drive with the
-product owner's token (`spikes/s7/drive-check/`), and a phone.
+unauthenticated probe can show: Drive's preflight allows `authorization`,
+`range` and `x-goog-drive-resource-keys`, and its media server exposes
+`Content-Length` but not `Content-Range`, so the size comes from the file's
+metadata. **Do not pin the head revision**: Google serves revision content
+only for revisions marked "Keep Forever", which an open would have to write
+first (at most 200 per file, counted against storage). Read
+`files/{id}?alt=media` and check `version` after the open and before each
+later batch of reads, as Studio's `open()` already checks it. Choose the
+fetch cache mode per engine: Chromium preflights every request with
+`no-store` and runs requests for one URL one at a time with `default`.
+Against a Drive-like server at 80 ms and 20 Mbit/s the first page shows
+1.9 s after the metadata request starts, the version check included,
+against 20.4 s for today's whole download; at 300 ms and 20 Mbit/s, 3.6 s.
+Each ranged read is a media request that costs 200 of the 325,000 quota
+units a user may spend a minute: about 5,600 for this package, but about
+200,000 for a package at X3's size with 1,000 large images, because step 5
+reads each local header. **Gates left, before E3 ships Drive packages (the
+switch release):** the check against the real Drive with the product owner's
+token (`spikes/s7/drive-check/`), which also settles whether revisions can be
+read, and a phone.
 
-Saving costs little when the unchanged entries are copied as slices: the 50 MB
-package is built in 9 ms and written to the origin private file system in
-43 ms in Chromium (58 ms in all at 6x), with a peak of 36 MB in Node against
-216 MB for fflate's `zipSync` and 352 MB for the zip crate. Autosave stays as
-plan 5.1 has it, in IndexedDB: the structure in 1 to 2 ms, a new image in
-6 to 23 ms. A Drive save uploads the whole package with a resumable upload,
-and first needs every resource of a lazily opened file.
+Saving costs little when the unchanged entries are copied as slices: with
+every resource checked earlier in the session (the background copy of plan
+5.1), the 50 MB package is built in 8 ms and written to the origin private
+file system in 46 ms in Chromium (58 ms in all at 6x), with a peak of 33 to
+39 MB in Node against 216 MB for fflate's `zipSync` and 351 MB for the zip
+crate. A resource the session has not checked is read and checked against its
+SHA-256 before it is copied (204 ms for build and write at 1x when none had
+been checked), so a damaged entry never reaches a saved package. Autosave
+stays as plan 5.1 has it, in IndexedDB: the structure in 1 to 2 ms and a new
+image in 6 to 24 ms in Chromium (19 and 37 ms in WebKit). A Drive
+save uploads the whole package with a resumable upload, and first needs every
+resource of a lazily opened file.
 
 ## Evidence
 
@@ -96,7 +133,11 @@ notice and its writer rules pass (`evidence/reference-check.jsonl`).
 
 The browsers are Playwright's builds in the web dev shell: Chromium
 147.0.7727.15 (headless shell), Firefox 148.0.2 and WebKit 26.4, driven by
-playwright-core 1.59.1. CPU throttling is CDP's
+playwright-core 1.59.1, and, for the fixture tables, the probes and the
+differential test, the web shell's own Chromium 156.0.8078.47
+(`chromium-shell`). The repository's Playwright 1.62.1 set (Chromium 156,
+Firefox 153, WebKit 26.5) runs in Docker, which this spike did not use, so
+Firefox 153 and WebKit 26.5 were not run. CPU throttling is CDP's
 `Emulation.setCPUThrottlingRate`, which slows the page's main thread only, as
 S3 found; the worker runs below are therefore unthrottled. Times are medians
 of five runs in fresh browser contexts unless the row says otherwise.
@@ -108,36 +149,111 @@ the SDK's `fixtures/package/` and compare each result with the reference
 reader's `VALID` (15) and `INVALID` (68) tables of
 `crates/mb-studio-render/tests/package_contract.rs` (code and item, notices
 included). Each read takes every resource the document names, as the
-reference test does.
+reference test does. `evidence/probes.jsonl` and `conformance-node.jsonl`,
+after the review's fixes:
 
-| Reader | Chromium 147 | Firefox 148 | WebKit 26.4 | Node 22.23 |
-| --- | --- | --- | --- | --- |
-| `DecompressionStream`, step 5 at open | 83/83 | 83/83 | 83/83 | 82/83 |
-| fflate `Inflate`, step 5 at open | 82/83 | 82/83 | 82/83 | 82/83 |
-| `DecompressionStream`, step 5 when an entry is read | 81/83 | 81/83 | 81/83 | 80/83 |
+| Reader | Chromium 147 | Chromium 156 | Firefox 148 | WebKit 26.4 | Node 22.23 |
+| --- | --- | --- | --- | --- | --- |
+| `DecompressionStream`, step 5 at open | 83/83 | 83/83 | 83/83 | 83/83 | 82/83 |
+| `DecompressionStream`, step 5 beside the content (`parallel`) | 83/83 | 83/83 | 83/83 | 83/83 | 82/83 |
+| fflate `Inflate`, step 5 at open | 82/83 | 82/83 | 82/83 | 82/83 | 82/83 |
+| `DecompressionStream`, step 5 when an entry is read | 81/83 | 81/83 | 81/83 | 81/83 | 80/83 |
 
 The one failure of fflate is `deflate-trailing-bytes.mbs`: fflate's `Inflate`
 stops at the final block and does not report how much input it used, so bytes
-after it go unseen. The three browsers' `DecompressionStream` refuse them
-("Extra bytes past the end" in WebKit; `probes.jsonl`, `trailingBytes`);
-Node's accepts them. Checking local headers only when an entry is read (the
-third row) lets `data-into-directory.mbs` and `overlapping-entries.mbs`
-through with notices, because entries never read are never checked: step 5
-must stay before step 6, as the contract orders it.
+after it go unseen. The browsers' `DecompressionStream` refuse them ("Extra
+bytes past the end" in WebKit; `probes.jsonl`, `trailingBytes`); Node's
+accepts them. Checking local headers only when an entry is read (the last
+row) lets `data-into-directory.mbs` and `overlapping-entries.mbs` through with
+notices, because entries never read are never checked: step 5 must stay
+before step 6, as the contract orders it.
+
+### The differential test
+
+The 83 fixtures pin one package per rule. The review's generator
+(`rust/check/src/bin/diff-cases.rs`, run as `diff-cases out/diff/cases 40`)
+writes 3,315 packages and the reference reader's result for each: the
+contract's built cases of `package_contract.rs` that are not 500 MB (12),
+crafted deflate streams and JSON (23, nine of them added for the fixes
+below), and 40 seeded mutants of each committed fixture but the empty file
+(82 times 40 is 3,280: flipped bytes, edited header fields, truncations,
+insertions). `tools/diff-test.mjs`
+reads each package whole in `open` and in `parallel` mode and compares code
+and item, or the notices (`evidence/diff-test.jsonl`):
+
+| Runtime | Rows | Agree, `open` | Agree, `parallel` | Diverge |
+| --- | --- | --- | --- | --- |
+| Chromium 147, Chromium 156, Firefox 148, WebKit 26.4 (each) | 3,315 | 3,218 | 3,218 | 97: the reference says `size_mismatch` (95) or `crc_mismatch` (2), the browser `malformed` |
+| Node 22.23 | 3,315 | 3,210 | 3,210 | the same 97, and 8 with bytes after the final block |
+| review's run over `40220cc`, each browser | 3,306 | 3,201 | 3,179 | 105 and 127 |
+
+The review's run over `40220cc` (`evidence/diff-test-40220cc-review.txt`)
+found three faults, now fixed:
+
+- **`parallel` mode reported the content's refusal before P1's tiling
+  check.** `first-page.ts` ran the tiling check only after the content had
+  succeeded, so 22 mutants that P1 refuses as `malformed` (16 of them
+  mutants of `bytes-before-directory.mbs` and `overlapping-entries.mbs`) got
+  the content's refusal instead: 15 another code, such as `crc_mismatch` on
+  item 0, and 7 `malformed` with an entry's item, where P1's has none. The
+  order now lives in the reader, `afterStep5` in `src/package-reader.ts`: a
+  local-header refusal first, then the tiling check, then the content's
+  refusal, which is the order of `open` mode; the
+  tables and the differential test run in both modes.
+- **JSON that a duplicate member hides.** `JSON.parse` keeps the last of a
+  repeated member, as P13 says, but P13 also refuses a lone surrogate escape
+  and a number that is not finite anywhere in the text, and serde_json, which
+  the reference uses, sees them in the member that is dropped. The reader
+  now scans the text for both before `JSON.parse` (`scanJson`); a dropped
+  integer beyond 2^53 - 1 stays accepted on both sides, since the reference
+  checks integers on the value it keeps.
+- **Nesting.** serde_json refuses JSON nested 128 levels or more (its
+  recursion limit), and the reader threw an uncaught `RangeError` (Firefox:
+  `InternalError: too much recursion`) on 30,000 levels in `meta.json` and
+  100,000 in a stored `document.json`, instead of a `PackageError`. The reader
+  now refuses 128 levels or more before parsing; crafted cases at 127 and 128
+  levels agree with the reference. P13 does not state this bound (an SDK
+  follow-up).
+
+The 97 divergences are the same in every browser and in both modes. Each is a
+deflate stream that Python's zlib also refuses with "invalid distance too far
+back": a back-reference before the start of the output, which RFC 1951 does
+not allow. The reference's inflater (flate2 over miniz_oxide) does not
+refuse it and goes on, so the reference reports the size or CRC-32 that
+follows. The browsers are right by the RFC; the reference should refuse
+these as `malformed` (an SDK follow-up). P11's choice between codes also
+depends on the engine: for a stream with bytes after its end, whether the
+browser hands over the output it decoded before it errors changed in
+Firefox 145 ([bug 1990921](https://bugzilla.mozilla.org/show_bug.cgi?id=1990921),
+"DecompressionStream behaves differently from Chrome when reached the stream
+end with extra data") and in WebKit in February 2026
+([bug 299541](https://bugs.webkit.org/show_bug.cgi?id=299541), after the
+Compression specification was clarified), so an older engine can say
+`malformed` where these say `size_mismatch`. Either refuses the package;
+only the code differs.
+
+The floor: `DecompressionStream` with `deflate-raw` is in Chrome and Chrome
+for Android 103, Firefox 113 and Safari 16.4 (MDN's browser-compat-data
+8.1.14, `api.DecompressionStream.DecompressionStream.deflate-raw`), and
+`CompressionStream` the same. X1 names no versions and the PWA's build
+targets ES2022 (`apps/pwa/vite.config.ts:185` at `68cbc74`). Node's
+`DecompressionStream` accepts trailing bytes, so an engine can be wrong
+about P11 without failing anything else.
 
 ### Size and where it lands
 
 esbuild 0.25.12, minified, ES2022 (the PWA's target), gzip -9 and brotli
-quality 11, window 24 (`evidence/sizes.jsonl`). The Studio module variants are
-built as the SDK's `scripts/build_wasm_packages.sh` builds it (Rust 1.98.0,
-`wasm-release`, wasm-bindgen 0.2.127, `wasm-opt -Oz` from binaryen 129;
+quality 11, window 24 (`evidence/sizes.jsonl`, measured from the source at
+`9086b31`). The Studio module variants are built as the SDK's
+`scripts/build_wasm_packages.sh` builds it (Rust 1.98.0, `wasm-release`,
+wasm-bindgen 0.2.127, `wasm-opt -Oz` from binaryen 129;
 `evidence/build-wasm.txt`).
 
 | Code | Raw | gzip | brotli | Lands in |
 | --- | --- | --- | --- | --- |
-| spike reader (`DecompressionStream`) | 12,751 | 5,069 | 4,666 | engine worker chunk |
-| spike reader and writer | 15,273 | 5,919 | 5,452 | engine worker chunk |
-| spike reader with fflate `Inflate` | 17,805 | 7,354 | 6,728 | engine worker chunk |
+| spike reader (`DecompressionStream`) | 14,004 | 5,526 | 5,079 | engine worker chunk |
+| spike reader and writer | 16,670 | 6,414 | 5,904 | engine worker chunk |
+| spike reader with fflate `Inflate` | 19,057 | 7,800 | 7,145 | engine worker chunk |
 | fflate `unzipSync` and `zipSync` | 13,397 | 6,405 | 5,800 | engine worker chunk |
 | fflate, whole module | 33,392 | 12,799 | 11,527 | |
 | Studio module, unchanged | 3,226,687 | 1,229,367 | 898,079 | |
@@ -145,11 +261,13 @@ built as the SDK's `scripts/build_wasm_packages.sh` builds it (Rust 1.98.0,
 | added by zip 9.10 (`deflate-flate2`) | 121,475 | 54,165 | 41,501 | Studio module |
 | added by rc-zip 5.4 (`deflate`) | 277,902 | 175,027 | 143,233 | Studio module |
 
-The Studio module already links flate2, miniz_oxide and crc32fast, so the
-crates add their zip code only (`evidence/crate-trees.txt`). Every load of the
-Studio module would carry those bytes, the inline host's included, while the
-TypeScript reader is imported only by `apps/pwa/src/app/engine-worker.ts`.
-fflate 0.8.4 is already a PWA dependency, for the Excel reader's worker
+The review's fixes added 452 bytes brotli to the reader and writer (5,452
+before). The Studio module already links flate2, miniz_oxide and crc32fast,
+so the crates add their zip code only (`evidence/crate-trees.txt`). Every
+load of the Studio module would carry those bytes, the inline host's
+included, while the TypeScript reader is imported only by
+`apps/pwa/src/app/engine-worker.ts`. fflate 0.8.4 is already a PWA
+dependency, for the Excel reader's worker
 (`packages/studio-editor/src/data/workers/excel.ts` at `68cbc74`); that worker
 is not the engine worker, so reusing it would not share bytes.
 
@@ -163,13 +281,15 @@ the module. The spike's code is AGPL-3.0-or-later like the editor.
 ### Lazy open from disk
 
 `tools/run-open.mjs` picks the package in an `<input type="file">` and times
-`src/first-page.ts`: steps 1 to 5 (a 64 KiB tail read, the central directory,
-then the 27 local headers in one batch of parallel reads), the mimetype,
-`document.json` inflated, parsed under P13 and validated by the Studio
-module's `validate` with `{"container":"package"}` (E2-40), then page 1's
-resources (a photo, the logo and the two fonts, 2,788,790 bytes) read, CRC-32
-and SHA-256 checked. Milliseconds, `evidence/open-chromium.jsonl`,
-`open-firefox-webkit.jsonl` and `open-persistent-*.jsonl`:
+`src/first-page.ts` on the page's main thread: steps 1 to 5 (a 64 KiB tail
+read, the central directory, then the 27 local headers in one batch of
+parallel reads), the mimetype, `document.json` inflated, parsed under P13 and
+validated by the Studio module's `validate` with `{"container":"package"}`
+(E2-40), then page 1's resources (a photo, the logo and the two fonts,
+2,788,790 bytes) read, CRC-32 and SHA-256 checked. It does not put the
+resources into the Studio module, read the notices or draw anything.
+Milliseconds, `evidence/open-chromium.jsonl`, `open-firefox-webkit.jsonl` and
+`open-persistent-*.jsonl` (reader at `40220cc`):
 
 | Variant | Chromium 1x | 4x | 6x | Firefox | WebKit |
 | --- | --- | --- | --- | --- | --- |
@@ -178,7 +298,7 @@ and SHA-256 checked. Milliseconds, `evidence/open-chromium.jsonl`,
 | of which `document.json` (validation) | 30.2 (24.2) | 108.3 (95.5) | 159.7 (142.5) | 44 (40) | 30 (20) |
 | of which page 1's resources | 9.3 | 40.3 | 56.9 | 9 | 8 |
 | lazy, `FileSystemFileHandle.getFile()` (origin private file system, on-disk profile) | 45.5 | 167.8 | 257.8 | 57 | not available |
-| lazy, in a dedicated worker (unthrottled) | 46.0 | 44.8 | 43.6 | 56 | 51 |
+| lazy, in a dedicated worker (CDP throttling does not reach it) | 46.0 | 44.8 | 43.6 | 56 | 51 |
 | lazy, plus decoding page 1's images (`createImageBitmap`) | 86.3 | 234.5 | 300.0 | 98 | 118 |
 | `file.arrayBuffer()` first, then the same reads in memory | 59.4 | 208.4 | 315.3 | 110 | 61 |
 | fflate `unzipSync` of the whole file, no checks, no validation | 48.0 | 183.9 | 276.7 | 87 | 59 |
@@ -187,33 +307,56 @@ and SHA-256 checked. Milliseconds, `evidence/open-chromium.jsonl`,
 | 1,004 entries, one read per local header | 220.1 | 651.5 | 965.1 | 152 | 107 |
 | 1,004 entries, local-header reads merged across gaps up to 64 KiB | 63.7 | 230.5 | 349.5 | 107 | 66 |
 
+After the review's fixes (`open-chromium-after-review.jsonl`,
+`open-firefox-webkit-after-review.jsonl`) the lazy open took 46.7, 169.3 and
+252.7 ms in Chromium, 59 ms in Firefox and 38 ms in WebKit, in `parallel`
+mode 46.7, 175.6 and 256.1 ms, and in the worker 46.8, 44.4 and 44.6 ms: the
+fixes do not change the timings.
+
 The lazy reader read 2,864,949 bytes (5.7 % of the file) in 32 reads. The
-whole-file readers grow memory by the file and more: the zip crate grew the
-module's memory by 53,018,624 bytes and the reference reader by 102,170,624,
-and WebAssembly memory does not shrink. fflate and the zip crate are as fast as
-the lazy reader here only because they make none of the contract's checks and
-skip the validation (24 ms of the lazy reader's 47 ms); on this desktop a
-50 MB file read takes 18 to 21 ms, which a phone's storage will not match. With
-1,004 entries step 5 makes 1,004 reads of about 100 bytes; merging the reads of
-entries closer than 64 KiB makes 26 and saves 156 ms at 1x and 616 ms at 6x
-(`lazy-1004-merge64k`). CRC-32 in JavaScript (slice-by-8, `src/crc32.ts`) runs
-at 42 ms per 50 MB in Chromium, 36 in Firefox and 28 in WebKit, and SHA-256 in
-`crypto.subtle` at 44 to 47 ms (`probes.jsonl`, `crcSpeed`).
+whole-file readers grow memory by the file and more: driven with the whole
+package in a `Cursor<Vec<u8>>` (`rust/wasm-zip/src/lib.rs`), the zip crate
+grew the module's memory by 53,018,624 bytes and the reference reader by
+102,170,624, and WebAssembly memory does not shrink. fflate and the zip crate
+are as fast as the lazy reader here only because they make none of the
+contract's checks and skip the validation (24 ms of the lazy reader's 47 ms);
+on this desktop a 50 MB file read takes 18 to 21 ms, which a phone's storage
+will not match. With 1,004 entries step 5 makes 1,004 reads of about 100
+bytes; merging the reads of entries closer than 64 KiB makes 26 and saves
+156 ms at 1x and 616 ms at 6x (`lazy-1004-merge64k`). CRC-32 in JavaScript
+(slice-by-8, `src/crc32.ts`) runs at 42 ms per 50 MB in Chromium 147, 33 in
+Chromium 156, 38 in Firefox and 28 in WebKit, and SHA-256 in `crypto.subtle`
+at 43 to 45 ms (`probes.jsonl`, `crcSpeed`).
 
 `putResource` (E2-35) fed from the reader (`probes.jsonl`, `putResources`, on
-the page): page 1's four resources (2.79 MB) took 16 ms in Chromium (61 ms at
-4x, 91 ms at 6x), 87 ms in Firefox and 18 ms in WebKit, against 7 ms for the
+the page): page 1's four resources (2.79 MB) took 17 ms in Chromium (60 ms at
+4x, 90 ms at 6x), 96 ms in Firefox and 17 ms in WebKit, against 7 ms for the
 reader to read and check them; all 23 resources (50.2 MB) took 280 ms
-(1,086 and 1,633 ms at 4x and 6x), 1,532 ms and 294 ms, and grew the module's
+(1,091 and 1,636 ms at 4x and 6x), 1,551 ms and 286 ms, and grew the module's
 memory by 50.8 MB. The store hashes the bytes again with Rust's SHA-256, which
-the reader has already checked with `crypto.subtle` (44 to 47 ms per 50 MB in
-all three engines).
+the reader has already checked with `crypto.subtle`.
 
 A `File` from `FileSystemFileHandle.getFile()` stays readable while a
 `createWritable()` on the same handle is open, and throws on every read after
-`close()`: `NotReadableError` in Chromium, `AbortError` in Firefox
-(`probes-persistent.jsonl`, `staleFile`). Playwright's WebKit build has no
+`close()`: `NotReadableError` in Chromium 147 and 156, `AbortError` in Firefox
+(`probes.jsonl`, `staleFile`). Playwright's WebKit build has no
 `navigator.storage.getDirectory`, so the handle rows have no WebKit figure.
+
+### The reader's memory
+
+The reader at `40220cc` kept every byte it read in its cache, resources
+included, and keyed P8's duplicate check with `name.join(',')`, about four
+bytes of string per name byte. It now drops a resource's reads once the
+resource has been read (its bytes go to the caller), keeps names as views of
+the central directory, and buckets names by length and an FNV-1a hash
+before comparing bytes. `tools/reader-memory.mjs` in Node 22.23.4, three runs
+each (`evidence/reader-memory.jsonl`, and the same tool over the old reader,
+`reader-memory-40220cc.jsonl`):
+
+| Case | `40220cc` | now |
+| --- | --- | --- |
+| 1,004 directory entries with 65,535-byte names (65.8 MB, the review's case): peak resident set rise before the refusal | 282 MB, 590 ms | 0.2 to 0.6 MB, 231 ms |
+| every resource of `package-20p.mbs` read: bytes the cache still holds | 50,240,702 | 72,295 |
 
 ### Lazy open from Drive
 
@@ -234,27 +377,52 @@ does not exist (`tools/drive-cors-probe.sh`, `evidence/drive-cors-probe.txt`):
 - with an invalid token: 401, `www-authenticate: Bearer ... invalid_token`,
   both for `files.get` and `revisions.get` with `alt=media`.
 
+And on 2026-12-27 at 00:42 UTC (`tools/drive-cors-probe-more.sh`,
+`evidence/drive-cors-probe-more.txt`): the preflight of a ranged GET that
+also sends `X-Goog-Drive-Resource-Keys`, as Studio does for files shared with
+a resource key, answers `access-control-allow-headers:
+authorization,range,x-goog-drive-resource-keys`; the preflight of a resumable
+upload's `POST` allows `authorization`, `content-type` and the
+`x-upload-content-*` headers; the `POST` with an invalid token answers 401
+and exposes no `Location`; a chunk `PUT` to a session that does not exist
+answers 404, its preflight without CORS headers. Whether a successful `POST`
+exposes `Location`, and a 308 `Range`, only a real token shows. Studio's
+asset library already reads `Location` from the page for uploads over
+5,000,000 bytes (`start.headers.get('Location')` at
+`apps/pwa/src/integrations/google-drive/storage.ts:183` at `68cbc74`, in the
+resumable branch of lines 176 to 190), which suggests it does.
+
 Google documents the ranges: "Partial download involves downloading only a
 specified portion of a file. You can specify the portion of the file you want
 to download by using a byte range with the `Range` header. For example,
-`Range: bytes=500-999`", and "the `revisions.get` method also accepts the
-`acknowledgeAbuse` query parameter and the `Range` header"
+`Range: bytes=500-999`", and "Similar to files.get, the revisions.get method
+also accepts the acknowledgeAbuse query parameter and the Range header". The
+same section restricts revisions: "You can only download blob file content
+revisions that are marked as "Keep Forever"" and "If you want to download a
+revision, set it to "Keep Forever" first"
 ([Download and export files](https://developers.google.com/workspace/drive/api/guides/manage-downloads),
-read 2026-12-26). If a 206 carries the same exposed headers as the 403,
-`Content-Range` is unreadable and `Content-Length` gives only the part's
-length, so the reader takes the file's size from `files.get`'s `size`, which
-Studio's Drive client already requests
-(`apps/pwa/src/integrations/google-drive/index.ts:68` at `68cbc74`). Pinning
-the revision needs `headRevisionId` added to those fields; it keeps the reads
-of one session on one revision while someone else saves, which a check of
-`version` after the reads (as `open()` does today, line 290) can only detect.
+read 2026-12-27). The revisions guide adds: "Up to 200 revisions can be set
+to "Keep Forever" and they count towards your storage limit"
+([Manage file revisions](https://developers.google.com/workspace/drive/api/guides/manage-revisions)).
+So pinning the head revision would mean a `revisions.update` on every open
+that finds it not kept, a write with a quota, on files a viewer may not be
+allowed to change. The reader instead reads `files/{id}?alt=media` and checks
+`version` (and `headRevisionId`) after the open and before each later batch
+of reads, as `open()` checks `version` today
+(`apps/pwa/src/integrations/google-drive/index.ts:290` at `68cbc74`); a
+change between reads is detected, not prevented, and the open starts again.
+If a 206 carries the same exposed headers as the 403, `Content-Range` is
+unreadable and `Content-Length` gives only the part's length, so the reader
+takes the file's size from `files.get`'s `size`, which Studio's Drive client
+already requests (`index.ts:68`).
 
 `tools/serve.mjs` serves the package as Drive does from another origin, over
 HTTP/2 with TLS (self-signed, accepted by the browser), with Drive's preflight
 and exposed headers, 206 with `Content-Range`, 416 past the end, `files.get`
-metadata, `revisions.get` media and resumable uploads, a simulated round trip
-before each response's first byte (preflights included) and one shared
-download link.
+metadata, `revisions.get` media (refused with 403 when `REVISION_MEDIA=refuse`)
+and resumable uploads, a simulated round trip before each response's first
+byte (preflights included) and one shared download link. The `Location` and
+`Range` headers it exposes on uploads are a guess.
 
 **Cache mode.** The fetch cache mode decides whether requests can run in
 parallel (`evidence/preflight-cache.jsonl`, `parallel-ranges.jsonl`: eight
@@ -268,7 +436,7 @@ ranged GETs of one URL with `Authorization` at 80 ms):
 
 Chromium and Firefox skip their preflight cache for the modes that bypass the
 HTTP cache, so each request costs a preflight first; Chromium's HTTP cache
-lets one request at a time use a URL's entry, so with `default` and
+appears to let one request at a time use a URL's entry, so with `default` and
 `no-cache` the eight wait for each other. The response's `Cache-Control`
 (none, Drive's `private, max-age=0`, or `no-store`) changes none of this.
 Studio's Drive client uses `no-store` for every request today (line 167). The
@@ -276,13 +444,12 @@ spike's reader uses `no-store` in Chromium, `no-cache` in Firefox and
 `default` in WebKit.
 
 **Time to first page** (`evidence/drive-chromium.jsonl`, three runs per row;
-`drive-firefox-webkit.jsonl`, one): the reader as from disk, with a 128 KiB
-read of the file's head beside the tail read (the mimetype, `document.json`,
-`meta.json` and the thumbnail), and step 5 run beside the reads of steps 6 to
-8 (`localHeaders: 'parallel'` in `src/first-page.ts`: its refusals still come
-first, so the result is the contract's). "Cold" is a new context: the
-metadata request, then the open of the pinned revision, every preflight
-included. 2.99 MB are read in 28 requests, in two waves.
+`drive-firefox-webkit.jsonl`, one; reader at `40220cc`): the reader as from
+disk, with a 128 KiB read of the file's head beside the tail read (the
+mimetype, `document.json`, `meta.json` and the thumbnail), and step 5 run
+beside the reads of steps 6 to 8 (`localHeaders: 'parallel'`). "Cold" is a
+new context: the metadata request, then the open of the head revision, every
+preflight included. 2.99 MB are read in 28 requests, in two waves.
 
 Milliseconds to the first page. Chromium uses `no-store`, Firefox `no-cache`
 and WebKit `default`; "step 5 first" checks every local header before
@@ -297,11 +464,29 @@ other cache mode.
 | 300 ms, 20 Mbit/s | 3,076 (609) | 2,441 | 3,064 | 9,862 | 2,779, 1,867 | 2,780, 1,831 | |
 | 300 ms, 5 Mbit/s | 6,669 (608) | 6,030 | 6,648 | 13,062 | 6,384, 5,452 | 6,390, 5,416 | |
 
+Without the pinned revision (`evidence/drive-unpinned-chromium.jsonl`, three
+runs; `drive-unpinned-firefox-webkit.jsonl`, one; after the fixes): the cold
+open of `files/{id}?alt=media`, then a `files.get` of `version` and
+`headRevisionId` that must match the first, run in the same context after a
+cold open of the revision. The check is one more request, with a preflight
+for its URL, so two round trips (165 ms at 80 ms, 605 ms at 300 ms):
+
+| Link (round trip, down) | Chromium revision, files + check | Firefox | WebKit |
+| --- | --- | --- | --- |
+| 80 ms, 20 Mbit/s | 1,762, 1,888 | 1,666, 1,762 | 1,677, 1,727 |
+| 80 ms, 5 Mbit/s | 5,350, 5,484 | 5,280, 5,364 | 5,274, 5,320 |
+| 300 ms, 20 Mbit/s | 3,080, 3,649 | 2,783, 3,091 | 2,790, 3,042 |
+| 300 ms, 5 Mbit/s | 6,666, 7,242 | 6,375, 6,676 | 6,384, 6,636 |
+| 80 ms, 20 Mbit/s, 1,004 entries | 3,625, 3,935 | 2,433, 2,607 | 1,897, 1,919 |
+| 300 ms, 20 Mbit/s, 1,004 entries | 9,569, 10,610 | 5,697, 6,004 | 3,220, 3,467 |
+
 Each request costs Chromium a preflight with `no-store` (29 for the 29
 requests of a cold open), so a wave costs two round trips there and one in
 Firefox and WebKit. A cold open in Firefox and WebKit makes three preflights:
 one for the metadata URL and one for each of the two requests of the first
-wave, which leave before either preflight has come back.
+wave, which leave before either preflight has come back. Repeating the first
+metadata request's exact URL for the check would save its preflight in
+Firefox and WebKit.
 
 Today Studio downloads the whole file (`open()`, line 279 onwards): at 80 ms
 and 20 Mbit/s that took 20.4 s to the first page and at 5 Mbit/s 80.8 s. The
@@ -314,22 +499,59 @@ header reads cost Chromium a preflight each: merging reads across gaps up to
 4,070 to 2,611 ms; in WebKit, which sent no preflights, reading the 0.9 MB of
 gaps cost more than it saved (1,582 to 1,948 ms at 80 ms).
 
+**Quota.** Google's limits page: a download with `alt=media`, of
+`files.get` or `revisions.get`, costs 200 quota units, a metadata
+`files.get` 5, and a user may spend 325,000 units a minute in one project;
+past it Drive answers "403: User rate limit exceeded" or "429: Rate limit
+exceeded", to be retried with exponential backoff
+([Usage limits](https://developers.google.com/workspace/drive/api/guides/limits),
+read 2026-12-27). Each ranged read is one media request. `tools/quota.mjs`
+counts them for the opens above and computes step 5 for a package at X3's
+size (`evidence/drive-quota.jsonl`; the mock's request log agrees, 28 media
+requests for the 20-page open):
+
+| Open | Merge gap | Media requests | Bytes read | Units | Share of a user's minute |
+| --- | --- | --- | --- | --- | --- |
+| 20 pages, first page | 0 | 28 | 2.99 MB | 5,610 | 1.7 % |
+| 1,004 entries, first page | 0 | 967 | 3.27 MB | 193,410 | 60 % |
+| 1,004 entries, first page | 64 KiB | 26 | 4.17 MB | 5,210 | 1.6 % |
+| X3: 1,000 resources of 500,000 bytes, step 5 (computed) | 64 KiB | 1,001 | 0.19 MB | 200,200 | 62 % |
+| the same | 1 MiB | 1 | 499.7 MB | 200 | 0.1 % |
+
+Merging helps when entries are small and does nothing for large ones: their
+local headers lie 500 KB apart, so either one request each or the whole file.
+A background copy of the whole package in 32 MiB ranges is 15 requests for
+500 MB (3,000 units), against 1,000 when each resource is fetched alone.
+
 The harness for the real Drive, `spikes/s7/drive-check/`, was run against the
-mock to test it (`evidence/drive-check-mock.json`): it uploads the package
-with a resumable upload (or takes a file ID), then reports the status, the
-readable headers and the times of ranged reads of `files.get` and
-`revisions.get` media, of a suffix range, a range past the end, eight parallel
-ranges in three cache modes, and four lazy opens. The token stays in the page
-and goes only to `https://www.googleapis.com`.
+mock to test it, once uploading the package (`evidence/drive-check-mock.json`)
+and once with the mock refusing revision media
+(`drive-check-mock-revision-refused.json`). It uploads the package with a
+resumable upload in chunks of 8 MiB, with the token on every request as
+`storage.ts` sends it, and checks each chunk's status (308, then 200), whether
+`Location` is readable after the `POST` and `Range` after each 308; or it
+takes a file ID. Then it reports the status, the readable headers and
+`redirected` of ranged reads of `files.get` media (with and without
+`X-Goog-Drive-Resource-Keys`, a suffix range, a range past the end, two ranges
+in one request) and of `revisions.get` media with the revision's
+`keepForever`; eight parallel ranges in three cache modes; and four lazy opens
+of `files.get` media with the version check, their media requests and quota
+units, and one of the revision if it is readable. The token stays in the page
+and goes only to `https://www.googleapis.com`; the report it shows and saves
+replaces the token, the file ID and the session's `upload_id` with
+`<redacted>` (checked against the mock), and the README asks the owner to
+revoke the token afterwards.
 
 ### X6: limits, names and zip features
 
 The reader makes every check of the contract itself, from the central
-directory, before it inflates anything (steps 1 to 5); P11 bounds each
-inflate to the declared size plus one byte while it runs. What the libraries
-would do on their own, from `tools/library-fixtures.mjs`
-(`evidence/library-fixtures.jsonl`: each library opens each fixture and reads
-every entry, in its own process):
+directory, before it inflates anything (steps 1 to 5). While it inflates, it
+stops reading output past the declared size (P11); the browser inflates one
+16 KiB slice of input at a time, which can produce up to about 16.5 MB before
+the reader sees it, so the browser's own memory is bounded by the slice, not
+by the declared size plus one byte. What the libraries would do on their own,
+from `tools/library-fixtures.mjs` (`evidence/library-fixtures.jsonl`: each
+library opens each fixture and reads every entry, in its own process):
 
 | Contract rule (fixtures) | fflate `unzipSync` | zip 9.10 | rc-zip 5.4 | Spike reader |
 | --- | --- | --- | --- | --- |
@@ -346,21 +568,25 @@ every entry, in its own process):
 | P12 `mimetype` rules (`mimetype-*.mbs`) | accepts | accepts | accepts | refuses |
 | P7 symbolic links | accepts | accepts | accepts | refuses |
 
-P10's entry count and totals are built cases, too large to commit, and were
-not run against the libraries.
+P10's entry count and totals are built cases, too large to commit; they were
+not run against the libraries, and the spike reader agrees with the
+reference on 12 of them in the differential test (all but the 500 MB
+package).
 
 The libraries refuse what breaks their own parsing (truncated files, corrupt
 deflate, some CRC and size mismatches) with their own messages, so a product
 built on any of them still needs the contract's checks in its own code, and
 needs the central directory's raw fields, local headers and offsets that
-fflate's `unzipSync` does not expose. The zip crate exposes most of them but
-reads through `Read + Seek`, which in WASM means the whole file in memory;
-rc-zip's state machines ask for reads by offset, which fits range requests
-(three reads to open the 20-page package), but it decodes names through
-encoding detection (chardetng, oem_cp), where P6 and P8 compare bytes. Two
-valid fixtures fail the libraries by design (corrupt data in entries a
-package reader never reads), and `odd-names.mbs` fails in the zip crate and
-rc-zip because of the spike's own name handling, not theirs.
+fflate's `unzipSync` does not expose. The zip crate exposes most of them and
+reads through `Read + Seek`; the spike drove it with the whole package in a
+`Cursor<Vec<u8>>` and with its default archive-offset search
+(`ArchiveOffset::Known(0)` was not set, which may change the row for bytes
+before the directory). rc-zip's state machines ask for reads by offset, which
+fits range requests (three reads to open the 20-page package), but it decodes
+names through encoding detection (chardetng, oem_cp), where P6 and P8 compare
+bytes. Two valid fixtures fail the libraries by design (corrupt data in
+entries a package reader never reads), and `odd-names.mbs` fails in the zip
+crate and rc-zip because of the spike's own name handling, not theirs.
 
 ### Saving
 
@@ -369,15 +595,23 @@ writes the whole package again, then writes it with `createWritable()` to the
 origin private file system and reads it back with the reader (`verifySaved`).
 On-disk profiles (`PERSISTENT=1`): Playwright's default contexts are off the
 record, where Chromium keeps the origin private file system and IndexedDB in
-memory (`save-*-offrecord.jsonl` for comparison). Milliseconds, build plus
-write, `evidence/save-chromium.jsonl`, `save-firefox-webkit.jsonl`:
+memory (`save-*-offrecord.jsonl` for comparison, from `40220cc`). The spike
+writer copies a resource as a slice with the CRC-32 of the central directory
+only when the session has read and checked it (`Entry.checked`, set when P11
+passes, and the SHA-256 check of step 8); any other resource is read and
+checked against its SHA-256 first (`checkResource` in
+`src/package-writer.ts`). With one byte of an unread resource flipped, the
+save stops ("its bytes do not match its name; not copied") instead of
+writing a package Studio would refuse (`tools/writer-damaged.mjs`,
+`evidence/writer-damaged.jsonl`). Milliseconds, build plus write, after the
+fixes (`evidence/save-chromium.jsonl`, `save-firefox-webkit.jsonl`):
 
 | Writer | Chromium 1x | 4x | 6x | Firefox | WebKit (build only) |
 | --- | --- | --- | --- | --- | --- |
-| spike writer, CRC-32 from the central directory | 9.4 + 42.9 | 16.3 + 32.7 | 23.0 + 33.2 | 5 + 738 | 3 |
-| spike writer, every CRC-32 computed | 90.8 + 31.5 | 360.0 + 32.7 | 552.1 + 33.2 | 125 + 573 | 71 |
-| fflate `zipSync`, every entry read into memory | 185.1 + 52.8 | 678.1 + 54.7 | 1,023.1 + 53.6 | 238 + 254 | 190 |
-| zip crate `raw_copy_file`, whole file in the module | 147.9 + 53.1 | 501.7 + 51.3 | 753.9 + 53.7 | 361 + 248 | 161 |
+| spike writer, every resource checked earlier in the session (untimed) | 8.2 + 45.8 | 13.9 + 34.3 | 23.7 + 33.8 | 5 + 534 | 3 |
+| spike writer, no resource checked before: each read and hashed | 170.6 + 30.4 | 456.1 + 34.5 | 952.1 + 34.0 | 232 + 403 | 110 |
+| fflate `zipSync`, every entry read into memory | 186.7 + 51.0 | 675.8 + 55.1 | 1,020.4 + 53.9 | 246 + 50 | 190 |
+| zip crate `raw_copy_file`, whole file in the module | 144.9 + 52.5 | 502.0 + 50.1 | 749.8 + 51.4 | 364 + 52 | 167 |
 | fflate streaming `Zip` | refused by P9 | | | | |
 
 The spike writer's output is read back with no notice; fflate's streaming
@@ -385,48 +619,52 @@ The spike writer's output is read back with no notice; fflate's streaming
 and clears it in the central directory (`node_modules/fflate/esm/browser.js`,
 line 1880 of 0.8.4: `(c < 0 && 8)`), so the reader refuses it with
 `package.local_header_mismatch` on entry 0, as P9 and P12 require. Firefox
-reads the source file's slices while it writes the composed `Blob` (738 ms,
-against 254 ms for fflate's result already in memory). The zip crate grew the
+reads the source file's slices while it writes the composed `Blob` (534 ms,
+against 50 ms for fflate's result already in memory). The zip crate grew the
 module's memory by 102,170,624 bytes for the rewrite.
 
 Peak memory in Node 22.23.4 (`tools/node-memory.mjs`, one process per writer,
 the rise of `VmHWM` over the process after loading, three runs,
 `evidence/node-memory.jsonl`), with the outputs checked by the reference
-reader (`reference-check.jsonl`):
+reader (`reference-check.jsonl`). The first row passes the central
+directory's CRC-32 as checked, standing for a session that checked every
+resource, which the process does not repeat:
 
 | Writer | Time | Peak rise |
 | --- | --- | --- |
-| reading the file into memory, for scale | 21 to 25 ms | 50.7 MB |
-| spike writer, CRC-32 from the central directory | 75 to 95 ms | 35.7 to 36.5 MB |
-| spike writer, every CRC-32 computed | 147 to 170 ms | 41.9 to 45.6 MB |
-| fflate `zipSync` | 238 to 259 ms | 168.5 to 216.5 MB |
-| zip crate `raw_copy_file` | 185 to 199 ms | 351.8 to 352.5 MB |
+| reading the file into memory, for scale | 23 to 26 ms | 50.7 to 50.8 MB |
+| spike writer, every resource checked before | 87 to 104 ms | 33.4 to 38.8 MB |
+| spike writer, each resource read and hashed | 175 to 213 ms | 44.7 to 46.1 MB |
+| fflate `zipSync` | 251 to 265 ms | 166.4 to 216.7 MB |
+| zip crate `raw_copy_file` | 192 to 203 ms | 351.1 to 351.6 MB |
 
 **Autosave** (`run-save.mjs`, three runs of seven puts each, on-disk
 profiles), medians:
 
 | Put into IndexedDB | Chromium 1x | 4x | 6x | Firefox | WebKit |
 | --- | --- | --- | --- | --- | --- |
-| the document object (`document.json` of 108,154 bytes) | 0.8 | 1.0 | 2.0 | 1 | 4 |
-| a new image as a `Blob` (2,599,813 bytes, sliced from the opened file) | 6.1 | 5.6 | 23 | 7 | 23 |
-| all 23 resources (50.2 MB) as `Blob`s, one transaction | 14.7 | 14.8 | 24.8 | 127 | 288 |
-| today's autosave: the document with every resource as base64 (encoding not timed) | 172 | 486 | 686 | 1,230 | 381 |
+| the document object (`document.json` of 108,154 bytes) | 0.9 | 1.3 | 2.1 | 2 | 19 |
+| a new image as a `Blob` (2,599,813 bytes, sliced from the opened file) | 5.6 | 23.5 | 21.2 | 6 | 37 |
+| all 23 resources (50.2 MB) as `Blob`s, one transaction | 14.4 | 24.8 | 30.7 | 124 | 1,322 |
+| today's autosave: the document with every resource as base64 (encoding not timed) | 177 | 476 | 694 | 1,229 | 576 |
 
 **Saving to Drive.** Drive's uploads replace a file's whole content, so a save
-sends the whole package. Google's upload guide: simple uploads are for "a
-small media file (5 MB or less)", multipart for "a small file (5 MB or less)
-along with metadata", and resumable uploads "for large files (greater than 5
-MB)"; chunks are "multiples of 256 KB" except the last, and "a resumable
-session URI expires after one week" ([Upload file
+sends the whole package. Google's upload guide recommends simple uploads for
+"a small media file (5 MB or less)", multipart for "a small file (5 MB or
+less) along with metadata", and resumable uploads "for large files (greater
+than 5 MB)"; it states no hard limit for the first two. Chunks are "multiples
+of 256 KB" except the last, and "a resumable session URI expires after one
+week" ([Upload file
 data](https://developers.google.com/workspace/drive/api/guides/manage-uploads),
-read 2026-12-26). Studio's `create()` uses multipart and `update()` a simple
-`PATCH` (`index.ts:317` and `:337`). Against the mock at 80 ms and 20 Mbit/s
-up, the resumable upload of the 50 MB package took 20.5 s in one `PUT` and
-21.0 s in six chunks of 8 MiB (`drive-chromium.jsonl`, `upload-resumable`).
-The writer needs every resource's bytes, so after a lazy open from Drive the
-editor must fetch the rest of the package (47.2 MB, 19 s at 20 Mbit/s) before
-it can save, and the mock's session URI came back in a `Location` header that
-a page can read only if Drive exposes it (a gate item).
+read 2026-12-26). Studio's document client `create()` uses multipart and
+`update()` a simple `PATCH` (`index.ts:317` and `:337`); its asset library
+already switches to a resumable upload above 5,000,000 bytes
+(`storage.ts:162`). Against the mock at 80 ms and 20 Mbit/s up, the resumable
+upload of the 50 MB package took 20.5 s in one `PUT` and 21.0 s in six chunks
+of 8 MiB (`drive-chromium.jsonl`, `upload-resumable`). The writer needs every
+resource's bytes, checked, so after a lazy open from Drive the editor must
+fetch the rest of the package (47.2 MB, 19 s at 20 Mbit/s) before it can
+save.
 
 ### Commands
 
@@ -438,15 +676,22 @@ tools/web.sh npm ci
 tools/rust.sh sh ../tools/build-wasm.sh base zip ref rczip
 tools/rust.sh cargo reapi -- build --release -p s7-check
 tools/web.sh npm run table && tools/web.sh npm run generate && tools/web.sh npm run build
+rust/target/release/diff-cases out/diff/cases 40 > out/diff/ref.jsonl
 tools/web.sh npm run conformance && tools/web.sh npm run sizes && tools/web.sh npm run memory
+tools/web.sh node tools/diff-test.mjs node,chromium,firefox,webkit,chromium-shell
+tools/web.sh node --expose-gc tools/reader-memory.mjs
+tools/web.sh node tools/writer-damaged.mjs
+tools/web.sh node tools/quota.mjs
 tools/web.sh node tools/library-fixtures.mjs
 tools/web.sh node tools/run-open.mjs chromium 1,4,6 5
 tools/web.sh node tools/run-open.mjs firefox,webkit 1 5
-tools/web.sh node tools/run-probes.mjs chromium,firefox,webkit
+tools/web.sh node tools/run-probes.mjs chromium,firefox,webkit,chromium-shell
 PERSISTENT=1 tools/web.sh node tools/run-save.mjs chromium 1,4,6 5
 tools/web.sh node tools/run-drive.mjs chromium 3 whole
+ONLY=cold-parallel-head128k,cold-unpinned-check tools/web.sh node tools/run-drive.mjs chromium 3
 PORT=47115 DRIVE_PORT=47116 tools/web.sh node tools/run-parallel.mjs chromium,firefox,webkit
-tools/web.sh sh tools/drive-cors-probe.sh
+PORT=47111 DRIVE_PORT=47112 tools/web.sh node tools/run-drive-check-mock.mjs upload
+tools/web.sh sh tools/drive-cors-probe.sh && tools/web.sh sh tools/drive-cors-probe-more.sh
 ```
 
 `tools/web.sh` and `tools/rust.sh` enter the shared `web` and `makersbrain`
@@ -462,20 +707,31 @@ dev shells; Rust 1.98.0, as the SDK pins.
   needs every entry in memory (216 MB peak). The parts that work, `Inflate`
   and `deflateSync`, are what `DecompressionStream` and `CompressionStream`
   already do in every target browser.
-- **The zip crate in the Studio module.** 41.5 KB brotli on every load of the
-  module, the inline host's included, and `Read + Seek` over the whole package
-  in WASM memory: 53 MB more to open, 102 MB to rewrite, kept for the session,
-  next to E2-47's 256 MiB store. It also needs the contract's checks written
-  around it. It stays the SDK tests' cross-check, as it is today.
+- **The zip crate in the Studio module.** The contract's checks would have to
+  be written around it anyway; it adds 41.5 KB brotli to every load of the
+  module, the inline host's included; and reading lazily through its
+  `Read + Seek` would take synchronous range reads (`FileReaderSync` from
+  disk, synchronous requests to Drive) that block the engine worker while
+  they wait. Driven as the spike drove it, with the whole package in memory,
+  it grew the module's memory by 53 MB to open and 102 MB to rewrite, next to
+  E2-47's 256 MiB store. It stays the SDK tests' cross-check, as it is today.
 - **rc-zip in the module.** Its sans-I/O design fits range reads, but 143 KB
   brotli, a dependency tree eight crates wide, and name decoding the contract
   does not want.
 - **The reference reader compiled for the browser.** 13.5 KB brotli and
   conformant by definition, but it takes the whole package as one slice
-  (`reader.rs`), and reading every resource with Rust's SHA-256 took 366 ms
-  at 1x against 44 ms for `crypto.subtle` over the same bytes. Turning it into
-  a lazy reader means writing the same state machine in Rust behind a range
-  callback across the worker boundary.
+  (`reader.rs`), and reading the whole package with every resource hashed in
+  Rust took 366 ms at 1x, where hashing the same 50 MB with `crypto.subtle`
+  alone takes 44 ms (not a like-for-like comparison: the first also reads and
+  checks everything). Turning it into a lazy reader means writing the same
+  state machine in Rust behind a range callback across the worker boundary;
+  and it inflates invalid back-references the browsers refuse.
+- **Pinning Drive's head revision** (`revisions/{headRevisionId}?alt=media`),
+  as the first version of this record said: Drive serves revision content
+  only for revisions kept forever, so each open would first write
+  `keepForever`, a change with a 200-revision limit that counts against the
+  owner's storage. Unless the real-Drive check shows the head revision
+  readable without it.
 - **The access token in the URL** (`access_token=`), which would make a ranged
   GET a simple request with no preflight: tokens in URLs end up in logs and
   history.
@@ -483,49 +739,103 @@ dev shells; Rust 1.98.0, as the SDK pins.
 ## Consequences for the plan
 
 - 5.1, "Load lazily": confirmed, with the reader in TypeScript in the engine
-  worker and no zip library. E3's first story moves the spike's reader and
-  writer into `packages/studio-editor` (persistence or a `package/` module the
-  engine worker imports) and runs the SDK's `VALID` and `INVALID` tables in
-  Vitest and in the three Playwright engines, as the contract asks. fflate
-  stays for the Excel reader only.
+  worker and no zip library. E3's first package story moves the spike's
+  reader and writer into `packages/studio-editor` (persistence or a
+  `package/` module the engine worker imports) and runs the SDK's `VALID`
+  and `INVALID` tables and the differential test (`diff-cases` writes the
+  3,315 packages in 0.25 s and Node checks them in 1.4 s here) in Vitest
+  and in the three Playwright engines, as the acceptance check, with the 97
+  known divergences listed until the SDK settles them. fflate stays for the
+  Excel reader only.
+- The engine worker checks the browser once at start: `DecompressionStream`
+  with `deflate-raw` exists, inflates a small valid stream, and errors on the
+  same stream with a junk byte after it. If not (an engine older than Chrome
+  103, Firefox 113 or Safari 16.4, or one that ignores trailing bytes as
+  Node's does), Studio says packages cannot be opened in this browser rather
+  than read them without P11.
 - 5.1, "Store resources as blobs": confirmed. Autosave never writes the
   package: the structure and new blobs go to IndexedDB as planned. After an
   open, the editor copies the package's resources into the blob store in the
-  background (slices of the `File` from disk; from Drive, ranged reads of the
-  rest), which a Drive save and offline use need.
+  background, checking each (slices of the `File` from disk; from Drive, a
+  few large ranges, not one request per resource), which a save, a Drive save
+  and offline use need. The writer copies a slice unread only for a resource
+  checked in the session.
 - 5.1, "Send resources to WASM once": the reader feeds `putResource` page by
   page, never the whole package, since X3 allows 500 MB packages and E2-47's
-  store stops at 256 MiB. `putResource` hashes again what the reader checked.
+  store stops at 256 MiB; the reader itself keeps no resource bytes.
 - 5.1, "Set limits": the reader enforces P10 from the central directory before
   it reads any entry data; no library helps.
-- Drive (E3): add `headRevisionId` to the client's `fields`; read ranges from
-  `revisions/{headRevisionId}?alt=media` with the cache mode per engine above;
-  save packages with resumable uploads, since `create()` (multipart) and
-  `update()` (simple `PATCH`) are documented for 5 MB or less; and a save after
-  a lazy open waits for the rest of the package.
+- E3's performance checks need a measurable proxy, because worker timings
+  under CDP throttling are not throttled: the reader on the page's main
+  thread at 4x in Chromium, `putResource` included (168 + 60 ms here; the
+  draft E3 stories of PR #99 set E3-17's bound at under 300 ms), and the
+  phone run of E3-48 for X2 itself.
+- Drive (E3): read ranges of `files/{id}?alt=media` with the cache mode per
+  engine above, take the size from `files.get`, and check `version` and
+  `headRevisionId` after the open and before each later batch of reads,
+  starting again if they moved; pin a revision only if the real-Drive check
+  shows it readable without `keepForever`. Count media requests: merge
+  local-header reads across gaps of at least 64 KiB, copy the rest of a
+  package in ranges of 8 to 32 MiB, and handle 403 `userRateLimitExceeded`
+  and 429 with exponential backoff. Save packages with resumable uploads, as
+  `storage.ts` already does above 5 MB, and a save after a lazy open waits for
+  the rest of the package.
 - After a save to the same file handle, the reader re-opens the new file from
   the writer's directory; reads of the old `File` fail.
-- The contract needs no change. Its sentence "S7 of the plan picks the zip
-  library ..." can name the result when the SDK next touches the file.
-- 10.6 X6: this record's table is the list; the contract already holds the
-  rules and the reader makes them all.
+- The contract needs changes the SDK decides (below); the reader follows
+  the reference until then.
+- 10.6 X6: this record's table is the list; the contract holds the rules and
+  the reader makes them all.
 - 10.3: S7 is done from disk and from a Drive-like server; the real Drive and a
-  phone stay gates before E3 ships Drive packages.
+  phone stay gates before E3 ships Drive packages (the switch release).
+
+**Follow-ups for mb-studio-sdk** (for the SDK owner; no issues opened):
+
+1. P13 and nesting: serde_json refuses JSON nested 128 levels or more, which
+   P13 does not say, and readers in other languages hit their own limits
+   (a `RangeError` in every browser at 30,000). Proposed: P13 states a depth
+   (127 levels accepted, 128 refused) and fixtures at both sides, in
+   `meta.json` and `document.json`.
+2. P11 and invalid back-references: the reference does not refuse a distance
+   before the start of the output (flate2 over miniz_oxide) and reports
+   `size_mismatch` or `crc_mismatch`, where RFC 1951 and the browsers' zlib
+   refuse the stream; 97 of the differential test's packages differ only in
+   this. Proposed: the reference refuses these as `malformed`, with a
+   fixture. Also: on a stored block of exactly the declared size followed by
+   an invalid block, the reference reads the invalid block's header and
+   refuses with `malformed` (`crafted-overflow-exact-then-invalid-*`), where
+   P11 says nothing past the declared size plus one byte is examined; and
+   which of `malformed` and `size_mismatch` a reader reports for a stream
+   with bytes after its end depends on the engine version, so the contract
+   could say either is a conformant refusal.
+3. `putResource` hashes again bytes the engine worker's reader has just
+   checked with `crypto.subtle` (E2-35's store): whether it may skip that.
+4. Step 5 for remote packages: at X3's size step 5 costs one Drive request per
+   entry (about 200,000 quota units, 62 % of a user's minute). Whether the
+   contract may let a reader of a remote package defer the local headers of
+   entries it has not read, and P1's tiling, until the background copy has
+   read the whole file, at the price of refusing an open package late.
 
 ## Limits of the evidence
 
-- No real Drive: the probe had no token and a missing file ID, so no 206, no
-  success headers and no real `Location` were seen. The mock copies the
-  headers of Drive's error responses; a 206 may expose more (or fewer)
-  headers. Connection setup (DNS, TCP, TLS) is not simulated, and the link
-  model is one shared queue without TCP slow start or loss.
+- No real Drive: the probes had no valid token and a missing file ID, so no
+  206, no success headers, no real `Location` or `Range` on a 308, and no
+  revision read were seen. The mock copies the headers of Drive's error
+  responses; a 206 may expose more (or fewer) headers. Connection setup (DNS,
+  TCP, TLS) is not simulated, and the link model is one shared queue without
+  TCP slow start or loss.
 - No phone. Desktop CPU throttling slows only the page's main thread; worker
   runs are unthrottled, and a phone's storage reads more slowly than this
   desktop's page cache, which favours the whole-file readers here.
+- The repository's Playwright set was not run: Firefox 153 and WebKit 26.5
+  only through their older builds; Chromium 156 through the web shell's
+  build, for the tables, probes and differential test, not the timings.
 - Firefox and WebKit timers have 1 ms resolution, and their wave counts from
   disk are not meaningful; WebKit is Playwright's Linux build (no origin
   private file system), not Safari. Their Drive rows are single runs;
-  Chromium's are medians of three.
+  Chromium's are medians of three. The unpinned Drive rows ran after a cold
+  open in the same context, so their connection and some preflights were
+  warm.
 - That Chromium runs same-URL requests one at a time under `default` and
   `no-cache` is inferred from the timings and the server's request log, not
   from Chromium's source.
@@ -535,25 +845,30 @@ dev shells; Rust 1.98.0, as the SDK pins.
   looped on that fixture (it gave rc-zip's entry reader an output buffer of
   exactly the declared size), not because of rc-zip.
 - IndexedDB and origin-private-file-system writes went to the page cache with
-  no fsync; the Chromium figures for 50 MB of `Blob`s (15 ms) do not show when
+  no fsync; the Chromium figures for 50 MB of `Blob`s (14 ms) do not show when
   the bytes reached the disk.
 - Peak memory was measured in Node, not in a browser page.
 - One document shape: 20 photo pages. Text-heavy documents with a larger
   `document.json` would spend more in the validation, which the Studio module
-  owns.
+  owns. The quota figures for X3's size are computed from a layout, not read.
+- The differential test's mutants are seeded and random: they cover what 40
+  mutants of each fixture reach, not every combination.
 
 ## Follow-ups
 
 - The product owner runs `spikes/s7/drive-check/` with a `drive.file` token in
   Chrome and Firefox (and Safari if possible) and on a phone, and adds the
-  results to `spikes/s7/evidence/` (README, "Real Drive"). Pass: 206 for
-  `files.get` and `revisions.get` media, eight parallel ranges, a readable
-  resumable `Location`, lazy opens without error. If the 206 exposes
-  `Content-Range`, nothing changes; if Drive answers a range with 200, the
-  reader stops (it refuses anything but 206) and the editor falls back to the
-  whole download.
-- E3 story: the reader and writer, the tables in three engines, merged reads
-  of local headers, the per-engine cache mode, resumable Drive saves, and the
-  background copy into the blob store.
-- Ask whether `putResource` can skip its hash when the engine worker's reader
-  has checked it (E2-35's store).
+  results to `spikes/s7/evidence/` (README, "Real Drive"). Pass: `Location`
+  readable and every chunk but the last answered 308; 206 for `files.get`
+  media; eight parallel ranges; lazy opens without error and with the version
+  unchanged; the resource-keys header accepted. Recorded for the design:
+  `revisionReadable` and `keepForever`, `rangeMultiple` (several ranges in
+  one request would cut step 5's quota), `Range` on a 308, `redirected`, the
+  media requests and quota units per open. If Drive answers a range with 200,
+  the reader stops (it refuses anything but 206) and the editor falls back to
+  the whole download. Then the owner revokes the token.
+- E3 package story: the reader and writer, the tables and the differential
+  test in three engines, the worker's start check, merged reads of local
+  headers, the per-engine cache mode, the version check, quota handling,
+  resumable Drive saves, and the background copy into the blob store.
+- The SDK follow-ups above.
