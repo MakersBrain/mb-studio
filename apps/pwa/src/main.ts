@@ -7,9 +7,13 @@ import { language, sheetsReview } from './locale.js';
 if (sheetsReview) document.documentElement.lang = language;
 const target = document.getElementById('app')!;
 // Browser tests can mount a test-only host instead of the app; production builds drop this branch.
-if (import.meta.env.MODE === 'test' && new URLSearchParams(location.search).get('test-host') === 'services')
-  import('./testing/ServicesHost.svelte').then(
-    ({ default: ServicesHost }) => mount(ServicesHost, { target }),
+const testHost = import.meta.env.MODE === 'test' ? new URLSearchParams(location.search).get('test-host') : null;
+if (import.meta.env.MODE === 'test' && (testHost === 'services' || testHost === 'import-notice'))
+  (testHost === 'services'
+    ? import('./testing/ServicesHost.svelte')
+    : import('./testing/ImportNoticeHost.svelte')
+  ).then(
+    ({ default: Host }) => mount(Host, { target }),
     (error: unknown) => (target.textContent = String(error)),
   );
 else mount(sheetsReview ? GoogleSheets : App, { target });

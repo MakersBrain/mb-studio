@@ -6,6 +6,12 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Keys pressed in a dialog no longer change the design behind it.** With
+  a dialog open, such as Keyboard shortcuts, Delete or Backspace on one of
+  its buttons removed the selected element, and the other shortcuts acted on
+  the design under the dialog. A dialog now keeps every key pressed in it; ?
+  no longer closes the shortcut list while it has the focus, which Escape
+  does.
 - **The engine can read Studio packages (`.mbs`)** (story E3-17), though
   nothing opens one yet: E3-23 adds opening. The reader follows
   mb-studio-sdk's package contract in its reading order, with no zip library:
