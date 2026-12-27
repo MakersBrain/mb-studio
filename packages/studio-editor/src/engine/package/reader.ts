@@ -491,7 +491,7 @@ class PackageReader implements OpenedPackage {
       if (entry.method !== 0 && entry.method !== 8) throw new PackageError('package.compression_method', item);
       if (unsafeName(name) || renames(entry.centralExtra!, name)) throw new PackageError('package.unsafe_name', item);
       if (isSymlink(entry.madeBy, entry.external)) throw new PackageError('package.symlink', item);
-      if (!names.add(name)) throw new PackageError('package.duplicate_name', item);
+      if (!(await names.add(name))) throw new PackageError('package.duplicate_name', item);
       if (entry.method === 0 && entry.compressed !== entry.size) throw new PackageError('package.size_mismatch', item);
       const cap =
         entry.role === 'document'

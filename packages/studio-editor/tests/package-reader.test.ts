@@ -25,12 +25,14 @@ import {
   type ValidationResult,
 } from '../src/engine/index.js';
 import { MAX_JSON_DEPTH, parseStrictJson } from '../src/engine/package/json.js';
-import { NameSet } from '../src/engine/package/zip.js';
+import { NameSet, equalBytes } from '../src/engine/package/zip.js';
 import {
   CRAFTED_OUTCOMES,
   MARKER,
   builtCases,
   differentialCases,
+  fnv1a,
+  fnvCollisionPackage,
   labelParts,
   longName,
   longNamePackages,
@@ -495,11 +497,32 @@ describe('memory', () => {
   };
   const files = longNamePackages();
 
-  it('keys names by length and hash, whatever their length', () => {
+  it('keys a short name by its bytes and a long one by its SHA-256', async () => {
     const names = new NameSet();
-    for (let index = 0; index < 1_004; index++) expect(names.add(longName(index))).toBe(true);
-    expect(names.add(longName(17))).toBe(false);
-    expect(Math.max(...names.keys().map((key) => key.length))).toBeLessThan(20);
+    for (let index = 0; index < 1_004; index++) expect(await names.add(longName(index))).toBe(true);
+    expect(await names.add(longName(17))).toBe(false);
+    expect(Math.max(...names.keys().map((key) => key.length))).toBe(65);
+    const short = new TextEncoder().encode('resources/' + 'a'.repeat(64));
+    expect(await names.add(short)).toBe(true);
+    expect(await names.add(short.slice())).toBe(false);
+    expect(names.keys()).toContain('n' + 'resources/' + 'a'.repeat(64));
+  });
+  it('refuses 1,004 long names that share one FNV-1a hash within a few seconds', async () => {
+    const started = performance.now();
+    const refused = fnvCollisionPackage();
+    const built = performance.now() - started;
+    // The names are different and share one hash, as the review built them.
+    const view = new DataView(refused.buffer);
+    const first = refused.subarray(46, 46 + 65_535);
+    const second = refused.subarray(46 * 2 + 65_535, 46 * 2 + 65_535 * 2);
+    expect(view.getUint32(0, true)).toBe(0x02014b50);
+    expect(equalBytes(first, second)).toBe(false);
+    expect(fnv1a(first)).toBe(fnv1a(second));
+    const opened = performance.now();
+    expect(await outcome(refused)).toEqual({ accepted: false, code: 'package.malformed', item: null });
+    const elapsed = performance.now() - opened;
+    // The reference reader takes 0.13 s, the reader 0.2 s on a desktop; FNV-1a keys took 55 s.
+    expect(elapsed, `built in ${Math.round(built)} ms, refused in ${Math.round(elapsed)} ms`).toBeLessThan(5_000);
   });
   it('refuses the long-name file of S7 (1,004 directory entries, nothing else) as malformed', async () => {
     expect(files.refused.length).toBeGreaterThan(65_000_000);

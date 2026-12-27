@@ -476,15 +476,75 @@ export function longName(index: number): Uint8Array {
 export function longNamePackages(): { refused: Uint8Array; valid: Uint8Array } {
   const names = Array.from({ length: LIMITS.entries }, (_, index) => longName(index));
   const valid = zip([...labelEntries(), ...names.slice(0, 999).map((name) => stored(name, new Uint8Array(0)))]);
-  // The central directory of 1,004 such entries, every local offset 0, and an end record that starts it at offset 0.
+  return { refused: directoryOnly(names), valid };
+}
+
+/** The central directory of empty entries named `names`, every local offset 0, and an end record that starts it at 0. */
+function directoryOnly(names: Uint8Array[]): Uint8Array {
   const entries = names.map((name) => stored(name, new Uint8Array(0)));
   const whole = build({ entries });
   const directoryLength = entries.reduce((sum, item) => sum + 46 + item.name.length, 0);
   const refused = whole.slice(whole.length - 22 - directoryLength);
   const view = new DataView(refused.buffer);
-  for (let at = 0; at < directoryLength; at += 46 + 65_535) view.setUint32(at + 42, 0, true);
+  for (let at = 0, index = 0; index < names.length; at += 46 + names[index].length, index++)
+    view.setUint32(at + 42, 0, true);
   view.setUint32(directoryLength + 16, 0, true);
-  return { refused, valid };
+  return refused;
 }
+
+const FNV_OFFSET = 0x811c9dc5;
+const fnvStep = (hash: number, byte: number) => Math.imul(hash ^ byte, 0x01000193) >>> 0;
+const fnvRun = (hash: number, block: Uint8Array) => block.reduce(fnvStep, hash);
+
+/**
+ * The FNV-1a multicollision of E3-17's review: 1,004 different names of 65,535 bytes with one FNV-1a hash, as the
+ * refused long-name file lays them out (directory entries only, refused as `package.malformed` for want of local
+ * headers). A prefix of `a`, then ten blocks of six bytes, each one of two blocks that take FNV-1a from the same state
+ * to the same state, found by a birthday search (about 0.1 s each). With FNV-1a keys, P8's comparisons within the one
+ * bucket took 55 s; the reference reader takes 0.13 s.
+ */
+export function fnvCollisionPackage(): Uint8Array {
+  const alphabet = new TextEncoder().encode('abcdefghijklmnopqrstuvwxyz0123456789');
+  const [pairs, blockLength] = [10, 6];
+  const prefixLength = 65_535 - pairs * blockLength;
+  const prefix = new Uint8Array(prefixLength).fill(0x61);
+  let state = fnvRun(FNV_OFFSET, prefix);
+  const blocks: [Uint8Array, Uint8Array][] = [];
+  for (let pair = 0; pair < pairs; pair++) {
+    // Random blocks until two take `state` to the same hash (xorshift32, seeded per pair).
+    const seen = new Map<number, Uint8Array>();
+    let x = (0x9e3779b9 + pair * 7919) >>> 0;
+    for (;;) {
+      const block = new Uint8Array(blockLength);
+      for (let i = 0; i < blockLength; i++) {
+        x ^= x << 13;
+        x >>>= 0;
+        x ^= x >>> 17;
+        x ^= x << 5;
+        x >>>= 0;
+        block[i] = alphabet[x % alphabet.length];
+      }
+      const hash = fnvRun(state, block);
+      const other = seen.get(hash);
+      if (other && other.some((byte, i) => byte !== block[i])) {
+        blocks.push([other, block]);
+        state = hash;
+        break;
+      }
+      seen.set(hash, block);
+    }
+  }
+  const names = Array.from({ length: LIMITS.entries }, (_, index) => {
+    const name = new Uint8Array(65_535);
+    name.set(prefix);
+    for (let pair = 0; pair < pairs; pair++)
+      name.set(blocks[pair][(index >> pair) & 1], prefixLength + pair * blockLength);
+    return name;
+  });
+  return directoryOnly(names);
+}
+
+/** FNV-1a, as the reader keyed P8's names before E3-17's review, for the test of `fnvCollisionPackage`. */
+export const fnv1a = (bytes: Uint8Array) => fnvRun(FNV_OFFSET, bytes);
 
 export { build, metaJson };

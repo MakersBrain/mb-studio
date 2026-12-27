@@ -15,34 +15,28 @@ export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-function fnv1a(bytes: Uint8Array): number {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes[i], 0x01000193);
-  return hash >>> 0;
-}
+/** Names of up to this many bytes are keyed by their bytes; longer names by their SHA-256. */
+const SHORT_NAME = 256;
 
 /**
- * P8's set of names: each name is keyed by its length and an FNV-1a hash of its bytes, and compared byte for byte only
- * with the names of its bucket. A key is a short string whatever the name's length: the spike keyed each name by
- * `name.join(',')`, four bytes of string per name byte, and 1,004 names of 65,535 bytes grew memory by 282 MB.
+ * P8's set of names. Each name is keyed by a short string whatever its length: a name of up to 256 bytes by its bytes
+ * read as Latin-1, a longer one by its SHA-256. The spike keyed each name by `name.join(',')`, four bytes of string per
+ * name byte, and 1,004 names of 65,535 bytes grew memory by 282 MB. The hash must be one that no package can collide:
+ * with FNV-1a and a byte comparison within each bucket, 1,004 names of 65,535 bytes built to share one hash took 55 s
+ * to refuse (the review of E3-17).
  */
 export class NameSet {
-  private readonly buckets = new Map<string, Uint8Array[]>();
-  /** Adds `name`, a view the set keeps; false when an equal name is in the set already. */
-  add(name: Uint8Array): boolean {
-    const key = `${name.length}:${fnv1a(name)}`;
-    const bucket = this.buckets.get(key);
-    if (!bucket) {
-      this.buckets.set(key, [name]);
-      return true;
-    }
-    if (bucket.some((other) => equalBytes(other, name))) return false;
-    bucket.push(name);
+  private readonly known = new Set<string>();
+  /** Adds `name`; false when an equal name is in the set already. Keeps no reference to `name`. */
+  async add(name: Uint8Array): Promise<boolean> {
+    const key = name.length <= SHORT_NAME ? `n${String.fromCharCode(...name)}` : `h${await sha256Hex(name)}`;
+    if (this.known.has(key)) return false;
+    this.known.add(key);
     return true;
   }
   /** The keys, for tests. */
   keys(): string[] {
-    return [...this.buckets.keys()];
+    return [...this.known];
   }
 }
 
