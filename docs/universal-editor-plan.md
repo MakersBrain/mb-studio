@@ -2585,17 +2585,29 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   trims as JavaScript does.
 - 2026-12-27 — E3-07 is done: IndexedDB's `documents` and `autosaves` hold
   the value of each document's v5 file, and an entry stored before is
-  converted when read and written back in the new form. Beside the
-  document the editor keeps the carry `{ document, resources, elements }`
-  (`core/v5-carry.ts`, not `engine/`, which the layer rules keep core and
-  persistence from importing); it is empty until E3-08 fills it. Every v5
-  writer, the store's `replace`, the database's saves and the print
-  requests take it, Review reads its template with `getDocument(id)`, and
-  the store copies a carry entry with its element on duplicate and paste.
-  `check:v5-corpus` now checks the v5 files and thermal inputs committed in
-  mb-studio-sdk byte for byte, with the round trip and the coverage, and
-  no longer compares `.editor.json`; `generate:v5-corpus` and its builders
-  are gone, which E3-25's line now says. At 4x CPU throttling an autosave
-  of `product-label.mbs.json` took 2.3 ms (median of seven) and Home listed
-  50 stored documents in 159 ms (median of five). Nothing changes for
-  users.
+  converted when read and written back in the new form, unless a save has
+  replaced it since. Beside the document the editor keeps the carry
+  `{ document, resources, elements }` (`core/v5-carry.ts`, not `engine/`,
+  which the layer rules keep core and persistence from importing; the
+  database takes the v5 writer as a codec, `storedDocuments`); it is empty
+  until E3-10 fills it. Every v5 writer, the store's `replace`, the
+  database's saves and the print requests take it, Review reads its
+  template with `getDocument(id)`, and the store copies a carry entry with
+  its element on duplicate and paste. The printer module still receives
+  the thermal input written with an empty carry (`moduleCarry`), which a
+  test keeps different from the checked one only in the editor state and
+  `orientation`, the parts the module does not read. `check:v5-corpus` now
+  checks the v5 files and thermal inputs committed in mb-studio-sdk byte
+  for byte, with the round trip and the coverage, and no longer compares
+  `.editor.json` with today's model; instead it converts each
+  `.editor.json`, exactly what a build before E3-07 stored, as the browser
+  converts an old entry, and compares the result with the v5 file.
+  E3-08 to E3-15 keep that passing (shared criterion 2), for example by
+  converting `version: 4` entries with a frozen copy of the writer from
+  before their change. `generate:v5-corpus` and its builders are gone,
+  which E3-25's line now says. At 4x CPU throttling an autosave of
+  `product-label.mbs.json` took 2.3 ms (median of seven) and Home listed
+  50 stored documents in 159 ms (median of five). After E3-07 deploys,
+  roll forward and do not revert: a build without it shows an empty
+  library and its canvas throws on a recovered v5 autosave, though nothing
+  stored is lost. Nothing changes for users.

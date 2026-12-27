@@ -30,8 +30,12 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   command made, whose carry entries the store copies. `PrintRequest` and
   `BatchPrintRequest` carry it, and `copyElements` and `pasteElements` take
   it. `npm run check:v5-corpus` now checks the v5 files and thermal inputs
-  committed in mb-studio-sdk byte for byte without the editor's model, and
-  `npm run generate:v5-corpus` is gone.
+  committed in mb-studio-sdk byte for byte without the editor's model,
+  converts each corpus `.editor.json`, what an earlier build stored, to its
+  v5 file as the browser converts an old entry, and
+  `npm run generate:v5-corpus` is gone. Roll forward from this change: a
+  build without it shows an empty library and cannot open a recovered v5
+  autosave, though nothing stored is lost.
 - **Saving to Drive again no longer reports a change in Drive.** Drive moves
   a file's `version` by itself within seconds of each upload, without changing
   its content, so every save to Drive after the first in a session opened the

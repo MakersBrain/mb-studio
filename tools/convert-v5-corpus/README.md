@@ -41,15 +41,28 @@ change a saved file or a printed label. For each corpus file `<name>`
   without editor state the id and times the editor invents are replaced by
   `editor-invented-id` and `1970-01-01T00:00:00.000Z`; they only reach the
   editor state extension, which the SDK does not read.
-- `<name>.editor.json` is not compared. It is the in-memory model as
-  `parseDocument` read the file when the corpus was written; the SDK keeps
-  it as the converter's parity input (E1-13), and the checklist reads it as
-  the record of what each file holds.
+- `<name>.editor.json` is the in-memory model as `parseDocument` read the
+  file when the corpus was written, and it is not compared with today's
+  model. It is exactly what a build before E3-07 stored in IndexedDB for
+  that file, so `checkStoredEntries` converts it as the browser converts
+  such an entry when it reads it (`storedDocuments.decode`) and compares
+  the result with `<name>.mbs.json`: byte for byte for the fourteen
+  synthetic files; for `atelier-products` and `example-label` as values,
+  because the editor writes other whitespace than those files; and for
+  `product-label` and `sdk-v5-text` with the paths the editor adds to a
+  file without editor state listed in `check.ts`. Those two were recorded
+  without the id and times the editor invents, which an entry always holds:
+  the stand-ins below fill them. A story that changes the model or the v5
+  writer keeps this passing, for example by converting `version: 4` entries
+  with a frozen copy of the writer from before its change. The SDK keeps
+  the file as the converter's parity input (E1-13), and the checklist reads
+  it as the record of what each file holds.
 
 A changed byte in a saved file shows in one of the first two: a byte the
 editor writes differently fails the save, and a value it reads and writes
 back changes the thermal input. `packages/studio-editor/tests/pure/v5-corpus.test.ts`
-proves both, and that a changed thermal input fails too.
+proves both, that a changed thermal input fails too, and that an old entry
+converted with a renamed model field fails the stored-entry check.
 
 The check also fails when:
 

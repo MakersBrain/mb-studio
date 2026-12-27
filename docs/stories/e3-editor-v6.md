@@ -152,7 +152,15 @@ These apply to every E3 story, in addition to its own criteria:
    and no fixture.
 2. **Nothing changes for users before E3-23.** Until the switch deploys, the
    editor opens, saves, previews, exports and prints v5 as today, and
-   `npm run check:v5-corpus` passes in the form E3-07 gives it. Three small
+   `npm run check:v5-corpus` passes in the form E3-07 gives it. That form
+   also converts each corpus `.editor.json`, exactly what a build before
+   E3-07 stored in IndexedDB, as the browser converts such an entry when it
+   reads it, and compares the result with the committed v5 file
+   (`checkStoredEntries` in `tools/convert-v5-corpus/check.ts`, and
+   `tests/pure/v5-corpus.test.ts`). A story from E3-08 to E3-15 that changes
+   the model or the v5 writer keeps it passing, for example by converting
+   `version: 4` entries with a frozen copy of the writer from before its
+   change (added on 2026-12-27 with E3-07). Three small
    visible changes are named where they happen: the **Layer** field shows
    the paint order (E3-09), **Show cut line** leaves the undo history
    (E3-14), and texts show their `{{...}}` expressions as written until the
@@ -719,9 +727,17 @@ and the check still proves that nothing else changed.
      model on purpose, so the check stops comparing `.editor.json`; it keeps
      comparing the v5 file and the thermal input byte for byte, and keeps
      its round trip and coverage checks. The SDK's committed `.editor.json`
-     files stay as the converter's parity input (E1-13).
-  4. Define the carry (`engine/v5-carry.ts`, deleted with `sdk-document.ts`
-     in E3-25): what a v5 file holds and the v6 model has no place for.
+     files stay as the converter's parity input (E1-13). (Done, 2026-12-27:
+     each `.editor.json` is also what a build before E3-07 stored, so the
+     check converts it as task 1 converts an old entry and compares the
+     result with the v5 file; shared criterion 2 keeps that passing.)
+  4. Define the carry (`core/v5-carry.ts`, deleted with `sdk-document.ts`
+     in E3-25): what a v5 file holds and the v6 model has no place for. It
+     lives in `core/`, not `engine/`, because the store, the clipboard and
+     the database hold it, and the layer rules (`eslint.config.js`) let
+     `core` and `persistence` import only the model and core; for the same
+     reason `EditorDatabase` takes the v5 writer as a codec
+     (`storedDocuments` in `formats/files.ts`).
      - Its type: `{ document, resources, elements }`. `document` holds
        document values (the media's `orientation`, **Show cut line**);
        `resources` the editor's resource id of each resource, by SHA-256;
@@ -1701,7 +1717,10 @@ editor has one document model (plan, phase 3).
   `engine/editor-metadata.ts`, `engine/thermal-svg.ts`,
   `engine/thermal-qr.ts`, the v5 parts of `engine/sdk-types.ts` and the
   v5 methods of `engine/printer-sdk-adapter.ts`, and the E3-07 carry
-  (`engine/v5-carry.ts`). With them go the last internal callers of the
+  (`core/v5-carry.ts`, in `core/` because the layer rules keep the store,
+  the clipboard and the database from importing the engine) with its uses
+  in the store, the clipboard, the database codec, the sources and the
+  print requests. With them go the last internal callers of the
   TypeScript evaluator (`sdk-document.ts:15`, `editor-metadata.ts:18`):
   `core/template/evaluate.ts`, `derived.ts`, `materialize.ts` and
   `placeholders.ts` are then used only by the root and `/core` entry
