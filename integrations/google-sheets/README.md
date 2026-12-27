@@ -249,7 +249,7 @@ The PWA builds the reference in `describeLayout`
   `editor/core/template/placeholders.ts:30-42`), not the template's own
   field list. `documentFields` (`placeholders.ts:17-27`) collects the field
   names in the `{{field | transform}}` expressions of every text element's
-  `text` and every barcode and QR element's `value`, in element order.
+  `text` and every barcode and QR element's `data`, in element order.
   Hidden elements are included: the code does not look at `visible`,
   although the comment on `documentInputs` (`placeholders.ts:29`) speaks of
   visible expressions. `placeholderFields` (`placeholders.ts:5-14`) trims

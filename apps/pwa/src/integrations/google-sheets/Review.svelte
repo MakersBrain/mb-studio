@@ -89,7 +89,7 @@
         ? local
         : library.find((doc) => doc.id === templateId),
   );
-  const hasQr = $derived(template?.elements.some((element) => element.type === 'qr'));
+  const hasQr = $derived(template?.elements.some((element) => element.type === 'qr-code'));
   let qrSize = $state('template');
   let originalQrSize = 'template';
   const printLayout = $derived.by(() => {
@@ -98,7 +98,7 @@
     return {
       ...template,
       elements: template.elements.map((element) =>
-        element.type === 'qr' ? { ...element, fitToBox: true, quietZone } : element,
+        element.type === 'qr-code' ? { ...element, fitToBox: true, quietZone } : element,
       ),
     };
   });

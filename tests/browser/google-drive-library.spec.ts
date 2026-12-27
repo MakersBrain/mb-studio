@@ -143,7 +143,7 @@ test('uses a chosen existing Assets child and inserts an editable link without u
   await page.getByRole('button', { name: /Upload to Drive/ }).click();
   await button(page, 'Shop.mb-link.json').click();
   await button(page, 'Insert QR').click();
-  await expect(page.locator('.element.qr')).toHaveCount(1);
+  await expect(page.locator('.element.qr-code')).toHaveCount(1);
   expect(store.writes).toEqual(['PATCH folder', 'PATCH child', 'POST child']);
 });
 

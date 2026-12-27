@@ -5,6 +5,7 @@ import { fromSdkDocument, toSdkDocument } from '../engine/sdk-document.js';
 import { ContinuousMediaError, continuousSettings, isResolvedLabelDocument } from '../core/continuous.js';
 import { emptyCarry, type V5Carry } from '../core/v5-carry.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
+import { readStoredModel } from './stored-model.js';
 
 interface FileSystemFileHandle {
   getFile(): Promise<File>;
@@ -107,14 +108,15 @@ export async function sha256(data: ArrayBuffer) {
  * How the browser stores documents in `documents` and `autosaves` (story E3-07, `persistence/database.ts`): the v5
  * file's JSON value, as Save writes it, read back with its carry. A value in the old form, the in-memory model of
  * version 4 that the editor stored until E3-07, is converted with the same writer when it is read. That writer reads
- * the model of E3-07: a story that changes the model or `toSdkDocument` must convert such entries with a frozen copy
- * of the writer from before its change, which `checkStoredEntries` (tools/convert-v5-corpus/check.ts) checks.
+ * today's model, so the entry is first read into it by `readStoredModel` (stored-model.ts), which keeps the stored
+ * form frozen: a story that renames or moves a field the writer reads maps it there, or converts such entries with a
+ * frozen copy of the writer from before its change. `checkStoredEntries` (tools/convert-v5-corpus/check.ts) checks.
  */
 export const storedDocuments: StoredDocumentCodec = {
   encode: (document, carry) => toSdkDocument(document, carry),
   decode(value) {
     const legacy = !!value && typeof value === 'object' && (value as { version?: unknown }).version === 4;
-    const stored = legacy ? toSdkDocument(value as LabelDocument, emptyCarry()) : value;
+    const stored = legacy ? toSdkDocument(readStoredModel(value as object), emptyCarry()) : value;
     const carry = emptyCarry();
     return { document: fromSdkDocument(stored, carry), carry, ...(legacy ? { upgraded: stored } : {}) };
   },

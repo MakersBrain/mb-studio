@@ -228,7 +228,7 @@ export async function placeAsset(
   const name = asset.link?.title ?? asset.file.name;
   const role = asset.kind;
   let resource: Resource | undefined;
-  const base = (type: 'text' | 'qr' | 'svg' | 'image', ratio: number) => {
+  const base = (type: 'text' | 'qr-code' | 'svg' | 'image', ratio: number) => {
     const width = Math.min(30, media.width * 0.8, media.height * 0.8 * ratio);
     const height = width / ratio;
     const pos = at
@@ -272,10 +272,10 @@ export async function placeAsset(
           overflow: 'shrink-to-fit',
         };
       else {
-        const qr = base('qr', 1);
+        const qr = base('qr-code', 1);
         if (encodeQr(value, 'M').size + 8 > (qr.transform.width * media.dpi) / 25.4)
           throw new DriveError(tr('QR code is too dense for this label.', 'Code QR trop dense pour cette étiquette.'));
-        element = { ...qr, type: 'qr', value, errorCorrection: 'M', quietZone: 4, fitToBox: true };
+        element = { ...qr, type: 'qr-code', data: value, errorCorrection: 'M', quietZone: 4, fitToBox: true };
       }
     } else {
       resource = {

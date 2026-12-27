@@ -115,8 +115,8 @@ it('restores editor-generated QR metadata instead of flattening it to a path', a
   );
 
   expect(editor.document.elements[0]).toMatchObject({
-    type: 'qr',
-    value: 'https://example.test',
+    type: 'qr-code',
+    data: 'https://example.test',
     errorCorrection: 'H',
     quietZone: 4,
   });
@@ -153,12 +153,19 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
     locked: false,
   };
   const value = 'https://example.test/shop?ref=123&tag=a&amp;b';
-  document.elements.push({ ...base, id: 'qr', type: 'qr', value, errorCorrection: 'M', fitToBox: true });
+  document.elements.push({ ...base, id: 'qr', type: 'qr-code', data: value, errorCorrection: 'M', fitToBox: true });
   const file = () => new File([new Uint8Array(exportSvg(document))], 'shop.svg', { type: 'image/svg+xml' });
-  expect((await importAsset(file())).editableElement).toMatchObject({ type: 'qr', value, fitToBox: true });
+  expect((await importAsset(file())).editableElement).toMatchObject({ type: 'qr-code', data: value, fitToBox: true });
   expect((await importAsset(file(), undefined, 203, { preserveSvg: true })).editableElement).toBeUndefined();
 
-  document.elements.push({ ...base, id: 'bars', type: 'barcode', value: 'A&B', symbology: 'code128', showText: true });
+  document.elements.push({
+    ...base,
+    id: 'bars',
+    type: 'barcode',
+    data: 'A&B',
+    symbology: 'code128',
+    humanReadable: true,
+  });
   const composite = file();
   const editor = createEditorStore(defaultDocument());
   const placement = createAssetPlacement({
@@ -174,7 +181,11 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
   expect(editor.document.elements).toMatchObject([{ type: 'svg' }]);
   expect(atob(editor.document.resources[0].data)).toBe(await composite.text());
   document.elements.shift();
-  expect((await importAsset(file())).editableElement).toMatchObject({ type: 'barcode', value: 'A&B', showText: true });
+  expect((await importAsset(file())).editableElement).toMatchObject({
+    type: 'barcode',
+    data: 'A&B',
+    humanReadable: true,
+  });
 });
 
 it.each([
