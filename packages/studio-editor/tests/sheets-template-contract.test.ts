@@ -7,6 +7,7 @@ import { documentInputs, openDocument, type LabelDocument } from '@makersbrain/s
 import { createStudioMethods, type StudioSdkWasm } from '@makersbrain/studio-editor/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { validTemplate, type TemplateRef } from '../../../apps/pwa/src/integrations/google-sheets/handoff.js';
+import { tr } from '../../../apps/pwa/src/locale.js';
 import { describeLayout, mappedLayout } from '../../../apps/pwa/src/integrations/google-sheets/templates.js';
 import type { StudioDocument } from '../src/model/generated.js';
 
@@ -51,9 +52,20 @@ const stored = JSON.parse(readFileSync(resolve(sheets, 'template-references.json
 
 /** A converted golden as the pinned Studio SDK commit holds it. */
 function golden(name: string): StudioDocument {
-  const text = execFileSync('git', ['-C', sdk, 'show', `${sdkRef}:fixtures/v6/converted/${name}.mbs.json`], {
-    encoding: 'utf8',
-  });
+  const path = `fixtures/v6/converted/${name}.mbs.json`;
+  let text: string;
+  try {
+    text = execFileSync('git', ['-C', sdk, 'show', `${sdkRef}:${path}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
+    throw new Error(
+      `Cannot read ${path} at ${sdkRef} from ${sdk}: ${reason}\n` +
+        'Clone mb-studio-sdk beside this repository and fetch the commit in .github/studio-sdk-ref.',
+    );
+  }
   return JSON.parse(text) as StudioDocument;
 }
 
@@ -134,7 +146,10 @@ describe('Sheets template contract (C3)', () => {
       const document = await openTemplate(template);
       const review = (ref: TemplateRef) => Promise.resolve().then(() => mappedLayout(document, ref));
       await expect(review(reference)).resolves.toMatchObject({ title: reference.title });
-      await expect(review({ ...reference, fields: reference.fields.slice(1) })).rejects.toThrow();
+      // The message is in the PWA's language: French outside an English Sheets session, as here.
+      await expect(review({ ...reference, fields: reference.fields.slice(1) })).rejects.toThrow(
+        tr('Template fields changed.', 'Les champs ont changé.'),
+      );
     });
   });
 
@@ -144,7 +159,8 @@ describe('Sheets template contract (C3)', () => {
     const box = { x: 0, y: 0, width: 5000, height: 5000 };
     document.stories = [
       { ...style, id: 'shown', text: '{{ formatted | upper }} {{@date}}' },
-      { ...style, id: 'hidden', text: '{{name}}' },
+      // Only the hidden text names `maker`, so skipping hidden elements would lose it.
+      { ...style, id: 'hidden', text: '{{maker}}' },
       { ...style, id: 'second', text: 'Batch {{ batch|upper }}' },
     ];
     document.pages = [
@@ -188,7 +204,7 @@ describe('Sheets template contract (C3)', () => {
     expect(result.errors ?? []).toEqual([]);
     expect(result.valid).toBe(true);
     const inputs = goldenInputs(document);
-    expect(sorted(inputs.fields)).toEqual(['batch', 'first', 'last', 'name', 'sku', 'ticket']);
+    expect(sorted(inputs.fields)).toEqual(['batch', 'first', 'last', 'maker', 'name', 'sku', 'ticket']);
     expect(inputs.derived).toEqual(derived.slice(0, 2));
   });
 });
