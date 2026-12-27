@@ -7,6 +7,7 @@ export * from './browser-files.js';
 export * from './files.js';
 export * from './format-adapter.js';
 export * from './format-errors.js';
+export * from './import-notice.js';
 export * from './imports.js';
 export * from './options-schema.js';
 export * from './registry.js';
