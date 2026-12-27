@@ -1834,7 +1834,7 @@ Studio.
     pages, frames, images and swatches recorded for it. The PR compares each
     with the output of `pptx_to_label.py` on the same file, the
     `<stem>.model.json` editor models it writes (`:500-501`; the README's
-    step 1), page by page: sizes, frames and their runs, images and their
+    command), page by page: sizes, frames and their runs, images and their
     crops, shapes. `save.mts` and `sdk-check.cjs` are gone by then (E3
     removes them with the v5 editor).
   - A zip bomb, a part with a DOCTYPE, a 201-slide file and a file past

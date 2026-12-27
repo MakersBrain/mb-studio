@@ -2448,3 +2448,12 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   open from Drive in 1.0, but E3-28's bound of two waves against the 1 s
   mock, and E3-48 records the real time on the phone. Nothing changes for
   users.
+- 2026-12-27 — E3-45 cut `tools/pptx-to-label` down to its reference:
+  `save.mts`, which imported `serializeDocument`, `parseDocument` and
+  `assertV4Document` from the editor's source, and `sdk-check.cjs`, which
+  validated and rendered with the v5 SDK's Node build, are deleted, so
+  E3-09 and E3-15 can change those functions with no hand-run tool still
+  calling them. `pptx_to_label.py` and its README stay; the README now
+  says the `<stem>.model.json` files the script writes are the reference
+  E5-27 compares against and that E5-28 deletes the folder. Nothing changes
+  for users.
