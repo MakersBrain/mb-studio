@@ -88,8 +88,11 @@ and 3 can then go in either order. Stage 4 waits for roadmap step 1.
   Batch printing, Label sheet and La Poste dialogs with one Review page and
   adds an Export tab. The Print menu opens the matching tab. Review opens on
   Print labels for every design until the Review proposal in the handoff is
-  decided. Printer choice and calibration stay in the document bar and the
-  Printer page.
+  decided. Decided 2026-12-27 (question 5 of the
+  [E7 stories](stories/e7-ui.md#decisions-on-the-open-questions)): Review
+  keeps opening on Print; E7-15 adds Export and opens the export dialog for
+  a design whose default output is an image. Printer choice and calibration
+  stay in the document bar and the Printer page.
 - Stage 6 is done for the tools production lacked. Production already had
   rulers, typed guides (the Guides dialog), snapping, align to selection or
   label and distribute. Added: dragging a guide out of a ruler, Shift+R, and a

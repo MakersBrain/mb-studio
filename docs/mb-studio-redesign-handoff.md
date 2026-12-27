@@ -178,8 +178,9 @@ Decided on 19 December 2026:
   separately. Roadmap step 1 in the production editor is assigned to
   another contributor. Leave both alone here.
 
-Open questions, with proposals from 20 December 2026. The first awaits the
-user's decision; the second and third are accepted and implemented:
+Open questions, with proposals from 20 December 2026. The first was
+decided on 2026-12-27 (see its note); the second and third are accepted and
+implemented:
 
 1. Should Review for a design without data open Export directly, or a
    general preview first? Export still produces the thermal PNG, SVG and PDF.
