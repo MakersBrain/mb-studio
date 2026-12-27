@@ -2654,6 +2654,33 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   roll forward and do not revert: a build without it shows an empty
   library and its canvas throws on a recovered v5 autosave, though nothing
   stored is lost. Nothing changes for users.
+- 2026-12-27 — E3-31's tool is done: `tools/convert-drive/`
+  (`npm run convert:drive`, [README](../tools/convert-drive/README.md))
+  makes the runbook's steps 1 to 4, 6 and 7 for the team's Drive files with
+  an access token read from `CONVERT_DRIVE_TOKEN` or a prompt that does not
+  echo, never an argument. It is a dry run unless `--update` is given, has
+  no Drive call that creates or deletes a file, and converts only after the
+  converter given with `--converter` writes the goldens of its corpus at the
+  Studio SDK pin. Before each update it compares `headRevisionId` and
+  `sha256Checksum` with the download (not `version`, S7), keeps the head
+  revision forever, writes its list, uploads to the same id and reads the
+  file back, so a run killed between Drive's commit and its reply can still
+  be rolled back; `rollback` puts the v5 bytes back from the run's backup
+  folder or the kept revision. The token leaves the environment before any
+  child process starts. Each run writes, in a folder outside the repository
+  (it refuses one inside), a private list with ids, names, folders and
+  owners, and a public record of counts and outcomes only, which E3-46
+  commits for every update run. A `document.too_large` refusal is recorded
+  as "needs a package"; `--package` refuses until E3-18's writer exists.
+  `npm test` runs it against a mock Drive and a stand-in converter
+  (`npm run test:convert-drive`; with `CONVERT_V5` set, also the real
+  converter). The runbook's step 6 now needs no add-on version (F10) and
+  checks `headRevisionId` and `sha256Checksum`; step 8 names the two
+  records. E3-46 gains a task to delete the tool and its scripts, and E3-18
+  one to enable `--package`. Left open: the dry run on the team's files
+  (task 2), the owner's window after E3-49 (task 3), the package flag with
+  E3-18, and deleting the tool with the converter in E3-46. Nothing changes
+  for users.
 - 2026-12-27 — E3-02 is done (MakersBrain/mb-studio-sdk#15): the v6
   projection draws as SVG resources every element the editor draws as SVG
   (`printsAsSvg`, `thermalSvgResource` and `thermalQrResource` ported). In
