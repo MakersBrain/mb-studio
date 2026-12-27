@@ -73,8 +73,11 @@ const rejection = (promise: Promise<unknown>) =>
 /** A format worker over a `MessageChannel`: the stub's side of it, which records its termination and fails on demand. */
 interface FakeWorker extends FormatWorkerEndpoint {
   terminated: boolean;
-  /** Emits an event of a worker that failed: it could not start or threw (`error`), or a message was unreadable. */
-  fail(type: 'error' | 'messageerror'): void;
+  /**
+   * Emits an event of a worker that failed, cancelable as a worker's `error` is: it could not start or threw
+   * (`error`), or a message was unreadable (`messageerror`). Returns the event.
+   */
+  fail(type: 'error' | 'messageerror'): Event;
 }
 const fakes: FakeWorker[] = [];
 afterEach(() => {
@@ -104,7 +107,11 @@ function starter(adapter: WorkerFormatAdapter) {
         page.close();
         worker.close();
       },
-      fail: (type) => failures.dispatchEvent(new Event(type)),
+      fail(type) {
+        const event = new Event(type, { cancelable: true });
+        failures.dispatchEvent(event);
+        return event;
+      },
     };
     started.push(fake);
     fakes.push(fake);
@@ -462,9 +469,11 @@ describe("a worker adapter's worker", () => {
       const stub = workerAdapter(info, start) as ContentAdapter;
       const call = rejection(stub.open!(file(), {}, context()));
       await running.promise;
-      started[0].fail(type);
+      const event = started[0].fail(type);
       expect(await call).toEqual(unknownError());
       expect(started[0].terminated).toBe(true);
+      // A worker's uncaught error is cancelled, so its text, which may quote the file, is not reported to the page.
+      expect(event.defaultPrevented).toBe(type === 'error');
       await stub.import!(file(), {}, context());
       expect(start).toHaveBeenCalledTimes(2);
     },

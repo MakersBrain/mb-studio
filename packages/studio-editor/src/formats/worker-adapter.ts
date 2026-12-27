@@ -26,13 +26,16 @@
  *   One that is malformed, or that would make the progress fall, is dropped, so what `onProgress` sees only rises.
  * - Cancelling: once the call's `AbortSignal` fires, the call rejects at once with `engine.cancelled`, and a call
  *   still waiting on the page never reaches the worker. The running call's worker gets a `cancel` message, which the
- *   adapter sees on its `signal`; a worker that has not answered the call within `FORMAT_WORKER_CANCEL_MS`, such as a
- *   parse that never looks at its signal, is terminated. Either way the worker stops within 100 ms, and the next call
- *   starts a new one where it was terminated.
+ *   adapter sees on its `signal`; the stub terminates a worker that has not answered the call within
+ *   `FORMAT_WORKER_CANCEL_MS`, such as a parse that never looks at its signal, so within 100 ms of the abort. Nothing
+ *   of a terminated worker reaches the caller, and the next call starts a new one. Chromium's `terminate()` lets a script
+ *   that never yields run for up to about 2 s more before it stops the thread, so a format worker checks its signal
+ *   between parts to stop promptly.
  * - Failures: the worker's `EngineError` passes as it is; any other error it answers becomes `engine.unknown`. So does
  *   a worker that cannot start, that throws an error it does not catch, whose message cannot be read, or that serves
- *   another adapter: the stub terminates it, and the next call starts a new one. The registry wraps the call once more
- *   (`registry.ts`).
+ *   another adapter: the stub terminates it, and the next call starts a new one. The worker's `error` event is
+ *   cancelled, so its text, which may quote the file, never reaches the page's `window` error handlers (X6). The
+ *   registry wraps the call once more (`registry.ts`).
  * - The registry reads everything else on the page, from `info`: `sniff`, which runs over the first bytes, the
  *   fidelity and the export contract. An export reaches the worker with its profile already made, in
  *   `AdapterExportOptions.outputProfile`, so the worker needs neither `exportProfile` nor `optionsFromProfile`.
@@ -58,7 +61,7 @@ import type {
 export const FORMAT_WORKER_IDLE_MS = 60_000;
 /**
  * How long the worker of a cancelled call has to answer the cancel before the stub terminates it, well within the
- * 100 ms in which a cancelled worker stops (E5-07).
+ * 100 ms of the abort in which the stub terminates a cancelled worker (E5-07).
  */
 export const FORMAT_WORKER_CANCEL_MS = 50;
 
@@ -237,7 +240,9 @@ function createWorkerRunner(adapterId: string, startWorker: StartFormatWorker) {
     const onMessage = (event: MessageEvent) => {
       if (connection === started) receive(event.data as HostWorkerToPage<FormatWorkerMethods> | null);
     };
-    const onFailure = () => {
+    const onFailure = (event: Event) => {
+      // An uncaught error's text may quote the file: cancelled, it is not reported to the page (X6).
+      if (event.type === 'error') event.preventDefault();
       if (connection === started) stop(unknownError());
     };
     const started: Connection = {
