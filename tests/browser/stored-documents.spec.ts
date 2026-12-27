@@ -1,87 +1,70 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
 import { test } from './engine-fixture.js';
 import { openPanel } from './panels.js';
 
 /**
  * Story E3-07: the browser stores documents as the value of their v5 file. Entries a build before E3-07 stored, the
- * in-memory model itself, still open, list and print, and are stored in the new form once read.
+ * in-memory model itself, still open, list and print, and are stored in the new form once read. The entries are the
+ * corpus's `<name>.editor.json` files, committed in mb-studio-sdk: exactly what such a build stored for each file.
  */
-test.skip(!!process.env.PLAYWRIGHT_BASE_URL, 'The entries are built with the editor modules Vite serves.');
+test.skip(!!process.env.PLAYWRIGHT_BASE_URL, 'The hosted origin must never trust the test dialog.');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const addonOrigin = 'https://addon.example.test';
 const dialog = readFileSync(resolve(import.meta.dirname, '../../integrations/google-sheets/Dialog.html'), 'utf8');
 
-interface Seeded {
-  library: string;
-  draft: string;
-  template: string;
-}
-type Stored = Record<string, unknown> & { version?: number };
+type Stored = Record<string, unknown> & { version?: number; id?: string; title?: string };
 
 /**
- * Stores a library label, an autosave and a Sheets template as the editor stored them until E3-07:
- * `EditorDatabase.put` of the in-memory model, version 4, and `{ document, savedAt }` for the autosave.
+ * The in-memory model a build before E3-07 stored for the corpus file `name`: its `.editor.json`, read as
+ * `npm run check:v5-corpus` reads the corpus, from the sibling mb-studio-sdk at the commit `.github/studio-sdk-ref` pins.
  */
-async function seedOldEntries(page: Page): Promise<Seeded> {
-  return await page.evaluate(async (base) => {
-    const { defaultDocument } = await import(`${base}packages/studio-editor/src/model/model.ts`);
-    const label = (title: string, modifiedAt: string, id: string, text: string) => {
-      const document = defaultDocument(modifiedAt);
-      document.title = title;
-      // 40 mm across, which every printer the test can pick prints.
-      const area = { x: 0, y: 0, width: 40, height: 30 };
-      document.media = { ...document.media, width: 40, height: 30, printableBounds: area, safeArea: area };
-      document.elements = [
-        {
-          id,
-          name: id,
-          type: 'text',
-          zIndex: 0,
-          visible: true,
-          locked: false,
-          transform: { x: 2, y: 4, width: 36, height: 10, rotation: 0 },
-          text,
-          fontFamily: 'sans-serif',
-          fontSize: 4,
-          fontWeight: 700,
-          horizontalAlign: 'left',
-          verticalAlign: 'top',
-          overflow: 'word-wrap',
-          color: '#000000',
-        },
-      ];
-      return document;
-    };
-    const library = label('Legacy library label', '2026-12-20T10:00:00.000Z', 'library-text', 'Shelf 12');
-    const template = label('Legacy Sheets template', '2026-12-19T10:00:00.000Z', 'template-text', '{{name}}');
-    const draft = label('Legacy draft', '2026-12-21T10:00:00.000Z', 'draft-text', 'Unsaved draft');
-    const db = await new Promise<IDBDatabase>((done, fail) => {
-      const request = indexedDB.open('makersbrain-studio', 1);
-      request.onupgradeneeded = () => {
-        for (const name of ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'])
-          request.result.createObjectStore(name);
-      };
-      request.onsuccess = () => done(request.result);
-      request.onerror = () => fail(request.error);
-    });
-    const transaction = db.transaction(['documents', 'autosaves'], 'readwrite');
-    transaction.objectStore('documents').put(library, library.id);
-    transaction.objectStore('documents').put(template, template.id);
-    // Newer than the autosave the app may have made of its blank label since it loaded.
-    const savedAt = new Date(Date.now() + 60_000).toISOString();
-    transaction.objectStore('autosaves').put({ document: draft, savedAt }, draft.id);
-    await new Promise((done, fail) => {
-      transaction.oncomplete = done;
-      transaction.onerror = () => fail(transaction.error);
-    });
-    db.close();
-    return { library: library.id, draft: draft.id, template: template.id };
-  }, `/@fs${root}`);
+function storedBefore(name: string): Stored {
+  const sdk = process.env.MB_STUDIO_SDK_DIR ?? resolve(root, '../mb-studio-sdk');
+  const ref = readFileSync(resolve(root, '.github/studio-sdk-ref'), 'utf8').trim();
+  const text = execFileSync('git', ['-C', sdk, 'show', `${ref}:tools/convert-v5/fixtures/v5/${name}.editor.json`], {
+    encoding: 'utf8',
+  });
+  return JSON.parse(text) as Stored;
+}
+/** A library label (40 mm round, which the M110 prints), an autosave and a Sheets template, as stored before E3-07. */
+const library = storedBefore('media-round');
+const draft = storedBefore('text');
+const template = storedBefore('template');
+
+/** Stores the three entries as the editor stored them until E3-07: the model, and `{ document, savedAt }`. */
+async function seedOldEntries(page: Page) {
+  await page.evaluate(
+    async ({ library, draft, template }) => {
+      const db = await new Promise<IDBDatabase>((done, fail) => {
+        const request = indexedDB.open('makersbrain-studio', 1);
+        request.onupgradeneeded = () => {
+          for (const name of ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'])
+            request.result.createObjectStore(name);
+        };
+        request.onsuccess = () => done(request.result);
+        request.onerror = () => fail(request.error);
+      });
+      const transaction = db.transaction(['documents', 'autosaves'], 'readwrite');
+      transaction.objectStore('documents').put(library, library.id);
+      transaction.objectStore('documents').put(template, template.id);
+      // Newer than the autosave the app may have made of its blank label since it loaded.
+      const savedAt = new Date(Date.now() + 60_000).toISOString();
+      transaction.objectStore('autosaves').put({ document: draft, savedAt }, draft.id);
+      await new Promise((done, fail) => {
+        transaction.oncomplete = done;
+        transaction.onerror = () => fail(transaction.error);
+      });
+      db.close();
+    },
+    { library, draft, template },
+  );
 }
 
 /** The value stored under `key` in `store`. */
@@ -146,33 +129,27 @@ test('a library label, an autosave and a Sheets template stored before E3-07 ope
   await mockUsb(context);
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-  const ids = await seedOldEntries(page);
-  expect((await stored(page, 'documents', ids.library)).version).toBe(4);
+  await seedOldEntries(page);
+  expect((await stored(page, 'documents', library.id!)).version).toBe(4);
 
   // The autosave is recovered, and the library lists both documents on Home.
   await page.evaluate(() => localStorage.setItem('mb-studio:view', 'home'));
   await page.reload();
   await expect(page.locator('footer')).toContainText('Recovered autosave');
   const recent = page.getByRole('region', { name: 'Recent' });
-  await expect(recent.getByRole('button', { name: /Legacy library label/ })).toBeVisible();
-  await expect(recent.getByRole('button', { name: /Legacy Sheets template/ })).toBeVisible();
+  await expect(recent.getByRole('button', { name: /^Round media/ })).toBeVisible();
+  await expect(recent.getByRole('button', { name: /^Template/ })).toBeVisible();
   // Reading them stored them in the new form.
   await expect
-    .poll(async () =>
-      isFile(await stored(page, 'autosaves', ids.draft).then((v) => v?.document as Stored), 'Legacy draft'),
-    )
+    .poll(async () => isFile(await stored(page, 'autosaves', draft.id!).then((v) => v?.document as Stored), 'Text'))
     .toBe(true);
-  await expect
-    .poll(async () => isFile(await stored(page, 'documents', ids.library), 'Legacy library label'))
-    .toBe(true);
-  await expect
-    .poll(async () => isFile(await stored(page, 'documents', ids.template), 'Legacy Sheets template'))
-    .toBe(true);
+  await expect.poll(async () => isFile(await stored(page, 'documents', library.id!), 'Round media')).toBe(true);
+  await expect.poll(async () => isFile(await stored(page, 'documents', template.id!), 'Template')).toBe(true);
 
   // The library label opens from Home and prints.
-  await recent.getByRole('button', { name: /Legacy library label/ }).click();
-  await expect(page.locator('footer')).toContainText('Opened Legacy library label from this browser.');
-  await expect(page.locator('.element.text .text-body')).toHaveText('Shelf 12');
+  await recent.getByRole('button', { name: /^Round media/ }).click();
+  await expect(page.locator('footer')).toContainText('Opened Round media from this browser.');
+  await expect(page.locator('.element.text .text-body')).toHaveText('Round');
   await openPanel(page, 'Printer');
   await page.getByLabel('Printer model').selectOption('m110');
   await page.getByLabel('Connection').selectOption('usb');
@@ -192,8 +169,8 @@ test('a library label, an autosave and a Sheets template stored before E3-07 ope
       type: 'labels.print',
       scope: 'selection',
       tab: 'Staff',
-      template: { source: 'library', id: ids.template, title: 'Legacy Sheets template', fields: ['name'] },
-      rows: [{ row: 2, values: ['Ada'], labelQuantity: 1 }],
+      template: { source: 'library', id: template.id, title: 'Template', fields: ['name', 'price'] },
+      rows: [{ row: 2, values: ['Ada', '3.00'], labelQuantity: 1 }],
     },
   })
     .replaceAll('&', '&amp;')
@@ -213,10 +190,15 @@ test('a library label, an autosave and a Sheets template stored before E3-07 ope
   await frame.getByRole('button', { name: 'Prepare labels' }).click();
   const review = await popup;
   await expect(review.getByRole('heading', { name: '1 label' })).toBeVisible();
-  await expect(review.getByText('Legacy Sheets template')).toBeVisible();
+  await expect(review.getByRole('group', { name: 'Preview settings' }).getByRole('strong')).toHaveText('Template');
   await expect(review.getByLabel('Preview of row 2')).toBeVisible();
-  await review.getByRole('combobox', { name: 'Connection' }).selectOption('usb');
-  await review.getByRole('button', { name: 'Connect printer' }).click();
-  await review.getByRole('button', { name: 'Print 1 label' }).click();
-  await expect(review.getByText(/Sent 1 label/)).toBeVisible({ timeout: 15000 });
+  // The corpus template is 60 mm across, wider than the M110 and M110S Review prints on, before E3-07 as after it:
+  // Review says so and sends nothing, and the label prints as a PDF at its size. The library label printed above.
+  await expect(review.getByText('60 × 22 mm does not fit the selected M110 / M120.', { exact: false })).toBeVisible();
+  const download = review.waitForEvent('download');
+  await review.getByRole('button', { name: 'Export PDF' }).click();
+  const pdf = await PDFDocument.load(readFileSync(await (await download).path()));
+  expect(pdf.getPageCount()).toBe(1);
+  const { width, height } = pdf.getPage(0).getSize();
+  expect([(width * 25.4) / 72, (height * 25.4) / 72].map(Math.round)).toEqual([60, 22]);
 });
