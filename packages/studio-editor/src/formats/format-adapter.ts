@@ -91,9 +91,10 @@
  * `import` take a `File`, which a reader can slice without reading it whole; an adapter with `openRange` (the `mbs`
  * package) also opens a `RangeSource`, so that a package in Drive is read in parts through E3's package reader.
  *
- * Open for E5: a `runsIn: 'worker'` adapter cannot receive the page's `FormatContext`: the engine object, the
- * `AbortSignal` and the `onProgress` callback do not cross `postMessage`. E5-07 adds the page-side stub that
- * forwards the call, the cancellation and the progress, as the engine's envelope does.
+ * A `runsIn: 'worker'` adapter runs in a format worker of its own, which the host starts, behind a page-side stub
+ * (`workerAdapter`, `worker-adapter.ts`, story E5-07) that forwards the call, the cancellation and the progress, as the
+ * engine's envelope does: the engine object, the `AbortSignal` and the `onProgress` callback do not cross
+ * `postMessage`. The worker calls the adapter with a `WorkerFormatContext`, which has no engine.
  */
 import type {
   Engine,
@@ -119,6 +120,14 @@ export interface FormatContext extends EngineCall {
   /** The Studio engine, for validation, rendering, export and PDF import. Passed on as the engine call's options. */
   readonly engine: Engine;
 }
+
+/**
+ * What a `runsIn: 'worker'` adapter is called with in its format worker (story E5-07): the call's abort signal and
+ * progress callback, which its page-side stub forwards, and no engine. The engine runs in a worker of its own, one call
+ * at a time (E2-25), so a format worker calling back into it would queue behind the previews: an adapter that needs
+ * the engine runs on the page. A method written against this context is also a method of `FormatAdapter`.
+ */
+export type WorkerFormatContext = Omit<FormatContext, 'engine'>;
 
 /** Options of `open` and `import`. */
 export interface ReadOptions {
@@ -253,7 +262,11 @@ export interface ProfileOptions {
   profileValues: ProfileValue[];
 }
 
-/** Where an adapter runs: on the page, in the engine's worker, or as calls into the render module. */
+/**
+ * Where an adapter runs: on the page; in a format worker of its own, which the host starts, behind the page-side stub
+ * `workerAdapter` (story E5-07), never in the engine's worker, which runs one call at a time (Appendix C, P10, of
+ * docs/stories/e5-registries.md); or as calls into the render module.
+ */
 export type FormatRuntime = 'main' | 'worker' | 'render-wasm';
 
 /** What every adapter declares, whatever it reads or writes. */
