@@ -72,6 +72,10 @@ its own files. Nothing here replaces a file before E3.
   users choose their Sheets library templates again: mappings saved against
   `library` templates stop working (see the
   [Sheets template contract](../../integrations/google-sheets/README.md#template-contract-for-v6-c3)).
+  Decided 2026-12-27 (E3 question 4): the clear also takes those
+  documents' data rows (`templates`) and blobs, keeps the private assets,
+  preferences, favourites, the print job journal and the Drive asset cache,
+  and Home says so once per browser profile.
 
 ### The converter
 
