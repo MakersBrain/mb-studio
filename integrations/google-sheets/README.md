@@ -361,6 +361,42 @@ offered, and the refusal in `readLayout` is the real guard.
   mappings keep working as long as the reference's `source` and `id` still
   lead to the template and its inputs are the same set of names.
 
+### Tests of the contract
+
+Story E3-27 of the [E3 stories](../../docs/stories/e3-editor-v6.md) wrote
+the two tests that E1-19 named, before the editor moves to v6, so that every
+convergence step and the switch run them.
+[`template-references.json`](template-references.json) holds the `library`
+reference that the add-on stores for each of the two templates: the
+document id, the title and the fields that today's editor gives.
+
+- `packages/studio-editor/tests/sheets-template-contract.test.ts` (Vitest)
+  opens each template with the editor's `openDocument`, checked by the
+  Studio module, and checks that `documentInputs` gives the inputs of its
+  converted golden, compared as a set, and that the id and title are the
+  golden's. It reads the goldens from mb-studio-sdk
+  `fixtures/v6/converted/` at the commit in `.github/studio-sdk-ref` with
+  `git show`, as `scripts/generate-model-types.mjs` reads the schema. The
+  golden's inputs come from `goldenInputs`, the rule above written out,
+  which a case of its own checks on a v6 document with two pages, a hidden
+  text whose field nothing else names, a grouped barcode, a QR code, an
+  outlined path and derived columns. The test also checks that
+  `describeLayout` builds the stored reference from the opened template,
+  that the golden gives the same one, and that `mappedLayout`, Review's
+  check, accepts the template against it and refuses it with "Template
+  fields changed" when a field is missing.
+- `scripts/google-sheets-addon.test.mjs` (`npm run test:sheets`) feeds each
+  stored reference through the add-on's `validMapping_`, saves it with
+  `saveColumns` and checks that it is stored under the same key, as the
+  same JSON, and passes the same check when read back. CI's `sheets-addon`
+  job runs it without the SDK checkout, which is why the references are a
+  file in this folder.
+
+The references and the expectations stay as they are through E3: E3-22
+replaces `goldenInputs` and `documentInputs` with the engine's `fields`, and
+E3-23 replaces the two templates with their goldens and the test's open with
+the editor's v6 open.
+
 ### Work for E3
 
 - Rewrite `documentInputs` and `documentFields` for stories, barcode and
@@ -440,3 +476,9 @@ They are referenced from these places, which change with them:
 - mb-studio-sdk `schema/studio-v6.md:305` (decision W7) and its copy in
   `crates/mb-studio-render/schema/studio-v6.md:305`, which cite
   `example-label.json:60` for a text element with no embedded face.
+
+The contract's tests also name both files
+(`packages/studio-editor/tests/sheets-template-contract.test.ts` and
+[`template-references.json`](template-references.json)). They do not change
+with them: the stored references stand for what users saved before the
+switch, and the replaced files must still give them.

@@ -530,3 +530,51 @@ test('standalone menu maps unique headers per tab and captures only confirmed fi
   context.printSelection();
   assert.equal(transfer, undefined);
 });
+
+// Story E3-27: the references the add-on stores for the two Sheets templates (template contract C3). The Vitest test
+// packages/studio-editor/tests/sheets-template-contract.test.ts proves that today's editor and the converted v6
+// goldens give these references; this case proves the add-on accepts them and stores them as it does today.
+test('stored references to the Sheets templates pass validMapping_ and keep their stored form', () => {
+  const stored = JSON.parse(
+    readFileSync(new URL('../integrations/google-sheets/template-references.json', import.meta.url), 'utf8'),
+  );
+  assert.deepEqual(
+    stored.map(({ template }) => template),
+    ['atelier-products.mbs.json', 'example-label.json'],
+  );
+  for (const { reference } of stored) {
+    assert.deepEqual(Object.keys(reference), ['source', 'id', 'title', 'fields']);
+    // One sheet column per field, named after it, as the sidebar would map them.
+    const headers = [...reference.fields];
+    const mapping = { template: reference, columns: [...reference.fields], quantity: '' };
+    const properties = new Map();
+    const sheet = {
+      getName: () => 'Products',
+      getSheetId: () => 7,
+      getLastColumn: () => headers.length,
+      getRange: () => ({ getDisplayValues: () => [headers] }),
+    };
+    const context = {
+      SpreadsheetApp: { getActiveSpreadsheet: () => ({ getId: () => 'book', getActiveSheet: () => sheet }) },
+      PropertiesService: {
+        getUserProperties: () => ({
+          getProperty: (key) => properties.get(key),
+          setProperty: (key, value) => properties.set(key, value),
+          setProperties: (values) => Object.entries(values).forEach(([key, value]) => properties.set(key, value)),
+          deleteProperty: (key) => properties.delete(key),
+        }),
+      },
+      Utilities: { newBlob: (text) => ({ getBytes: () => Buffer.from(text) }) },
+    };
+    runInNewContext(expected[0].source, context);
+    assert.equal(context.validMapping_(headers, mapping), true, reference.title);
+    // Saved under the same key, as the same JSON, at most 9 KiB, and read back by the same check.
+    const key = 'labels.v1.book.7';
+    assert.equal(context.saveColumns(key, mapping, origin), true, reference.title);
+    const path = `${key}.template.${origin}/${reference.source}/${reference.id}`;
+    assert.deepEqual([...properties.keys()], [path, key + '.active']);
+    assert.equal(properties.get(path), JSON.stringify(mapping));
+    assert.equal(properties.get(key + '.active'), path);
+    assert.equal(context.validMapping_(headers, JSON.parse(properties.get(path))), true, reference.title);
+  }
+});
