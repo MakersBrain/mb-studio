@@ -123,9 +123,9 @@ its `origin` is checked: a private or Tailscale address there becomes `"<private
    field, so a second run (another browser, the phone) can skip the upload. Tick "Also time one download of the whole
    file" once.
 4. Wait for `"done": true` at the end of the report before saving it. The page rewrites the report after every step,
-   and a run took two to three minutes on 2026-12-27; a report saved earlier stops where the run was (the two Mac
-   reports of that day did). A top-level `"error"` also ends the run; a step's own `error` (`rangeMultiple`'s) does
-   not. Save the result as `evidence/drive-real-<browser>.json`.
+   and a run took two to about three and a half minutes on 2026-12-27; a report saved earlier stops where the run was
+   (the two Mac reports of that day did). A top-level `"error"` also ends the run; a step's own `error`
+   (`rangeMultiple`'s) does not. Save the result as `evidence/drive-real-<browser>.json`.
 5. Or let `tools/run-drive-check-real.mjs` drive the page in one of Playwright's browsers. It reads the token and the
    file ID from files, so that neither appears on a command line, waits for `done` or a top-level `error`, and prints
    the report the page shows as one JSON line (format it before committing it). A file ID comes from the file ID
