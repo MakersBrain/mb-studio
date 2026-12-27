@@ -22,12 +22,15 @@
     PrinterStatus,
   } from '../../engine/sdk-types.js';
   import type { PrintRoute } from '../../output/print-types.js';
+  import { emptyCarry, type V5Carry } from '../../core/v5-carry.js';
 
   import { untrack } from 'svelte';
   interface Props {
     sdk: PrinterSdk;
     materializer?: Pick<DocumentMaterializer, 'materializeRecord'>;
     document: LabelDocument;
+    /** The carry kept beside `document` (story E3-07), which the print is written with. */
+    carry?: V5Carry;
     printer: PrinterDefinition | undefined;
     database: EditorDatabase;
     localRoute?: LocalApiPrintRoute;
@@ -45,6 +48,7 @@
     sdk,
     materializer,
     document,
+    carry = emptyCarry(),
     printer,
     database,
     localRoute,
@@ -267,6 +271,7 @@
       );
       const result = await printCurrentLabel(selected, sdk, {
         document: prepared.document,
+        carry,
         printer,
         copies: 1,
         ...(rollCapabilities ? { continuous: { cutMode, extraFeedBeforeMm, extraFeedAfterMm, chainCopies } } : {}),

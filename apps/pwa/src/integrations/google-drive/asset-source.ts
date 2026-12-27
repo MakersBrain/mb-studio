@@ -10,7 +10,7 @@ import {
   type AssetItem,
   type AssetKind,
   type AssetSource,
-  type LabelDocument,
+  type CarriedDocument,
 } from '@makersbrain/studio-editor';
 import { DriveError } from './google.js';
 import { libraryText as tr } from '../../locale.js';
@@ -27,8 +27,8 @@ export interface DriveAssetSourceOptions {
   /** The tab's Drive session; the source never signs in on its own. */
   drive: { readonly connected: boolean; connect(signal?: AbortSignal): Promise<unknown> };
   library: Library;
-  /** Parses a Studio file, as the document session does. */
-  open(file: File): Promise<LabelDocument>;
+  /** Parses a Studio file, as the document session does, with the carry it is read with (story E3-07). */
+  open(file: File): Promise<CarriedDocument>;
   label?: string;
 }
 
@@ -119,9 +119,9 @@ export function createDriveAssetSource(options: DriveAssetSourceOptions): AssetS
     async load(item, cancel) {
       const target = file(item);
       if (item.kind === 'template') {
-        const document = await options.open(await library.read(target, signal(cancel)));
+        const { document, carry } = await options.open(await library.read(target, signal(cancel)));
         await checkEmbedded(document);
-        return { kind: 'template', document };
+        return { kind: 'template', document, carry };
       }
       const asset = await library.asset(target, signal(cancel));
       const key = assetKey('drive', account(), target.id);

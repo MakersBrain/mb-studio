@@ -30,6 +30,7 @@
       client={cloud.client}
       route={cloud.route}
       document={app.editor.document}
+      carry={app.editor.carry}
       printer={app.printer}
       selectedId={cloud.printerId}
       onPrinter={cloud.acceptPrinter}

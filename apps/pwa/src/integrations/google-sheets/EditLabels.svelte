@@ -2,7 +2,13 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { BrandLockup } from '@makersbrain/ui/svelte';
-  import { LabelEditor, createEditorStore, setStudioServices } from '@makersbrain/studio-editor';
+  import {
+    LabelEditor,
+    cloneCarry,
+    createEditorStore,
+    emptyCarry,
+    setStudioServices,
+  } from '@makersbrain/studio-editor';
   import { tr } from '../../locale.js';
   import type { BrowserSdk } from '@makersbrain/studio-editor/engine';
   import { loadPrinterSdk } from '../../app/printer-sdk.js';
@@ -12,7 +18,10 @@
 
   let { draft, onClose }: { draft: SheetDraft; onClose: (result?: SheetDraft) => void } = $props();
   // The standalone editor's recovery and autosave session must never own Sheets data.
-  const editor = createEditorStore(untrack(() => structuredClone(draft.document)));
+  const editor = createEditorStore(
+    untrack(() => structuredClone(draft.document)),
+    untrack(() => (draft.carry ? cloneCarry(draft.carry) : emptyCarry())),
+  );
   let sdk = $state.raw<BrowserSdk>();
   setStudioServices(editLabelServices(() => sdk));
   const count = $derived(editor.document.template?.records.length ?? 0);
@@ -58,7 +67,11 @@
             ))}
     </span>
     <button onclick={() => onClose()}>{tr('Cancel', 'Annuler')}</button>
-    <button class="apply" disabled={!!problem} onclick={() => onClose({ ...draft, document: editor.document })}>
+    <button
+      class="apply"
+      disabled={!!problem}
+      onclick={() => onClose({ ...draft, document: editor.document, carry: editor.carry })}
+    >
       {tr('Review changes', 'Vérifier les modifications')}
     </button>
   </footer>

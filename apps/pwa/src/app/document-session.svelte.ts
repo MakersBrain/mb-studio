@@ -44,7 +44,7 @@ export function createDocumentSession({
   $effect(() => {
     if (!armed) return;
     const document = editor.document;
-    untrack(() => autosave(document));
+    untrack(() => autosave(document, editor.carry));
   });
   $effect(() => {
     if (!armed) return;
@@ -72,7 +72,7 @@ export function createDocumentSession({
       try {
         const recovered = await database.latestAutosave();
         if (recovered) {
-          editor.replace(recovered.document);
+          editor.replace(recovered.document, recovered.carry);
           rememberRecent(recovered.document.id);
           status(`Recovered autosave from ${new SvelteDate(recovered.savedAt).toLocaleTimeString()}`);
         }
@@ -88,7 +88,7 @@ export function createDocumentSession({
         const opened = await files.open(file, () => {
           leaving = replacing?.();
         });
-        editor.replace(opened.document);
+        editor.replace(opened.document, opened.carry);
         rememberRecent(opened.document.id);
         handle = opened.handle;
         handleSession = editor.documentSession;
@@ -103,12 +103,13 @@ export function createDocumentSession({
     },
     async save() {
       const document = editor.document;
+      const carry = editor.carry;
       const session = editor.documentSession;
       const existing = handleSession === session ? handle : undefined;
       try {
         const prepared = await prepare(document);
-        const savedHandle = await files.save(prepared.document, existing);
-        await database.saveDocument(document);
+        const savedHandle = await files.save(prepared.document, carry, existing);
+        await database.saveDocument(document, carry);
         if (editor.documentSession === session) {
           handle = savedHandle;
           handleSession = session;

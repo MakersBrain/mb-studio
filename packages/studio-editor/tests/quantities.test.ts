@@ -9,6 +9,7 @@ import { executeBatch } from '../src/output/print/batch.js';
 import { reviewQuantities } from '../src/output/print/quantities.js';
 import type { PrinterDefinition, SdkCall } from '../src/engine/sdk-types.js';
 import type { PrintRequest, PrintResult, PrintRoute } from '../src/output/print-types.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 const records = (...values: string[]) => values.map((copies) => ({ copies }));
 
@@ -235,7 +236,7 @@ const makeRoute = () => ({
 describe('printing per-record quantities', () => {
   it('sends each count once to single-document protocols and stops between rows on cancellation', async () => {
     const route = makeRoute();
-    const request = { route, printer, documents, copies: [4, 2] };
+    const request = { route, printer, documents, carry: emptyCarry(), copies: [4, 2] };
     await expect(executeBatch(request)).resolves.toMatchObject({ completed: 2 });
     expect(route.print.mock.calls.map(([{ copies, document }]) => [copies, document.id])).toEqual([
       [4, documents[0].id],
@@ -257,6 +258,7 @@ describe('printing per-record quantities', () => {
   it('preserves one physical job for a single cut without applying a second multiplier', async () => {
     const route = makeRoute();
     await executeBatch({
+      carry: emptyCarry(),
       documents,
       route,
       printer: { ...printer, protocols: ['brother'] },
@@ -276,7 +278,7 @@ describe('printing per-record quantities', () => {
 
   it('refuses invalid or excessive counts and unsupported single-cut jobs before sending any bytes', async () => {
     const route = makeRoute();
-    const request = { documents, route, printer };
+    const request = { documents, carry: emptyCarry(), route, printer };
     for (const copies of [[1], [1, 0], [1, 101], [1, 0.1]]) {
       await expect(executeBatch({ ...request, copies })).rejects.toThrow();
     }
@@ -328,6 +330,7 @@ describe('a batch too large for one native job', () => {
     const progress: string[] = [];
     await expect(
       executeBatch({
+        carry: emptyCarry(),
         documents: five,
         route,
         printer,
@@ -347,7 +350,9 @@ describe('a batch too large for one native job', () => {
     const route = makeSplit();
     route.printBatch.mockResolvedValueOnce(completed);
     route.printBatch.mockResolvedValueOnce({ outcome: 'outcome-unknown', lastCompletedAction: 0, bytesSent: 2 });
-    await expect(executeBatch({ documents: five, route, printer, copies: 1 })).resolves.toMatchObject({
+    await expect(
+      executeBatch({ carry: emptyCarry(), documents: five, route, printer, copies: 1 }),
+    ).resolves.toMatchObject({
       completed: 3,
       result: { outcome: 'outcome-unknown' },
     });
@@ -357,7 +362,7 @@ describe('a batch too large for one native job', () => {
   it('refuses a single cut over several jobs before sending any bytes', async () => {
     const route = makeSplit();
     await expect(
-      executeBatch({ documents: five, route, printer, copies: 2, continuous: afterJob }),
+      executeBatch({ carry: emptyCarry(), documents: five, route, printer, copies: 2, continuous: afterJob }),
     ).rejects.toMatchObject({
       code: 'continuous.batch_route_unsupported',
       message: expect.stringContaining('only the first 6 of these 10 labels') as string,

@@ -6,6 +6,36 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The browser stores documents as their v5 file** (story E3-07). The
+  library, the autosaves and Sheets library templates in IndexedDB hold the
+  value of the document's `.mbs.json` file instead of the in-memory model.
+  An entry an earlier build stored is converted when it is read and written
+  back in the new form; nothing changes for users. Beside each document the
+  editor keeps a carry, `{ document, resources, elements }` (`V5Carry`, new in
+  the root exports with `emptyCarry`, `moduleCarry`, `cloneCarry`,
+  `carryEntries`, `copyCarryEntries`, `exactValue`, `ExactForm`,
+  `V5DocumentCarry`, `V5ElementCarry` and `CarriedDocument`), for what the
+  model cannot hold until E3-25; it is empty today. Every writer takes it:
+  `toSdkDocument(document, carry)`, `toThermalDocument(document, carry)`,
+  `encodeEditorMetadata(document, resources, carry)`,
+  `serializeDocument(document, carry)` and
+  `saveDocument(document, carry, ...)`. `openDocument` returns
+  `{ document, carry, handle }`, and `parseDocument` and `fromSdkDocument`
+  take an optional carry to fill. `EditorDatabase` takes a
+  `StoredDocumentCodec` (the formats export `storedDocuments`); its
+  `saveDocument`, `autosave` and autosaver take the carry, `listDocuments`
+  and `latestAutosave` return `StoredDocument` and `StoredAutosave`, and
+  `getDocument(id)` is new. `EditorStore.carry` is new and
+  `replace(document, carry)` takes it; `Command.copied` names the copies a
+  command made, whose carry entries the store copies. `PrintRequest` and
+  `BatchPrintRequest` carry it, and `copyElements` and `pasteElements` take
+  it. `npm run check:v5-corpus` now checks the v5 files and thermal inputs
+  committed in mb-studio-sdk byte for byte without the editor's model,
+  converts each corpus `.editor.json`, what an earlier build stored, to its
+  v5 file as the browser converts an old entry, and
+  `npm run generate:v5-corpus` is gone. Roll forward from this change: a
+  build without it shows an empty library and cannot open a recovered v5
+  autosave, though nothing stored is lost.
 - **Saving to Drive again no longer reports a change in Drive.** Drive moves
   a file's `version` by itself within seconds of each upload, without changing
   its content, so every save to Drive after the first in a session opened the

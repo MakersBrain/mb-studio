@@ -58,7 +58,7 @@
     editor.select([command.createdId]);
   }
   function paste() {
-    const items = pasteElements();
+    const items = pasteElements(undefined, editor.carry);
     for (const item of items) editor.execute(addElement(item));
     editor.select(items.map((item) => item.id));
   }
@@ -114,8 +114,9 @@
   >
   <hr />
   <button onclick={() => editor.select(editor.document.elements.map((item) => item.id))}>Select all</button>
-  <button onclick={() => copyElements(editor.document.elements, editor.selection)} disabled={!editor.selection.size}
-    >Copy</button
+  <button
+    onclick={() => copyElements(editor.document.elements, editor.selection, editor.carry)}
+    disabled={!editor.selection.size}>Copy</button
   >
   <button onclick={paste}>Paste</button>
   <hr />

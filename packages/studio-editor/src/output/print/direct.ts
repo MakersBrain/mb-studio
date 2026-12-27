@@ -119,7 +119,7 @@ export class DirectPrintRoute implements PrintRoute {
       () => ({
         kind: 'direct-print',
         request: {
-          document: toSdkDocument(request.document),
+          document: toSdkDocument(request.document, request.carry),
           printerId: request.printer.id,
           copies: request.copies,
           density: request.density,
@@ -178,7 +178,7 @@ export class DirectPrintRoute implements PrintRoute {
       () => ({
         kind: 'direct-print-batch',
         request: {
-          documents: request.documents.map(toSdkDocument),
+          documents: request.documents.map((document) => toSdkDocument(document, request.carry)),
           printerId: request.printer.id,
           copies: request.copies,
           continuous: request.continuous,

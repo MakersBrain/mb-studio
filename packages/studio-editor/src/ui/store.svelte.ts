@@ -14,6 +14,7 @@ import {
 import type { CharacterChange } from '../core/text/text-runs.js';
 import { clampZoom, type ViewportSize } from '../core/view.js';
 import { defaultToolDefaults, type InsertType, type ToolDefaults } from '../core/insert.js';
+import { copyCarryEntries, emptyCarry, type V5Carry } from '../core/v5-carry.js';
 
 /**
  * A text element being edited in place: its draft and selected characters, so the Inspector can
@@ -72,6 +73,13 @@ export class EditorStore implements EditorPort {
     return this.#documentSession;
   }
   document: LabelDocument = $state.raw(undefined as unknown as LabelDocument);
+  /**
+   * What the open document's v5 file holds and its model has no place for (story E3-07, `core/v5-carry.ts`): kept
+   * beside the document, outside the undo history, and written with it. Only `replace` swaps it; duplicate and paste
+   * add the entries of their copies, and no entry is removed until then, so undo and redo always find it. Raw state,
+   * so a component given `editor.carry` sees the swap; adding an entry changes nothing shown.
+   */
+  carry: V5Carry = $state.raw(emptyCarry());
   readonly selection = new SvelteSet<Id>();
   view: ViewState = $state(defaultView());
   /** Monitor calibration: render scale corresponding to physical 100%. */
@@ -94,13 +102,16 @@ export class EditorStore implements EditorPort {
   );
   readonly #history: DocumentHistory;
 
-  constructor(document: LabelDocument) {
+  constructor(document: LabelDocument, carry: V5Carry = emptyCarry()) {
+    this.carry = carry;
     this.#history = new DocumentHistory(document);
     this.#sync(this.#history.state);
   }
 
   execute(command: Command): void {
-    this.#sync(this.#history.execute(command));
+    const state = this.#history.execute(command);
+    if (command.copied) copyCarryEntries(this.carry, command.copied);
+    this.#sync(state);
   }
   undo(): void {
     this.#sync(this.#history.undo());
@@ -115,7 +126,9 @@ export class EditorStore implements EditorPort {
     this.#sync(this.#history.state);
     return saved;
   }
-  replace(next: LabelDocument): void {
+  /** Opens `next` with the carry it was read with, or `emptyCarry()` for a new design (story E3-07). */
+  replace(next: LabelDocument, carry: V5Carry): void {
+    this.carry = carry;
     this.#documentSession += 1;
     this.#sync(this.#history.replace(next));
     this.selection.clear();
@@ -167,4 +180,5 @@ export class EditorStore implements EditorPort {
   }
 }
 
-export const createEditorStore = (document: LabelDocument): EditorStore => new EditorStore(document);
+export const createEditorStore = (document: LabelDocument, carry: V5Carry = emptyCarry()): EditorStore =>
+  new EditorStore(document, carry);

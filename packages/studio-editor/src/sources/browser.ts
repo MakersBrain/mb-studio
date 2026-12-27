@@ -4,8 +4,9 @@ import { bundledFontName, bundledFonts, loadBundledFont, type BundledFont } from
 import type { CatalogueAsset } from './catalogue.js';
 import { sha256 } from '../formats/files.js';
 import { importFont } from '../formats/imports.js';
-import { uuid, type FontResource, type LabelDocument, type Resource } from '../model/model.js';
-import type { EditorDatabase } from '../persistence/database.js';
+import { uuid, type FontResource, type Resource } from '../model/model.js';
+import { cloneCarry } from '../core/v5-carry.js';
+import type { EditorDatabase, StoredDocument } from '../persistence/database.js';
 import type { AssetLibrary } from './library.js';
 import { matchesQuery, pageItems, withOrigin } from './registry.js';
 import {
@@ -44,7 +45,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
   const fonts = options.fonts ?? bundledFonts;
   const loadFont = options.loadFont ?? loadBundledFont;
   let restored: Promise<void> | undefined;
-  let documents: LabelDocument[] = [];
+  let documents: StoredDocument[] = [];
   const key = (itemId: string) => assetKey('browser', '', itemId);
   const restore = () => (restored ??= Promise.resolve(library.restore?.()).catch(() => {}));
   const privateIds = () => new Set(library.privateAssets.map((item) => item.id));
@@ -91,7 +92,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
   }
   async function templateItems(): Promise<(AssetItem & { search: string[] })[]> {
     documents = await database.listDocuments();
-    return documents.map((document) => ({
+    return documents.map(({ document }) => ({
       key: key('document/' + document.id),
       kind: 'template',
       title: document.title,
@@ -177,10 +178,10 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
         return { kind: 'font', family: font.family, resources: [withOrigin(font, item.key, 'browser')] };
       }
       if (type === 'document') {
-        let document = documents.find((value) => value.id === id);
-        if (!document) document = (await database.listDocuments()).find((value) => value.id === id);
-        if (!document) throw new Error(`${item.title} is no longer in this browser.`);
-        return { kind: 'template', document: structuredClone(document) };
+        let stored = documents.find((value) => value.document.id === id);
+        if (!stored) stored = (await database.listDocuments()).find((value) => value.document.id === id);
+        if (!stored) throw new Error(`${item.title} is no longer in this browser.`);
+        return { kind: 'template', document: structuredClone(stored.document), carry: cloneCarry(stored.carry) };
       }
       throw new Error(`Unknown browser asset: ${item.key}`);
     },

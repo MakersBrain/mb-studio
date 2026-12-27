@@ -9,6 +9,7 @@ import {
   rotateElements,
   snapModeForModifiers,
   snapMove,
+  storedDocuments,
   WebBluetoothTransport,
   WebSerialTransport,
   WebUsbTransport,
@@ -16,6 +17,7 @@ import {
   type LabelElement,
   type SerialReader,
 } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 const shape = (id: string, x: number, y = 0): LabelElement => ({
   id,
   name: id,
@@ -142,13 +144,13 @@ describe('batch and preferences', () => {
     ]);
   });
   it('persists user preferences and library metadata', async () => {
-    const db = new EditorDatabase();
+    const db = new EditorDatabase(storedDocuments);
     const preferences = { gridSize: 2, showGrid: true, showRulers: false, snapping: true, theme: 'dark' as const };
     await db.savePreferences(preferences);
     expect(await db.getPreferences()).toEqual(preferences);
     const doc = defaultDocument();
-    await db.saveDocument(doc);
-    expect((await db.listDocuments())[0].id).toBe(doc.id);
+    await db.saveDocument(doc, emptyCarry());
+    expect((await db.listDocuments())[0].document.id).toBe(doc.id);
   });
 });
 describe('browser device outcomes', () => {
