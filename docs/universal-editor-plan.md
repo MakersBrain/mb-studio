@@ -2654,3 +2654,32 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   roll forward and do not revert: a build without it shows an empty
   library and its canvas throws on a recovered v5 autosave, though nothing
   stored is lost. Nothing changes for users.
+- 2026-12-28 — E3-13 is done: the model keeps each resource once, by the
+  SHA-256 of its bytes (`sha256`, `name`, `mediaType`, `byteLength`,
+  `origin`, `dataBase64`, no id), and images and SVGs name it by `resource`;
+  the same bytes inserted twice are one resource with the first insert's
+  name and origin, and each element keeps its own name (W6). A font is
+  `{ id, family, weight, style, source }`, its source a resource's hash or
+  `builtin: bitmap-8x8` (W7), and `addFont(font, resource)` embeds both once
+  by hash. Because the corpus holds two ids for the same bytes (`images`,
+  `resources`, `text`), the carry keeps every resource id of the file, in
+  its order, with its name, media type and origin as exact forms
+  (`V5Carry.resources`, an array, not E3-07's `Record<string, Id>`), and
+  each image and SVG keeps the id it named (`core/v5-resources.ts`); a new
+  resource is written as `res-` and the first 16 hex digits of its hash.
+  An entry stored before E3-07 goes through a frozen reader of that model's
+  resources and fonts (`formats/stored-resources.ts`), a function of its own
+  frozen types, ready to move into E3-08's `readStoredModel`. The browser's
+  `assets` store reads entries in both forms and stores old ones in the new
+  form (`readStoredAsset`). The printer module now receives resource ids
+  made from the hash, one per hash (`moduleCarry`), so the same bytes, and
+  the engine worker's resource store shares the model's `dataBase64` in
+  resources that have no id. Left for E3-12: text still names its face by
+  `fontResourceId`, and text without one still stands for the built-in
+  face, so `BITMAP_FONT` is defined but no text names it and no document
+  lists it. For users: inserting the same image twice no longer stores its
+  bytes twice, and such images show in the image inspector's Resource list
+  and the layers' details under the first name; the Sheets review renders a
+  logo ahead only when no other image has the same bytes. Keys other
+  programs add to a font of the v5 editor state are no longer kept on save.
+  The corpus and thermal output are unchanged.
