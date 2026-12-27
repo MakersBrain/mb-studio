@@ -341,6 +341,30 @@ describe('the canonical form (E3-16)', () => {
       expect(() => canonicalJson({ value }), String(value)).toThrow(TypeError);
   });
 
+  it('refuses a string or key that is not well-formed Unicode, which the reader would refuse', async () => {
+    const pair = '\u{1d400}';
+    for (const lone of ['\ud800', '\udfff', `a${pair[1]}b`, `${pair[0]}z`, `${pair}${pair[0]}`]) {
+      for (const value of [{ value: lone }, { [lone]: 1 }, [lone]])
+        expect(() => canonicalJson(value), JSON.stringify(value)).toThrow(
+          new TypeError('A Studio document holds well-formed Unicode strings only.'),
+        );
+    }
+    const wellFormed = { [pair]: `${pair}\ud83d\ude00\ufffd` };
+    expect(canonicalJson(wellFormed)).toBe(JSON.stringify(wellFormed, null, 2) + '\n');
+
+    // JSON.stringify writes a lone surrogate as an escape, which the module refuses: the writer refuses it first.
+    const document = await read('fixtures/v6/valid/label-thermal.json');
+    const record = { name: 'Label \ud800' };
+    const titled = { ...document, title: 'Label \udc00' };
+    const keyed = { ...document, data: { ...(document.data ?? { fields: [] }), records: [{ ['\ud800']: 'x' }] } };
+    const valued = { ...document, data: { ...(document.data ?? { fields: [] }), records: [record] } };
+    for (const variant of [titled, keyed, valued] as StudioDocument[]) {
+      expect(text(encode(variant))).toMatch(/\\ud[89a-f][0-9a-f]{2}/);
+      expect(await refusal(readFlatFile(encode(variant), engine))).toEqual(flatFileError('format.invalid_studio_file'));
+      await expect(writeFlatFile(variant)).rejects.toThrow(TypeError);
+    }
+  });
+
   it('fills defaults, leaves out empty optional arrays and maps, and keeps required ones', () => {
     const document = {
       format: 'makersbrain.studio',

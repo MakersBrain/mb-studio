@@ -115,7 +115,9 @@ export async function readFlatFile(
 /**
  * Writes a flat file: the canonical bytes of `document`, each resource with its `dataBase64`, its own or else that
  * of its bytes in `blobs`, which are checked against the resource's SHA-256 and byte length first. Rejects with an
- * `EngineError` of `FLAT_FILE_ERRORS`: a resource with no bytes, bytes that do not match, or a file over 16 MiB.
+ * `EngineError` of `FLAT_FILE_ERRORS`: a resource with no bytes, bytes that do not match, or a file over 16 MiB; and
+ * with the `TypeError` of `canonicalJson` for a value the file cannot hold, such as a string that is not well-formed
+ * Unicode, which the reader would refuse.
  */
 export async function writeFlatFile(
   document: StudioDocument,
@@ -221,15 +223,29 @@ export function compareCodePoints(a: string, b: string): number {
 
 /**
  * A JSON value in the canonical layout: `JSON.stringify(value, null, 2)` and a final newline, with every object's
- * keys sorted by code point and `undefined` properties left out. Throws a `TypeError` for anything that is not JSON:
- * a number that is not finite, `undefined` in an array, or an object that is not plain.
+ * keys sorted by code point and `undefined` properties left out. Throws a `TypeError` for anything a Studio file
+ * cannot hold: a number that is not finite, a string or key that is not well-formed Unicode, `undefined` in an
+ * array, or an object that is not plain.
  */
 export function canonicalJson(value: unknown): string {
   return write(value, '') + '\n';
 }
 
+/**
+ * A surrogate that is not half of a pair: with the `u` flag a pair is one code point, so only a lone one matches.
+ * `JSON.stringify` writes it as an escape such as `\ud800`, which the Studio module refuses (a Rust string is
+ * well-formed UTF-8), so a file holding one would not open again. `String.prototype.isWellFormed` is ES2024.
+ */
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+function writeString(text: string): string {
+  if (LONE_SURROGATE.test(text)) throw new TypeError('A Studio document holds well-formed Unicode strings only.');
+  return JSON.stringify(text);
+}
+
 function write(value: unknown, indent: string): string {
-  if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'string') return writeString(value);
+  if (value === null || typeof value === 'boolean') return JSON.stringify(value);
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new TypeError('A Studio document holds finite numbers only.');
     return JSON.stringify(value);
@@ -246,7 +262,7 @@ function write(value: unknown, indent: string): string {
       .filter((key) => value[key] !== undefined)
       .sort(compareCodePoints);
     if (keys.length === 0) return '{}';
-    const members = keys.map((key) => `${inner}${JSON.stringify(key)}: ${write(value[key], inner)}`);
+    const members = keys.map((key) => `${inner}${writeString(key)}: ${write(value[key], inner)}`);
     return `{\n${members.join(',\n')}\n${indent}}`;
   }
   throw new TypeError(
