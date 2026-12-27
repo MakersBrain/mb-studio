@@ -36,7 +36,10 @@ export function blobSource(blob: Blob): BlobPackageSource {
   };
 }
 
-/** Bytes in memory, read as views of them: a sink must copy what it would transfer. */
+/**
+ * Bytes in memory, read as views of them. The reader copies each resource into a buffer of its own, so a sink that
+ * detaches what it is given never detaches these bytes.
+ */
 export function bytesSource(bytes: Uint8Array): PackageSource {
   return {
     size: bytes.length,

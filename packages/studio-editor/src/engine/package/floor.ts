@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** The browser floor of the `.mbs` reader (story E3-17, task 6). */
 import { PackageError } from './errors.js';
-import { inflateRaw } from './inflate.js';
+import { inflateBytes } from './inflate.js';
 
 /** "Studio" as one final stored deflate block. */
 const PROBE = Uint8Array.of(0x01, 0x06, 0x00, 0xf9, 0xff, 0x53, 0x74, 0x75, 0x64, 0x69, 0x6f);
@@ -25,12 +25,12 @@ export function checkDeflateFloor(): Promise<boolean> {
 async function probeFloor(): Promise<boolean> {
   try {
     if (typeof DecompressionStream !== 'function') return false;
-    const valid = await inflateRaw(PROBE, PROBE_TEXT.length, 0);
+    const valid = await inflateBytes(PROBE, PROBE_TEXT.length, 0);
     if (new TextDecoder().decode(valid) !== PROBE_TEXT) return false;
     const junk = new Uint8Array(PROBE.length + 1);
     junk.set(PROBE);
     try {
-      await inflateRaw(junk, PROBE_TEXT.length, 0);
+      await inflateBytes(junk, PROBE_TEXT.length, 0);
     } catch (error) {
       return error instanceof PackageError && error.code === 'package.malformed';
     }

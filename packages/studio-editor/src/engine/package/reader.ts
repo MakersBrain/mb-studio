@@ -20,8 +20,11 @@
  * mutated packages where the spike's `parallel` mode reported a content error first).
  *
  * Memory stays bounded by what is in use: once the package is open the reader drops every byte it read for steps 1 to
- * 7, entry names included, and a resource's bytes are never cached, only handed to the caller and the sinks. P8's
- * check keys names by length and an FNV-1a hash of their bytes, comparing bytes only within a bucket.
+ * 7, entry names included, and a resource's bytes are never cached, only handed to the caller and the sinks. No read
+ * is longer than `mergeLimit` but those of the tail and the central directory, which P1 bounds by the entry count
+ * before it is read; an entry's data that no merged read holds is read in pieces of `readChunk` bytes, as it is
+ * inflated, so a long deflate stream is never held whole; and `loadResources` drops each merged read once its
+ * resources are handed on. P8's check keys a long name by its SHA-256, not by its bytes.
  *
  * The seams for the stories that come later: `validate` is `Engine.validate` with `container: 'package'` (E3-23 wires
  * the worker's Studio module); `sinks.putBlob` is E3-19's blob store and `sinks.putResource` the engine's store, page
@@ -90,6 +93,17 @@ export const DEFAULT_MERGE_GAP = 64 * 1024;
  * a central directory larger than this, take one more read each. E3-28 reads more at once from Drive.
  */
 export const DEFAULT_TAIL = 1024;
+/**
+ * The longest merged read: local headers, and the resources `loadResources` reads, that lie within `mergeGap` of each
+ * other are read as one up to this length, and an entry's whole span (header and data) is read as one, when the
+ * resource is read before step 5 has reached it, up to this length. E3-28 reads more at once from Drive.
+ */
+export const DEFAULT_MERGE_LIMIT = 8 * 1024 * 1024;
+/** The reads of an entry's data that no merged read holds, as it is inflated or copied. */
+export const DEFAULT_READ_CHUNK = 1024 * 1024;
+/** P1: a central-directory record takes 46 bytes, and at most three fields of up to 65,535 bytes more. */
+const RECORD_MIN = 46;
+const RECORD_MAX = 46 + 3 * 0xffff;
 
 /** One entry of an open package, as the central directory and its local header give it (for E3-18's writer). */
 export interface PackageEntry {
@@ -123,7 +137,8 @@ export interface PackageResource {
 /**
  * Where checked resources go. A sink gets bytes whose CRC-32 and SHA-256 the reader has checked, and only once every
  * local header and P1's tiling check have passed. `putBlob` is called first, so `putResource` may take the bytes (the
- * engine worker's store detaches them). A sink that rejects fails the call that read the resource.
+ * engine worker's store detaches them): each resource's bytes are a buffer of their own, never a view of the source's
+ * or of another resource's. A sink that rejects fails the call that read the resource.
  */
 export interface PackageSinks {
   /** E3-19's blob store, keyed by SHA-256: every resource the reader reads. */
@@ -157,6 +172,10 @@ export interface OpenPackageOptions {
   localHeaders?: 'first' | 'beside';
   /** Local-header and resource reads closer than this many bytes are read as one (default 64 KiB). */
   mergeGap?: number;
+  /** The longest merged read (default 8 MiB). */
+  mergeLimit?: number;
+  /** The reads of an entry's data that no merged read holds (default 1 MiB). */
+  readChunk?: number;
   /** Bytes read from the end of the file first (default 1 KiB, at least 22). */
   tail?: number;
   /** Bytes read from the start of the file beside the tail (default 0), hoping to cover `document.json`. */
@@ -180,12 +199,16 @@ export interface OpenedPackage {
   notices(): Promise<PackageWireError[]>;
   /**
    * The resources page `page` needs, by index in `document.json`'s `resources`: those named inside the page, and
-   * those named outside every page (fonts, swatches, stories), which any page may use.
+   * those named outside every page (fonts, swatches, stories), which any page may use. They come in the order of their
+   * data in the file, which `loadResources` reads fastest.
    */
   pageResources(page: number): number[];
   /** Step 8 for one resource: its checked bytes. Calls no sink. */
   readResource(item: number): Promise<Uint8Array>;
-  /** Reads and checks `items`, in their order, and gives each to `putBlob`, and to `putResource` where `engine`. */
+  /**
+   * Reads and checks `items`, in their order, and gives each to `putBlob`, and to `putResource` where `engine`. Items
+   * that follow each other and lie close in the file are read as one, up to `mergeLimit` bytes.
+   */
   loadResources(items: readonly number[], options?: { engine?: boolean }): Promise<void>;
   /** `loadResources(pageResources(page), { engine: true })`. */
   loadPage(page: number): Promise<void>;
@@ -245,6 +268,15 @@ class ReadCache {
         return chunk.bytes.subarray(offset - chunk.offset, offset - chunk.offset + length);
     return undefined;
   }
+  /** The cached bytes from `offset` on, up to `end` or the end of the chunk that holds the most of them. */
+  from(offset: number, end: number): Uint8Array | undefined {
+    let best: { offset: number; bytes: Uint8Array } | undefined;
+    for (const chunk of this.chunks)
+      if (offset >= chunk.offset && offset < chunk.offset + chunk.bytes.length)
+        if (!best || chunk.offset + chunk.bytes.length > best.offset + best.bytes.length) best = chunk;
+    if (!best) return undefined;
+    return best.bytes.subarray(offset - best.offset, Math.min(end, best.offset + best.bytes.length) - best.offset);
+  }
   put(offset: number, bytes: Uint8Array) {
     this.chunks.push({ offset, bytes });
   }
@@ -274,6 +306,8 @@ class PackageReader implements OpenedPackage {
   readonly source: PackageSource;
   private readonly options: OpenPackageOptions;
   private readonly mergeGap: number;
+  private readonly mergeLimit: number;
+  private readonly readChunk: number;
   private readonly sinks: PackageSinks;
   private entryList: Entry[] = [];
   private readonly byHash = new Map<string, Entry>();
@@ -288,6 +322,8 @@ class PackageReader implements OpenedPackage {
     this.source = source;
     this.options = options;
     this.mergeGap = options.mergeGap ?? DEFAULT_MERGE_GAP;
+    this.mergeLimit = options.mergeLimit ?? DEFAULT_MERGE_LIMIT;
+    this.readChunk = Math.max(1, options.readChunk ?? DEFAULT_READ_CHUNK);
     this.sinks = options.sinks ?? {};
   }
 
@@ -353,18 +389,43 @@ class PackageReader implements OpenedPackage {
     }));
   }
 
-  /** Reads ranges into the cache, as one read where they lie closer than `mergeGap` bytes (0: never merged). */
-  private async prefetch(ranges: [number, number][]): Promise<void> {
+  /**
+   * The reads that cover `ranges`: one where they lie closer than `mergeGap` bytes (0: never merged), up to
+   * `mergeLimit` bytes. A range longer than `mergeLimit` is left out, to be read when it is needed.
+   */
+  private plan(ranges: [number, number][]): [number, number][] {
     const wanted = ranges
-      .filter(([offset, length]) => length > 0 && !this.cache.get(offset, length))
-      .sort((a, b) => a[0] - b[0]);
+      .filter(([, length]) => length > 0 && length <= this.mergeLimit)
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const merged: [number, number][] = [];
     for (const [offset, length] of wanted) {
       const last = merged.at(-1);
-      if (last && offset < last[0] + last[1] + this.mergeGap) last[1] = Math.max(last[1], offset + length - last[0]);
+      const end = last ? Math.max(last[0] + last[1], offset + length) : 0;
+      if (last && offset < last[0] + last[1] + this.mergeGap && end - last[0] <= this.mergeLimit)
+        last[1] = end - last[0];
       else merged.push([offset, length]);
     }
-    await Promise.all(merged.map(async ([offset, length]) => this.cache.put(offset, await this.read(offset, length))));
+    return merged;
+  }
+
+  /** Reads ranges into the cache, merged as `plan` says, but those the cache holds already. */
+  private async prefetch(ranges: [number, number][]): Promise<void> {
+    const reads = this.plan(ranges.filter(([offset, length]) => !this.cache.get(offset, length)));
+    await Promise.all(reads.map(async ([offset, length]) => this.cache.put(offset, await this.read(offset, length))));
+  }
+
+  /**
+   * The bytes `[offset, offset + length)` in pieces, in order: views of what the cache holds, and reads of at most
+   * `readChunk` bytes of the rest, which are not cached. A read may cover bytes the cache holds further on, so that data
+   * of up to `readChunk` bytes comes in one piece.
+   */
+  private async *pieces(offset: number, length: number): AsyncGenerator<Uint8Array> {
+    const end = offset + length;
+    for (let at = offset; at < end;) {
+      const piece = this.cache.from(at, end) ?? (await this.read(at, Math.min(this.readChunk, end - at)));
+      yield piece;
+      at += piece.length;
+    }
   }
 
   /** A read from the source, held to its length. */
@@ -439,6 +500,9 @@ class PackageReader implements OpenedPackage {
     if (disk !== 0 || directoryDisk !== 0 || onDisk !== total) throw new PackageError('package.multiple_disks');
     if (total > PACKAGE_LIMITS.entries) throw new PackageError('package.too_many_entries');
     if (directoryOffset + directorySize !== end) throw new PackageError('package.malformed');
+    // P1: a directory too short or too long for its records is refused before it is read, as parsing it would refuse it.
+    if (directorySize < RECORD_MIN * total || directorySize > RECORD_MAX * total)
+      throw new PackageError('package.malformed');
     this.directoryOffset = directoryOffset;
     // Step 3: the central directory, read again only where the tail did not reach its start.
     const directory =
@@ -599,31 +663,41 @@ class PackageReader implements OpenedPackage {
 
   /**
    * With `localHeaders: 'beside'`, an entry read before step 5 has reached it: its whole span (local header, data,
-   * descriptor) in one read, its local header checked, and the span ending where the next entry starts. Step 5's
-   * refusals still come first (`open`).
+   * descriptor) in one read where it is no longer than `mergeLimit`, else its local header, its local header checked,
+   * and the span ending where the next entry starts. Step 5's refusals still come first (`open`).
    */
   private async ensureLocal(entry: Entry): Promise<void> {
     if (entry.end !== undefined) return;
     const next = this.nextOffset(entry);
-    await this.prefetch([[entry.localOffset, next - entry.localOffset]]);
+    const span = Math.max(0, next - entry.localOffset);
+    const header = Math.min(span, 30 + entry.nameLength + entry.centralExtraLength);
+    await this.prefetch([[entry.localOffset, span <= this.mergeLimit ? span : header]]);
     await this.checkLocalHeader(entry);
     if (entry.end !== next) throw new PackageError('package.malformed');
   }
 
   /**
-   * P11: the entry's data, inflated at most one byte past the declared size, then its CRC-32. A resource's data is
-   * taken out of the cache, or read without it, so the reader keeps none of it.
+   * P11: the entry's data, inflated at most one byte past the declared size, then its CRC-32. The data comes in pieces
+   * (`pieces`) and goes to a buffer of the entry's own, so neither a long deflate stream nor the source's buffer is
+   * held. A resource's span leaves the cache once read: the reader keeps none of its bytes.
    */
   private async readEntry(entry: Entry): Promise<Uint8Array> {
     await this.ensureLocal(entry);
-    const start = entry.dataStart!;
-    let raw: Uint8Array;
-    if (entry.role === 'resource') {
-      const cached = this.cache.get(start, entry.compressed);
-      raw = cached ? cached.slice() : await this.read(start, entry.compressed);
-      this.cache.evict(entry.localOffset, entry.end!);
-    } else raw = await this.bytes(start, entry.compressed);
-    const data = entry.method === 0 ? raw : await inflateRaw(raw, entry.size, entry.index);
+    const pieces = this.pieces(entry.dataStart!, entry.compressed);
+    let data: Uint8Array;
+    try {
+      if (entry.method === 0) {
+        // Step 3 has checked that a stored entry's two sizes agree.
+        data = new Uint8Array(entry.size);
+        let at = 0;
+        for await (const piece of pieces) {
+          data.set(piece, at);
+          at += piece.length;
+        }
+      } else data = await inflateRaw(pieces, entry.size, entry.index);
+    } finally {
+      if (entry.role === 'resource') this.cache.evict(entry.localOffset, entry.end!);
+    }
     if (data.length !== entry.size) throw new PackageError('package.size_mismatch', entry.index);
     if (crc32(data) !== entry.crc) throw new PackageError('package.crc_mismatch', entry.index);
     return data;
@@ -693,15 +767,35 @@ class PackageReader implements OpenedPackage {
   }
 
   async loadResources(items: readonly number[], { engine = false }: { engine?: boolean } = {}): Promise<void> {
-    // The resources' data in as few reads as their positions allow, then each taken out of the cache as it is read.
-    const ranges: [number, number][] = [];
-    for (const item of items) {
+    // One merged read at a time, along `items`: a run of items whose data lie within `mergeGap` of each other, up to
+    // `mergeLimit` bytes in all, is read as one, and dropped before the next run is read. Items in file order, as
+    // `pageResources` gives them, take the fewest reads; a resource longer than `mergeLimit` is read in pieces.
+    const rangeOf = (item: number): [number, number] | undefined => {
       const entry = this.byHash.get(this.resourceAt(item).sha256);
-      if (entry?.dataStart !== undefined) ranges.push([entry.dataStart, entry.compressed]);
-    }
+      return entry?.dataStart !== undefined && entry.compressed <= this.mergeLimit
+        ? [entry.dataStart, entry.compressed]
+        : undefined;
+    };
+    let held: [number, number] | undefined;
     try {
-      if (ranges.length > 1) await this.prefetch(ranges);
-      for (const item of items) await this.put(item, await this.readResource(item), engine);
+      for (let i = 0; i < items.length; i++) {
+        const range = rangeOf(items[i]);
+        if (range && !(held && range[0] >= held[0] && range[0] + range[1] <= held[0] + held[1])) {
+          if (held) this.cache.evict(held[0], held[0] + held[1]);
+          let [start, end] = [range[0], range[0] + range[1]];
+          for (let j = i + 1; j < items.length; j++) {
+            const next = rangeOf(items[j]);
+            if (!next) break;
+            const near = next[0] < end + this.mergeGap && next[0] + next[1] + this.mergeGap > start;
+            const [from, to] = [Math.min(start, next[0]), Math.max(end, next[0] + next[1])];
+            if (!near || to - from > this.mergeLimit) break;
+            [start, end] = [from, to];
+          }
+          held = [start, end - start];
+          this.cache.put(start, await this.read(start, end - start));
+        }
+        await this.put(items[i], await this.readResource(items[i]), engine);
+      }
     } finally {
       this.cache.clear();
     }
@@ -727,7 +821,11 @@ class PackageReader implements OpenedPackage {
     walk(pages[page]);
     // What lies outside every page (fonts, swatches, stories) may be used by any page.
     for (const [key, child] of Object.entries(value!)) if (key !== 'pages' && key !== 'resources') walk(child);
-    return this.documentResources().flatMap((resource, item) => (named.has(resource.sha256) ? [item] : []));
+    // In the order of their data in the file, so that `loadPage` merges its reads; a resource without an entry first.
+    const position = (item: number) => this.byHash.get(this.documentResources()[item].sha256)?.dataStart ?? -1;
+    return this.documentResources()
+      .flatMap((resource, item) => (named.has(resource.sha256) ? [item] : []))
+      .sort((a, b) => position(a) - position(b) || a - b);
   }
 
   notices(): Promise<PackageWireError[]> {

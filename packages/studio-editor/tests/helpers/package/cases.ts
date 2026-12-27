@@ -547,4 +547,42 @@ export function fnvCollisionPackage(): Uint8Array {
 /** FNV-1a, as the reader keyed P8's names before E3-17's review, for the test of `fnvCollisionPackage`. */
 export const fnv1a = (bytes: Uint8Array) => fnvRun(FNV_OFFSET, bytes);
 
+/**
+ * The thermal label, its `document.json` a deflate stream led by `padding` bytes of empty stored blocks (five bytes
+ * each, `00 00 00 ff ff`): a valid package whose entry's compressed data is long and inflates to little.
+ */
+export function paddedDocumentPackage(padding = 20 * 1024 * 1024): Uint8Array {
+  const entries = labelEntries();
+  const document = entries[1];
+  const empty = Uint8Array.of(0, 0, 0, 0xff, 0xff);
+  const blocks = new Uint8Array(Math.floor(padding / empty.length) * empty.length);
+  for (let at = 0; at < blocks.length; at += empty.length) blocks.set(empty, at);
+  entries[1] = { ...document, compressed: concat(blocks, deflate(document.data)) };
+  return zip(entries);
+}
+
+/**
+ * P1's bounds on the central directory: `short`, the thermal label with an end record that gives its five entries a
+ * directory one byte shorter than five records of 46 bytes; `long`, zeros and an end record that gives one entry a
+ * directory one byte longer than a record of 46 bytes and three fields of 65,535 bytes (196,652 bytes).
+ */
+export function directoryBoundPackages(): { short: Uint8Array; long: Uint8Array } {
+  const endRecord = (total: number, size: number, offset: number) => {
+    const end = new Uint8Array(22);
+    const view = new DataView(end.buffer);
+    view.setUint32(0, 0x06054b50, true);
+    view.setUint16(8, total, true);
+    view.setUint16(10, total, true);
+    view.setUint32(12, size, true);
+    view.setUint32(16, offset, true);
+    return end;
+  };
+  const label = zip(labelEntries());
+  const at = label.length - 22;
+  const short = concat(label.subarray(0, at), endRecord(5, 46 * 5 - 1, at - (46 * 5 - 1)));
+  const longSize = 46 + 3 * 0xffff + 1;
+  const long = concat(new Uint8Array(longSize), endRecord(1, longSize, 0));
+  return { short, long };
+}
+
 export { build, metaJson };

@@ -2,6 +2,9 @@
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_MERGE_LIMIT,
+  DEFAULT_READ_CHUNK,
+  DEFAULT_TAIL,
   PACKAGE_LIMITS,
   PACKAGE_NOTICES,
   PACKAGE_REFUSALS,
@@ -31,12 +34,14 @@ import {
   MARKER,
   builtCases,
   differentialCases,
+  directoryBoundPackages,
   fnv1a,
   fnvCollisionPackage,
   labelParts,
   longName,
   longNamePackages,
   pagesPackage,
+  paddedDocumentPackage,
   type Outcome,
 } from './helpers/package/cases.js';
 import { contractTables, sdkFolder, sdkText } from './helpers/package/sdk.js';
@@ -353,9 +358,13 @@ describe('the seams for the stories that wire the reader', () => {
       ['blob', item, document.resources[item].sha256, document.resources[item].byteLength],
       ['engine', item, document.resources[item].sha256, document.resources[item].byteLength],
     ];
-    // The label's logo (0) and the first image (1) are on the first page.
-    expect(opened.pageResources(0)).toEqual([0, 1]);
-    expect(calls).toEqual([...at(0), ...at(1)]);
+    // The label's logo (0) and the first image (1) are on the first page, in the order of their data in the file.
+    const first = opened.pageResources(0);
+    const position = (item: number) =>
+      opened.entries().find((entry) => entry.hash === document.resources[item].sha256)!.dataStart;
+    expect([...first].sort()).toEqual([0, 1]);
+    expect(position(first[0])).toBeLessThan(position(first[1]));
+    expect(calls).toEqual(first.flatMap(at));
     calls.length = 0;
     await opened.loadPage(2);
     expect(calls).toEqual(at(3));
@@ -389,6 +398,29 @@ describe('the seams for the stories that wire the reader', () => {
       sinks: { putBlob: () => Promise.reject(full) },
     });
     await expect(opened.loadPage(0)).rejects.toBe(full);
+  });
+  it('give each resource in a buffer of its own, which putResource may detach, whatever the source', async () => {
+    const { bytes } = pagesPackage(3, 100_000);
+    const before = bytes.slice();
+    const seen: number[] = [];
+    const opened = await openPackage(bytesSource(bytes), {
+      validate,
+      checkFloor: false,
+      firstPage: 0,
+      sinks: {
+        putResource: (resource, data) => {
+          expect(data.byteOffset).toBe(0);
+          expect(data.byteLength).toBe(data.buffer.byteLength);
+          // The engine worker's store takes the bytes: their buffer is detached.
+          structuredClone(data.buffer, { transfer: [data.buffer as ArrayBuffer] });
+          expect(data.byteLength).toBe(0);
+          seen.push(resource.item);
+        },
+      },
+    });
+    for (let page = 1; page < opened.document.pages.length; page++) await opened.loadPage(page);
+    expect(seen.length).toBeGreaterThan(3);
+    expect(bytes).toEqual(before);
   });
   it("give each entry's place, role and size for a writer", async () => {
     const opened = await openPackage(bytesSource(labelBytes()), { validate, checkFloor: false });
@@ -466,7 +498,7 @@ describe('the lazy reader', () => {
     const ranges = await dataRanges();
     const { reads, source } = counting(bytes);
     const opened = await openPackage(source, { validate, checkFloor: false, firstPage: 0, localHeaders: 'beside' });
-    expect(touched(reads, ranges)).toEqual(opened.pageResources(0));
+    expect(touched(reads, ranges)).toEqual([...opened.pageResources(0)].sort((a, b) => a - b));
   });
   it('reads a small package in one read when the head reaches the tail', async () => {
     const label = sdkFolder('fixtures/package/valid').find(([name]) => name === 'label-thermal.mbs')![1];
@@ -523,6 +555,58 @@ describe('memory', () => {
     const elapsed = performance.now() - opened;
     // The reference reader takes 0.13 s, the reader 0.2 s on a desktop; FNV-1a keys took 55 s.
     expect(elapsed, `built in ${Math.round(built)} ms, refused in ${Math.round(elapsed)} ms`).toBeLessThan(5_000);
+  });
+  it('reads a long deflate stream in pieces of 1 MiB, never whole', async () => {
+    // 20 MB of empty stored blocks before document.json's deflate stream, which the reference reader accepts.
+    const padded = paddedDocumentPackage();
+    const { reads, source } = counting(padded);
+    const opened = await openPackage(source, { validate, checkFloor: false, mode: 'eager' });
+    expect(await opened.notices()).toEqual([]);
+    expect(reads.reduce((sum, [, length]) => sum + length, 0)).toBeGreaterThan(20_000_000);
+    expect(Math.max(...reads.map(([, length]) => length))).toBeLessThanOrEqual(DEFAULT_READ_CHUNK);
+  });
+  it('refuses a central directory too short or too long for its entries before reading it', async () => {
+    const { short, long } = directoryBoundPackages();
+    expect(await outcome(short)).toEqual({ accepted: false, code: 'package.malformed', item: null });
+    const { reads, source } = counting(long);
+    expect(await outcome(source)).toEqual({ accepted: false, code: 'package.malformed', item: null });
+    // The tail alone: the 196,652 bytes the end record claims for one entry's record are never read.
+    expect(reads).toEqual([[long.length - DEFAULT_TAIL, DEFAULT_TAIL]]);
+  });
+  it('loads resources in reads of at most 8 MiB, each dropped once its resources are handed on', async () => {
+    const { bytes, document } = pagesPackage();
+    const { reads, source } = counting(bytes);
+    let most = 0;
+    const opened = await openPackage(source, {
+      validate,
+      checkFloor: false,
+      sinks: {
+        putBlob: () => {
+          most = Math.max(most, held(opened).bytes);
+        },
+      },
+    });
+    // In the document's order, which is not the file's (the resources are written by hash), about one read each.
+    const items = document.resources.map((_, item) => item);
+    reads.length = 0;
+    await opened.loadResources(items);
+    expect(reads.length).toBeGreaterThan(items.length / 2);
+    expect(reads.length).toBeLessThanOrEqual(items.length);
+    // In the file's order, 50 MB of images merged three at a time.
+    const position = (item: number) =>
+      opened.entries().find((entry) => entry.hash === document.resources[item].sha256)!.dataStart;
+    reads.length = 0;
+    await opened.loadResources([...items].sort((a, b) => position(a) - position(b)));
+    expect(reads.length).toBeGreaterThanOrEqual(7);
+    expect(reads.length).toBeLessThanOrEqual(10);
+    expect(Math.max(...reads.map(([, length]) => length))).toBeLessThanOrEqual(DEFAULT_MERGE_LIMIT);
+    // The reader never held more than one merged read, and holds nothing after.
+    expect(most).toBeLessThanOrEqual(DEFAULT_MERGE_LIMIT);
+    expect(held(opened).bytes).toBe(0);
+    // In eager mode each resource is read in pieces of at most 1 MiB.
+    const eager = counting(bytes);
+    await openPackage(eager.source, { validate, checkFloor: false, mode: 'eager' });
+    expect(Math.max(...eager.reads.map(([, length]) => length))).toBeLessThanOrEqual(DEFAULT_READ_CHUNK);
   });
   it('refuses the long-name file of S7 (1,004 directory entries, nothing else) as malformed', async () => {
     expect(files.refused.length).toBeGreaterThan(65_000_000);
