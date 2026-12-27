@@ -9,7 +9,8 @@
  *   `options-schema.ts`, output kinds without a `baseProfile`, or any member the contract does not describe: these
  *   are bugs of the host, found when it starts.
  * - `match` picks by extension, longest first, then by media type, then by `sniff` over at most the first 4,096 bytes,
- *   and never picks an `explicit` adapter; `get` returns any adapter.
+ *   and never picks an `explicit` adapter; it rejects with `engine.unknown` when those bytes cannot be read. `get`
+ *   returns any adapter.
  * - `open`, `import` and `export` reject with an `EngineError` only: the adapter's own, `engine.cancelled` once the
  *   call's signal fired, `engine.unknown` for anything else it throws (never shown or logged as it is, as the engine's
  *   hosts do), and `format.invalid_result` for a result that breaks the contract: a fidelity above the adapter's or
@@ -311,7 +312,14 @@ export function createFormatRegistry(adapters: readonly FormatAdapter[]): Format
     const sniffers = candidates.filter((adapter) => !picked.has(adapter) && isFunction(adapter.sniff));
     let bySniff: FormatAdapter[] = [];
     if (sniffers.length) {
-      const head = await readHead(file);
+      let head: Uint8Array;
+      try {
+        head = await readHead(file);
+      } catch {
+        // A file that cannot be read is not a file of no known format: no adapter could open it either. The read's
+        // error may quote the file's name or URL, so it is never passed on (shared criterion 3 of the E5 stories).
+        throw unknownError();
+      }
       bySniff = sniffers.filter((adapter) => sniffs(adapter, head));
     }
     return [...byExtension, ...byType, ...bySniff];

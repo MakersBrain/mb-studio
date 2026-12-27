@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-import type { Engine, EngineError } from '../src/engine/engine.js';
+import { isEngineError, type Engine, type EngineError } from '../src/engine/engine.js';
 import type {
   ContentAdapter,
   ExportAdapter,
@@ -258,6 +258,40 @@ describe('createFormatRegistry: match', () => {
       mbs,
     ]);
     expect(ids(await throwing.match(file('upload', zip), 'open'))).toEqual(['mbs']);
+  });
+
+  it('rejects with engine.unknown, quoting nothing of the file, when its first bytes cannot be read', async () => {
+    const unreadable = file('secret-name.bin', '{}');
+    vi.spyOn(unreadable, 'slice').mockReturnValue({
+      arrayBuffer: () => Promise.reject(new Error('NotReadableError: secret-name.bin')),
+    } as unknown as Blob);
+    const remote: RangeSource = {
+      name: 'secret-name',
+      size: 10,
+      read: () => Promise.reject(new TypeError('Failed to fetch https://drive.example.test/secret-name.mbs')),
+    };
+    const throwing: RangeSource = {
+      ...remote,
+      read: () => {
+        throw new Error('secret-name');
+      },
+    };
+    for (const call of [
+      registry.match(unreadable, 'open'),
+      registry.match(unreadable, 'import'),
+      registry.match(remote, 'open'),
+      registry.match(throwing, 'open'),
+      registry.open(remote, {}, context),
+    ]) {
+      const error = await rejection(call);
+      expect(error).toEqual({
+        version: 1,
+        code: 'engine.unknown',
+        message: 'The engine failed with an error it did not describe.',
+      });
+      expect(isEngineError(error)).toBe(true);
+      expect(JSON.stringify(error)).not.toContain('secret-name');
+    }
   });
 
   it('opens a range source only with an adapter that opens ranges, sniffing with one read', async () => {

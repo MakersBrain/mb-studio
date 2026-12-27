@@ -407,7 +407,7 @@ export interface FormatRegistry {
    * The adapters that can take the file for the operation, best first: those whose extension the name ends with,
    * the longest extension first; then those that list its media type; then those whose `sniff` accepts its first
    * bytes (at most 4,096), read only when an adapter is left to sniff. A `RangeSource` opens only with an adapter
-   * that has `openRange`.
+   * that has `openRange`. Rejects with `engine.unknown` when those bytes cannot be read, never with the read's error.
    */
   match(file: File | RangeSource, operation: 'open'): Promise<ContentAdapter[]>;
   match(file: File, operation: 'import'): Promise<ReadingAdapter[]>;
