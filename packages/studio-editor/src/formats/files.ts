@@ -106,7 +106,9 @@ export async function sha256(data: ArrayBuffer) {
 /**
  * How the browser stores documents in `documents` and `autosaves` (story E3-07, `persistence/database.ts`): the v5
  * file's JSON value, as Save writes it, read back with its carry. A value in the old form, the in-memory model of
- * version 4 that the editor stored until E3-07, is converted with the same writer when it is read.
+ * version 4 that the editor stored until E3-07, is converted with the same writer when it is read. That writer reads
+ * the model of E3-07: a story that changes the model or `toSdkDocument` must convert such entries with a frozen copy
+ * of the writer from before its change, which `checkStoredEntries` (tools/convert-v5-corpus/check.ts) checks.
  */
 export const storedDocuments: StoredDocumentCodec = {
   encode: (document, carry) => toSdkDocument(document, carry),
