@@ -34,9 +34,9 @@ Every claim about the code was checked on 2026-12-27 against mb-studio at
 `.github/printer-sdk-ref`), and mb-ui at `aec8d62` (`.github/ui-ref`), which
 no story changes. The prototype was read at the same mb-studio commit. The
 stories of E3, E5 and E6a and the S7 spike were read on their open branches
-after their reviews: `docs/e3-stories` at `aec2bec` (PR #99,
-`docs/stories/e3-editor-v6.md`), `docs/e5-stories` at `78ca87e` (PR #98,
-`docs/stories/e5-registries.md`), `docs/e6a-stories` at `b456b08` (PR #97,
+after their reviews: `docs/e3-stories` at `6774150` (PR #99,
+`docs/stories/e3-editor-v6.md`), `docs/e5-stories` at `2a54193` (PR #98,
+`docs/stories/e5-registries.md`), `docs/e6a-stories` at `ca9310e` (PR #97,
 `docs/stories/e6a-outputs.md`) and `docs/s7-zip-package` at `3c723b0`
 (`docs/spikes/s7-zip-package.md`). Line numbers in those files are at those
 commits. Where the plan or the prototype disagrees with the code, the
@@ -90,7 +90,7 @@ Appendix B also lists what E7 needs from E4.
   for a design without data opens Export directly (`:184-188`). Stage 5 of
   the UI port left Review opening on **Print labels** until it is decided
   (`docs/mb-studio-ui-port-plan.md:87-90`). Question 5 asks it again, now
-  that E6a-08's Print tab lists every output.
+  that E6a-08's Print tab lists the design's outputs.
 - **The UI port's first six stages are done** (`docs/mb-studio-ui-port-plan.md`):
   Home is the landing page (`home/StudioHome.svelte`), the Assets chooser
   covers graphics, fonts and templates, and Review
@@ -492,7 +492,7 @@ size of a slot, with an output that prints it n-up (U1, S10).
      slot size. These are the defaults that plan 6 and
      `output/output-binding.ts:28-29` give Home for a new `label-sheet`
      profile; E3 keeps them for its temporary sheet export (E3-21 task 5)
-     and leaves them to E7 (E3 Appendix A, `e3-editor-v6.md:2822`).
+     and leaves them to E7 (E3 Appendix A, `e3-editor-v6.md:2834`).
      E6a-11's "New label sheet output" in Review reads the same
      preferences.
   2. One click creates a design with one page the size of the slot (a label
@@ -1969,7 +1969,7 @@ U1 to U6:
 | Source | What it leaves | Where it went |
 | --- | --- | --- |
 | Plan 7, "Home" (`universal-editor-plan.md:971-973`); U1 (`:1184`) | New by type, sizes, default outputs, recent templates | E7-01 to E7-05 |
-| Plan 7, "Pages panel" (`:974-979`); U2 (`:1185`, "E3, E7") | the Pages panel and strip | E3-33 to E3-36 (E3 question 3); E7 uses them in E7-04, E7-05 and E7-12. Plan 7 and 8 are amended once the owner answers E3 question 3 (`e3-editor-v6.md:3016-3017`) |
+| Plan 7, "Pages panel" (`:974-979`); U2 (`:1185`, "E3, E7") | the Pages panel and strip | E3-33 to E3-36 (E3 question 3); E7 uses them in E7-04, E7-05 and E7-12. Plan 7 and 8 are amended once the owner answers E3 question 3 (`e3-editor-v6.md:3028-3029`) |
 | Plan 7, "Panels that depend on the profile" (`:980-984`); plan 3.5 (`:473-474`) | output sections in the inspector, dithering for every black and white output | E7-12 (the Output section of the inspector, and the image's dithering field) |
 | Plan 7, "Swatches panel" (`:985`); U3 (`:1186`) | swatches and spot channels | E7-06 to E7-10 |
 | Plan 7, "One export dialog" (`:986-988`); U5 (`:1188`) | one dialog from the registry with `optionsSchema` and a preview | E7-13a to E7-15, on E5-06's export contract |
@@ -1989,16 +1989,16 @@ U1 to U6:
 | Redesign handoff, open question of 20 December (`:184-188`); UI port stage 5 (`mb-studio-ui-port-plan.md:87-90`) | Review without data opens Export | E7-15 (question 5) |
 | Redesign handoff, still open (`:384-389`) | dark theme review; the design name on phones; hit areas and zoom buttons under 44 px | E7-22 (dark review; the name, a design point, Appendix D, P19); E7-23 (question 7) |
 | UI port stage 6, measuring between two layers and a reference object for align and distribute "for a later pass" (`mb-studio-ui-port-plan.md:97-98`) | two precision tools | no story; question 9 |
-| E3-38, "Renaming, choosing and creating other profiles is U4 (E6a, E7)" (`e3-editor-v6.md:2306-2307`) | choosing profiles | E6a-12a and E6a-12b; E7-11 chooses the active output |
-| E3 Appendix A, "sheet defaults to E7" (`:2822`); E3-21 task 5 (`:1424-1427`) | the sheet defaults | E7-03 |
-| E3-39, crop marks for print shop designs "come with U1's types in E7" (`:2366-2367`) | marks on Card and Poster | E7-01; print shop products keep none (question 2) |
-| E3-39, "Home has no label sheet entry until U1 (E7)" (`:2377-2378`); E3 Appendix A (`:2829`) | a `label-sheet` output from Home | E7-03 |
-| E3-44 and E3's settled list, "The Output panel's Proof entry comes with U4 and U6 in E7" (`:2516-2517`, `:115-116`); E3 Appendix A (`:2827`) | the Output panel's Proof entry, the Proof view | E7-17 to E7-19 |
-| E3 Appendix A, "swatches UI in E7" (`:2880`) | swatches | E7-06 to E7-10 |
-| E5-06 task 6, "The export contract that E7-13's export dialog draws" (`e5-registries.md:498-499`); E5's order notes (`:242-245`); E5-13 task 6 (`:1022-1023`) | the dialog; until then the File menu routes through adapters | E7-13a and E7-13b; E7-15 removes the buttons |
+| E3-38, "Renaming, choosing and creating other profiles is U4 (E6a, E7)" (`e3-editor-v6.md:2318-2319`) | choosing profiles | E6a-12a and E6a-12b; E7-11 chooses the active output |
+| E3 Appendix A, "sheet defaults to E7" (`:2834`); E3-21 task 5 (`:1427-1430`) | the sheet defaults | E7-03 |
+| E3-39, crop marks for print shop designs "come with U1's types in E7" (`:2378-2379`) | marks on Card and Poster | E7-01; print shop products keep none (question 2) |
+| E3-39, "Home has no label sheet entry until U1 (E7)" (`:2389-2390`); E3 Appendix A (`:2841`) | a `label-sheet` output from Home | E7-03 |
+| E3-44 and E3's settled list, "The Output panel's Proof entry comes with U4 and U6 in E7" (`:2528-2529`, `:115-116`); E3 Appendix A (`:2839`) | the Output panel's Proof entry, the Proof view | E7-17 to E7-19 |
+| E3 Appendix B, "swatches UI in E7" (`:2892`) | swatches | E7-06 to E7-10 |
+| E5-06 task 6, "The export contract that the dialog of E7-13a and E7-13b draws" (`e5-registries.md:498-499`); E5's order notes (`:242-245`); E5-13 task 6 (`:1022-1023`) | the dialog; until then the File menu routes through adapters | E7-13a and E7-13b; E7-15 removes the buttons |
 | E5-04 task 3, "The Output section of the inspector (E7)" (`:409-411`) | as plan 3.5 | E7-12 |
 | E5-26, "E7-20 renames the menus" (`:1777`) | menu labels | E7-20 |
-| E5 Appendix A, "The proof preview, U6's other half, is E7's" (`:2213`) | the proof | E7-17 to E7-19 |
+| E5 Appendix D, "The proof preview, U6's other half, is E7's" (`:2213`) | the proof | E7-17 to E7-19 |
 | E6a, the meta bar and "the Output section of the inspector are E7's" (`e6a-outputs.md:12-13`, `:128-131`), Appendix C rows (`:1478-1481`), question 1 (`:1533-1546`) | export dialog, Home's New, `sheet` defaults, Proof, meta bar, Output section, Drive export | E7-13a to E7-16, E7-01 to E7-04, E7-03, E7-17 to E7-19, E7-11, E7-12 |
 | E6a-08, "Export until E7's dialog" (`:915`) | Review's Export tab | E7-15 |
 | E6a-12a, the Output panel's "Proof" entry "opens E7's Proof view and stays hidden until then" (`:1217-1219`) | the Output panel's Proof entry | E7-17 |
@@ -2009,8 +2009,8 @@ U1 to U6:
 ## Appendix B: lines with E3, E5 and E6a, and what E7 needs from E4
 
 The reviews of PRs #97, #98 and #99 settled these lines on 2026-12-27, and
-the branches read for these stories (E3 `aec2bec`, E5 `78ca87e`, E6a
-`b456b08`) state them. "If not" says what changes in E7 if an answer goes
+the branches read for these stories (E3 `6774150`, E5 `2a54193`, E6a
+`ca9310e`) state them. "If not" says what changes in E7 if an answer goes
 the other way.
 
 | Line | Owner | E7's side | If not |
@@ -2034,7 +2034,7 @@ the other way.
 | Saving an export to Drive (plan 3.7) | E7: E7-16, optional | | after 1.0 (question 8) |
 | Import fidelity notice (U6's other half) | E5: E5-25, which builds `ImportNotice.svelte` | E7-01's Open a file and E7-12's Place a file show it | if E5 drops it, E7 takes it as one M story before E7-01 |
 | Menus and their labels | E7: E7-20 | E5-26 keeps today's labels (`:1777`) | none |
-| Bindings and "On this device" | E6a: E6a-07, E6a question 5; E3 keeps today's single selected printer and writes `printer.model` into thermal profiles as intent (E3 Appendix A, `e3-editor-v6.md:2822`) | E7-02 relies on the selected printer and on E6a-07's proposal; E7-18's Choose printer opens On this device | none |
+| Bindings and "On this device" | E6a: E6a-07, E6a question 5; E3 keeps today's single selected printer and writes `printer.model` into thermal profiles as intent (E3 Appendix A, `e3-editor-v6.md:2834`) | E7-02 relies on the selected printer and on E6a-07's proposal; E7-18's Choose printer opens On this device | none |
 | Label sheet outputs: who creates them | E3 none (E3-39 task 4; E3-21 task 5's temporary profile is never saved); E6a from the Output panel (E6a-12b) and Review (E6a-11); E7 from Home | E7-03, E7-04 | none |
 | The `sheet` preferences as label sheet defaults | E7 (plan 6), read by E6a-11 too | E7-03 reads and writes them | none |
 | Sheet catalogue, and grid or preset id in the output | E6a: E6a-03, E6a question 4 (recommended: the grid) | E7-03 writes what E6a question 4 decides | E7-03 writes `preset`; no size change |
@@ -2225,7 +2225,7 @@ each case.
 
 E7 also assumes the recommended answers of other epics' questions, which it
 does not ask again: E3 question 3 (E3 builds the Pages panel and strip,
-`e3-editor-v6.md:3010-3017`), E3 question 8 (millimetres), E6a question 1
+`e3-editor-v6.md:3022-3029`), E3 question 8 (millimetres), E6a question 1
 (the line with E7, `e6a-outputs.md:1533-1546`: the Output section of the
 inspector is E7-12's), E6a question 3 (special channels never print through
 the system print dialog, `:1554`), E6a question 4 (the grid), E6a question 5
