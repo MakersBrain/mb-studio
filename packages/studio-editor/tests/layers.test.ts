@@ -4,7 +4,6 @@ import { defaultDocument, layerIcon, layerLabel, type LabelElement } from '../sr
 
 const base = {
   transform: { x: 1, y: 1, width: 12, height: 7.5, rotation: 0 },
-  zIndex: 0,
   visible: true,
   locked: false,
 };
@@ -38,7 +37,7 @@ describe('layer labels', () => {
     expect(
       layerLabel({ ...base, id: 'i', name: 'Image', type: 'image', resourceId: 'r1', fit: 'contain' }, document).meta,
     ).toBe('logo.png');
-    expect(layerLabel({ ...base, id: 'g', name: 'Group', type: 'group', childIds: ['a', 'b'] }, document).meta).toBe(
+    expect(layerLabel({ ...base, id: 'g', name: 'Group', type: 'group', children: ['a', 'b'] }, document).meta).toBe(
       '2 items',
     );
     expect(
@@ -50,6 +49,6 @@ describe('layer labels', () => {
     expect(layerIcon({ ...base, id: 's', name: 'Rectangle', type: 'rectangle', strokeWidth: 0.2, filled: false })).toBe(
       'rectangle',
     );
-    expect(layerIcon({ ...base, id: 'g', name: 'Group', type: 'group', childIds: [] })).toBe('group');
+    expect(layerIcon({ ...base, id: 'g', name: 'Group', type: 'group', children: [] })).toBe('group');
   });
 });

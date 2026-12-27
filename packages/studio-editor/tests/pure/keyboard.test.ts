@@ -99,7 +99,6 @@ function addPath(editor: ReturnType<typeof plainEditor>) {
     name: 'Path',
     type: 'path',
     transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
-    zIndex: 9,
     visible: true,
     locked: false,
     strokeWidth: 0.3,
@@ -227,7 +226,7 @@ describe('editor keys: shortcuts', () => {
     const { editor, keys, a, b } = setup();
     editor.select([a.id, b.id]);
     press(keys, 'g', { ctrlKey: true });
-    expect(editor.selectedElements).toMatchObject([{ type: 'group', childIds: [a.id, b.id] }]);
+    expect(editor.selectedElements).toMatchObject([{ type: 'group', children: [a.id, b.id] }]);
     press(keys, 'G', { ctrlKey: true, shiftKey: true });
     expect(editor.document.elements.some((element) => element.type === 'group')).toBe(false);
     expect(editor.executed.slice(-2)).toEqual(['Group elements', 'Ungroup elements']);

@@ -2,6 +2,7 @@
 import {
   defaultDocument,
   continuousSettings,
+  parentGroup,
   resolveContinuousDocument,
   type ImageElement,
   type LabelDocument,
@@ -37,7 +38,8 @@ async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
   if (!images.every((image) => image.dither?.algorithm === 'threshold' && image.dither.threshold === 128))
     return replacements;
   for (const image of images) {
-    if (!image.visible || image.crop || image.invert || image.groupId || image.transform.rotation) continue;
+    if (!image.visible || image.crop || image.invert || parentGroup(doc, image.id) || image.transform.rotation)
+      continue;
     if (image.transform.width > doc.media.width || image.transform.height > doc.media.height) continue;
     if (images.some((other) => other !== image && other.resourceId === image.resourceId)) continue;
     const resource = doc.resources.find((entry) => entry.id === image.resourceId);

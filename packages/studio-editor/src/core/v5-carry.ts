@@ -7,9 +7,9 @@
  *
  * - **What fills it.** `fromSdkDocument(value, carry)` (`engine/sdk-document.ts`) fills the carry it is given, and
  *   `toSdkDocument(document, carry)` and `toThermalDocument(document, carry)` write the entries of the elements present.
- *   It starts empty: each convergence story that drops a value from the model moves it here, with a unit test (E3-10
- *   and E3-11 the exact forms, E3-13 the resource ids, E3-14 the media's orientation and Show cut line, E3-15 the
- *   constraint kinds `inside-media` and `min-size`).
+ *   Each convergence story that drops a value from the model moves it here, with a unit test (E3-09 the key order of
+ *   the thermal fallbacks, which held `zIndex` and `groupId`; E3-10 and E3-11 the exact forms, E3-13 the resource ids,
+ *   E3-14 the media's orientation and Show cut line, E3-15 the constraint kinds `inside-media` and `min-size`).
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
  *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
  *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
@@ -49,6 +49,13 @@ export interface V5ElementCarry {
    * model field has another name or place reads it there. E3-15 adds the constraint kinds v6 drops.
    */
   exact?: Record<string, ExactForm>;
+  /**
+   * The keys of the element's thermal fallback (the editor state's `fallback`, a whole v4 element kept for a shape the
+   * SDK prints as a drawing) in the order the file held them. The model no longer holds the `zIndex` and `groupId` among
+   * them (E3-09), so the writer puts them back where they were while the element still has the other keys in that
+   * order, and an unedited element saves its original bytes.
+   */
+  fallbackKeys?: string[];
 }
 
 export interface V5Carry {

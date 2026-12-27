@@ -7,21 +7,19 @@ function largeDocument() {
   const document = defaultDocument('2026-01-01T00:00:00Z');
   const elements: LabelElement[] = [];
   for (let group = 0; group < 50; group++) {
-    const childIds: string[] = [];
+    const children: string[] = [];
     for (let child = 0; child < 10; child++) {
       const id = `g${group}c${child}`;
-      childIds.push(id);
+      children.push(id);
       elements.push({
         id,
         name: id,
         type: 'rectangle',
         transform: { x: group, y: child, width: 2, height: 2, rotation: 0 },
-        zIndex: elements.length,
         visible: true,
         locked: false,
         strokeWidth: 0.2,
         filled: false,
-        groupId: `g${group}`,
       });
     }
     elements.push({
@@ -29,10 +27,9 @@ function largeDocument() {
       name: `g${group}`,
       type: 'group',
       transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-      zIndex: elements.length,
       visible: true,
       locked: false,
-      childIds,
+      children,
     });
   }
   document.elements = elements;

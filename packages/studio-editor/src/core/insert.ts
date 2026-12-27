@@ -216,7 +216,6 @@ export function insertElement(
     id: uuid(),
     name: insertLabels[type],
     transform: { x: at.x, y: at.y, width: size.width, height: size.height, rotation: options.rotation ?? 0 },
-    zIndex: editor.document.elements.length,
     visible: true,
     locked: false,
   };

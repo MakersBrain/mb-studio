@@ -18,7 +18,6 @@ const text = (change: Partial<TextElement> = {}): TextElement => ({
   verticalAlign: 'top',
   overflow: 'word-wrap',
   transform: { x: 5, y: 6, width: 20, height: 12, rotation: 0 },
-  zIndex: 1,
   visible: true,
   locked: false,
   ...change,

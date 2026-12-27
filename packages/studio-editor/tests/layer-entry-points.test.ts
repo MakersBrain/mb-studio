@@ -45,6 +45,9 @@ const INTERNAL = [
   'engine/resource-store.ts',
   'engine/studio-errors.ts',
   'engine/printer-calls.ts',
+  // The frozen mapping of what a build before E3-07 stored to today's paint order and groups (E3-09), which only
+  // `storedDocuments` in `formats/files.ts` uses.
+  'formats/stored-paint-order.ts',
 ];
 type Exports = Record<string, unknown>;
 

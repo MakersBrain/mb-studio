@@ -35,7 +35,6 @@ describe('authoritative sibling JSON Schema', () => {
     const base = {
       visible: true,
       locked: false,
-      zIndex: 0,
       transform: { x: 2, y: 2, width: 20, height: 8, rotation: 0 },
     };
     doc.elements = [
@@ -61,7 +60,6 @@ describe('authoritative sibling JSON Schema', () => {
         id: 'r',
         name: 'r',
         type: 'rectangle',
-        zIndex: 1,
         strokeWidth: 0,
         filled: true,
         fillColor: 'rgb(61, 59, 58)',
@@ -89,7 +87,6 @@ describe('authoritative sibling JSON Schema', () => {
       name: id,
       type: 'rectangle' as const,
       transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
-      zIndex: x,
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -138,7 +135,6 @@ describe('zones, touch and recoverable jobs', () => {
       name: 'X',
       type: 'rectangle',
       transform: { x: 1, y: 2, width: 5, height: 5, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -195,7 +191,6 @@ describe('operational zone batches', () => {
         verticalAlign: 'top',
         overflow: 'word-wrap',
         transform: { x: 1, y: 2, width: 10, height: 5, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
       },

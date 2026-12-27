@@ -60,6 +60,6 @@ describe('EditorPort', () => {
     const b = insertElement(editor, 'ellipse');
     executeSelectionRequest(editor, { kind: 'group', ids: [a.id, b.id] });
     expect(editor.selectedElements).toHaveLength(1);
-    expect(editor.selectedElements[0]).toMatchObject({ type: 'group', childIds: [a.id, b.id] });
+    expect(editor.selectedElements[0]).toMatchObject({ type: 'group', children: [a.id, b.id] });
   });
 });

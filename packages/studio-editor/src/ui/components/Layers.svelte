@@ -4,8 +4,10 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { EditorStore } from '../store.svelte.js';
   import {
+    indexDocument,
     isEffectivelyLocked,
     isEffectivelyVisible,
+    parentGroup,
     type LabelDocument,
     type LabelElement,
   } from '../../model/model.js';
@@ -39,13 +41,14 @@
     locked: boolean;
     label: LayerLabel;
   }
-  const byZ = (a: LabelElement, b: LabelElement) => b.zIndex - a.zIndex;
+  /** Rows list the top of the paint order first, each group's children under it in the same order (story E3-09). */
   function rows(document: LabelDocument, folded: Set<string>): Row[] {
     const elements = document.elements;
-    const byId = new Map(elements.map((item) => [item.id, item]));
+    const { byId, order, parent } = indexDocument(document);
+    const byPaint = (a: LabelElement, b: LabelElement) => order.get(b.id)! - order.get(a.id)!;
     const out: Row[] = [];
     const visit = (item: LabelElement, depth: number) => {
-      const children = item.type === 'group' ? item.childIds.flatMap((id) => byId.get(id) ?? []) : [];
+      const children = item.type === 'group' ? item.children.flatMap((id) => byId.get(id) ?? []) : [];
       out.push({
         element: item,
         depth,
@@ -54,9 +57,9 @@
         locked: isEffectivelyLocked(document, item),
         label: layerLabel(item, document),
       });
-      if (!folded.has(item.id)) for (const child of [...children].sort(byZ)) visit(child, depth + 1);
+      if (!folded.has(item.id)) for (const child of [...children].sort(byPaint)) visit(child, depth + 1);
     };
-    for (const item of elements.filter((item) => !item.groupId).sort(byZ)) visit(item, 0);
+    for (const item of elements.filter((item) => !parent.has(item.id)).reverse()) visit(item, 0);
     return out;
   }
   const list = $derived(rows(editor.document, collapsed));
@@ -92,7 +95,7 @@
     if (!id) return;
     const ids = movedIds(id).filter((item) => item !== target?.id);
     if (!ids.length) return;
-    const groupId = target?.type === 'group' ? target.id : target?.groupId;
+    const groupId = target?.type === 'group' ? target.id : target && parentGroup(editor.document, target.id)?.id;
     try {
       editor.execute(moveToGroup(ids, groupId));
     } catch {

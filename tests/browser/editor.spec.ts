@@ -1254,7 +1254,6 @@ test('authoritative SDK renders a zone-local element with one non-origin transla
           strokeWidth: 0.2,
           filled: true,
           transform: { x: 1, y: 2, width: 2, height: 2, rotation: 0 },
-          zIndex: 0,
           visible: true,
           locked: false,
           constraints: [{ kind: 'zone' as const, value: 'right' }],

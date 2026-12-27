@@ -960,7 +960,6 @@ test(
           quietZone: 0,
           visible: true,
           locked: false,
-          zIndex: 1,
           transform: { x: 16, y: 1, width: 12, height: 12, rotation: 0 },
         });
         const original = await sdk.render(source);

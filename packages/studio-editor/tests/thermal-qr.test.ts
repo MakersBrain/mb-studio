@@ -14,7 +14,6 @@ function label(settings: Partial<QrElement> = {}) {
       value: '007',
       errorCorrection: 'M',
       transform: { x: 1, y: 1, width: 15, height: 12.5, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
       ...settings,

@@ -241,7 +241,6 @@ describe('continuous settings serialization', () => {
         verticalAlign: 'top',
         overflow: 'auto-height',
         transform: { x: 0, y: 0, width: 20, height: 5, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
       },
@@ -378,7 +377,6 @@ describe('layout fingerprint', () => {
         name: 'a',
         type: 'rectangle',
         transform: { x: 1, y: 1, width: 5, height: 5, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
         strokeWidth: 0.2,
@@ -389,7 +387,6 @@ describe('layout fingerprint', () => {
       JSON.stringify({
         ...base,
         elements: base.elements.map((item) => ({
-          zIndex: item.zIndex,
           id: item.id,
           transform: item.transform,
           name: item.name,

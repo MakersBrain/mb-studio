@@ -245,7 +245,6 @@ describe('through the engine worker (E2-36)', () => {
         name: 'text',
         visible: true,
         locked: false,
-        zIndex: 0,
         transform: { x: 2, y: 2, width: 20, height: 8, rotation: 0 },
         type: 'text',
         text: `{{${MARKER}|${MARKER}}}`,

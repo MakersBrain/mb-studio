@@ -44,7 +44,6 @@ function marked(): { document: LabelDocument; carry: V5Carry } {
       id: 'box',
       name: 'Box',
       type: 'rectangle',
-      zIndex: 0,
       visible: true,
       locked: false,
       transform: { x: 2, y: 2, width: 20, height: 10, rotation: 0 },
