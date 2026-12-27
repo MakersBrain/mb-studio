@@ -210,7 +210,7 @@ What each story needs from E3 and E4, by deliverable:
 | E3's v6 to v5 print projection for the agent and the cloud | E5-11 |
 | E3's v6 `Engine.importPdf` and `Engine.importLaPoste` (E2 question 12) | E5-21, E5-24 |
 | E4's `Engine.export` with the vector PDF backend | E5-11, E5-20; E5-22 needs the backend to attach the package (plan 3.2) |
-| E4's SVG backend | E5-15 |
+| E4's SVG backend, writing a placed SVG as an `<image>` data URL or a re-serialised tree | E5-15 |
 | E4's RGBA raster backend (`renderPage`, `export` to `png`) | E5-11, E5-13, E5-14 |
 | E4's `PrinterClient.prepare` for grey and RGBA pages (`engine/engine.ts:543-547`) | E5-13 (a thermal PNG) |
 | E4's text layout (`layout::layout_frame` behind `measureText`) | E5-19 |
@@ -279,8 +279,10 @@ binding it to data no longer switch on its type.
      `eslint.config.js` that refuses comparing `.type` with a kind name, and
      `case '<kind>':`, outside `core/kinds/` and `ui/kinds/`, with an
      allow-list of the files that still do. Groups are structure, not a kind
-     with behaviour of its own (W2): `model/guards.ts` gets `isGroup(element):
-     element is Group`, the one place that compares with `'group'`, and code
+     with behaviour of its own (W2): a new `model/guards.ts` (`model/` holds
+     only `generated.ts`, `index.ts` and `model.ts` at `68cbc74`) exports
+     `isGroup(element): element is Group`, the one place that compares with
+     `'group'`, and code
      that walks or edits the tree calls it, so ordinary narrowing to a group
      needs no exemption. At `68cbc74`, 210 lines in 40
      files of `packages/studio-editor/src` do (Appendix C, P9); E3 and E4
@@ -403,8 +405,9 @@ shows, so that the inspector stops choosing sections by type (E0-11).
      sections through Svelte context (`ui/inspector/inspector-state.svelte.ts`),
      so no section needs props of its own.
   3. `Inspector.svelte` shows `TransformSection`, then the kind's sections,
-     then the sections every element has (the zone). The output profile's
-     sections that plan 3.5 adds after them are E7's.
+     then the sections every element has (the zone). The Output section of
+     the inspector (E7), which plan 3.5 adds after them for the output
+     profile, is not this story's.
 - **Acceptance criteria:**
   - `Inspector.svelte` does not compare a type and is off the allow-list.
   - `tests/browser/inspector-sections.spec.ts` and
@@ -490,7 +493,7 @@ goes through one place and a host can add an adapter.
   5. `ExportResult` returns a `Blob` instead of a `Uint8Array`, and `open`
      and `import` keep taking a `File`; for `.mbs`, `open` also accepts
      E3's ranged source (see "Engineering choices in these stories").
-  6. `StudioServices (`services.ts:55-59`) gets `formats?: FormatRegistry`,
+  6. `StudioServices` (`services.ts:55-59`) gets `formats?: FormatRegistry`,
      as asset sources are a service (`:37`); `ui/default-services.ts` builds
      the default registry from the adapters the later stories add.
   7. `formats/index.ts` exports the contract types and the registry;
@@ -755,7 +758,13 @@ Studio can keep the file I placed instead of converting it.
      takes v4 documents only (E1 stories, Appendix D, P11). So the
      projection's agent and cloud form turns a WebP or GIF image into PNG
      bytes, and a JPEG with an EXIF orientation other than 1 into PNG bytes
-     drawn upright, each as a derived resource cached by the source's hash.
+     drawn upright. This amends E3-01's rule that "the projection reads no
+     resource bytes except an image's header for its pixel size" (E3-01
+     task 3, `docs/stories/e3-editor-v6.md` on `docs/e3-stories` at
+     `95d14ea`): for these images it reads and converts the source's bytes.
+     Each derived PNG lives in the resource store under its own hash
+     (E2-35), found from the source's hash, so it is converted and posted
+     to the worker once.
      Today `importAsset` converts WebP to PNG before it reaches any printer,
      so without this E5 would break printing a WebP label through the agent
      or the cloud (D1).
@@ -805,12 +814,26 @@ chose.
      because the canvas would animate what every output prints still. The
      browser converts them, as `toPng` does today but without its white
      fill, so transparency is kept; each conversion gives a notice.
-  3. Before the browser decodes anything (`createImageBitmap` has no limit
-     of its own), the adapter refuses a file over X3's 50 MB per resource,
-     and one whose width and height, read from its header, pass the canvas
-     limits Studio already uses (16,384 pixels on a side, 268,435,456 in
-     all; `ui/canvas/print-image.ts:18-20`), with `format.too_large`. A
-     header that cannot be read is `format.unknown_file`.
+  3. Limits, checked on the width and height read from the file's header
+     before the browser decodes anything (`createImageBitmap` has no limit
+     of its own):
+     - A file over X3's 50 MB per resource, or whose header passes 16,384
+       pixels on a side or 268,435,456 in all (the canvas limits of
+       `ui/canvas/print-image.ts:18-20`), is refused with
+       `format.too_large`. A header that cannot be read is
+       `format.unknown_file`.
+     - The engine draws no resource above its `max_resource_pixels`:
+       25,000,000 in the renderer (`v5/limits.rs:47`, checked in
+       `decode_image`, `v5/resources.rs:46`, `:51-71`), or the limit E4's
+       backends set. An image above it, such as a 48 or 50 megapixel phone
+       photo, would place and then fail to preview, export and print. So the
+       adapter downscales it, keeping its proportions, to at most 16,777,216
+       pixels, the canvas area that Safari on iPadOS allocates (X1), and to
+       no more than the engine's limit, as a JPEG if it was one and a PNG
+       otherwise, with the notice `image.downscaled`.
+     - The conversions of task 2 draw through the same canvas, so their
+       output also stays within 16,777,216 pixels, downscaled with the same
+       notice.
   4. The import profile of the Assets panel and the chooser ("Image
      rendering for imports", `ui/components/AssetImport.svelte:97-99`)
      becomes the image's `rasterHint`, with today's values
@@ -828,7 +851,12 @@ chose.
     AVIF, BMP and an animated GIF become PNG with the notice; a file named
     `.png` that holds a PDF is refused (`format.unknown_file`); a PNG whose
     header claims 20,000 by 20,000 pixels is refused (`format.too_large`)
-    without being decoded.
+    without being decoded; a 5,000 by 5,000 JPEG (the engine's 25,000,000
+    pixels) keeps its bytes; an 8,000 by 6,000 JPEG (48 million pixels) is
+    placed at no more than 16,777,216 pixels with `image.downscaled`, and
+    previews, exports to PDF and prints.
+  - Manual: the 48 megapixel JPEG placed in Safari on an iPad (recorded in
+    the PR with the device and iPadOS version).
   - `open` of a 3,000 by 2,000 pixel PNG with a 300 dpi `pHYs` gives one
     page of 254 by 169.33 mm; without `pHYs`, of 793.75 by 529.17 mm.
   - The browser test 'webp imports transcode to a printable halftone png'
@@ -837,7 +865,7 @@ chose.
     of type `image/webp`, where the test checks `image/png` today, `:1494`),
     and the thermal preview still draws it.
   - A transparent PNG shows the page under it on the canvas and in a PDF.
-- **Test level:** unit, corpus, browser.
+- **Test level:** unit, corpus, browser, manual.
 - **Size:** M.
 - **Depends on:** E5-06, E5-11; E3's v6 document in the editor.
 - **English copy:**
@@ -845,6 +873,8 @@ chose.
     Studio cannot print its format."
   - `image.first_frame` (notice): "Only the first frame of the animated
     image is kept."
+  - `image.downscaled` (notice): "The image was made smaller, because it
+    has more pixels than Studio can draw."
   - Status line unchanged: "Imported and placed {name}".
   - The notice for an image opened from Home (E5-25), from the prototype:
     "Opens as a new design with one page the size of the image." Keeps:
@@ -968,6 +998,13 @@ adapter, so that the full SVG reader can be added behind the same adapter.
      and `:188` (barcode) write today and the recogniser reads
      (`imports.ts:284-314`), this story adds them to the backend in
      mb-studio-sdk.
+  6. E4's SVG backend writes a placed SVG element as an `<image>` whose
+     `href` is a data URL of the file, as `svg-export.ts:154` does today, or
+     as the usvg tree that E5-16's reader gives, re-serialised; never the
+     source markup inline. A browser runs no script in an SVG drawn through
+     `<image>`, so an exported file carries no script or event handler from
+     a placed file. If E4's backend inlines the markup, this story changes
+     it in mb-studio-sdk.
 - **Acceptance criteria:**
   - `tests/browser/editor.spec.ts:1406` ('File menu exports generated QR and
     barcode vectors as SVG') passes, and placing the exported file back from
@@ -980,6 +1017,9 @@ adapter, so that the full SVG reader can be added behind the same adapter.
     it only as an `<img>`, `ui/canvas/ElementLayer.svelte:272-277`, where
     browsers run no script and load nothing, and the engine parses it with
     E5-16's bounded reader).
+  - Corpus: the SVG export of a page holding a placed SVG with a `<script>`
+    element and an `onload` attribute, parsed as XML, has no `<script>`
+    element and no `on*` attribute.
 - **Test level:** unit, corpus, browser.
 - **Size:** M.
 - **Depends on:** E5-06; E4's SVG backend; E3's v6 document in the editor;
@@ -1018,24 +1058,47 @@ other files.
        the square of the file's size; the reader refuses a file whose
        entities would expand past 50 MB, counted from the DOCTYPE before
        parsing.
-     - `use` fan-out. usvg expands each `use` after roxmltree has parsed,
-       so `nodes_limit` counts only the text's nodes; usvg's tree parser
-       stops a `use` chain only at a depth of 1,024 and the whole tree at
-       1,000,000 nodes (`src/parser/svgtree/parse.rs:182`, `:392`), after
-       the memory is spent. The reader counts the expansion on the roxmltree
-       document first: each `use` adds the element count of what it
+     - Expansion. usvg multiplies the text's nodes after roxmltree has
+       parsed, so `nodes_limit` counts only the text's own. It expands each
+       `use`, stopping a chain only at a depth of 1,024 and the whole tree
+       at 1,000,000 nodes (`src/parser/svgtree/parse.rs:182`, `:392`), after
+       the memory is spent; it converts a marker's children again for each
+       vertex the marker is drawn on (`src/parser/marker.rs:204`, inside the
+       per-vertex closure of `:166`); and it converts a clip path or mask in
+       `objectBoundingBox` units again for each element that uses it, since
+       only `userSpaceOnUse` ones are shared (`src/parser/clippath.rs:29-34`,
+       `src/parser/mask.rs:31-36`). A million-vertex path with a
+       200-element marker is 200 million nodes, under every other limit.
+       So the reader counts the expansion on the roxmltree document first,
+       into one budget: each `use` adds the element count of what it
        references, itself expanded (memoised; a reference cycle is
-       refused). Past the document limit of 10,000 elements on all pages
-       together (`schema/studio-v6.md:181-182`) an `open` gives the file
-       whole, as one SVG element, with a notice; past a drawing budget the
-       PR measures against memory (at most 200,000 expanded elements) the
-       file is refused.
+       refused); each marker adds its element count times the vertices of
+       every shape that draws it; each `objectBoundingBox` clip path or mask
+       adds its element count for each element that uses it. Past the
+       document limit of 10,000 elements on all pages together
+       (`schema/studio-v6.md:181-182`) an `open` gives the file whole, as
+       one SVG element, with a notice; past a drawing budget the PR measures
+       against memory (at most 200,000 expanded elements) the file is
+       refused.
+     - CSS. usvg matches every rule of the stylesheet against every element
+       (`src/parser/svgtree/parse.rs:377`), so its cost is rules times
+       elements. The reader refuses a stylesheet of more than 1,000 rules,
+       far more than Inkscape or Illustrator write, and the PR measures the
+       largest allowed file against the one-second target.
      - Resolvers: both of usvg's defaults are replaced. The string resolver
        refuses every href that is not a `data:` URL; usvg's reads local
-       files (`src/parser/image.rs:85-103`). The data resolver decodes PNG,
-       JPEG, WebP and GIF within the 50 MB resource limit; usvg's hands a
-       `data:image/svg+xml` to `load_sub_svg` (`:58-71`), which calls
-       `Tree::from_data` with default options (`:330-361`), so a nested
+       files (`src/parser/image.rs:85-103`). The data resolver accepts PNG,
+       JPEG, WebP and GIF within the 50 MB resource limit, and reads each
+       one's width and height from its header: resvg decodes an embedded
+       image when it draws it and allocates width times height times four
+       bytes from the header alone (resvg 0.45.1 `src/image.rs:114-137`),
+       without the limits of the v5 decoder (`v5/resources.rs:51-71`). So an
+       image past the renderer's `max_resource_pixels` (25,000,000,
+       `v5/limits.rs:47`, or E4's limit) is refused, as is a file whose
+       images pass 100,000,000 pixels in all. usvg's data resolver hands a
+       `data:image/svg+xml` to `load_sub_svg` (usvg
+       `src/parser/image.rs:58-71`), which calls `Tree::from_data` with
+       default options (`:330-361`), so a nested
        SVG goes back through this reader instead, with what remains of the
        budgets. No external CSS or fonts are loaded; scripts never run, and
        their presence is no longer an error.
@@ -1060,13 +1123,18 @@ other files.
     (both read); a file whose image links to `https://` and to `file:`
     (left out, and no request is made: the test's resolver records calls);
     a billion-laughs file, a file referencing one large entity many times,
-    a `use` fan-out file (each level referencing the last ten times) and a
-    nested gzipped `data:image/svg+xml` bomb (each refused within one
-    second, growing the module's memory by less than 64 MB); a `.svgz` past
-    the ratio (refused); a 10,001-element file (opened whole, with
-    `svg.placed_whole`).
-  - The fan-out file placed as an SVG element is refused when a backend
-    draws it, with the same code, instead of hanging the preview.
+    a `use` fan-out file (each level referencing the last ten times), a
+    nested gzipped `data:image/svg+xml` bomb, a marker bomb (a path of
+    1,000,000 vertices with a 200-element `marker-mid`), an
+    `objectBoundingBox` clip path of 200 elements used by 10,000 elements,
+    a raster-header bomb (a small PNG whose header claims 100,000 by
+    100,000 pixels) and a CSS bomb (10,000 rules over 10,000 elements),
+    each refused within one second, growing the module's memory by less
+    than 64 MB; a `.svgz` past the ratio (refused); a 10,001-element file
+    (opened whole, with `svg.placed_whole`).
+  - The fan-out, marker and raster-header files placed as SVG elements are
+    refused when a backend draws them, with the same code, instead of
+    hanging the preview.
   - Perf: a 5 MB Inkscape file is read in under one second in Chromium.
 - **Test level:** unit, corpus, contract, perf.
 - **Size:** L.
@@ -1301,29 +1369,49 @@ before full PDF editing (E8).
      with `rgb` it keeps the colour. Placing a page on a label stays grey
      (D1); opening a PDF from Home asks for colour, since a flyer's pages
      are in colour (workflow A).
-  3. Its `open` (`raster`) reads every page, up to X3's 200, in colour at
-     300 dpi; each becomes a page of the source's size holding one image.
-     The module refuses a read past its pixel and output budgets
-     (`v5/limits.rs:41-53` at `16d268b`: 100 pages, 400 million pixels in
-     all, 128 MB of output; E3's v6 `importPdf` may set its own), and 200
-     A4 pages at 300 dpi in colour are 1.74 billion pixels. So the adapter
-     computes the pages' pixels before the call and lowers the dpi, to no
-     less than 150, until they fit, with a notice; if they still do not fit
-     it opens the pages that do, with the pages-limited notice. Progress
-     reports pages done.
+  3. Its `open` (`raster`) reads the pages in colour at 300 dpi; each
+     becomes a page of the source's size holding one image. Three budgets
+     bound it:
+     - Each call. The module refuses a call past its budgets
+       (`v5/limits.rs:41-53` at `16d268b`: 100 pages, 400 million pixels
+       and 128 MB of output, the output counted at one byte per grey pixel,
+       `v5/pdf_import.rs:105-108`), which E3's v6 `importPdf` keeps unless
+       E3 sets its own; with `rgb`, task 2 counts four bytes per pixel. An
+       A4 page at 300 dpi is 2,480 by 3,508 pixels, 34.8 MB in colour, so
+       one call holds three. The adapter therefore reads the pages in calls
+       of a few pages each (`PdfImportOptions.pages`), sized from each
+       page's box so that every call stays within the budget, and encodes
+       and stores each call's pages before the next call, so the worker
+       holds one call's pages at a time.
+     - Each page. A page whose picture at 300 dpi would pass the renderer's
+       25,000,000 pixels per resource (`v5/limits.rs:47`, or E4's limit) is
+       read at the highest resolution that fits, with
+       `format.pdf_resolution_lowered`: an A2 page at about 254 dpi, an A0
+       poster at about 127.
+     - The whole file, by X3: at most 200 pages and 1,000 resources, and the
+       encoded pictures within the package's 500 MB
+       (`schema/studio-package.md:192-200`), each within 50 MB. Page 201,
+       or the page that would pass 500 MB, ends the open with
+       `format.pdf_pages_limited`, keeping the pages before it.
+     Progress reports pages done, and cancelling stops after the current
+     call.
   4. Encrypted, broken and empty PDFs are refused with the engine's existing
      codes (`pdf.encrypted`, `pdf.invalid`, `pdf.empty`, `pdf.too_large`).
   5. The fidelity is `raster` until E8 makes PDF pages editable.
 - **Acceptance criteria:**
   - `tests/browser/editor.spec.ts:1295` ('offline WASM exports PNG/PDF and
     imports the first PDF page') passes through the adapter.
-  - A 200-page A4 PDF opens all its pages at the dpi the budget allows,
-    with `format.pdf_resolution_lowered`; a 250-page one opens 200 with
-    `format.pdf_pages_limited`; a page opened from Home is in colour, a
-    page placed from the Assets panel grey.
+  - A 200-page A4 PDF of text opens all 200 pages at 300 dpi in colour, in
+    calls of at most three pages, each within the per-call budget (a unit
+    test of the call plan); a 250-page one opens 200 with
+    `format.pdf_pages_limited`; a PDF of photo pages whose pictures would
+    pass 500 MB opens the pages before that, with the same notice; an A0
+    page opens within 25,000,000 pixels with
+    `format.pdf_resolution_lowered`; a page opened from Home is in colour,
+    a page placed from the Assets panel grey.
   - Perf: a 100-page PDF opens with progress shown; the PR records the time
-    and memory in Chromium and Safari. X2 sets no target for opening a PDF,
-    only for exporting one (E5-20).
+    and the worker's peak memory in Chromium and Safari. X2 sets no target
+    for opening a PDF, only for exporting one (E5-20).
   - The PDF module still loads only in the worker, on the first PDF (E2-38).
 - **Test level:** unit, contract, browser, perf.
 - **Size:** M.
@@ -1331,8 +1419,9 @@ before full PDF editing (E8).
 - **English copy:**
   - `format.pdf_pages_limited` (notice): "Only the first {n} pages were
     opened." The count is Studio's own limit, not a value from the file.
-  - `format.pdf_resolution_lowered` (notice): "The pages were opened at
-    a lower resolution so that the whole file fits."
+  - `format.pdf_resolution_lowered` (notice): "Some pages were opened at a
+    lower resolution, because they are larger than Studio draws at
+    300 dpi."
   - The PDF notice (E5-25): "Each PDF page becomes a page, as a picture."
     Keeps: "Page sizes, one Studio page per PDF page". Changes: "Text and
     shapes become pictures at 300 dpi".
@@ -1574,8 +1663,10 @@ Studio.
      part (as `excel.ts:46`), at most 200 slides (X3) and 50 MB per media
      file. The v6 document limits apply to the result: 10,000 elements on
      all pages together and 1,000 resources (`schema/studio-v6.md:181-182`).
-     A file past any of them opens the slides that fit, counted before
-     anything is decoded, with `pptx.slides_limited`.
+     A file past the zip limits or with a DOCTYPE is refused
+     (`pptx.invalid`). A file past the slide, element or resource limits
+     opens the slides that fit, counted from the slides' XML before any
+     picture is decoded, with `pptx.slides_limited`.
   3. Slides: the slide size becomes the page size; text boxes become text
      frames with their styled runs (face, size, colour, italic, underline,
      letter spacing, as the tool carries them); pictures become images whose
@@ -1618,6 +1709,9 @@ Studio.
     stretched to its shape."
   - `pptx.background_left_out` (notice): "A slide background taken from the
     theme was left out."
+  - `pptx.numbering_left_out` (notice): "Automatic numbering was left out."
+  - `pptx.clip_left_out` (notice): "A picture's clipping shape was left out,
+    so the picture shows as its box."
   - The `pptx.*` codes are registered in `formats/format-errors.ts`
     (E5-06).
 
@@ -1661,9 +1755,8 @@ arrive too, so that the design looks as it did in Canva.
     Studio cannot read, so its text uses the design's default font."
   - `pptx.shape_changed` (notice): "A shape Studio does not draw was
     replaced by a rectangle."
-  - `pptx.numbering_left_out` (notice): "Automatic numbering was left out."
-  - `pptx.clip_left_out` (notice): "A picture's clipping shape was left out,
-    so the picture shows as its box."
+  - `pptx.numbering_left_out` and `pptx.clip_left_out` stay as E5-27
+    defines them.
 
 ### E5-29 Remove the old paths
 
