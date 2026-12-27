@@ -190,6 +190,7 @@
   "labelToScreen",
   "layerIcon",
   "layerLabel",
+  "layerTypeTitle",
   "layoutBatch",
   "loadExternalResourceSettings",
   "loadStockGroups",
