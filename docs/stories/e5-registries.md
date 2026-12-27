@@ -1661,6 +1661,8 @@ and place as its PDF pages do, so that I do not have to convert it first.
     Keeps: "Artwork saved with PDF compatibility". Changes: "Artboards
     become pages", "Artwork becomes pictures at 300 dpi". Left out:
     "Illustrator-only effects, appearances and symbols as live objects".
+    Hint (question 4): "For editable artwork, save an SVG from Illustrator
+    and open it."
 
 ### E5-24 Move La Poste to the `laposte` adapter
 
@@ -2317,7 +2319,8 @@ answer below is now the decision.
    PDF carries one (E5-22); editable PDF pages are E8.
 4. **Illustrator files (E5-23).** Decided: accepted in 1.0 as pictures
    through their PDF content, one page per artboard, placed from the Assets
-   panel like a PDF, with the badge "Picture"; editable with E8.
+   panel like a PDF, with the badge "Picture"; editable with E8. The notice
+   tells the maker to export SVG for an editable copy.
 5. **When the printer module loads (E5-31).** Decided: on the first
    thermal label, printer view, print, Home's New label section or thermal
    PNG, so that a flyer or poster session never loads it; a label session
@@ -2335,4 +2338,5 @@ answer below is now the decision.
    Decided: not in 1.0. Open with stays for Studio files, and other files
    open from Home or the Assets panel.
 9. **The old root exports (E5-29).** Decided: deprecated in E5 as wrappers
-   over the adapters, and removed in the next major release after 1.0.
+   over the adapters, and removed in the next major release after 1.0, with
+   the other deprecations then pending.
