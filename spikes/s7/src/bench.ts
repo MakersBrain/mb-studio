@@ -52,7 +52,6 @@ async function opfsHandle(name: string) {
 const api = {
   userAgent: () => navigator.userAgent,
 
-  /** The contract's fixture tables (rows carry base64 bytes) for each inflater and header mode. */
   /** The differential test (tools/diff-test.mjs): each package read whole in 'open' and in 'parallel' mode. */
   async diff(rows: { file: string; base64: string }[]) {
     const validate = await validator();
@@ -68,6 +67,7 @@ const api = {
     return out;
   },
 
+  /** The contract's fixture tables (rows carry base64 bytes) for each inflater and header mode. */
   async conformance(rows: (Row & { base64: string })[]) {
     const validate = await validator();
     const out = [];
@@ -222,7 +222,13 @@ const api = {
     };
   },
 
-  /** Cold Drive open: metadata (size, headRevisionId) first, as the editor's inspect does, then the lazy open. */
+  /**
+   * Cold Drive open: metadata (size, headRevisionId) first, as the editor's inspect does, then the lazy open. With
+   * `checkVersion` (an unpinned open of files.get media) the reads are known to be of one version only if `version`
+   * has not moved: it is checked after the first page, and also after any refusal or read error, since a file
+   * replaced mid-open usually fails a check (CRC-32, local header, tiling) before the open ends. If it moved, the open
+   * starts again once; if it moves again, it stops.
+   */
   async openHttpCold(
     base: string,
     id: string,
@@ -234,37 +240,52 @@ const api = {
   ) {
     const validate = await validator();
     const start = performance.now();
-    const response = await fetch(`${base}/drive/v3/files/${id}?fields=id,name,size,version,headRevisionId`, {
-      headers: { Authorization: 'Bearer ' + token },
-      cache,
-      credentials: 'omit',
-    });
-    const meta = await response.json();
-    const metadataMs = ms(start);
-    const url = pinRevision
-      ? `${base}/drive/v3/files/${id}/revisions/${meta.headRevisionId}?alt=media`
-      : `${base}/drive/v3/files/${id}?alt=media`;
-    const source = new HttpRangeSource(url, Number(meta.size), token, {}, cache);
-    const result = await firstPage(source, withInflater(options), validate);
-    // Without a pinned revision, the reads are only known to be of one version if `version` has not moved since.
-    let versionCheckMs: number | undefined;
-    if (checkVersion) {
-      const begin = performance.now();
-      const check = await fetch(`${base}/drive/v3/files/${id}?fields=version,headRevisionId`, {
-        headers: { Authorization: 'Bearer ' + token },
-        cache,
-        credentials: 'omit',
-      });
-      if ((await check.json()).version !== meta.version) throw new Error('the file changed during the open');
-      versionCheckMs = ms(begin);
+    const get = async (fields: string) =>
+      (
+        await fetch(`${base}/drive/v3/files/${id}?fields=${fields}`, {
+          headers: { Authorization: 'Bearer ' + token },
+          cache,
+          credentials: 'omit',
+        })
+      ).json();
+    let restartedAfter: string | undefined;
+    for (let attempt = 0; ; attempt++) {
+      const meta = await get('id,name,size,version,headRevisionId');
+      const metadataMs = ms(start);
+      const url = pinRevision
+        ? `${base}/drive/v3/files/${id}/revisions/${meta.headRevisionId}?alt=media`
+        : `${base}/drive/v3/files/${id}?alt=media`;
+      const source = new HttpRangeSource(url, Number(meta.size), token, {}, cache);
+      let result: Awaited<ReturnType<typeof firstPage>> | undefined;
+      let failure: unknown;
+      try {
+        result = await firstPage(source, withInflater(options), validate);
+      } catch (error) {
+        failure = error;
+        if (!checkVersion) throw error;
+      }
+      let versionCheckMs: number | undefined;
+      if (checkVersion) {
+        const begin = performance.now();
+        const now = await get('version,headRevisionId');
+        versionCheckMs = ms(begin);
+        if (now.version !== meta.version || now.headRevisionId !== meta.headRevisionId) {
+          if (attempt > 0) throw new Error('The file changed while loading. Open it again.');
+          restartedAfter = failure ? String(failure) : 'the version moved after the first page';
+          continue;
+        }
+      }
+      if (failure) throw failure;
+      return {
+        ...result!,
+        metadataMs,
+        versionCheckMs,
+        restartedAfter,
+        version: meta.version,
+        totalMs: ms(start),
+        log: source.log.map((r) => ({ ...r, start: r.start - start, end: r.end - start })),
+      };
     }
-    return {
-      ...result,
-      metadataMs,
-      versionCheckMs,
-      totalMs: ms(start),
-      log: source.log.map((r) => ({ ...r, start: r.start - start, end: r.end - start })),
-    };
   },
 
   /** The whole file downloaded with one GET, then read in memory: what Studio does with a Drive file today. */

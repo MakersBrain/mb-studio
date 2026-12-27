@@ -30,7 +30,8 @@ try {
     fileIdFieldFilled: fileId !== '' && fileId !== 'pkg20',
     reportHasToken: text.includes(TOKEN),
     reportHasFileId: fileId.length >= 8 && text.includes(fileId),
-    reportHasUploadId: /upload_id=(?!<redacted>)/.test(text),
+    // The mock's session IDs start so, in the Location URL and in X-GUploader-UploadID.
+    reportHasUploadId: /upload_id=(?!<redacted>)/.test(text) || text.includes('spike-upload-session-'),
   };
   console.log(JSON.stringify(report, null, 2));
   await browser.close();

@@ -4,7 +4,9 @@
  *
  * - `long-names`: from the independent review of the S7 record: a 65.8 MB file of 1,004 central-directory entries
  *   with 65,535-byte names and nothing else; how much the reader allocates before it refuses the file (no local
- *   headers). Peak resident set sampled every millisecond.
+ *   headers). Peak resident set sampled every millisecond. `bytes`: the file as an in-memory buffer (`BytesSource`,
+ *   whose reads are views); `blob`: the same bytes as a Blob (`BlobSource`, as a File), whose reads copy the 65.8 MB
+ *   central directory into memory first.
  * - `every-page`: out/package-20p.mbs opened and every resource read, as a session that visits every page would; the
  *   bytes the reader's cache still holds afterwards (a resource's reads are dropped once it has been read).
  *
@@ -39,31 +41,36 @@ const mb = (bytes) => Math.round(bytes / 1e5) / 10;
   end.setUint16(10, n, true);
   end.setUint32(12, directory.length, true);
   end.setUint32(16, 0, true);
-  globalThis.gc?.();
-  const before = process.memoryUsage().rss;
-  let peak = before;
-  const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage().rss)), 1);
-  const start = performance.now();
-  let result;
-  try {
-    await PackageReader.open(new BytesSource(file));
-    result = 'accepted';
-  } catch (error) {
-    result = error.code ?? String(error);
+  const blob = new Blob([file]);
+  for (const source of ['bytes', 'blob']) {
+    globalThis.gc?.();
+    await new Promise((r) => setTimeout(r, 50));
+    const before = process.memoryUsage().rss;
+    let peak = before;
+    const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage().rss)), 1);
+    const start = performance.now();
+    let result;
+    try {
+      await PackageReader.open(source === 'bytes' ? new BytesSource(file) : new BlobSource(blob));
+      result = 'accepted';
+    } catch (error) {
+      result = error.code ?? String(error);
+    }
+    clearInterval(timer);
+    peak = Math.max(peak, process.memoryUsage().rss);
+    console.log(
+      JSON.stringify({
+        case: 'long-names',
+        source,
+        fileMB: mb(file.length),
+        result,
+        ms: Math.round(performance.now() - start),
+        rssBeforeMB: mb(before),
+        peakRssMB: mb(peak),
+        riseMB: mb(peak - before),
+      }),
+    );
   }
-  clearInterval(timer);
-  peak = Math.max(peak, process.memoryUsage().rss);
-  console.log(
-    JSON.stringify({
-      case: 'long-names',
-      fileMB: mb(file.length),
-      result,
-      ms: Math.round(performance.now() - start),
-      rssBeforeMB: mb(before),
-      peakRssMB: mb(peak),
-      riseMB: mb(peak - before),
-    }),
-  );
 }
 
 {

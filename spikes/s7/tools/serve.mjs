@@ -12,7 +12,8 @@
  * POST /control on the page server sets the simulated round trip (`rttMs`, added before each response's first byte,
  * preflights included) and bandwidth (`downBps`, `upBps`, shared by all streams, as one access link), and clears the
  * request log; GET /control returns the log. Files: id `pkg20` is out/package-20p.mbs, `pkg1004` out/package-1004.mbs,
- * each with head revision `rev1`.
+ * each with head revision `rev1`. `replaceAfter: n` (reset by every POST) replaces a file after n media requests
+ * of files.get: from then on it is out/package-1004.mbs with version 8, as if another client saved it mid-open.
  *
  *   node tools/serve.mjs            (PORT, DRIVE_PORT override the ports; HOST=0.0.0.0 PAGE_TLS=1 serves the pages
  *                                    to the LAN over HTTPS, for the real-Drive check from a phone)
@@ -35,8 +36,10 @@ const files = {
   // What an upload "creates": the mock keeps nothing, so it is pkg20 again, under an ID as long as Drive's.
   'spike-uploaded-1AbCdEfGhIjKlMnOpQrStUv': { path: resolve(root, 'out/package-20p.mbs'), name: 'spike-uploaded.mbs' },
 };
-const settings = { rttMs: 0, downBps: 0, upBps: 0 };
+const settings = { rttMs: 0, downBps: 0, upBps: 0, replaceAfter: 0 };
+const REPLACEMENT = resolve(root, 'out/package-1004.mbs');
 let log = [];
+let mediaServed = 0;
 const uploads = new Map();
 
 const types = {
@@ -94,8 +97,9 @@ pageServer((req, res) => {
       let body = '';
       req.on('data', (chunk) => (body += chunk));
       req.on('end', () => {
-        Object.assign(settings, JSON.parse(body || '{}'));
+        Object.assign(settings, { replaceAfter: 0 }, JSON.parse(body || '{}'));
         log = [];
+        mediaServed = 0;
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(settings));
       });
     } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ settings, log }));
@@ -199,11 +203,13 @@ driveServer(async (req, res) => {
   if (url.pathname.startsWith('/upload/drive/v3/files')) {
     const type = url.searchParams.get('uploadType');
     if (type === 'resumable' && !url.searchParams.has('upload_id')) {
-      const id = String(uploads.size + 1);
+      // As long as Drive's, and sent again as X-GUploader-UploadID, which Drive's media server may also do.
+      const id = `spike-upload-session-${uploads.size + 1}-AbCdEfGhIjKlMnOpQrStUv`;
       uploads.set(id, { received: 0, total: Number(req.headers['x-upload-content-length'] ?? 0) });
       await readBody(req);
       return send(200, {
         ...cors(req, 'Location, X-GUploader-UploadID'),
+        'x-guploader-uploadid': id,
         location: `${TLS ? 'https' : 'http'}://localhost:${DRIVE_PORT}/upload/drive/v3/files?uploadType=resumable&upload_id=${id}`,
         'content-length': '0',
       });
@@ -218,6 +224,7 @@ driveServer(async (req, res) => {
       if (range && range[3] !== '*' && session.received < Number(range[3]))
         return send(308, {
           ...cors(req, 'Range, X-GUploader-UploadID'),
+          'x-guploader-uploadid': url.searchParams.get('upload_id'),
           range: `bytes=0-${session.received - 1}`,
           'content-length': '0',
         });
@@ -234,7 +241,10 @@ driveServer(async (req, res) => {
     );
   }
   const match = /^\/drive\/v3\/files\/([\w-]+)(?:\/revisions\/([\w-]+))?$/.exec(url.pathname);
-  const file = match && files[match[1]];
+  const known = match && files[match[1]];
+  // After `replaceAfter` media requests the file (not its revision rev1) is another package, version 8.
+  const replaced = known && !match[2] && settings.replaceAfter > 0 && mediaServed >= settings.replaceAfter;
+  const file = replaced ? { ...known, path: REPLACEMENT } : known;
   if (!file || (match[2] && match[2] !== 'rev1') || !existsSync(file.path))
     return send(
       404,
@@ -266,10 +276,11 @@ driveServer(async (req, res) => {
         name: file.name,
         mimeType: 'application/vnd.makersbrain.studio+zip',
         size: String(size),
-        version: '7',
-        headRevisionId: 'rev1',
+        version: replaced ? '8' : '7',
+        headRevisionId: replaced ? 'rev2' : 'rev1',
       }),
     );
+  if (!match[2]) mediaServed++;
   let start = 0;
   let end = size - 1;
   let status = 200;

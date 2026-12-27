@@ -97,6 +97,10 @@ async function upload(token: string, file: File) {
     body: JSON.stringify({ name: `s7-check-${file.name}`, mimeType: 'application/vnd.makersbrain.studio+zip' }),
   });
   const session = response.headers.get('location');
+  // The session's upload_id is a credential for the upload (its chunk PUTs need no token). Drive's media server may
+  // also send it as X-GUploader-UploadID, which the report records, so it is redacted wherever it appears.
+  const uploadId = session && new URL(session).searchParams.get('upload_id');
+  if (uploadId) secrets.add(uploadId);
   report.uploadSession = {
     status: response.status,
     readableHeaders: headersOf(response),
@@ -146,31 +150,57 @@ async function upload(token: string, file: File) {
   return created.id;
 }
 
-/** The lazy open of `media`, then a metadata request that checks the file did not change meanwhile. */
+/**
+ * The lazy open of `media`, then a metadata request that checks the file did not change meanwhile. The check also runs
+ * after a refusal or a read error, since a file replaced mid-open usually fails a check (CRC-32, local header, tiling)
+ * before the open ends: if `version` or `headRevisionId` moved, the open starts again once, with the new size.
+ */
 async function lazyOpen(
   label: string,
   media: string,
   size: number,
   version: string,
+  headRevisionId: string,
   token: string,
   cache: RequestCache,
 ) {
-  const source = new HttpRangeSource(API + media, size, token, {}, cache);
-  try {
-    const start = performance.now();
-    const result = await firstPage(source, { localHeaders: 'parallel', head: 128 * 1024 });
-    const check = await call(media.replace('alt=media', 'fields=version,headRevisionId'), token, { cache });
-    const after = await check.response.json();
-    report[label] = {
-      ...result,
-      versionCheckMs: check.ms,
-      unchanged: after.version === version,
-      totalWithCheckMs: ms(start),
-      mediaRequests: source.log.length,
-      quotaUnits: source.log.length * MEDIA_UNITS + METADATA_UNITS,
-    };
-  } catch (error) {
-    report[label] = { error: String(error), mediaRequests: source.log.length };
+  const start = performance.now();
+  let mediaRequests = 0;
+  let restartedAfter: string | undefined;
+  for (let attempt = 0; ; attempt++) {
+    const source = new HttpRangeSource(API + media, size, token, {}, cache);
+    let result: Awaited<ReturnType<typeof firstPage>> | undefined;
+    let failure: unknown;
+    try {
+      result = await firstPage(source, { localHeaders: 'parallel', head: 128 * 1024 });
+    } catch (error) {
+      failure = error;
+    }
+    mediaRequests += source.log.length;
+    try {
+      const check = await call(media.replace('alt=media', 'fields=version,headRevisionId,size'), token, { cache });
+      const after = await check.response.json();
+      const unchanged = after.version === version && after.headRevisionId === headRevisionId;
+      if (!unchanged && attempt === 0) {
+        restartedAfter = failure ? String(failure) : 'the version moved after the first page';
+        [size, version, headRevisionId] = [Number(after.size), after.version, after.headRevisionId];
+        continue;
+      }
+      report[label] = failure
+        ? { error: String(failure), unchanged, restartedAfter, mediaRequests }
+        : {
+            ...result,
+            versionCheckMs: check.ms,
+            unchanged,
+            restartedAfter,
+            totalWithCheckMs: ms(start),
+            mediaRequests,
+            quotaUnits: mediaRequests * MEDIA_UNITS + (attempt + 1) * METADATA_UNITS,
+          };
+    } catch (error) {
+      report[label] = { error: String(failure ?? error), restartedAfter, mediaRequests };
+    }
+    break;
   }
   show();
 }
@@ -257,7 +287,7 @@ $('run').addEventListener('click', async () => {
       ['lazyOpenNoCache1', 'no-cache'],
       ['lazyOpenNoCache2', 'no-cache'],
     ] as const)
-      await lazyOpen(label, media, size, metadata.version, token, cache);
+      await lazyOpen(label, media, size, metadata.version, metadata.headRevisionId, token, cache);
     if (report.revisionReadable) {
       const source = new HttpRangeSource(API + `${revision}?alt=media`, size, token, {}, 'no-store');
       try {

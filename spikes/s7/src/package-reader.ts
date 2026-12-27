@@ -75,7 +75,10 @@ export interface Entry {
   dataStart?: number;
   /** Where the entry ends: after its data, or after its data descriptor. */
   end?: number;
-  /** Set once P11 has passed for this entry in this session: its bytes inflate to its size and match its CRC-32. */
+  /**
+   * Set once `readResource` has checked this resource in this session: P11 passed (its bytes inflate to its size and
+   * match its CRC-32) and their SHA-256 matches its name. The writer copies only such entries unread.
+   */
   checked?: boolean;
 }
 
@@ -455,7 +458,6 @@ export class PackageReader {
     const data = entry.method === 0 ? raw : await inflate(raw, entry.size, item);
     if (data.length !== entry.size) throw refuse('package.size_mismatch', item);
     if (crc32(data) !== entry.crc) throw refuse('package.crc_mismatch', item);
-    entry.checked = true;
     // A resource's bytes go to the caller (the module's store, a blob store); the reader does not keep them.
     if (entry.role === 'resource') this.cache.evict(entry.localOffset, entry.end!);
     return data;
@@ -506,6 +508,7 @@ export class PackageReader {
     if (entry.size !== resource.byteLength) throw refuse('package.resource_length', details);
     const data = await this.readEntry(entry);
     if ((await sha256(data)) !== resource.sha256) throw refuse('package.resource_hash', details);
+    entry.checked = true;
     return data;
   }
 

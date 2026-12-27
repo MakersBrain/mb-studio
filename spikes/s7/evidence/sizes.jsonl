@@ -1,7 +1,7 @@
-{"kind":"js","name":"ts-reader (DecompressionStream)","raw":14004,"gzip":5526,"brotli":5079}
-{"kind":"js","name":"ts-reader + fflate Inflate","raw":19057,"gzip":7800,"brotli":7145}
+{"kind":"js","name":"ts-reader (DecompressionStream)","raw":14004,"gzip":5525,"brotli":5081}
+{"kind":"js","name":"ts-reader + fflate Inflate","raw":19055,"gzip":7797,"brotli":7145}
 {"kind":"js","name":"ts-writer (CompressionStream)","raw":3157,"gzip":1476,"brotli":1339}
-{"kind":"js","name":"ts-reader + ts-writer (native streams)","raw":16670,"gzip":6414,"brotli":5904}
+{"kind":"js","name":"ts-reader + ts-writer (native streams)","raw":16670,"gzip":6411,"brotli":5900}
 {"kind":"js","name":"fflate Inflate only","raw":4596,"gzip":2266,"brotli":2080}
 {"kind":"js","name":"fflate deflateSync only","raw":5873,"gzip":2998,"brotli":2783}
 {"kind":"js","name":"fflate unzipSync + zipSync","raw":13397,"gzip":6405,"brotli":5800}

@@ -6,10 +6,11 @@
  * anything. Only `document.json` and `meta.json` are new bytes; they are deflated with `CompressionStream` (or a
  * deflater passed in), and stored when deflate would beat P10's ratio of 100.
  *
- * A slice is copied unread only when its bytes were checked in this session (`checkedCrc`): the reader read the entry
- * and P11 and the SHA-256 passed (`Entry.checked`), or the blob store checked what it keeps. Any other resource is read
- * once here and checked against its name's SHA-256 first, so a damaged entry the session never read is not copied
- * into a package that Studio would then refuse (P19).
+ * A slice is copied unread only when its bytes were checked in this session (`checkedCrc`): the reader's
+ * `readResource` read it and both P11 and its SHA-256 passed (`Entry.checked`, set only after the hash), or the blob
+ * store checked what it keeps. Any other resource, never read or read and refused, is read once here and checked
+ * against its name's SHA-256 first, so a damaged entry is not copied into a package that Studio would then refuse
+ * (P19); tools/writer-damaged.mjs checks both cases.
  */
 import { crc32 } from './crc32.ts';
 

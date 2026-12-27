@@ -84,19 +84,24 @@ try {
           });
           try {
             // `cold-parallel-head128k` reads the pinned head revision; `cold-unpinned-check` reads files.get media and
-            // checks `version` after the first page, the fallback if Drive serves only revisions kept forever.
-            for (const [variant, pin] of [
-              ['cold-parallel-head128k', true],
-              ['cold-unpinned-check', false],
+            // checks `version` after the first page, the fallback if Drive serves only revisions kept forever;
+            // `cold-unpinned-replaced` is the same with the file replaced after three media requests (serve.mjs,
+            // `replaceAfter`), so the open fails or the version moves, and it starts again.
+            for (const [variant, pin, extra] of [
+              ['cold-parallel-head128k', true, {}],
+              ['cold-unpinned-check', false, {}],
+              ['cold-unpinned-replaced', false, { replaceAfter: 3 }],
             ]) {
               if (!wanted(variant)) continue;
-              await control(setting);
+              await control({ ...setting, ...extra });
               const before = load();
-              const cold = await page.evaluate(
-                ([base, fileId, token, c, p]) =>
-                  window.s7.openHttpCold(base, fileId, token, { localHeaders: 'parallel', head: 131072 }, p, c, !p),
-                [DRIVE, id, TOKEN, CACHE[name], pin],
-              );
+              const cold = await page
+                .evaluate(
+                  ([base, fileId, token, c, p]) =>
+                    window.s7.openHttpCold(base, fileId, token, { localHeaders: 'parallel', head: 131072 }, p, c, !p),
+                  [DRIVE, id, TOKEN, CACHE[name], pin],
+                )
+                .catch((error) => ({ error: String(error.message ?? error).split('\n')[0] }));
               console.log(
                 JSON.stringify({
                   engine,
