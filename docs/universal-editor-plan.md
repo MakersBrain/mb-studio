@@ -1134,7 +1134,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E2 SDK split and engine | 2 | 1.0 | S3, C1 | written: [stories/e2-sdk-split.md](stories/e2-sdk-split.md); its fifteen questions decided |
 | E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fourteen questions open |
 | E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | after S2 and S4 |
-| E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | after E1 |
+| E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | written: [stories/e5-registries.md](stories/e5-registries.md); its nine questions open |
 | E6a Outputs: system print, imposition | 6 | 1.0 | U4, U5 | after design review |
 | E6b Outputs: ZPL and TSPL, print-and-cut | 6 | 1.1 | S8, S9, S10, C2, C5 | after those items |
 | E7 UI: Home, pages, swatches, export, proof | 7 | 1.0 | U1 to U6 | after design review |
@@ -2251,3 +2251,27 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   the conversion tool keeps the private list, the downloads and the token
   out of it. Appendix D now has 21 findings. Fourteen questions are open
   for the product owner.
+- 2026-12-26 — Wrote the E5 stories in
+  [stories/e5-registries.md](stories/e5-registries.md): 31 stories (5 S,
+  20 M, 6 L), about 37 to 63 developer days, 30 of them for release 1.0;
+  cut files (E5-30) are written for release 1.1, with E6b after S10. Five
+  stories register the element kinds and, beside them, the tools, since
+  six tools make paths. The others build the format registry, with format
+  workers of their own behind a page-side stub; move every current open,
+  import and export path into an adapter, each mapped to its story; and
+  add the U6 import notice, file drops, a bounded SVG reader in the engine
+  (usvg, with `use` fan-out, entity and nested-SVG limits) and the SVG
+  tree as editable shapes, images that keep their bytes (WebP and GIF
+  added to v6 rule 2, converted to PNG in the print projection for the
+  agent and the cloud), PNG, JPEG and WebP export at a chosen resolution,
+  PDF pages opened as colour pictures, reopening a Studio PDF from its
+  attached package, Illustrator files read through their PDF content, and
+  the port of `tools/pptx-to-label`. The registry and the worker stub can
+  start now; the rest wait for E3's v6 document, package reader and
+  writer, ranged reads and print projection and for E4's backends, named
+  by deliverable. The sheet PDF is E6a's (E6a-11 through E6a-04b), and the
+  batch PDF's quantities wait for E6a-04a. E5-31 loads the printer module
+  on first use, which E2 left to E5, so that a design for no label printer
+  never loads it. Found on the way: the renderer ignores a JPEG's EXIF
+  orientation, so a rotated phone photo shows upright on the canvas and
+  prints on its side. Next: decide the nine open questions.
