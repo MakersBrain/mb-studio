@@ -480,14 +480,25 @@ so that I can print a full or a part-used sheet on my office printer.
      it: with `quantityField` set, each selected record is imposed as many
      times as its count, and `copies` multiplies the count (Review sends 1);
      without it, each record is imposed `copies` times. The rule then has
-     one implementation, in Rust (plan section 3, rule 2). `planSheet` keeps
-     taking an item count, the total of those counts. Say so in
-     `ExportRequest`'s comments (`engine/engine.ts:289-292`) and the
+     one implementation, in Rust (plan section 3, rule 2). A count that is
+     not a whole number from 0 to 100 fails with `export.invalid_quantity`
+     (`details.record`, the record's index), and a job whose counts and
+     copies total nothing fails with `export.empty_job`; Review shows
+     today's copy for them, "Enter a whole number from 0 to 100 for each
+     quantity." and "Choose at least one label." (`quantities.ts:23-24`).
+     `planSheet` keeps taking an item count, the total of those counts.
+     Callers stop expanding quantities themselves: today's batch PDF
+     repeats each record by its count (`batch-pdf.ts:103`, from
+     `BatchPanel.svelte`'s per-record `copies`), and E5's `pdf` adapter
+     passes records and copies; after this story every caller passes the
+     chosen records once and `copies`, so no count is applied twice. Say so
+     in `ExportRequest`'s comments (`engine/engine.ts:289-292`) and the
      `Engine.export` row of `docs/engine-api.md` (`:70`). E6a-09's page
      PDFs follow the same rule (Appendix D.2, S6).
-  4. `sheet.one_page` joins `fixtures/engine-errors.json` and mb-studio's
-     `STUDIO_ERROR_CODES` (`engine/studio-errors.ts:20`), which
-     `tests/engine-errors.test.ts` checks against the pinned fixture.
+  4. `sheet.one_page`, `export.invalid_quantity` and `export.empty_job` join
+     `fixtures/engine-errors.json` and mb-studio's `STUDIO_ERROR_CODES`
+     (`engine/studio-errors.ts:20`), which `tests/engine-errors.test.ts`
+     checks against the pinned fixture (shared criterion 11).
   5. The shape sampler fixture has two pages (`front`, `back`), and its two
      label sheet outputs, `o-a4-preset` and `o-a4-explicit`
      (`shape-sampler-sheets.json:106-128`), name no `pages`, so the one-page
@@ -499,10 +510,15 @@ so that I can print a full or a part-used sheet on my office printer.
   - For the three presets and the fixture grid, every slot lies where v5's
     `normalize_layout` puts it (`sheet.rs:169-252`), to the micrometre.
   - 50 records on `o-a4`, one copy each, make two sheets of 40 and 10 tags;
-    with the first slot at slot 37 they make three sheets of 4, 40 and 6.
+    with `firstSlot` 36 (the preview's Slot 37; `firstSlot` counts from 0,
+    `studio-v6.schema.json:835`) they make three sheets of 4, 40 and 6.
   - The price tags fixture's three records, whose `copies` field holds 2, 1
     and 3, give six items in record order: two of the first record, one of
-    the second, three of the third.
+    the second, three of the third. A `pdf` export of the same records with
+    a `page-print` profile, as E6a-09's "System print" entry builds, gives
+    2 + 1 + 3 = 6 pages in that order, with `copies` 1.
+  - A count of 101 or "2.5" rejects with `export.invalid_quantity`, and
+    three counts of 0 with `export.empty_job`.
   - A two-page design on a `label-sheet` profile without `pages` rejects
     with `sheet.one_page`, a slot of another size with
     `sheet.label_size_mismatch`, and 1,001 labels with
@@ -512,8 +528,9 @@ so that I can print a full or a part-used sheet on my office printer.
 - **Size:** M.
 - **Depends on:** E6a-03; E3's v6 `planSheet` and its `materialize`, which
   reads `quantityField`; question 9.
-- **English copy:** the error sentence "A label sheet prints one page of the
-  design."
+- **English copy:** the error sentences "A label sheet prints one page of
+  the design.", "A record's quantity is not a whole number from 0 to 100."
+  and "The chosen records and copies leave nothing to export."
 
 ### E6a-04b Draw imposed sheets to PDF
 
@@ -521,7 +538,8 @@ As a maker printing price tags, I want the sheet PDF drawn as vectors, each
 tag with its own record, its bleed kept to its slot and the crop marks in the
 margins, so that it prints sharp and at exact size on my office printer.
 
-- **Repository:** mb-studio-sdk, then mb-studio.
+- **Repository:** mb-studio-sdk, then mb-studio; and mb-printer-sdk, with
+  a linked issue, if E4 does not add the dithering export (task 3).
 - **Serves:** workflow B, labels unchanged (label sheets).
 - **Tasks:**
   1. The sheet scene: one scene per sheet. Each item is E4's page scene for
@@ -534,7 +552,9 @@ margins, so that it prints sharp and at exact size on my office printer.
   2. `Engine.export` with format `pdf` and a `label-sheet` profile draws the
      sheets through E4's PDF backend: one PDF page per sheet at the paper's
      size, in the profile's colour space (1.0 offers sRGB, grey and mono,
-     plan 4.3). Update the `Engine.export` row of `docs/engine-api.md`
+     plan 4.3). It replaces E3's raster branch of `export` for label sheets
+     (`build_sheet_pdf_json`), which the old "Label sheet" tab uses until
+     E6a-11. Update the `Engine.export` row of `docs/engine-api.md`
      (`:70`).
   3. Mono sheets. Dithering happens only in mb-printer-core's `raster/`
      (plan 3.2, `:231`); the copy the v5 render keeps in the Studio module
@@ -544,11 +564,18 @@ margins, so that it prints sharp and at exact size on my office printer.
      (`docs/engine-api.md:75-80`): the Studio module renders each sheet as
      a grey raster at the profile's `dpi` (300 when it has none, today's
      sheet resolution), the printer module dithers it with the profile's
-     `raster` settings (`raster::prepare` in plan 3.2; `dither` on the grey
-     raster today, mb-printer-core `raster.rs:94`), and the Studio module
-     writes the dots as the sheet's one image. The worker change is
-     mb-studio's. One sheet is rendered, dithered and written before the
-     next, so the pixel limit is per sheet: 400 million pixels, v5's limit
+     `raster` settings, and the Studio module writes the dots as the
+     sheet's one image. The worker change is mb-studio's. The printer
+     module cannot dither for the worker today: mb-printer-wasm exports
+     `plan`, `protocol_plan`, `media_presets`, `match_media`,
+     `status_plan`, `decode_ipp`, `encode_ipp`, `parse_status` and
+     `execute_plan`, and `plan` takes mono pages only
+     (`crates/mb-printer-wasm/src/wasm/bindings.rs:596-597`);
+     mb-printer-core has the function (`raster.rs:94`), but mb-printer-wasm
+     never calls it. E4 adds that export for its mono pages (Appendix C); if
+     it does not, this story adds it in mb-printer-sdk, which merges first.
+     One sheet is rendered, dithered and written before the next, so the
+     pixel limit is per sheet: 400 million pixels, v5's limit
      for a whole job (`limits.rs:49`). 100 A4 sheets at 300 DPI, about 870
      million pixels in all, then pass, and v5's 100-page cap
      (`limits.rs:50`) does not apply.
@@ -558,12 +585,8 @@ margins, so that it prints sharp and at exact size on my office printer.
      40 × 25 mm on A4, `price-tags-batch.json:81-103`) with 50 records, and
      the shape sampler's preset and explicit sheets, the explicit one with
      its colour set to `srgb` because CMYK is E9. Each is checked with
-     `qpdf --check`, `pdfinfo -box`, `pdftotext` and a poppler render hash.
-  6. mb-studio-sdk's CI has no PDF tools today. Install `qpdf` and
-     `poppler-utils` at pinned versions in the `rust-tests` job and record
-     the versions beside the hashes, or make the same checks in a Rust test
-     with hayro, which the PDF import already uses
-     (`crates/mb-studio-render/Cargo.toml:88`).
+     `qpdf --check`, `pdfinfo -box`, `pdftotext` and a poppler render hash,
+     with the checks E6a-05 adds to CI.
 - **Acceptance criteria:**
   - Each record's text can be extracted from the PDF, and an image that
     every record shows is embedded once (`pdfimages -list`).
@@ -615,9 +638,14 @@ can trim the print cleanly and the print shop knows where to cut.
      (`SheetPlanRequest`, `engine/engine.ts:316-322`) holds only the item
      count, the label size and the imposition, and its result (`SheetPlan`,
      `engine/sdk-types.ts:396-400`, which `engine.ts:64` imports) only the
-     placements. The request gains the profile's `marks`, the page's bleed
-     and its trim shape; the result gains the mark segments, which are the
-     same on every sheet, and how many marks were left out. `measure`'s
+     page count, the layout and the placements. The request gains the
+     profile's `marks`, the page's bleed and its trim shape; the result
+     gains the mark segments, which are the same on every sheet, and how
+     many marks were left out. They go on a v6 result type in `engine.ts`
+     that `Engine.planSheet` returns, extending the placements: the v5
+     `SheetPlan` and its `isSheetPlan` check (`sdk-types.ts:396-418`),
+     which the v5 sheet path still uses, stay as they are until E3 removes
+     the v5 code. `measure`'s
      result (`MeasureResult`, `engine.ts:203-207`) gains each output page's
      PDF page size and whether its marks were left out, so Review and the
      Output panel can say so before printing. Update the `Engine.planSheet`
@@ -625,6 +653,13 @@ can trim the print cleanly and the print shop knows where to cut.
   6. `marks.registration_unsupported` joins `fixtures/engine-errors.json`
      and `STUDIO_ERROR_CODES`, and the `marks.*` rows of
      `studio-output-profile.md` (`:72-73`, both copies) name these checks.
+  7. mb-studio-sdk's CI has no PDF tools today, and this is the first story
+     in track A whose PDFs must be checked. Install `qpdf` and
+     `poppler-utils` at pinned versions in the `rust-tests` job and record
+     the versions beside the hashes, or make the same checks in a Rust test
+     with hayro, which the PDF import already uses
+     (`crates/mb-studio-render/Cargo.toml:88`). E6a-04b's fixtures use the
+     same checks.
 - **Acceptance criteria:**
   - The leaflet fixture's "Print shop PDF" (`leaflet-a5.json:466-475`, A5
     with 3 mm bleed, crop and bleed on) gives a 164 × 226 mm media box with
@@ -642,7 +677,9 @@ can trim the print cleanly and the print shop knows where to cut.
   - `silhouette` rejects with its code and sentence.
   - Two runs give the same bytes.
 - **Test level:** unit, contract.
-- **Size:** M.
+- **Size:** L: the marks, the contract changes of task 5 in Rust, the
+  bindings, the TypeScript types and `docs/engine-api.md`, and the CI
+  checks of task 7.
 - **Depends on:** E4's PDF backend for the page marks, which can start
   beside E6a-04a; E6a-04a for the sheet marks, which extend its plan;
   questions 6 and 7.
@@ -678,13 +715,18 @@ print and label sheets plug in without new branches in `App.svelte`.
        blobs: ReadonlyMap<Sha256, Blob>;
        profile: Id;
        pages?: Id[];
-       records?: RecordSelection; // each record's copies follow quantityField (E6a-04a)
+       records?: RecordSelection; // never repeated: quantityField counts come from the engine*
        copies: number;
        firstSlot?: number;
        continuous?: ContinuousPrintOptions;
        printer?: PrinterDefinition;
      }
      ```
+
+     \* Page and sheet targets get each record's count from `export`
+     (E6a-04a); thermal targets print through `planPrint` and repeat each
+     record by the count E3's `materialize` returns. No target expands the
+     counts itself, so they are never applied twice.
 
      `prepare → preview → submit` and the capabilities are plan 6.2's.
      `TargetCapabilities` lists the colour spaces, media sizes, DPI, cutter
@@ -808,7 +850,10 @@ click.
      print or PDF output, "Print route" lists "System print dialog" and
      "Download" and the model select is hidden; for an image output, only
      "Download". The primary button prints the default output through its
-     binding: the current record once, as today. The Print menu's first
+     binding: the current record once, as today. Until a registered target
+     serves the default output's kind (E6a-09 for page print and PDF,
+     E6a-10 for image, E6a-11 for label sheets), the button is disabled and
+     says why; each of those stories enables it. The Print menu's first
      item (`App.svelte:696-700`, today "{Print|Queue print} current label
      via {route}") names the output.
   7. When a design is saved, bindings for profiles it no longer has are
@@ -823,8 +868,9 @@ click.
   - A converted label (thermal, no model) prints over Web Bluetooth once a
     model is chosen, and the choice survives a reload.
   - The price tags fixture (default `o-a4`, a label sheet) shows "System
-    print dialog" in the app bar and no model select; the sticker fixture's
-    default is "Sticker shop PDF".
+    print dialog" in the app bar and no model select, and the primary
+    button is disabled with the copy below until E6a-11; the sticker
+    fixture's default is "Sticker shop PDF".
   - Bindings are not in the Drive settings backup.
   - E2-02 records unchanged.
 - **Test level:** unit, browser.
@@ -852,6 +898,8 @@ click.
     as a converted label. The model is kept on this device."
   - Print menu (new): "Print “{output name}” via {route label}" or "Queue
     print “{output name}” via {route label}".
+  - Primary button disabled (new): "This version cannot print a {kind name}
+    output yet."
 
 ### E6a-08 List the outputs in Review's print tab
 
@@ -965,7 +1013,7 @@ in any browser, so that I do not have to export a file and open it myself.
      never says that anything printed (shared criterion 7).
   4. At most 1,000 pages per print (today's `maxBatchPdfPages`,
      `output/print/batch-pdf.ts:14`), refused before any render. A two-page
-     leaflet thus prints at most 500 records at a time (Appendix D.1, P12).
+     leaflet thus prints at most 500 records at a time (Appendix D.1, P11).
   5. The app bar's primary button prints a `page-print` or `pdf` default
      output through its binding: every page of the current record.
   6. Specs: in Chromium with the dialog stubbed, checking that the stub was
@@ -1043,6 +1091,10 @@ again.
      names its file (`App.svelte:415-416`).
   3. In Review, a target bound to Download shows "Download PDF" instead of
      its print button, for every kind that allows `download`.
+  4. The app bar's primary button saves the default output's file when it
+     is bound to Download, from the current record: every page for a PDF,
+     the first page for an image (E6a-07 keeps it disabled until then for
+     an image default).
 - **Acceptance criteria:**
   - The leaflet's "Print shop PDF" downloads with crop marks and bleed (the
     boxes of E6a-05) as "{title} - Print shop PDF.pdf"; no window opens.
@@ -1071,9 +1123,11 @@ printer.
      (E6a-09) and the `download` target (E6a-10), whose PDF is E6a-04b's.
      The "Label sheet" tab goes.
   2. This moves the sheet PDF and its print window out of
-     `SheetPanel.svelte` (`exportSheetPdf` at `:161-176`,
-     `openPdfInNewWindow` at `:198`), which plan 5.2 gave to E5's `pdf`
-     adapter (`:826`; Appendix D.1, P7): the label sheet target builds the
+     `SheetPanel.svelte` (`buildPdf` at `:161`, which calls
+     `exporter.exportSheetPdf` at `:176` today and E3's `Engine.export`
+     after E3, and `openPdfInNewWindow` at `:198`), which plan 5.2 gave to
+     E5's `pdf` adapter (`:826`; Appendix D.1, P7): the label sheet target
+     builds the
      sheet through `Engine.export` with the label sheet profile (E6a-04b)
      and prints it through `browser-print` or `download`. E6a-13 deletes
      the panel.
@@ -1095,17 +1149,25 @@ printer.
      sheet" with those values. Its colour follows question 8.
   7. The Print menu's "Label sheet…" (`App.svelte:703`) opens the Print tab
      on the first label sheet output, or on the offer of task 6.
-  8. The user guide's "Printing on label sheets" (`docs/user-guide.md:347-398`)
+  8. The app bar's primary button prints a label sheet default output
+     through its binding (E6a-07 keeps it disabled until this story): the
+     current record once, which is one tag at the output's `firstSlot` on
+     one sheet.
+  9. The user guide's "Printing on label sheets" (`docs/user-guide.md:347-398`)
      describes outputs, any paper, crop marks, colour and part-used sheets.
 - **Acceptance criteria:**
   - The price tags fixture lists "A4 sheet, 4 × 10", "M110 40 × 25" and
     "System print".
-  - Price tags: 50 chosen records on "A4 sheet, 4 × 10" from slot 37 show
+  - Price tags: 50 chosen records on "A4 sheet, 4 × 10" from `firstSlot` 36
+    (the preview's Slot 37) show
     "Print 3 sheets"; the PDF has three A4 pages with 4, 40 and 6 tags and
     crop marks in the margins, and the preview places every tag where the
     PDF does.
   - A design whose page is not the slot size shows the copy below and
     cannot print.
+  - With the price tags fixture open on its second record, the app bar's
+    primary button builds one A4 page with one tag, that record's, in the
+    first slot.
   - Each slot of the preview is a button named "Slot {n}", reached with the
     arrow keys; Enter makes it the first slot.
   - Each of the three presets prints its slots within one 300 DPI dot of
@@ -1307,8 +1369,8 @@ and the guides describe that path.
 | E6a-02 | Make media preset ids unique within a printer model | mb-printer-sdk, mb-studio-sdk, mb-studio | S | none |
 | E6a-03 | One sheet catalogue, in the engine | mb-studio-sdk, mb-studio | M | E3 (task 2 only) |
 | E6a-04a | Plan v6 sheets in the engine | mb-studio-sdk, mb-studio | M | E6a-03, E3 |
-| E6a-04b | Draw imposed sheets to PDF | mb-studio-sdk, mb-studio | L | E6a-04a, E6a-05, E4 |
-| E6a-05 | Place crop marks, registration marks and bleed | mb-studio-sdk, mb-studio | M | E6a-04a, E4 |
+| E6a-04b | Draw imposed sheets to PDF | mb-studio-sdk, mb-studio (and mb-printer-sdk if E4 adds no dithering export) | L | E6a-04a, E6a-05, E4 |
+| E6a-05 | Place crop marks, registration marks and bleed | mb-studio-sdk, mb-studio | L | E6a-04a, E4 |
 | E6a-06 | Build output targets in the output layer | mb-studio | L | E3 |
 | E6a-07 | Keep output bindings on this device | mb-studio, mb-studio-sdk (one document) | M | E6a-06 |
 | E6a-08 | List the outputs in Review's print tab | mb-studio | L | E6a-06, E6a-07, E3, E4 |
@@ -1322,10 +1384,10 @@ and the guides describe that path.
 | Size | Stories | Count |
 | --- | --- | --- |
 | S | E6a-02, E6a-10 | 2 |
-| M | E6a-01, E6a-03, E6a-04a, E6a-05, E6a-07, E6a-12a, E6a-13 | 7 |
-| L | E6a-04b, E6a-06, E6a-08, E6a-09, E6a-11, E6a-12b | 6 |
+| M | E6a-01, E6a-03, E6a-04a, E6a-07, E6a-12a, E6a-13 | 6 |
+| L | E6a-04b, E6a-05, E6a-06, E6a-08, E6a-09, E6a-11, E6a-12b | 7 |
 
-That is 15 stories, about 21 to 34 developer days, counted as in E0 to E2 (S as
+That is 15 stories, about 22 to 35 developer days, counted as in E0 to E2 (S as
 one day, M as one to two, L as two to three). Six change more than one
 repository and need linked issues and PRs (shared criterion 11): E6a-02,
 E6a-03, E6a-04a, E6a-04b and E6a-05, whose SDK change merges before
@@ -1333,7 +1395,7 @@ mb-studio's, and E6a-07, which changes one document in mb-studio-sdk. Once E3
 has landed, the longest chain is E6a-06, E6a-07, E6a-08, E6a-09, E6a-10,
 E6a-11 and E6a-13 (1 S, 2 M and 4 L), about 11 to 17 days, and E6a-09 also
 waits for E4's export and E5's `pdf` adapter. Track A (E6a-03, E6a-04a,
-E6a-05 and E6a-04b: 3 M and 1 L, about 5 to 9 days) fits beside it, and
+E6a-05 and E6a-04b: 2 M and 2 L, about 6 to 10 days) fits beside it, and
 E6a-01's Linux rows, E6a-02 and most of E6a-03 can be done before E3.
 
 ## Appendix A: deferrals to E6, E6a and outputs, and where each went
@@ -1409,7 +1471,7 @@ grows by that work or waits for a story that adds it.
 | E3 | The `.mbs` package writer, for shared criterion 5's test | all |
 | E4 | The page scene and `renderPage` for any output | E6a-04b, E6a-08 |
 | E4 | The krilla vector PDF backend for sRGB, grey and spot channels | E6a-04b, E6a-05, E6a-09 |
-| E4 | Mono output: the Studio module renders a grey raster at the profile's dpi, the printer module dithers it (mb-printer-core `raster/`, the only place dithering happens, plan 3.2), and the Studio module writes the dots into the PDF; the engine worker composes the two modules as it does for `Engine.planPrint` (`docs/engine-api.md:75-80`) | E6a-04b, E6a-09 |
+| E4 | Mono output: the Studio module renders a grey raster at the profile's dpi, the printer module dithers it (mb-printer-core `raster/`, the only place dithering happens, plan 3.2), and the Studio module writes the dots into the PDF; the engine worker composes the two modules as it does for `Engine.planPrint` (`docs/engine-api.md:75-80`). This needs a new mb-printer-wasm export that dithers a grey raster: today's exports plan mono pages only (`bindings.rs:596-597`). If E4 does not add it, E6a-04b does, in mb-printer-sdk. An image's `rasterHint` (`studio-v6.schema.json:315`, `:807`; E6a-12b's "An image can set its own.") must survive dithering a whole page or sheet at once: the grey render also returns the area of each image whose hint differs from the output's `raster`, the dithering export applies each area's mode there, and the Studio module applies `invert` in the grey render. v5 dithers a whole page with one mode (`render.rs:120`), so a first version without the areas loses nothing users have today, but it must say so | E6a-04b, E6a-09 |
 | E4 | `Engine.export` for `pdf` with pages, records and copies, progress and cancellation, and its module precached | E6a-04b, E6a-09, E6a-10 |
 | E5 | The format registry and the `pdf` export adapter, which takes over today's PDF exports, the batch PDF among them; the sheet PDF and its print window are E6a-11's (plan 5.2, `:826`; Appendix D.1, P7) | E6a-09, E6a-10, E6a-11 |
 | E5 | Open, save and the file exports out of `App.svelte` (E0 Appendix B) | E6a-06 takes the print half |

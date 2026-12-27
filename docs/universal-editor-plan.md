@@ -2197,8 +2197,8 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   (`PUBLISH_TO_REGISTRIES` unset), as questions 3 and 15 decided. E2 is
   done.
 - 2026-12-26 — The E6a stories are written in
-  [stories/e6a-outputs.md](stories/e6a-outputs.md): 15 stories (2 S, 7 M,
-  6 L), about 21 to 34 developer days, in two tracks. E6a-01 (how each
+  [stories/e6a-outputs.md](stories/e6a-outputs.md): 15 stories (2 S, 6 M,
+  7 L), about 22 to 35 developer days, in two tracks. E6a-01 (how each
   browser prints a PDF; its Safari and Android rows need the owner's
   devices), E6a-02 (unique media preset ids) and most of E6a-03 (one sheet
   catalogue) can start now. The SDK track (the catalogue, planning v6
