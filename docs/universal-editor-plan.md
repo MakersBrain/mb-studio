@@ -2654,3 +2654,21 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   roll forward and do not revert: a build without it shows an empty
   library and its canvas throws on a recovered v5 autosave, though nothing
   stored is lost. Nothing changes for users.
+- 2026-12-28 — E3-08 is done: code elements have the v6 names in the
+  model. A QR code is a `qr-code` element, barcodes and QR codes keep
+  their content in `data`, UPC-A is `upc-a` and a barcode's text is
+  `humanReadable`, so `sdk-document.ts` copies these fields; the QR insert
+  tool, its icon and the layer icon take the element's name. The v5 files
+  and thermal inputs are unchanged (`check:v5-corpus`). An entry a build
+  before E3-07 stored still holds the v4 names: `readStoredModel`
+  (`formats/stored-model.ts`, internal) reads it into today's model before
+  the v5 writer converts it, from frozen types of the stored form, and the
+  convergence stories that rename or move a field the writer reads map it
+  there too, or convert such entries with a frozen copy of the writer.
+  Exported SVGs keep `data-mb="qr"` and `data-mb-symbology="upca"`, which
+  earlier exports hold and the import reads, and a QR code's layer row
+  keeps its title `qr`. Left as they were: `humanReadable` stays a required
+  boolean until E3-15 makes the types the generated ones, where it is
+  optional; the v5 reader still accepts a QR code typed `qr`, as it always
+  has; and the corpus checklist keeps `qr`, the type its recorded entries
+  hold. Nothing changes for users.

@@ -6,6 +6,17 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Code elements use the v6 names** (story E3-08, W9). In the model a QR
+  code is a `'qr-code'` element (`QrElement.type`), barcodes and QR codes
+  keep their content in `data` instead of `value`, UPC-A is `'upc-a'`
+  instead of `'upca'`, and `BarcodeElement.showText` is `humanReadable`.
+  The `InsertType`, `LayerIcon` and `Icon` name `'qr'` is `'qr-code'`
+  (`insertLabels['qr-code']` is still "QR"), `encodeBarcode` takes
+  `'upc-a'`, and `ImportedSvgElement` has the new names. The v5 files, the
+  thermal input and exported SVGs, which keep `data-mb="qr"` and
+  `data-mb-symbology="upca"`, do not change, and an entry an earlier build
+  stored in the browser still converts to the file it was. Nothing changes
+  for users.
 - **The browser stores documents as their v5 file** (story E3-07). The
   library, the autosaves and Sheets library templates in IndexedDB hold the
   value of the document's `.mbs.json` file instead of the in-memory model.
