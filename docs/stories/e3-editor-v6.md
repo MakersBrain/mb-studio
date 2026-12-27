@@ -324,8 +324,8 @@ Track F, release           E3-31 run + E3-05 -> E3-46
   Drive and Sheets handle v6 (E3-28 to E3-30), and the owner runs the
   Drive conversion window (E3-31) right after the production promote, as
   the runbook's step 6 says. Before it, the team runs the runbook's dry
-  run, the product owner announces the window, and the owner runs S7's
-  real-Drive check. Production promotes are frozen from E3-23's merge until
+  run and the product owner announces the window; S7's real-Drive check
+  passed on 2026-12-27. Production promotes are frozen from E3-23's merge until
   E3-49; a production hotfix in that time goes on a branch from the last
   commit before the switch (E3-49, task 2).
 - **Pages wait for the names.** E3-33 starts after E3-26, so the
@@ -1810,9 +1810,12 @@ Studio makes.
      bytes, upload with a resumable session, as the library's
      `storage.ts:160-191` already does: `create` uses multipart
      (`index.ts:317`) and `update` a simple `PATCH` (`:337`), which Google
-     documents for 5 MB or less (S7, "Saving"). A save after a lazy
-     open first fetches the resources not yet in the blob store, since the
-     writer needs them all, and shows its progress.
+     documents for 5 MB or less (S7, "Saving"). A save after a lazy open
+     first fetches the resources not yet in the blob store, since the writer
+     needs them all, and shows its progress. `update`'s conflict check
+     (`index.ts:335`) compares `headRevisionId` and `size`, not `version`,
+     for blob files (S7: Drive moved `version` from 1 to 2 within 40 s of a
+     resumable create, content unchanged).
   4. **Limits:** the 8 MiB limit on labels and templates (`assets.ts:27`,
      `:59-64`, `:200-202`, `session.svelte.ts:294-297`) becomes 16 MiB
      for a flat file and 500 MB for a package (X3). The library's
@@ -1824,33 +1827,66 @@ Studio makes.
        from `files.get`'s `size`, since Drive does not expose
        `Content-Range`. It does not pin the revision by default: Google
        serves a revision's content only when the revision is marked "Keep
-       Forever" (at most 200 per file, counted against storage; Drive
-       API guides "Download and export files" and "Manage file
-       revisions"), so pinning would be a write on every open. Instead the
-       client's `fields` (`index.ts:68-69`) gain `headRevisionId`, and the
-       source checks `version` and `headRevisionId` after the open and
-       before each later batch of reads, as `open()` checks `version`
-       after a download today (`index.ts:290`, `checkVersion` at
-       `:202-208`). If either changed, the open starts again, once, and
-       then stops with "The file changed while loading. Open it again."
-       (`:207`). On any refusal or read error during the open, the source
-       first makes the same check: if `version` or `headRevisionId` moved,
-       it starts the open again in the same way (once, then stops with that
-       message), so a file replaced while it opens is not reported as a
-       refused package. Reading `revisions/{headRevisionId}?alt=media` replaces
-       this only if the real-Drive gate below shows that it works without
-       "Keep Forever".
-     - The fetch cache mode follows the engine, where today every request
-       uses `no-store` (`index.ts:167`): `no-store` in Chromium, `no-cache`
-       in Firefox, `default` in WebKit, which lets parallel ranges of one
-       URL run at once with the fewest preflights.
+       Forever" (at most 200 per file, counted against storage; Drive API
+       guides "Download and export files" and "Manage file revisions"), so
+       pinning would be a write on every open. Instead the client's `fields`
+       (`index.ts:68-69`) gain `headRevisionId`, and the source checks
+       `headRevisionId` and `size`, not `version`, after the open and before
+       each later batch of reads. Drive moves `version` without a content
+       change: from 1 to 2 within 40 s of a resumable create in S7's
+       real-Drive run, which made every check on that fresh file start the
+       open again for nothing, and on any other change to the file, such as
+       a rename (Drive API reference, `version`). `checkVersion`
+       (`index.ts:202-209`), which `open()` calls after a download today
+       (`:290`), compares only `version`; for blob files it changes to
+       compare `headRevisionId` and `size`, so the whole-download fallback
+       makes the same check. A Google Sheet has no `headRevisionId`, so
+       `openSpreadsheet` (`:303`) keeps `version`. If `headRevisionId` or
+       `size` changed, the open starts again, once, and then stops with "The
+       file changed while loading. Open it again." (`:207`). On any refusal
+       or read error during the open, the source first makes the same check:
+       if `headRevisionId` or `size` moved, it starts the open again in the
+       same way (once, then stops with that message), so a file replaced
+       while it opens is not reported as a refused package. The real-Drive
+       gate read `revisions/{headRevisionId}?alt=media` without "Keep
+       Forever", against Google's documentation; the source still reads
+       `files/{id}?alt=media`, since that behaviour is undocumented and can
+       change.
+     - Every request keeps `no-store` (`index.ts:167`), in every engine.
+       With `default` or `no-cache` Chromium, Android Chrome included, runs
+       requests for one URL one at a time: on the real Drive eight parallel
+       ranges took about 8 to 11 s instead of 1.4 to 2.1 s, and an open with
+       `no-cache` took 30 to 36 s instead of 3.2 to 6.5 s with `no-store`.
+       Firefox showed no difference in one sample, though against the mock
+       its `no-store` costs a preflight per request; WebKit was measured
+       only against the mock (S7, "Real Drive and phone runs").
+     - The open makes as few sequential requests as it can, since on the
+       real Drive the four `rangeFirst100*` waited 1.0 to 1.8 s for their
+       first byte (every ranged read 0.87 to 1.84 s) whatever the bandwidth:
+       it reaches the first page within two waves of requests after the
+       metadata request, where S7's reader took 3 or 4 in most real-Drive
+       opens. For example, the metadata request, the tail read as a suffix
+       range (which needs no size) and the head read leave together; the
+       source then checks that the tail's end-of-central-directory record
+       places the end of the file at the metadata's `size`, and treats a
+       mismatch as a change (start again), not a refusal. A 64 KiB tail may
+       not hold the central directory of a package of 1,004 entries, which
+       then takes one more read. The open records its time to the first
+       page. It may download the whole file instead when the file is small
+       or the link is fast (50 MB took 2.5 to 3 s on the S7 runs' links).
+       Several ranges in one request are not an option: Drive answers them
+       with a network error.
      - Quota: each `alt=media` request costs 200 of Drive's 325,000 query
        units per minute per user (Drive API guide "Usage limits"), so a
        package of about 1,000 images read entry by entry would cost about
        200,000. The source merges local-header reads more widely than from
        disk (gaps up to 1 MiB), reads a page's resources in as few ranges
        as their positions allow, and copies the rest of the package into
-       the blob store in the background in one or a few large ranges. It
+       the blob store in the background in one or a few large ranges. That
+       copy is the local copy: it is kept with the file id,
+       `headRevisionId` and `size`, so reopening a Drive file whose
+       `headRevisionId` and `size` have not moved reads it after one
+       metadata request instead of the package's bytes from Drive. It
        retries 403 `userRateLimitExceeded` and 429 with exponential backoff
        and jitter, as the library's reads do (`retryRead`,
        `google-drive/storage.ts:80-101`, three attempts), with more attempts
@@ -1870,10 +1906,18 @@ Studio makes.
     page in under 3 s at 80 ms round trip and 20 Mbit/s (S7 measured
     1.9 s), and saves back with a resumable upload as a new revision with
     the same file id.
+  - Against a mock Drive that waits 1 s before each first byte, the 50 MB
+    package's first page needs at most two waves of requests after the
+    metadata request; the time is recorded in E3-48's output.
   - A mock Drive that answers a range with 200 makes the open fall back to
-    the whole download; one whose `version` changes between two batches
-    makes the open start again; one that answers 429 twice is retried and
-    the open succeeds.
+    the whole download; one whose `headRevisionId` changes between two
+    batches makes the open start again, and one whose `version` alone
+    changes does not; one that answers 429 twice is retried and the open
+    succeeds.
+  - A mock Drive that moves `version` alone after a save does not make
+    the next save a conflict; one that moves `headRevisionId` does.
+  - Reopening an unchanged package from the mock Drive after its local
+    copy is complete makes no `alt=media` request.
   - A mock Drive that replaces the file during an open, so that a later
     read fails a package check (a CRC-32 or a local header that no longer
     matches), makes the open start again and succeed on the new file with
@@ -1882,18 +1926,20 @@ Studio makes.
   - Opening the 50 MB package of 23 entries and a package of 1,004
     entries from the mock Drive costs at most 40 `alt=media` requests each,
     the background copy included (a counting mock).
-  - Gate, manual (owner): before the switch release (E3-49) relies on Drive
-    packages, the owner runs S7's real-Drive check (`spikes/s7/drive-check/`,
-    with a `drive.file` token) in Chrome and Firefox and on a phone. It
-    passes with 206 for `files.get` media, eight parallel ranges, a
-    readable resumable `Location` and lazy opens without error, and records
-    whether `revisions.get` media answers without "Keep Forever". If the
-    `Location` is not readable, saves of packages wait for a fix. The
-    results go into `spikes/s7/evidence/`, on a public branch, so the
-    committed evidence leaves out the token, file ids, `upload_id` and the
-    upload session's headers, `location` included; S7's harness now
-    replaces the token, the file id and `upload_id` with `<redacted>` in
-    the report it shows and saves.
+  - Gate, manual (owner), done on 2026-12-27: before the switch release
+    (E3-49) relies on Drive packages, the owner runs S7's real-Drive check
+    (`spikes/s7/drive-check/`, with a `drive.file` token) in Chrome and
+    Firefox and on a phone. It passed in Chrome and Firefox on a Mac,
+    Chromium on Linux and Chrome on an Android phone, Safari not covered
+    (S7, "Real Drive and phone runs"): 206 for `files.get` media, eight
+    parallel ranges, a readable resumable `Location` and `Range` on each
+    308, and lazy opens without error; `revisions.get` media answered
+    without "Keep Forever". The results are in `spikes/s7/evidence/`
+    (`139332c`), on a public branch, so the committed evidence leaves out
+    the token, file ids and the upload session's credentials: S7's harness
+    replaces the token, the file id, `upload_id` and `session_crd` in the
+    session's `location`, and every `X-GUploader-UploadID`, with
+    `<redacted>` in the report it shows and saves.
   - An unrelated zip renamed to `.mbs` is refused with the package
     reader's `package.mimetype` message.
   - A flat file opened from Drive saves back as a flat file with the same
@@ -2046,7 +2092,11 @@ files").
      since 2026-12-27. This story also changes step 6, item 1 ("deploy
      Studio v6 and the Sheets add-on version that E3 ships with it",
      `docs/v6-schema/README.md:261`): no add-on version is needed, because
-     the add-on opens the editor's origin (finding F10).
+     the add-on opens the editor's origin (finding F10). It also changes
+     step 6's check before each update (`:277-281`) from the same `version`
+     and `sha256Checksum` to the same `headRevisionId` and
+     `sha256Checksum`, which step 2 already records, since Drive moves
+     `version` without a content change (S7, "Real Drive and phone runs").
   5. What else stays out of the repository: by default the tool writes the
      private list, the step-3 download folder (the team's v5 files) and the
      backup folder under a folder the owner names, outside the working
@@ -2057,7 +2107,8 @@ files").
 - **Acceptance criteria:**
   - Against the mock Drive, the tool converts files in place with the same
     ids, keeps each head revision forever before the update, refuses a file
-    whose `version` or `sha256Checksum` changed since its download, and
+    whose `headRevisionId` or `sha256Checksum` changed since its download
+    (not `version`, which Drive moves without a content change, S7), and
     rolls back from its backup folder.
   - The tool's public record holds no file id, name, folder, owner or
     email (a unit test over a mock run).
@@ -2680,8 +2731,8 @@ move together.
      to `main`), and the fix also lands on `main`. The freeze lasts as long
      as E3-28 to E3-30 take, so they are worked on first after the switch.
   3. Before the window: E3-28 to E3-30 are merged, the E3-31 tool's dry run
-     is done, S7's real-Drive check has passed (E3-28), and the window is
-     announced.
+     is done, S7's real-Drive check has passed (E3-28; done on 2026-12-27),
+     and the window is announced.
   4. Promote the build to staging, then production (`DEPLOYMENT.md:73-86`),
      and register the package type in each as it gets the build (E3-32).
      No new Sheets add-on version is needed: the add-on opens the editor's
@@ -2994,9 +3045,11 @@ from the code, the stories follow the code:
 
 ## Questions for the product owner
 
-Each question has a recommended answer. All fourteen were decided on
-2026-12-27, when the product owner accepted every recommended answer; the
-last section records the decisions. The stories are written to those
+Each question has a recommended answer. Questions 1 to 14 were decided on
+2026-12-27, when the product owner accepted every recommended answer;
+question 15, added the same day after S7's real-Drive runs, was decided the
+same day with its recommended answer. The last section records the
+decisions. The stories are written to those
 answers, and the ones that read a decision are named. Two questions of the
 first draft are settled and removed: the bindings (E6a-07 builds them; E3
 keeps one selected printer), and `tools/pptx-to-label` (agreed with the E5
@@ -3107,11 +3160,26 @@ E3-44).
     files the rename changes, and renaming after them would mean
     rebasing five large stories. The alternative starts E3-33 after E3-23
     and saves about 2 to 4 days on the longest chain.
+15. **Does X2's 3 s apply to a first open from Drive (E3-28, E3-48)?**
+    S7's real-Drive runs (S7, "Real Drive and phone runs") showed the
+    50 MB package's first page from disk in 47 ms, but no first open from
+    Drive met 3 s: each media request waits about 1 to 1.8 s for its first
+    byte whatever the bandwidth, the fastest lazy open took 3.2 s after a
+    0.7 s metadata request, 6 of the 9 `no-store` lazy opens took over 5 s
+    before the metadata request, and the whole download alone took 2.5 to
+    3.0 s. Recommended: keep X2's 3 s for opening from disk and for
+    reopening from the local copy (the same `headRevisionId`, E3-28). A
+    first open from Drive gets no fixed seconds target in 1.0. Instead,
+    E3-28 reaches the first page within two waves of requests after the
+    metadata request, against a mock Drive that waits 1 s before each first
+    byte (S7's reader took 3 or 4 waves in most real-Drive opens), and
+    E3-48 records the real time on the phone.
 
 ## Decisions on the open questions
 
 The product owner accepted every recommended answer on 2026-12-27. Each
-answer below is now the decision.
+answer below is now the decision. Question 15 was added and decided later
+the same day, also with its recommended answer.
 
 1. **The way to v6 (E3-07 to E3-15, E3-23, E3-24).** Decided: the
    in-memory model converges on `main` in nine steps with no behaviour
@@ -3170,3 +3238,10 @@ answer below is now the decision.
     `VERSIONING.md`.
 14. **Pages after the names (E3-33).** Decided: keep the order; E3-33
     starts after E3-26.
+15. **X2 from Drive (E3-28, E3-48).** Decided: X2's 3 s applies to opening
+    from disk and to reopening from the local copy (the same
+    `headRevisionId`, E3-28). A first open from Drive gets no fixed seconds
+    target in 1.0: E3-28 reaches the first page within two waves of
+    requests after the metadata request, against a mock Drive that waits
+    1 s before each first byte, and E3-48 records the real time on the
+    phone.
