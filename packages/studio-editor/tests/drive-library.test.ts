@@ -4,10 +4,16 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { driveConfig } from '../../../apps/pwa/src/integrations/google-drive/config.js';
 import * as google from '../../../apps/pwa/src/integrations/google-drive/google.js';
-import { createDrive } from '../../../apps/pwa/src/integrations/google-drive/index.js';
+import { createDrive, type GoogleDriveService } from '../../../apps/pwa/src/integrations/google-drive/index.js';
 import { discover, checkFolder, recheck } from '../../../apps/pwa/src/integrations/google-drive/folders.js';
 import { driveCache } from '../../../apps/pwa/src/integrations/google-drive/cache.js';
-import { parseSettings, serializeSettings } from '../../../apps/pwa/src/integrations/google-drive/settings.js';
+import {
+  parseSettings,
+  serializeSettings,
+  settingsStore,
+} from '../../../apps/pwa/src/integrations/google-drive/settings.js';
+import type { DriveSession } from '../../../apps/pwa/src/integrations/google-drive/session.svelte.js';
+import type { StorageFile } from '../../../apps/pwa/src/integrations/google-drive/storage.js';
 import { kindOf, parseLink, validateAsset } from '../../../apps/pwa/src/integrations/google-drive/assets.js';
 
 async function connection(scope: typeof google.fileScope | typeof google.settingsScope = google.fileScope) {
@@ -129,6 +135,45 @@ describe('Drive content checks', () => {
     request.mockImplementation(async () => Response.json({ ...backup, version: '3', headRevisionId: 'two' }));
     await expect(api.removeSnapshot(backup)).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(3);
+  });
+  it('offers an old backup whose version alone moved during a backup for removal', async () => {
+    const backups = Array.from({ length: 10 }, (_, i) => ({
+      ...file,
+      id: 'old-' + i,
+      mimeType: 'application/json',
+      headRevisionId: 'one',
+      modifiedTime: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+      appProperties: { mbKind: 'settings' },
+    }));
+    const preferences = { theme: 'dark' as const, gridSize: 2, showGrid: true, showRulers: false, snapping: true };
+    for (const [moved, older] of [
+      [{ version: '2' }, ['old-0']],
+      [{ version: '2', headRevisionId: 'two' }, []],
+    ] as const) {
+      let data = new Blob();
+      let created: StorageFile | undefined;
+      let listings = 0;
+      const storage = {
+        account: async () => ({ permissionId: 'user' }),
+        // The second listing, after the new backup, sees every old backup moved.
+        list: async () => (listings++ ? [...backups.map((item) => ({ ...item, ...moved })), created] : backups),
+        create: async (_user: unknown, _parent: string, name: string, _properties: unknown, blob: Blob) => {
+          data = blob;
+          created = { ...backups[0], id: 'new', name, size: String(blob.size), modifiedTime: new Date().toISOString() };
+          return created;
+        },
+      };
+      const service = { storage, connect: async () => {}, open: async () => new File([data], 'new.json') };
+      const drive = { identity: async () => undefined };
+      const store = settingsStore(
+        service as unknown as GoogleDriveService,
+        drive as unknown as DriveSession,
+        new AbortController().signal,
+      );
+      await store.connect();
+      const verified = await store.backup(preferences);
+      expect(verified.older.map((item) => item.id)).toEqual(older);
+    }
   });
   it('still takes any version move of a folder for a change', async () => {
     const api = await connection();
