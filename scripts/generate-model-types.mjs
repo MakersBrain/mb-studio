@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Generates the Studio v6 document types from the schema at the pinned Studio SDK commit.
+// Generates the Studio v6 document types, and the table of defaults the canonical writer uses, from the
+// schema at the pinned Studio SDK commit.
 //
-//   npm run generate:model-types        # write packages/studio-editor/src/model/generated.ts
-//   npm run check:model-types           # fail if that file is stale, without writing it
+//   npm run generate:model-types        # write packages/studio-editor/src/model/generated.ts and
+//                                       # generated-defaults.ts
+//   npm run check:model-types           # fail if either file is stale, without writing it
 //
 // The schema is read with `git show <sdk-ref>:schema/studio-v6.schema.json` from the sibling
 // mb-studio-sdk checkout, where <sdk-ref> is .github/studio-sdk-ref, so the result depends on the pin and
 // not on whatever the sibling has checked out. MB_STUDIO_SDK_DIR points at another clone.
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'json-schema-to-typescript';
 import * as prettier from 'prettier';
@@ -16,6 +19,7 @@ import * as prettier from 'prettier';
 const root = new URL('../', import.meta.url);
 const sdk = process.env.MB_STUDIO_SDK_DIR ?? fileURLToPath(new URL('../mb-studio-sdk/', root));
 const output = fileURLToPath(new URL('packages/studio-editor/src/model/generated.ts', root));
+const defaultsOutput = fileURLToPath(new URL('packages/studio-editor/src/model/generated-defaults.ts', root));
 const schemaPath = 'schema/studio-v6.schema.json';
 const check = process.argv.includes('--check');
 
@@ -138,25 +142,228 @@ const generated = await compile(normalised, 'StudioDocument', {
 const options = await prettier.resolveConfig(output);
 const formatted = await prettier.format(generated, { ...options, filepath: output });
 
-let current = null;
-try {
-  current = await readFile(output, 'utf8');
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
+// The table of defaults (story E3-16). It is read from the schema as written, not from `normalised`: the
+// normalisation drops the defaults beside a `$ref`.
+
+/** The schema node a local `$ref` names. */
+function lookup(ref) {
+  if (!ref.startsWith('#/')) throw new Error(`only local references are supported: ${ref}`);
+  const target = ref
+    .slice(2)
+    .split('/')
+    .reduce((node, key) => node?.[key], schema);
+  if (!target) throw new Error(`unresolved reference ${ref}`);
+  return target;
 }
-const relative = 'packages/studio-editor/src/model/generated.ts';
-if (check) {
-  if (current !== formatted) {
-    console.error(
-      `${relative} is stale: it does not match ${schemaPath} at mb-studio-sdk ${ref}. ` +
-        'Run npm run generate:model-types and commit the result.',
-    );
-    process.exit(1);
+/** The node, or the one its `$ref` names, followed to the end. Siblings of a `$ref` are annotations. */
+const resolve = (node) => (node.$ref ? resolve(lookup(node.$ref)) : node);
+const isScalar = (value) => ['string', 'number', 'boolean'].includes(typeof value);
+const isEmptyCollection = (value) =>
+  Array.isArray(value)
+    ? value.length === 0
+    : value !== null && typeof value === 'object' && Object.keys(value).length === 0;
+/** An object schema's properties and required names, with its `allOf` entries'. `if`, `then` and `else` add none. */
+function objectParts(node, properties = new Map(), required = new Set()) {
+  const target = resolve(node);
+  for (const [name, property] of Object.entries(target.properties ?? {})) {
+    if (properties.has(name)) throw new Error(`property ${name} is declared twice in one object`);
+    properties.set(name, property);
   }
-  console.log(`${relative} matches ${schemaPath} at mb-studio-sdk ${ref}`);
-} else if (current === formatted) {
-  console.log(`${relative} is up to date`);
-} else {
-  await writeFile(output, formatted);
-  console.log(`Wrote ${relative} from ${schemaPath} at mb-studio-sdk ${ref}`);
+  for (const name of target.required ?? []) required.add(name);
+  for (const entry of target.allOf ?? []) objectParts(entry, properties, required);
+  return { properties, required };
 }
+const isObjectSchema = (node) => node.type === 'object' || node.properties !== undefined || node.allOf !== undefined;
+/** An object whose keys are data, such as `extensions`: it declares no property. */
+const isMapSchema = (node) => node.type === 'object' && node.properties === undefined && node.allOf === undefined;
+
+/**
+ * The shapes of the table, by name: a `$defs` entry by its own name, an object inside one by its path from there
+ * (`page/trim`), and the document as `document`. A node holding neither a default nor an optional array or map, at
+ * any depth, is left out, so the writer copies its value as it is.
+ */
+const shapes = {};
+const defNodes = new Map();
+const PENDING = Symbol('pending');
+function nodeOf(node, name) {
+  if (node.$ref) {
+    const target = node.$ref.replace(/^#\/\$defs\//, '');
+    if (defNodes.get(target) === PENDING) throw new Error(`$defs/${target} refers to itself, which is not supported`);
+    if (!defNodes.has(target)) {
+      if ('default' in lookup(node.$ref)) throw new Error(`a default on $defs/${target} itself is not supported`);
+      defNodes.set(target, PENDING);
+      defNodes.set(target, nodeOf(lookup(node.$ref), target));
+    }
+    return defNodes.get(target);
+  }
+  if (node.oneOf) return unionOf(node, name);
+  if (node.anyOf) throw new Error(`${name}: anyOf is not supported`);
+  if (node.type === 'array') {
+    const items = node.items === undefined ? undefined : nodeOf(node.items, `${name}/items`);
+    return items === undefined ? undefined : { items };
+  }
+  return isObjectSchema(node) && !isMapSchema(node) ? shapeOf(node, name) : undefined;
+}
+/**
+ * An object, as the generated Rust types write it: a scalar property with a schema default is always written; an
+ * optional array or map property, with an empty default or none, is left out when empty; anything else is written
+ * as it is, an absent optional property staying absent. An array of a fixed count above zero (a swatch's `cmyk` and
+ * `lab`) is a tuple there, absent or full, so it is not among the arrays left out.
+ */
+function shapeOf(node, name) {
+  const { properties, required } = objectParts(node);
+  const defaults = {};
+  const omitEmpty = [];
+  const children = {};
+  for (const key of [...properties.keys()].sort()) {
+    const property = properties.get(key);
+    const target = resolve(property);
+    const fixedCount = target.minItems > 0 && target.minItems === target.maxItems;
+    const optionalCollection = !required.has(key) && ((target.type === 'array' && !fixedCount) || isMapSchema(target));
+    if ('default' in property) {
+      if (isScalar(property.default)) defaults[key] = property.default;
+      else if (!isEmptyCollection(property.default) || !optionalCollection)
+        throw new Error(`${name}/${key}: only scalar defaults and empty ones of optional collections are supported`);
+    }
+    if (optionalCollection) omitEmpty.push(key);
+    const child = nodeOf(property, `${name}/${key}`);
+    if (child !== undefined) children[key] = child;
+  }
+  const shape = {};
+  if (Object.keys(defaults).length) shape.defaults = defaults;
+  if (omitEmpty.length) shape.omitEmpty = omitEmpty;
+  if (Object.keys(children).length) shape.children = children;
+  if (!Object.keys(shape).length) return undefined;
+  if (name in shapes) throw new Error(`two shapes are named ${name}`);
+  shapes[name] = shape;
+  return name;
+}
+/** The values of `key` an alternative of a union takes: its `const` or its `enum`. */
+function tagValues(alternative, key) {
+  const property = objectParts(alternative).properties.get(key);
+  if (!property) return undefined;
+  const target = resolve(property);
+  if ('const' in target) return [target.const];
+  return Array.isArray(target.enum) ? target.enum : undefined;
+}
+/**
+ * Tag values that drop a default of the alternative they share, as mb-studio-sdk's type generator splits an
+ * alternative whose tag is an `enum` of several values into one per value (`split_multi_value_tags` in
+ * `tools/generate-types/src/normalise.rs`): `angle` is for linear gradients only, so a radial gradient has an angle
+ * only when the document gives it one.
+ */
+const NO_DEFAULT = [{ union: 'paint', tag: 'radial', property: 'angle' }];
+const noDefaultsUsed = new Set();
+/** A `oneOf` whose alternatives hold something to write is told apart by a property of string constants. */
+function unionOf(node, name) {
+  const alternatives = node.oneOf.map((alternative, index) => nodeOf(alternative, `${name}/oneOf/${index}`));
+  if (alternatives.every((alternative) => alternative === undefined)) return undefined;
+  const objects = node.oneOf.map(resolve);
+  const candidates = objects.every(isObjectSchema) ? [...objectParts(objects[0]).properties.keys()] : [];
+  const tag = candidates.find((key) => {
+    const values = objects.map((alternative) => tagValues(alternative, key));
+    if (values.some((value) => !value?.every((item) => typeof item === 'string'))) return false;
+    return new Set(values.flat()).size === values.flat().length;
+  });
+  if (tag === undefined) throw new Error(`${name}: a union whose alternatives hold defaults needs a tag property`);
+  const variants = {};
+  for (const [index, alternative] of alternatives.entries()) {
+    if (alternative === undefined) continue;
+    for (const value of tagValues(objects[index], tag)) {
+      const dropped = NO_DEFAULT.filter((entry) => entry.union === name && entry.tag === value);
+      if (!dropped.length) {
+        variants[value] = alternative;
+        continue;
+      }
+      const { defaults = {}, ...rest } = shapes[alternative];
+      const kept = { ...defaults };
+      for (const entry of dropped) {
+        if (!(entry.property in kept)) throw new Error(`${name}: ${value} has no default ${entry.property} to drop`);
+        delete kept[entry.property];
+        noDefaultsUsed.add(entry);
+      }
+      const shape = Object.keys(kept).length ? { defaults: kept, ...rest } : rest;
+      if (!Object.keys(shape).length) continue;
+      shapes[`${alternative}/${value}`] = shape;
+      variants[value] = `${alternative}/${value}`;
+    }
+  }
+  return { tag, variants };
+}
+
+if (shapeOf(schema, 'document') !== 'document') throw new Error('the document has no defaults');
+for (const entry of NO_DEFAULT)
+  if (!noDefaultsUsed.has(entry)) throw new Error(`${entry.union}: no alternative is tagged ${entry.tag}`);
+const sortedShapes = Object.fromEntries(
+  Object.keys(shapes)
+    .sort()
+    .map((name) => [name, shapes[name]]),
+);
+const defaultsSource = `// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The defaults of the Studio document v6 schema, for the canonical writer (\`formats/flat-file.ts\`, story E3-16):
+ * generated, do not edit. Run \`npm run generate:model-types\`.
+ *
+ * From: mb-studio-sdk ${ref}:${schemaPath} (the commit in .github/studio-sdk-ref)
+ * Generator: scripts/generate-model-types.mjs
+ *
+ * The canonical form writes a document as the generated Rust types of mb-studio-sdk write it, which its v5 converter's
+ * goldens record (row H6 of \`tools/convert-v5\`): a scalar with a schema default is always written, an optional array
+ * or map is left out when it is empty, and an absent optional field stays absent. \`SCHEMA_DEFAULTS\` maps each object
+ * of the schema that holds such a field, at any depth, to its shape; the document is \`DEFAULTS_ROOT\`. A value the table
+ * does not reach holds neither and is written as it is. The output profile's \`if\`/\`then\` rules add no property. As
+ * in the Rust types (\`tools/generate-types\` of mb-studio-sdk), a radial gradient's \`angle\` has no default.
+ */
+
+/** A node the writer visits: a shape of \`SCHEMA_DEFAULTS\`, an array of nodes, or a union told apart by a tag. */
+export type DefaultsNode =
+  | string
+  | { readonly items: DefaultsNode }
+  | { readonly tag: string; readonly variants: Readonly<Record<string, DefaultsNode>> };
+
+/** One object of the schema. */
+export interface DefaultsShape {
+  /** Each scalar property with a schema default, with that default: written when the property is absent. */
+  readonly defaults?: Readonly<Record<string, string | number | boolean>>;
+  /** The optional array and map properties: left out when empty. */
+  readonly omitEmpty?: readonly string[];
+  /** The properties whose values the writer visits, with their nodes. */
+  readonly children?: Readonly<Record<string, DefaultsNode>>;
+}
+
+/** The shape of the document. */
+export const DEFAULTS_ROOT = 'document';
+
+export const SCHEMA_DEFAULTS: Readonly<Record<string, DefaultsShape>> = ${JSON.stringify(sortedShapes)};
+`;
+const defaultsFormatted = await prettier.format(defaultsSource, { ...options, filepath: defaultsOutput });
+
+let stale = false;
+for (const [file, contents] of [
+  [output, formatted],
+  [defaultsOutput, defaultsFormatted],
+]) {
+  let current = null;
+  try {
+    current = await readFile(file, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const relative = `packages/studio-editor/src/model/${basename(file)}`;
+  if (check) {
+    if (current === contents) console.log(`${relative} matches ${schemaPath} at mb-studio-sdk ${ref}`);
+    else {
+      console.error(
+        `${relative} is stale: it does not match ${schemaPath} at mb-studio-sdk ${ref}. ` +
+          'Run npm run generate:model-types and commit the result.',
+      );
+      stale = true;
+    }
+  } else if (current === contents) {
+    console.log(`${relative} is up to date`);
+  } else {
+    await writeFile(file, contents);
+    console.log(`Wrote ${relative} from ${schemaPath} at mb-studio-sdk ${ref}`);
+  }
+}
+if (stale) process.exit(1);

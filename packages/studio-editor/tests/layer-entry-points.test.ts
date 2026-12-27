@@ -35,6 +35,8 @@ const INTERNAL = [
   'output/cloud-print/schema.ts',
   'sources/asset-catalog/schema.ts',
   'model/generated.ts',
+  // The defaults generated beside the v6 types for the canonical writer of E3-16.
+  'model/generated-defaults.ts',
   'output/output-binding.ts',
   'engine/host.ts',
   'engine/document-methods.ts',
