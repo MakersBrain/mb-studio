@@ -15,6 +15,8 @@ export const FILE_FIELDS =
   'id,name,mimeType,parents,owners(displayName,emailAddress),driveId,version,modifiedTime,sha256Checksum,headRevisionId,size';
 /** Statuses worth another try: Drive's rate limit and its transient server errors. */
 const RETRY = new Set([429, 500, 502, 503, 504]);
+/** The reasons of a 403 that is Drive's rate limit, retried like a 429. */
+const RATE_LIMITS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 const ATTEMPTS = 5;
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -79,12 +81,12 @@ export function driveClient({ fetch, token, writable = false, sleep = (ms) => ne
         throw new DriveError(`${label} failed: ${error?.name ?? 'network error'}`);
       }
       if (response.ok) return response;
-      if (RETRY.has(response.status) && attempt < ATTEMPTS) {
-        await response.body?.cancel();
+      const reason = await failureReason(response);
+      const busy = RETRY.has(response.status) || (response.status === 403 && RATE_LIMITS.has(reason));
+      if (busy && attempt < ATTEMPTS) {
         await sleep(500 * 2 ** attempt);
         continue;
       }
-      const reason = await failureReason(response);
       throw new DriveError(`${label} failed (HTTP ${response.status}${reason ? ', ' + reason : ''})`, response.status);
     }
   }

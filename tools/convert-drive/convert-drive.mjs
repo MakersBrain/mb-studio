@@ -19,15 +19,19 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { checkConverter, convertFile, refusalReason, sdkCorpus } from './converter.mjs';
 import { driveClient, driveId, sha256 } from './drive.mjs';
 
-/** The only place, with the prompt, the access token is read from. */
+/**
+ * The only place, with the prompt, the access token is read from. `convertDrive` takes it out of the environment
+ * before anything runs, so no child process (git, the converter) inherits it: only the Drive client gets it.
+ */
 export const TOKEN_ENV = 'CONVERT_DRIVE_TOKEN';
 const TOOL = 'tools/convert-drive';
 const REPOSITORY = fileURLToPath(new URL('../../', import.meta.url));
@@ -39,6 +43,8 @@ const CONVERTED = 'converted';
 /** Outcomes the owner must look at; any of them makes the exit status 1. */
 const ATTENTION = new Set([
   'failed',
+  'no-checksum',
+  'upload-unconfirmed',
   'changed-since-download',
   'update-failed',
   'verify-failed',
@@ -153,7 +159,7 @@ function askHidden(question, input, output) {
 }
 
 /** The access token: from the environment, or from a terminal prompt that does not echo. Never from an argument. */
-export async function readToken({ env, input, output }) {
+export async function readToken({ env = {}, input, output }) {
   let token = env[TOKEN_ENV];
   if (!token) {
     if (!input?.isTTY || typeof input.setRawMode !== 'function')
@@ -177,15 +183,12 @@ function realPath(path) {
   }
   return join(realpathSync(head), ...tail);
 }
-const within = (path, root) => {
-  const rest = relative(root, path);
-  return rest === '' || (rest !== '..' && !rest.startsWith('..' + sep) && !isAbsolute(rest));
-};
-function gitTop(directory) {
+function gitTop(directory, env) {
   try {
     return execFileSync('git', ['-C', directory, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      env,
     }).trim();
   } catch {
     return undefined;
@@ -195,20 +198,28 @@ function gitTop(directory) {
 /**
  * Refuses an output folder inside this repository (by `git rev-parse --show-toplevel`, and by the tool's own place in
  * case git cannot say) or inside the Studio SDK checkout the tool reads: both are public, and the output holds the
- * team's files and their ids, names and owners.
+ * team's files and their ids, names and owners. Folders are compared by device and inode, from the nearest folder of
+ * `path` that exists, with its links resolved, up to the root: so a path spelled in another case on a file system that
+ * ignores case, or through a link, is still found inside.
  */
-export function refuseInsideRepository(path, { sdkDir }) {
+export function refuseInsideRepository(path, { sdkDir, env }) {
   const target = realPath(path);
-  const roots = [gitTop(REPOSITORY), REPOSITORY, sdkDir && existsSync(sdkDir) ? gitTop(sdkDir) : undefined]
+  const roots = [gitTop(REPOSITORY, env), REPOSITORY, sdkDir && existsSync(sdkDir) ? gitTop(sdkDir, env) : undefined]
     .filter(Boolean)
-    .map(realPath);
-  const root = roots.find((candidate) => within(target, candidate));
-  if (root)
-    throw new UsageError(
-      `Refusing to write inside the repository at ${root}: the output holds the team's files, their ids, names and ` +
-        'owners. Choose a folder outside it.',
-    );
-  return target;
+    .map((root) => ({ root, stat: statSync(root) }));
+  let directory = target;
+  while (!existsSync(directory)) directory = dirname(directory);
+  for (;;) {
+    const { dev, ino } = statSync(directory);
+    const found = roots.find(({ stat }) => stat.dev === dev && stat.ino === ino);
+    if (found)
+      throw new UsageError(
+        `Refusing to write inside the repository at ${found.root}: the output holds the team's files, their ids, ` +
+          'names and owners. Choose a folder outside it.',
+      );
+    if (dirname(directory) === directory) return target;
+    directory = dirname(directory);
+  }
 }
 
 /** A Studio file's kind from its bytes (runbook, step 1). */
@@ -300,31 +311,31 @@ function runFolder(out, name, token, output) {
   };
 }
 
-/** Step 6's check before an update: what moved among `keys` since `expected` was read. */
-async function changes(drive, id, expected, keys) {
-  const fresh = await drive.get(id);
-  return { fresh, moved: keys.filter((key) => !fresh[key] || fresh[key] !== expected[key]) };
-}
-
 /**
  * The rest of step 6, which step 7 repeats: keep the head revision forever, upload the new content to the same file,
- * download it again and compare its SHA-256. The kept revision goes into `entry` as soon as Drive confirms it, so the
- * list names it even when the upload then fails.
+ * download it again and compare its SHA-256. Once Drive confirms the keep, and before the upload is sent, `entry`
+ * names the kept revision and says an upload is under way, and `persist` writes the list: a run killed between
+ * Drive's commit and its reply still leaves a list that `rollback` reads.
  */
-async function replace(drive, id, fresh, content, entry) {
+async function replace(drive, id, fresh, content, entry, persist) {
   const kept = await drive.keepForever(id, fresh.headRevisionId);
   if (kept?.keepForever !== true)
     return { done: false, error: 'Drive did not keep the head revision; nothing uploaded.' };
-  entry.keptRevision = fresh.headRevisionId;
+  Object.assign(entry, { keptRevision: fresh.headRevisionId, updateAttempted: true, outcome: 'upload-unconfirmed' });
+  persist();
   const uploaded = await drive.upload(id, content);
+  const readBack = sha256(await drive.media(id));
+  entry.readBackSha256 = readBack;
   const after = {
     version: uploaded.version,
     headRevisionId: uploaded.headRevisionId,
     sha256Checksum: uploaded.sha256Checksum,
   };
-  const verified = uploaded.id === id && sha256(await drive.media(id)) === sha256(content);
-  return { done: true, verified, after };
+  return { done: true, verified: uploaded.id === id && readBack === sha256(content), after };
 }
+
+/** Whether Drive gave the two values that tell a change of content. */
+const checkable = (metadata) => Boolean(metadata?.headRevisionId && metadata?.sha256Checksum);
 
 const timeOf = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -334,9 +345,7 @@ async function run(values, context, update) {
   const command = context.converterCommand ?? [resolve(base, values.converter)];
   const scope = { all: Boolean(values.all), folders: values.folder ?? [], sharedDrives: values['shared-drive'] ?? [] };
   const skip = new Set(values.skip ?? []);
-  const token = await readToken(context);
-  const childEnv = { ...env };
-  delete childEnv[TOKEN_ENV];
+  const token = await context.token();
   // Step 4: one --converted-at for the whole run, the time it starts, in UTC and whole seconds.
   const convertedAt = timeOf(context.now());
   const mode = update ? 'update' : 'dry-run';
@@ -356,7 +365,11 @@ async function run(values, context, update) {
     finished: false,
     files: [],
   };
-  const save = () => folder.save(LIST, list);
+  // The list, and the record with it, after every step that changes what the list says.
+  const save = () => {
+    folder.save(LIST, list);
+    folder.save(RECORD, publicRecord(list));
+  };
   log(`convert-drive ${mode}: ${folder.directory}`);
   try {
     save();
@@ -366,7 +379,7 @@ async function run(values, context, update) {
       command,
       corpus: context.corpus(),
       workDir: checkDirectory,
-      env: childEnv,
+      env,
     });
     rmSync(checkDirectory, { recursive: true, force: true });
     log(`The converter writes the goldens of its ${list.converterChecked} corpus files at ${context.sdkRef}.`);
@@ -393,7 +406,6 @@ async function run(values, context, update) {
     list.finished = true;
   } finally {
     save();
-    folder.save(RECORD, publicRecord(list));
   }
   return finish(list, folder, update);
 
@@ -434,7 +446,7 @@ async function run(values, context, update) {
         output,
         report: folder.path(join(CONVERTED, `${entry.id}.report.json`)),
         convertedAt,
-        env: childEnv,
+        env,
       });
       if (!result.converted) {
         Object.assign(entry, { outcome: 'not-converted', ...refusalReason(result.message), message: result.message });
@@ -443,7 +455,8 @@ async function run(values, context, update) {
       const report = JSON.parse(readFileSync(folder.path(join(CONVERTED, `${entry.id}.report.json`)), 'utf8'));
       entry.notices = (report.notices ?? []).map((notice) => notice.code);
       entry.convertedSha256 = sha256(readFileSync(output));
-      entry.outcome = 'converted';
+      // Without both values step 6 cannot tell whether the file changed, so it is never updated.
+      entry.outcome = checkable(metadata) ? 'converted' : 'no-checksum';
     } catch (error) {
       Object.assign(entry, { outcome: 'failed', error: error.message });
     }
@@ -454,14 +467,18 @@ async function run(values, context, update) {
     try {
       const content = readFileSync(folder.path(join(CONVERTED, `${entry.id}.mbs.json`)));
       if (sha256(content) !== entry.convertedSha256) throw new Error('The converted file changed on disk.');
+      const fresh = await drive.get(entry.id);
+      if (!checkable(fresh)) {
+        entry.outcome = 'no-checksum';
+        return;
+      }
       // Not version: Drive moves it without a content change (S7, "Real Drive and phone runs").
-      const { fresh, moved } = await changes(drive, entry.id, entry.downloaded, ['headRevisionId', 'sha256Checksum']);
+      const moved = ['headRevisionId', 'sha256Checksum'].filter((key) => fresh[key] !== entry.downloaded[key]);
       if (moved.length) {
         Object.assign(entry, { outcome: 'changed-since-download', moved });
         return;
       }
-      entry.updateAttempted = true;
-      const result = await replace(drive, entry.id, fresh, content, entry);
+      const result = await replace(drive, entry.id, fresh, content, entry, save);
       if (!result.done) {
         Object.assign(entry, { outcome: 'update-failed', error: result.error });
         return;
@@ -503,7 +520,7 @@ async function rollback(values, context, update) {
   }
   if (source?.tool !== TOOL || source.mode !== 'update' || !Array.isArray(source.files))
     throw new UsageError('--from must be the folder of an update run.');
-  const token = await readToken(context);
+  const token = await context.token();
   const mode = update ? 'rollback' : 'rollback-dry-run';
   const folder = runFolder(out, `${timeOf(context.now()).replaceAll(':', '')}-${mode}`, token, context.output);
   const { log } = folder;
@@ -515,10 +532,20 @@ async function rollback(values, context, update) {
     studioSdk: source.studioSdk,
     convertedAt: source.convertedAt,
     from,
+    sourceFinished: source.finished === true,
     finished: false,
     files: [],
   };
+  const save = () => {
+    folder.save(LIST, list);
+    folder.save(RECORD, publicRecord(list));
+  };
   log(`convert-drive ${mode}: ${folder.directory}`);
+  if (!list.sourceFinished)
+    log(
+      'Warning: the update run did not finish. Its list names every file it sent an upload for, but check in Drive ' +
+        'that no other file of its scope holds converted content.',
+    );
   try {
     for (const updated of source.files.filter((file) => file.updateAttempted && file.convertedSha256)) {
       const entry = {
@@ -531,12 +558,11 @@ async function rollback(values, context, update) {
       list.files.push(entry);
       await back(entry, updated);
       log(`${entry.id}: ${entry.outcome}`);
-      folder.save(LIST, list);
+      save();
     }
     list.finished = true;
   } finally {
-    folder.save(LIST, list);
-    folder.save(RECORD, publicRecord(list));
+    save();
   }
   return finish(list, folder, update);
 
@@ -559,19 +585,26 @@ async function rollback(values, context, update) {
         entry.outcome = 'no-backup';
         return;
       }
-      // Compared by content: a rollback overwrites content, and the head revision is kept before it anyway.
-      const { fresh, moved } = await changes(drive, updated.id, { sha256Checksum: updated.convertedSha256 }, [
-        'sha256Checksum',
-      ]);
-      if (moved.length) {
-        entry.outcome = fresh.sha256Checksum === v5Sha ? 'already-v5' : 'changed-since-update';
+      // Compared by content: a rollback overwrites content, and the head revision is kept before it anyway. The
+      // file may hold what the update uploaded or, after a failed check, what Drive gave back.
+      const fresh = await drive.get(updated.id);
+      if (!checkable(fresh)) {
+        entry.outcome = 'no-checksum';
+        return;
+      }
+      if (fresh.sha256Checksum === v5Sha) {
+        entry.outcome = 'already-v5';
+        return;
+      }
+      if (![updated.convertedSha256, updated.readBackSha256].includes(fresh.sha256Checksum)) {
+        entry.outcome = 'changed-since-update';
         return;
       }
       if (!update) {
         entry.outcome = 'would-roll-back';
         return;
       }
-      const result = await replace(drive, updated.id, fresh, content, entry);
+      const result = await replace(drive, updated.id, fresh, content, entry, save);
       if (!result.done) {
         Object.assign(entry, { outcome: 'rollback-failed', error: result.error });
         return;
@@ -589,9 +622,12 @@ function finish(list, folder, update) {
     .map(([outcome, count]) => `${count} ${outcome}`)
     .join(', ');
   folder.log(`${list.finished ? 'Done' : 'Stopped'}: ${counts || 'no files'}.`);
+  if (list.searchComplete === false)
+    folder.log('Drive said the search was incomplete: run again with the folders and shared drives named.');
+  if (list.sourceFinished === false) folder.log('The update run this rollback read did not finish.');
   if (!update) folder.log('Dry run: nothing in Drive changed.');
   folder.log(`Private list: ${folder.path(LIST)}\nPublic record: ${folder.path(RECORD)}`);
-  const status = list.files.some((file) => ATTENTION.has(file.outcome)) ? 1 : 0;
+  const status = list.files.some((file) => ATTENTION.has(file.outcome)) || list.searchComplete === false ? 1 : 0;
   return { status, directory: folder.directory, record, list };
 }
 
@@ -600,9 +636,13 @@ function finish(list, folder, update) {
  * transport defaults to the global `fetch`.
  */
 export async function convertDrive(argv, context = {}) {
-  const env = context.env ?? process.env;
+  // The token leaves the environment first: every child process gets `env`, and the process's own environment loses
+  // it too when the tool runs as a command.
+  const env = { ...(context.env ?? process.env) };
+  const fromEnv = env[TOKEN_ENV];
+  delete env[TOKEN_ENV];
+  if (!context.env) delete process.env[TOKEN_ENV];
   const full = {
-    env,
     base: env.INIT_CWD ?? process.cwd(),
     fetch: globalThis.fetch,
     input: process.stdin,
@@ -610,7 +650,9 @@ export async function convertDrive(argv, context = {}) {
     now: () => new Date(),
     sdkDir: env.MB_STUDIO_SDK_DIR ?? resolve(REPOSITORY, '../mb-studio-sdk'),
     ...context,
+    env,
   };
+  full.token = () => readToken({ env: { [TOKEN_ENV]: fromEnv }, input: full.input, output: full.output });
   full.sdkRef ??= readFileSync(join(REPOSITORY, '.github/studio-sdk-ref'), 'utf8').trim();
   full.corpus ??= () => sdkCorpus(full);
   const { command, values } = parse(argv);

@@ -13,13 +13,17 @@ export const GOLDEN_TIME = '2026-12-21T12:00:00Z';
 const CORPUS = 'tools/convert-v5/fixtures/v5';
 const EXPECTED = 'tools/convert-v5/fixtures/expected';
 
-/** The corpus at `sdkRef`: each v5 input with the document and report the converter must write for it. */
-export function sdkCorpus({ sdkDir, sdkRef }) {
+/**
+ * The corpus at `sdkRef`: each v5 input with the document and report the converter must write for it. `env` is the
+ * environment git runs with, which holds no token.
+ */
+export function sdkCorpus({ sdkDir, sdkRef, env }) {
   const git = (...args) => {
     try {
       return execFileSync('git', ['-C', sdkDir, ...args], {
         stdio: ['ignore', 'pipe', 'pipe'],
         maxBuffer: 1 << 28,
+        env,
       });
     } catch (error) {
       const reason = error.stderr?.toString().trim() || error.message;
