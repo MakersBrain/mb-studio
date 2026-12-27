@@ -97,13 +97,9 @@ export async function readFlatFile(
   }
   if (isOlderStudioFile(value)) throw flatFileError('format.old_studio_file');
   if (!isPlainObject(value) || value.format !== 'makersbrain.studio') throw flatFileError('format.not_studio_file');
+  // `validate` refuses the same 16 MiB as `document.too_large`, which the size check above leaves it nothing to refuse.
   const result = await engine.validate(bytes, { container: 'flat' }, call);
-  if (!result.valid)
-    throw flatFileError(
-      result.errors.some((error) => error.code === 'document.too_large')
-        ? 'format.flat_file_too_large'
-        : 'format.invalid_studio_file',
-    );
+  if (!result.valid) throw flatFileError('format.invalid_studio_file');
   // The document `validate` returns, with the file's own numbers: the module reads some path coordinates one unit in
   // the last place away from the file's (serde_json without `float_roundtrip`, mb-studio-sdk's
   // `tools/convert-v5/README.md`, "Reading numbers exactly"), and `JSON.parse` reads them exactly, so the writer gives
