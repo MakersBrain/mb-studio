@@ -1067,7 +1067,11 @@ Resolve these during Phase 0 without changing the architecture above:
 3. Whether the browser convenience action opens a new tab or a dedicated print
    frame after cross-browser testing.
 4. The physical registration tolerance used for qualification; this must be a
-   measured product decision, not a renderer guess.
+   measured product decision, not a renderer guess. Decided 2026-12-27
+   (question 10 of the
+   [E6a stories](stories/e6a-outputs.md#decisions-on-the-open-questions)):
+   for the 1.0 check, crop marks and slot edges within 1 mm on plain paper
+   on one office printer.
 
 These choices affect catalogue breadth and user experience, not the separation
 between canonical labels, sheet layout, deterministic Rust imposition, and
