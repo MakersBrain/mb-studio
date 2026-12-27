@@ -102,7 +102,7 @@ export function createDriveAssetSource(options: DriveAssetSourceOptions): AssetS
         }));
       search.signal?.throwIfAborted();
       const page = pageItems(items, search);
-      // Items with a cached copy of their current version already work offline, so Save offline is not offered.
+      // Items with a cached copy of their current content already work offline, so Save offline is not offered.
       if (library.cached) {
         const files = new Map(library.items.map((value) => [value.id, value]));
         const cached = await Promise.all(

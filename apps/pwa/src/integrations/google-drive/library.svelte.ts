@@ -312,7 +312,7 @@ export function personalLibrary(service: GoogleDriveService, api: Storage) {
     setFavorites,
     restoreFavorites,
     pickAssets: (cancel: AbortSignal) => api.pickAssets(combined(cancel)),
-    /** Whether this version of a file has an offline copy in this library's cache. */
+    /** Whether a file's current content has an offline copy in this library's cache. */
     cached: (file: StorageFile) =>
       current
         ? cache()

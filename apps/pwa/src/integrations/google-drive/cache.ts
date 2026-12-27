@@ -46,7 +46,7 @@ export function driveCache(account: string, library: string) {
         }
         return entry?.file;
       }),
-    /** True when this version of the file is cached; unlike `read`, it does not count as a use. */
+    /** True when the file's current content is cached; unlike `read`, it does not count as a use. */
     has: (item: StorageFile) =>
       transaction('readonly', async (store) => (await result(store.getKey(key(item)))) !== undefined),
     write: (item: StorageFile, file: File, signal: AbortSignal) =>

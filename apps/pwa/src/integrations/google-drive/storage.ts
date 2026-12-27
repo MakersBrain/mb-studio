@@ -79,9 +79,9 @@ export function sameContent(a: Checked, b: Checked) {
     (!a.sha256Checksum || !b.sha256Checksum || a.sha256Checksum === b.sha256Checksum)
   );
 }
-/** The file's content as a key: its head revision, or its version when it has none. */
+/** The file's content as a key: its head revision, or its version when it has none, prefixed so the two never meet. */
 export function revision(file: DriveFile) {
-  return file.headRevisionId || file.version;
+  return file.headRevisionId ? 'r' + file.headRevisionId : 'v' + file.version;
 }
 export function driveUrl(file: StorageFile) {
   if (file.webViewLink) {
