@@ -35,9 +35,9 @@ Every claim about the code was checked on 2026-12-27 against mb-studio at
 no story changes. The prototype was read at the same mb-studio commit. The
 stories of E3, E5 and E6a and the S7 spike were read on their open branches
 after their reviews: `docs/e3-stories` at `aec2bec` (PR #99,
-`docs/stories/e3-editor-v6.md`), `docs/e5-stories` at `e998f0c` (PR #98,
+`docs/stories/e3-editor-v6.md`), `docs/e5-stories` at `78ca87e` (PR #98,
 `docs/stories/e5-registries.md`), `docs/e6a-stories` at `b456b08` (PR #97,
-`docs/stories/e6a-outputs.md`) and `docs/s7-zip-package` at `c01bdf4`
+`docs/stories/e6a-outputs.md`) and `docs/s7-zip-package` at `3c723b0`
 (`docs/spikes/s7-zip-package.md`). Line numbers in those files are at those
 commits. Where the plan or the prototype disagrees with the code, the
 stories follow the code and Appendix D records the difference.
@@ -381,8 +381,9 @@ with the output it needs (U1, W10).
   - Cards: "Open a file", "A Studio file, a PDF, SVG, Illustrator or
     PowerPoint file, or an image. See what stays editable first." (the
     prototype's line, with Studio and Illustrator files added after E5-08
-    and E5-23); "Template", "Start with data" and "Print shop" keep today's
-    text.
+    and E5-23); "Template", "Start from a saved design in this browser or
+    in My Drive." (today's line, `StudioHome.svelte:313`, without "a
+    file"); "Start with data" and "Print shop" keep today's text.
   - Status: "Created {title}." (today's).
 
 ### E7-02 Start a label from its size
@@ -585,7 +586,8 @@ decision 3).
     job.
 - **Test level:** unit, browser, engines.
 - **Size:** L.
-- **Depends on:** E7-01, E7-02, E7-03; E3-40 (units); E3-33 (several pages).
+- **Depends on:** E7-01, E7-02, E7-03; E3-40 (units); E3-33 (several
+  pages); question 3.
 - **English copy** (from the prototype unless noted):
   - Title "New {type}": "New label", "New label sheet", "New page", "New
     card", "New poster", "New design"; "Home".
@@ -1142,27 +1144,37 @@ export dialog").
      PNG, JPEG, WebP where the browser encodes it (E5-14), SVG, Studio
      package and Studio flat file; the cut file is hidden (D3).
   3. **Settings from** lists the design's outputs whose kind is in the
-     adapter's `acceptsOutputKinds` (E5: PDF takes `pdf` and `page-print`,
-     PNG, JPEG and WebP take `image` and `thermal`; cut outputs are never
-     listed, D3), then "This export only". It is hidden when the adapter
-     accepts no kind (SVG and the Studio formats). It starts at the active
-     output when that is accepted (E7-11; the default output until E7-11
-     lands), else the first accepted output, else "This export only", which
-     uses the adapter's `baseProfile`.
+     adapter's `acceptsOutputKinds` (E5: PDF takes `pdf` and `page-print`;
+     PNG, JPEG and WebP take `image`, `thermal`, `pdf` and `page-print`; cut
+     outputs are never listed, D3), then "This export only". It is hidden
+     when the adapter accepts no kind (SVG and the Studio formats). It
+     starts at the active output when that is accepted (E7-11; the default
+     output until E7-11 lands), else the first accepted output, else "This
+     export only", which uses the adapter's `baseProfile`.
   4. "{format} options" draws the adapter's `optionsSchema`, which E5-06
      keeps to a subset (`formats/options-schema.ts`): each boolean as a
      check box and each enumeration as a select of its `oneOf` titles, with
      the property's `title` as the label and its `description` as the hint.
      The values start at `optionsFromProfile` of the chosen output, or of
-     the base profile. A value the enumeration cannot show, such as a
-     thermal output's 203 dpi, shows as "From {output}: {value}" (new) and
-     is not sent.
-  5. Changing an option sets **Settings from** to "This export only" and
-     never changes the output (group 2, decision 2): the export sends the
-     chosen output's id as `profile` and, in `ExportOptions.settings`, only
-     the options the maker changed (E5-06). Choosing an output again resets
-     the options to it. Saving the changed settings as a new output is not
-     in 1.0 (decision 2, "can come later"; Appendix A).
+     the base profile. The profile values no option can show, which
+     `optionsFromProfile` returns with their labels and display values
+     (E5-06), show under the option as "From {output}: {value}" (new), for
+     example "From M110 40 × 25: 203 dpi" under Resolution; the dialog maps
+     nothing itself and sends nothing for them.
+  5. What the export sends, as E5-06 says. With an output chosen, the
+     request carries its id as `profile` and nothing in `settings`.
+     Changing an option keeps that id and sends, in
+     `ExportOptions.settings`, only the options the maker changed, which
+     the adapter's `exportProfile` applies to a copy of the output; the
+     select then shows "This export only" with the hint "From {output},
+     changed for this export." (new), and the output never changes (group
+     2, decision 2). Picking "This export only" in the select sends every
+     value the dialog shows as settings over the adapter's `baseProfile`,
+     so a print shop output's crop marks and bleed are kept; values shown
+     as "From {output}: {value}" are not carried, and those options show
+     the base profile's value. Choosing an output again resets the options
+     to it. Saving the changed settings as a new output is not in 1.0
+     (decision 2, "can come later"; Appendix A).
   6. Until the design closes, the dialog keeps its last format, settings
      and options.
 - **Acceptance criteria:**
@@ -1170,14 +1182,19 @@ export dialog").
     adapter's `optionsSchema`, and each badge and description is the
     adapter's.
   - The leaflet lists "Office printer" and "Print shop PDF" under
-    **Settings from** for PDF and nothing but "This export only" for PNG;
-    the price tags fixture lists "M110 40 × 25" for PNG, its PNG options
+    **Settings from** for PDF and for PNG; PNG from "Print shop PDF" shows
+    Include bleed on and Resolution 300 dpi, the default for a profile
+    without a dpi (E5-13 task 2). The price tags fixture lists "M110 40 ×
+    25" and not "A4 sheet, 4 × 10" for PNG, and its PNG options
     show "From M110 40 × 25: 203 dpi" (the output's `dpi`), the dialog's
     `settings` hold no resolution, and the PNG is at 203 dpi (E5-13 task
     2).
   - Changing Crop marks from the "Print shop PDF" settings shows "This
-    export only", sends only `marks.crop` in `settings`, and the saved
-    design's output is unchanged afterwards.
+    export only" with its hint, sends `profile: "o-pdf"` and, in
+    `settings`, only the Crop marks option under the key E5-20's
+    `optionsSchema` gives it, and the saved design's output is unchanged
+    afterwards. Picking "This export only" after "Print shop PDF" sends no
+    `profile` and every shown value, crop marks and bleed among them.
   - Keyboard: the dialog opens with focus on Format; Tab stays in it;
     Escape, Cancel, Close and the backdrop each return focus to the opener.
   - The spec runs in the `engines` job. Every control is 44 px with a coarse
@@ -1192,8 +1209,9 @@ export dialog").
   - "Export"; "Close export"; "Format"; the badges and descriptions are the
     adapters' (E5).
   - "Settings from", "This export only" (the "Custom" of group 2, decision
-    2; Appendix D, P17); "{format} options"; "From {output}: {value}"
-    (new).
+    2; Appendix D, P17); "From {output}, changed for this export." (new);
+    "{format} options"; "From {output}: {value}" (new), with E5's display
+    values ("203 dpi", "Black and white", "CMYK").
 
 ### E7-13b The export dialog: what to export, totals and limits
 
@@ -1213,24 +1231,31 @@ design, so that a batch export holds no surprise (U5, D5).
   2. Copies, as E6a-08 counts them. Without `data.quantityField`, **Copies
      per record**, 1 to 99, shown only where the adapter `takesCopies`
      (E5: PDF). With `data.quantityField`, the quantity column decides, as
-     `export` applies it in Rust (E6a-04a), the line says so, and copies are
-     1. The image formats and SVG write one file per record and page and
+     `export` applies it in Rust (E6a-04a), and copies are 1. The dialog
+     does not edit quantities: it shows a line naming the column, and the
+     maker changes them in Data or in Review's `QuantityReview` (E6a-08
+     task 4). The image formats and SVG write one file per record and page and
      take no copies (E5-13, E5-15).
   3. The total counts what is written, from the counts of E3's
      `materialize`, the rule `export` applies: "{n} pages in one PDF"; "{n}
      {format} files in a zip" or "1 {format} file"; for the Studio formats,
      "One file with every page", with " and the data" when the design has
      records.
-  4. Limits, checked before any render: a PDF of at most 1,000 pages, as
-     E6a-09 and E6a-10 print and save (`maxBatchPdfPages`,
+  4. Limits, checked before any render. E7 sets them, counting output as
+     E6a does (E6a Appendix D.1, P11): a PDF of at most 1,000 pages, the
+     limit E6a-09 gives a system print (`maxBatchPdfPages`,
      `output/print/batch-pdf.ts:14`); an image or SVG export of at most
-     1,000 records (E5-13 task 5); a quantity the column cannot read, with
-     today's message (`output/print/quantities.ts:23`). A range outside the
-     design, or one that does not parse, says so; any of these disables
-     **Export**.
+     1,000 files, which keeps E5-13's 1,000 records (task 5). The quantity
+     rules are `export`'s (E6a-04a): a count the column cannot read fails
+     with `export.invalid_quantity`, and counts that total nothing with
+     `export.empty_job`, shown with today's messages
+     (`output/print/quantities.ts:23-24`). A range outside the design, or
+     one that does not parse, says so; any of these disables **Export**.
   5. **File name**: the design's title, followed by " - {output name}" when
      the settings come from an output, as E6a-10 names the same output's
-     download; "Untitled" for an empty title, as today's print PNG
+     download; the name keeps it after an option change, since the export
+     still starts from that output, and drops it when the maker picks "This
+     export only"; "Untitled" for an empty title, as today's print PNG
      (`App.svelte:415`); at most 70 characters; then the extension, with
      ".zip" when the export makes several files. An empty name disables
      **Export**.
@@ -1247,6 +1272,8 @@ design, so that a batch export holds no surprise (U5, D5).
     PDF" and a PDF of six pages in record order, with no Copies per record;
   - as PNG from "M110 40 × 25", "3 PNG files in a zip", one per record;
   - with a data set of 1,001 rows generated in the test, PNG is refused;
+  - with every count set to 0, Export is disabled with "Choose at least one
+    label." (`export.empty_job`);
   - the leaflet fixture (two pages) with a generated data set of 500 rows
     gives "1,000 pages in one PDF"; with 501 rows it is refused;
   - without a quantity column, two records and 3 copies per record give a
@@ -1272,9 +1299,9 @@ design, so that a batch export holds no surprise (U5, D5).
     files in a zip" or "1 {format} file"; "One file with every page", with
     " and the data".
   - Limits (new): "This PDF has {n} pages. Export at most 1,000 pages at a
-    time." and "This export has {n} records. Export at most 1,000 at a
-    time."; "Enter a whole number from 0 to 100 for each quantity."
-    (today's).
+    time." and "This export makes {n} files. Export at most 1,000 at a
+    time."; "Enter a whole number from 0 to 100 for each quantity." and
+    "Choose at least one label." (today's).
   - "Cancel"; "Export {format}".
   - Status: "Exported {file name}." (new).
 
@@ -1289,9 +1316,10 @@ and stop a long export, so that a big PDF neither surprises nor blocks me
 - **Tasks:**
   1. The preview (prototype:17835-17918, painted by :17938-17956) draws the
      chosen page as the format and settings will write it: E4's
-     `renderPage` with a modified copy of the output, or of the base
-     profile, that carries the dialog's settings (colour, grey, or black and
-     white with its dithering; bleed; crop marks from E6a-05), a thermal
+     `renderPage` with the profile the adapter's `exportProfile(profile,
+     settings)` makes (E5-06), the same copy the export sends, so the
+     preview and the file cannot disagree (colour, grey, or black and white
+     with its dithering; bleed; crop marks from E6a-05), a thermal
      output at its resolution with crisp pixels, a transparent PNG over a
      checkerboard, and the current record as the canvas shows it. Previous
      and next move through the exported pages only.
@@ -1313,8 +1341,9 @@ and stop a long export, so that a big PDF neither surprises nor blocks me
     progress is a status region.
 - **Test level:** browser.
 - **Size:** M.
-- **Depends on:** E7-13b; E4's `renderPage` with a modified copy of an
-  output, and its export progress and cancellation (Appendix B); E6a-05.
+- **Depends on:** E7-13b; E5-06's `exportProfile`; E4's `renderPage` with
+  a profile that is not in the document, and its export progress and
+  cancellation (Appendix B); E6a-05.
 - **English copy:** "Preview"; "Preview of page {n} as {format}";
   "Previous page in export"; "Next page in export"; "Page {n} · {i} of {k}
   exported" (prototype); "Preparing PDF: page {done} of {total}…" and
@@ -1333,11 +1362,10 @@ that the old export buttons are gone (U5; group 2, decision 3).
   1. The File menu: Export JSON (`App.svelte:657-659`), Export PNG, Export
      PDF and Export SVG (`:666-677`) and the working copy's "Export JSON
      with records" (`:645`) become one "Export…", which opens the dialog.
-     "Export print PNG" stays, routed through the `png` adapter with the
-     print profile at 300 dpi as E5-13 task 4 does, until the dialog can
-     write it: the dialog's PNG takes settings from `image` and `thermal`
-     outputs only (E5-06, E5-13), so a print shop design's bleed cannot
-     reach it (Appendix B; Appendix D, P12). The menu's preview entry, which
+     "Export print PNG" (`:676`, and `:782` in Review's Export tab) goes too
+     once E5-13 has landed: its PNG is
+     the dialog's PNG with Settings from the print profile, bleed included
+     (E5-13 task 4; Appendix D, P12). The menu's preview entry, which
      E3-44 calls Proof (`:663-665`), opens E7-17's Proof view; the status
      bar keeps E3-44's Proof mode.
   2. The app bar's primary button and the Print menu's first item are
@@ -1350,29 +1378,39 @@ that the old export buttons are gone (U5; group 2, decision 3).
      `App.svelte:765-789`) becomes an **Export** button beside the tabs,
      which opens the dialog with the records chosen in Review (prototype:18049;
      group 2, decision 3). Review's tabs are then E6a's: Print and La Poste
-     sheets. Review opens on Print for every design (question 5); if the
-     owner keeps the proposal of 20 December instead, Review for a design
-     without records opens the dialog at once, over the Print tab.
+     sheets. Review opens on Print (question 5), except for a design whose
+     default output is an image: E6a-08 lists no image output, so its Print
+     tab would start elsewhere or show only "System print", and Review
+     opens the dialog with that output's settings over the Print tab. If
+     the owner keeps the proposal of 20 December instead, Review for a
+     design without records opens the dialog at once, over the Print tab.
   4. Remove what the dialog replaces: `exportJson`, `exportFile` and
      `exportSvgFile` (`App.svelte:307-319`, `:388-409`), their status lines,
      and the file names `label.png`, `label.pdf` and `label.svg` (`:394`,
-     `:404`). `exportPrintImage` (`:411-421`) stays with task 1. E5-13,
-     E5-15 and E5-20 route the buttons through the adapters first; this
-     story removes them.
+     `:404`), and `exportPrintImage` (`:411-421`) with its status line.
+     E5-13, E5-15 and E5-20 route the buttons through the adapters first;
+     this story removes them.
   5. The specs that drove the buttons drive the dialog:
-     `tests/browser/editor.spec.ts:140` (continuous PNG and PDF exports) and
-     `downloads.spec.ts`; `print-shop.spec.ts:99` keeps the print PNG and
-     `:121` moves to the dialog's PDF.
+     `tests/browser/editor.spec.ts:140` (continuous PNG and PDF exports),
+     `downloads.spec.ts`, and `print-shop.spec.ts:121`, which today clicks
+     "Export print PNG" (`:142`) and expects `Business card-print.png`
+     (`:144`) at 1039 × 685 pixels with the bleed (`:146`): it opens the
+     dialog, chooses PNG with Settings from "Print shop PDF", and expects
+     `Business card - Print shop PDF.png` at the same size (E7-13b task 5).
+     `print-shop.spec.ts:99` calls `exportPrintPng` in the page
+     (`:13`, `:69`) and stays E5-13's.
 - **Acceptance criteria:**
   - The File menu, the app bar's **Export** and Review's **Export** open
     the same dialog, and closing it returns focus there.
-  - From Review with 3 of 12 records chosen, Records starts on "3
-    selected".
+  - From Review with 3 of 12 records chosen, in a data set generated in the
+    test, Records starts on "3 selected".
+  - A design whose only output is an image opens Review on the dialog.
   - The app bar's primary button still prints the default output, as
     E6a-07 says, and the Print menu's first item still names it.
   - A thermal label's PNG from its thermal output has the pixels of today's
-    Export PNG (E5-13's recorded PNG); the print PNG passes
-    `print-shop.spec.ts:99` unchanged.
+    Export PNG (E5-13's recorded PNG); the business card's PNG from "Print
+    shop PDF" passes the moved `print-shop.spec.ts:121`, and no "Export
+    print PNG" is left.
   - Nothing calls the removed functions, and `npm run check` passes.
 - **Test level:** browser.
 - **Size:** M.
@@ -1456,7 +1494,7 @@ result without risking an edit on it (U6; group 2, decision 5; plan 4.3).
      changes" and the read-only hint.
   2. It opens from the meta bar's **Proof** (E7-11), from the Output
      panel's **Proof** for one output (E6a-12a hides that button until this
-     story; prototype:17357) and from the File menu's Proof entry (E7-15).
+     story; prototype:17358) and from the File menu's Proof entry (E7-15).
      E3-44's Proof mode in the status bar stays (question 1): it shows the
      active output's proof on the canvas, read-only (E7-11), and this view
      adds the choice of output, "What changes", the print detail and the
@@ -1506,7 +1544,7 @@ result without risking an edit on it (U6; group 2, decision 5; plan 4.3).
 - **Test level:** browser, engines.
 - **Size:** L.
 - **Depends on:** E7-11; E3-44 (the Proof mode and its texts); E4's
-  `renderPage`; E6a-05; E6a-12a.
+  `renderPage`; E6a-05; E6a-12a; question 1.
 - **English copy** (from the prototype unless noted):
   - Bar: "Document menu", "Proof", "Back to design".
   - Panel: "Proof"; "Output"; "What changes"; "The proof is read-only.
@@ -1538,7 +1576,7 @@ line or a small QR code before I waste a label (U6).
      `ui/components/ThermalPreview.svelte` through `ProofPreview.svelte`):
      black and white at the printer's resolution, with crisp pixels, scaled
      to fit.
-  2. "Print detail" (prototype:17575, painted by :17583-17612): the dots under the
+  2. "Print detail" (prototype:17578, painted by :17583-17612): the dots under the
      pointer, or at the middle of the page when the pointer is elsewhere,
      about four times larger. It is an image and needs no interaction.
   3. Without a printer model in the output and without a printer for it on
@@ -1584,8 +1622,8 @@ before printing (U6).
   - The price tags fixture's proof shows 40 slots on A4 with crop marks, in
     the places E6a-11's preview puts them, which its own test checks
     against the PDF.
-  - With 50 records chosen, the proof shows the first sheet of 40 and says
-    how many sheets there are.
+  - With 50 records chosen, in a data set generated in the test, the proof
+    shows the first sheet of 40 and says how many sheets there are.
 - **Test level:** browser.
 - **Size:** M.
 - **Depends on:** E7-17; E6a-04a, E6a-05, E6a-11.
@@ -1682,8 +1720,10 @@ export and Proof as Studio now has them.
      "Export" (the dialog, formats, settings, pages, records, copies, My
      Drive) and "Proof"; "Artwork for a print shop" (`:322-345`) and
      "Printing on label sheets" (`:347-398`) start from Home's Card and Label
-     sheet types (E6a-13 rewrites their output parts); "label" for the
-     design becomes "design", as in E7-20.
+     sheet types (E6a-13 rewrites their output parts), and the print shop
+     section's **File → Export print PNG** (`:337`) becomes the dialog's PNG
+     with Settings from "Print shop PDF" (E7-15); "label" for the design
+     becomes "design", as in E7-20.
   2. `docs/device-guide.md`: "**Label → Media & zones → Shape →
      rectangle**" (`:10`) becomes Page setup's path (E3-38), and "the design"
      where it means the design.
@@ -1730,10 +1770,10 @@ new screen to work, so that release 1.0 holds X1 and X4 everywhere.
      "existing Review" is the prototype's, which hides the name below 700 px
      (prototype:6098, :6121-6123), while the code's Review bar wraps and
      keeps it (`review/ReviewView.svelte:65`, `:109-118`, `:131-135`). E7-17's
-     Proof bar follows the prototype; Review's bar, which E7 does not
-     otherwise change, follows it too, hiding `.doc` below 700 px with the
-     name kept in the heading's accessible name, and the handoff line is
-     closed (Appendix D, P19).
+     Proof bar follows the prototype; Review's bar, which E7-15 gives its
+     **Export** button, follows it too, hiding `.doc` below 700 px with the
+     name kept in the heading's accessible name, so that the button fits
+     beside the tabs, and the handoff line is closed (Appendix D, P19).
 - **Acceptance criteria:** the extended checks pass in CI; the baselines are
   committed; at the phone viewport Review's bar shows no design name and
   its heading's accessible name still has it; the owner's review and the
@@ -1851,9 +1891,11 @@ French in release 1.0, as the editor is.
 - **Serves:** A, B; labels unchanged.
 - **Tasks:**
   1. Move the PWA's visible strings outside the Google Sheets pages into
-     E7-24's catalogue: on `68cbc74` about 130 text nodes in
-     `apps/pwa/src` and the bilingual `tr` and `libraryText` pairs (384
-     calls), whose French becomes the catalogue's. The Drive integration's
+     E7-24's catalogue: on `68cbc74`, outside the Google Sheets pages,
+     about 130 text nodes in `apps/pwa/src` and the bilingual `tr` and
+     `libraryText` pairs (210 matches of `tr(` and `libraryText(`, the two
+     definitions included), about 340 strings in all, whose French becomes
+     the catalogue's. The Drive integration's
      messages stop going through `tr`, which shows French outside a Sheets
      review (`apps/pwa/src/locale.ts:7-10`), and follow the host's language
      like every other string. A Sheets review keeps its launch language.
@@ -1914,8 +1956,9 @@ changes an SDK. Once E3, E4, E5 and E6a have landed, the longest chain is
 E7-01, E7-03, E7-04, E7-20 and E7-25a (3 L and 2 M), about 8 to 13 days.
 Track B (swatches: 3 M, 2 L and 1 S, about 8 to 13 days) and track D
 (export: 1 L and 3 M, about 5 to 9 days) fit beside it with three agents.
-E7-06, E7-24 and the rest of track B can start once E3's switch (E3-23)
-lands, and E7-11 and E7-23 once E3-34 does, before E4, E5 and E6a finish.
+E7-06, E7-07, E7-08a, E7-10 and E7-24 can start once E3's switch (E3-23)
+lands, E7-08b once E3-38 does, and E7-11 and E7-23 once E3-34 does, before
+E4, E5 and E6a finish; E7-09 also waits for E4's grey conversion and E5-31.
 
 ## Appendix A: deferrals to E7, and where each went
 
@@ -1952,10 +1995,10 @@ U1 to U6:
 | E3-39, "Home has no label sheet entry until U1 (E7)" (`:2377-2378`); E3 Appendix A (`:2829`) | a `label-sheet` output from Home | E7-03 |
 | E3-44 and E3's settled list, "The Output panel's Proof entry comes with U4 and U6 in E7" (`:2516-2517`, `:115-116`); E3 Appendix A (`:2827`) | the Output panel's Proof entry, the Proof view | E7-17 to E7-19 |
 | E3 Appendix A, "swatches UI in E7" (`:2880`) | swatches | E7-06 to E7-10 |
-| E5-06 task 6, "The export contract that E7-13's export dialog draws" (`e5-registries.md:500-501`); E5's order notes (`:242-245`); E5-13 task 6 (`:989-990`) | the dialog; until then the File menu routes through adapters | E7-13a and E7-13b; E7-15 removes the buttons |
+| E5-06 task 6, "The export contract that E7-13's export dialog draws" (`e5-registries.md:498-499`); E5's order notes (`:242-245`); E5-13 task 6 (`:1022-1023`) | the dialog; until then the File menu routes through adapters | E7-13a and E7-13b; E7-15 removes the buttons |
 | E5-04 task 3, "The Output section of the inspector (E7)" (`:409-411`) | as plan 3.5 | E7-12 |
-| E5-26, "E7 renames the menus" (`:1736`) | menu labels | E7-20 |
-| E5 Appendix A, "The proof preview, U6's other half, is E7's" (`:2171`) | the proof | E7-17 to E7-19 |
+| E5-26, "E7-20 renames the menus" (`:1777`) | menu labels | E7-20 |
+| E5 Appendix A, "The proof preview, U6's other half, is E7's" (`:2213`) | the proof | E7-17 to E7-19 |
 | E6a, the meta bar and "the Output section of the inspector are E7's" (`e6a-outputs.md:12-13`, `:128-131`), Appendix C rows (`:1478-1481`), question 1 (`:1533-1546`) | export dialog, Home's New, `sheet` defaults, Proof, meta bar, Output section, Drive export | E7-13a to E7-16, E7-01 to E7-04, E7-03, E7-17 to E7-19, E7-11, E7-12 |
 | E6a-08, "Export until E7's dialog" (`:915`) | Review's Export tab | E7-15 |
 | E6a-12a, the Output panel's "Proof" entry "opens E7's Proof view and stays hidden until then" (`:1217-1219`) | the Output panel's Proof entry | E7-17 |
@@ -1966,7 +2009,7 @@ U1 to U6:
 ## Appendix B: lines with E3, E5 and E6a, and what E7 needs from E4
 
 The reviews of PRs #97, #98 and #99 settled these lines on 2026-12-27, and
-the branches read for these stories (E3 `aec2bec`, E5 `e998f0c`, E6a
+the branches read for these stories (E3 `aec2bec`, E5 `78ca87e`, E6a
 `b456b08`) state them. "If not" says what changes in E7 if an answer goes
 the other way.
 
@@ -1980,17 +2023,17 @@ the other way.
 | An image's dithering field that follows the output (group 2 decision 1; today "Thermal rendering", `ImageSection.svelte:49-71`) | E7: E7-12 task 3 | | none |
 | App bar's primary button and the Print menu's first item | E6a: E6a-07 task 6 (`e6a-outputs.md:847-858`): the button prints the default output through its binding, the item names the output | E7-15 adds **Export** beside them; E7-20 takes E6a's wording for the item | none |
 | Review's Print tab and its targets (U5's print half) | E6a: E6a-08, E6a-11 | E7-15 replaces the Export tab, which E6a-08 keeps until then (`:915`), with an Export button | none |
-| The export contract: options schema subset, `label`, `description`, `badge`, `acceptsOutputKinds`, `optionsFromProfile`, `baseProfile`, `takesCopies`, the profile fallback | E5: E5-06 task 6 (`e5-registries.md:500-538`) and each adapter (E5-08, E5-13, E5-14, E5-15, E5-20) | E7-13a draws it and defines none of its own | none |
-| Records and copies in image and SVG exports: one file per record and page, no copies, at most 1,000 records | E5: E5-13 task 5, E5-14 task 4, E5-15 task 3 | E7-13b's totals and limits | none |
-| Today's print PNG with the print shop bleed | open between E5 and E7: E5-13 task 4 routes it through the `png` adapter with the print profile, while the dialog's PNG takes settings from `image` and `thermal` outputs only (E5-06, E5-13) | E7-15 keeps "Export print PNG" in the File menu until E5 adds `pdf` to PNG's `acceptsOutputKinds` or an "Include bleed" option; then E7-15 removes it | none |
+| The export contract: options schema subset, `label`, `description`, `badge`, `acceptsOutputKinds`, `optionsFromProfile` with the display values of what no option shows, `exportProfile`, `baseProfile`, `takesCopies`, the profile fallback, and what the dialog sends | E5: E5-06 task 6 (`e5-registries.md:498-554`) and each adapter (E5-08, E5-13, E5-14, E5-15, E5-20) | E7-13a draws it and defines none of its own; E7-14's preview renders through `exportProfile` | none |
+| Records and copies in image and SVG exports: one file per record and page, no copies; at most 1,000 records for PNG, JPEG and WebP | E5: E5-13 task 5, E5-14 task 4, E5-15 task 3 | E7-13b's totals, and its limit of 1,000 files, which E7 sets | none |
+| Today's print PNG with the print shop bleed | E5: PNG, JPEG and WebP take settings from `pdf` and `page-print` outputs too, with an "Include bleed" option from `marks.bleed`, no crop marks and ink spots as `process` (E5-13 task 1, E5-14 task 4); E5-13 task 4 makes the print PNG the dialog's PNG with Settings from the print profile | E7-15 removes "Export print PNG" once E5-13 lands | none |
 | Quantities: `export` applies `data.quantityField` through E3's `materialize`, and `copies` multiplies it | E6a: E6a-04a (`e6a-outputs.md:475-490`); E6a-08's controls and copy | E7-13b counts and shows records and copies as E6a-08 does | none |
-| Limits counted in output: 1,000 labels for thermal and label sheet jobs, 1,000 pages for system print and PDF downloads | E6a: E6a-04a, E6a-09, E6a-10 (Appendix D.1, P11) | E7-13b refuses a PDF over 1,000 pages | none |
+| Limits counted in output: 1,000 labels for thermal and label sheet jobs, 1,000 pages for system print | E6a: E6a-04a, E6a-09 (Appendix D.1, P11) | E7-13b sets the export's limits the same way: 1,000 pages for a PDF and 1,000 files for images and SVG | none |
 | Progress and "Stop" while a PDF is built | E6a: E6a-09, E6a-10 | E7-14 uses the same words | none |
 | File names of an output's file: "{title} - {output name}", "Untitled" for an empty title | E6a: E6a-10 | E7-13b names the same way | none |
 | Special channels through the system print dialog | E6a: E6a question 3 (`:1554`) | E7-09, E7-12 and E7-17 say a `page-print` output leaves special spots out and prints ink spots in their screen colour | if they print, E7-09's `page-print` rule becomes the `pdf` rule |
 | Saving an export to Drive (plan 3.7) | E7: E7-16, optional | | after 1.0 (question 8) |
 | Import fidelity notice (U6's other half) | E5: E5-25, which builds `ImportNotice.svelte` | E7-01's Open a file and E7-12's Place a file show it | if E5 drops it, E7 takes it as one M story before E7-01 |
-| Menus and their labels | E7: E7-20 | E5-26 keeps today's labels (`:1736`) | none |
+| Menus and their labels | E7: E7-20 | E5-26 keeps today's labels (`:1777`) | none |
 | Bindings and "On this device" | E6a: E6a-07, E6a question 5; E3 keeps today's single selected printer and writes `printer.model` into thermal profiles as intent (E3 Appendix A, `e3-editor-v6.md:2822`) | E7-02 relies on the selected printer and on E6a-07's proposal; E7-18's Choose printer opens On this device | none |
 | Label sheet outputs: who creates them | E3 none (E3-39 task 4; E3-21 task 5's temporary profile is never saved); E6a from the Output panel (E6a-12b) and Review (E6a-11); E7 from Home | E7-03, E7-04 | none |
 | The `sheet` preferences as label sheet defaults | E7 (plan 6), read by E6a-11 too | E7-03 reads and writes them | none |
@@ -2129,12 +2172,12 @@ each case.
   status bar's Proof mode. E7-17 keeps both and adds the view.
 - **P12. PNG from print outputs.** The prototype's **Settings from** offers
   only `image` and `thermal` outputs for PNG, JPEG and WebP
-  (prototype:17845-17854), and E5 keeps that (`acceptsOutputKinds`, E5-06,
-  E5-13). Today's Export print PNG takes the print shop bleed
-  (`App.svelte:411-421`, `tests/browser/print-shop.spec.ts:99`), which the
-  dialog's PNG cannot reach from a `pdf` output. E7-15 keeps "Export print
-  PNG" in the File menu, through the `png` adapter as E5-13 task 4 routes
-  it, until E5 and E7 agree how the dialog writes it (Appendix B).
+  (prototype:17845-17854). Today's Export print PNG takes the print shop
+  bleed (`App.svelte:411-421`, `tests/browser/print-shop.spec.ts:121`). E5
+  follows the code: its PNG, JPEG and WebP also take settings from `pdf`
+  and `page-print` outputs and add "Include bleed" (E5-13 task 1, E5-14
+  task 4), so the dialog's PNG with Settings from "Print shop PDF" is
+  today's print PNG, and E7-15 removes the button.
 - **P13. Colour inputs.** The prototype has one colour picker; the code has
   13 native colour inputs in its source: `ui/inspector/ShapeSection.svelte:67`,
   `:123`, `:173` (each gradient stop, in a loop), `:216`, `:225`;
@@ -2223,9 +2266,11 @@ outputs only). Appendix B says what moves into E7 if one goes the other way.
    design's outputs but image ones, a PDF output bound to Download among
    them, with "System print" when the design has no page print or PDF
    output (`e6a-outputs.md:918-926`), and E7-15 puts an **Export** button
-   in Review and in the app bar. Recommended: Review
-   opens on Print for every design, and the maker reaches the dialog by
-   **Export**. If the owner keeps the proposal, Review for a design without
+   in Review and in the app bar. Recommended: Review opens on Print, and
+   the maker reaches the dialog by **Export**; a design whose default
+   output is an image opens the dialog, because the Print tab lists no
+   image output and would start on another output or show only "System
+   print". If the owner keeps the proposal, Review for a design without
    records opens the export dialog at once over the Print tab (E7-15 task
    3); no size changes.
 6. **Does E7 own the translation mechanism and the French batch before
@@ -2234,9 +2279,10 @@ outputs only). Appendix B says what moves into E7 if one goes the other way.
    (Settled), and no epic owns either. Recommended: yes, as E7-24 (a
    message catalogue, M) and E7-25a and E7-25b (the batch for the editor
    and the PWA, L each), after E7-20 so the English is final. The batch is
-   two L stories because it moves about 800 strings of the editor and 500
-   of the PWA. The other choice ships 1.0 with E7-24 only, the editor in
-   English as today, and moves E7-25a and E7-25b after 1.0.
+   two L stories because it moves about 800 strings of the editor and 340
+   of the PWA, outside the Google Sheets pages. The other choice ships 1.0
+   with E7-24 only, the editor in English as today, and moves E7-25a and
+   E7-25b after 1.0.
 7. **Does release 1.0 fix the canvas hit areas and the zoom control on
    touch?** The handoff left them open (`:388-389`). Recommended: yes, as
    E7-23, because X4 asks for 44 px and phones are in X1. If not, E7-23

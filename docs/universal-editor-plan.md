@@ -2219,11 +2219,13 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   the code: 13 native colour inputs, two of them in loops and two for the
   tool defaults; PNG, PDF and SVG exports named `label.*` while the JSON and
   print PNG exports take the design's title; the Print shop card added
-  after the design review; and no translation in the editor package. Open:
-  the design name on phones is a design point, since the prototype's Review
-  hides it below 700 px and the code's keeps it; and today's print PNG with
-  bleed falls between E5-13 task 4 and the PNG adapter's accepted output
-  kinds. Nine questions are open, and E7 assumes the recommended answers of
-  E3 questions 3 and 8 and E6a questions 1, 3, 4, 5 and 7. Next: the owner
-  answers the questions; E7-06 and E7-24 can start once E3's switch (E3-23)
-  lands, and E7-11 and E7-23 once E3-34 does. Nothing changes for users.
+  after the design review; and no translation in the editor package. The
+  handoff's line on the design name on phones is a design point: the
+  prototype's Review hides it below 700 px and the code's keeps it, and
+  E7-22 follows the prototype and closes the line. Today's print PNG
+  becomes the dialog's PNG with Settings from the print shop output, which
+  E5-13 now allows, and E7-15 removes its button. Nine questions are open,
+  and E7 assumes the recommended answers of E3 questions 3 and 8 and E6a
+  questions 1, 3, 4, 5 and 7. Next: the owner answers the questions; E7-06
+  and E7-24 can start once E3's switch (E3-23) lands, and E7-11 and E7-23
+  once E3-34 does. Nothing changes for users.
