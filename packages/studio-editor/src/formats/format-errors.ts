@@ -8,7 +8,7 @@
  * The codes are the registry's `format.*` and those later stories add here (`image.*`, `pptx.*`, `format.pdf_*`,
  * `format.ai_*`). The engine keeps its own namespaces: mb-studio-sdk's `fixtures/engine-errors.json` lists the codes
  * of the Studio module (`pdf.*`, `laposte.*`, and the `svg.*` of E5-16 and E5-17) and of its hosts (`engine.*`), and
- * `tests/format-registry.test.ts` checks that no code here collides with one of them or takes one of their namespaces.
+ * `tests/format-errors.test.ts` checks that no code here collides with one of them or takes one of their namespaces.
  */
 import type { EngineError, EngineErrorDetails } from '../engine/engine.js';
 

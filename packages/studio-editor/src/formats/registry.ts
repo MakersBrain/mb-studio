@@ -6,8 +6,8 @@
  *
  * - `createFormatRegistry` checks every adapter when it is made, and throws an `Error` naming the adapter for a
  *   duplicate id, an export without its `label`, `description` or `badge`, an options schema outside the subset of
- *   `options-schema.ts`, output kinds without a `baseProfile`, or any member the contract does not describe: these
- *   are bugs of the host, found when it starts.
+ *   `options-schema.ts`, output kinds without a `baseProfile`, or a member the contract knows given with the wrong
+ *   type: these are bugs of the host, found when it starts. Members the contract does not know are left alone.
  * - `match` picks by extension, longest first, then by media type, then by `sniff` over at most the first 4,096 bytes,
  *   and never picks an `explicit` adapter; it rejects with `engine.unknown` when those bytes cannot be read. `get`
  *   returns any adapter.
