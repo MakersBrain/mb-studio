@@ -35,6 +35,8 @@ describe('isOptionsSchema', () => {
   });
 
   it('refuses a nested object, a number, an enumeration without titles and a property without a title', () => {
+    // Refused for its type alone: it has no key a boolean property lacks.
+    expect(isOptionsSchema(schema({ marks: { type: 'object', title: 'Marks', default: {} } }))).toBe(false);
     expect(
       isOptionsSchema(schema({ marks: { type: 'object', title: 'Marks', properties: { crop }, default: {} } })),
     ).toBe(false);
