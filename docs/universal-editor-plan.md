@@ -1229,7 +1229,7 @@ No success measures are defined for release 1.
 | # | Question | Done when | Blocks |
 | --- | --- | --- | --- |
 | S1 | v6 schema workshop: pages, stories, swatches, profiles, every element kind, units (the SDK stores integers in micrometres, the editor uses millimetre floats), ids unique across pages. Done: in mb-printer-sdk, [`schema/studio-v6.schema.json`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.schema.json), described in [`schema/studio-v6.md`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.md), with [`fixtures/v6/`](https://github.com/MakersBrain/mb-printer-sdk/tree/main/fixtures/v6) ([v6-schema/](v6-schema/README.md) points there). W1 to W14 are decided, and E1-01 applied the review changes S1 to S8 of the E1 stories' Appendix C with the decisions on questions 2 to 4 and 11, so the schema is no longer a draft. E1-03 moved it to mb-printer-sdk, its one owner, where CI validates every fixture. | A `studio-v6.schema.json` with fixtures for a label, a two-page leaflet and a batch | E1 and everything after it |
-| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium, and on 2026-12-27 on a Pixel 9 Pro (a flagship) in Chrome at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone: the frames in view painted within 28.4 ms and all 200 frames within 412 ms (p95) at every rate; a keystroke repainted its frame within 8.9 ms unthrottled, but throttling did not slow the keystroke on this phone, so that budget is shown on the flagship only and stays for X2's manual mid-range run before 1.0. The parley soft-hyphen fix is still a gate before E4 starts: [record](spikes/s2-text-layout.md). | E4, E10 |
+| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium, and on 2026-12-27 on a Pixel 9 Pro (a flagship) in Chrome at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone: the frames in view painted within 28.4 ms and all 200 frames within 412 ms (p95) at every rate; a keystroke repainted its frame within 8.9 ms unthrottled, but throttling did not slow the keystroke on this phone, so that budget is shown on the flagship only and stays for X2's manual mid-range run before 1.0. The soft-hyphen fix is linebender/parley#999 (approved, not released), tested on 2026-12-27: E4 pins it with a workspace patch, and no mb-studio-render release relies on soft hyphens until a parley release carries it; left open, a line whose first break is a soft hyphen can pass its box by up to one hyphen's width when the text before it nearly fills the box (in the spike's corpus only in boxes of 17 mm or less, wider with larger type): [record](spikes/s2-text-layout.md). | E4, E10 |
 | S3 | Render WASM size and start-up. Can the inline host be the full module, or does it need a small build (templates and text metrics only)? | Size, cold and warm start time, offline cache behaviour. Done: [record](spikes/s3-wasm-size.md). | E2 |
 | S4 | PDF backend: krilla or pdf-writer. Check font subsetting, spot colours, embedded files (the Studio package), PDF/X readiness and WASM size. | A two-page PDF with text, a gradient, an image, a spot colour and the embedded package, checked in two PDF readers. Done: [record](spikes/s4-pdf-backend.md). | E4 |
 | S5 | PdfCraft and VectorCraft against our PDF, `.ai` and Inkscape fixtures (roadmap step 4) | A fixture report and a pinned revision, or a rejection | E8 |
@@ -2604,3 +2604,25 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   The refusals carry `format.*` codes of `flat-file.ts` for E5-08 to move
   into `format-errors.ts`, and the writer takes resource bytes from blobs
   until E3-20's store. Nothing changes for users.
+- 2026-12-27 — S2 follow-up 1, the soft hyphen, is recorded
+  ([record](spikes/s2-text-layout.md#soft-hyphen-fix-2026-12-27), evidence
+  at `mb-printer-sdk` branch `spike/s2-soft-hyphen`, commit `ce49ea3`):
+  linebender/parley#999 (approved, not released) counts the hyphen's width
+  when it breaks and draws the hyphen, with U+002D or nothing as the
+  fallback. Over every soft-hyphen frame at 28 to 42 mm, in four alignments
+  and three faces, no line passes its box (the spike's own hyphen, DejaVu
+  Sans: 19,258 of 41,288). Text without soft hyphens lays out the same (same
+  glyphs, bench unchanged), the release WASM grows by 24 bytes gzip, and
+  text dense with soft hyphens lays out about 26 % slower natively. Left
+  open: a line whose first break is a soft hyphen can pass its box by up to
+  one hyphen's width when the text before it nearly fills the box (in the
+  corpus only in boxes of 17 mm or less; wider with larger type); a
+  one-line change, not upstream, removes nearly all of it, and the product
+  owner decides between accepting it, carrying the change and proposing it
+  on #999. E4 depends on `parley = "0.14"` with a workspace
+  `[patch.crates-io]` pin to #999; the packaged crate cannot carry the
+  patch and would break soft-hyphen lines differently from the npm package,
+  so no mb-studio-render release ships text layout to crate users until a
+  parley release carries #999. The canvas draws the engine's hyphen glyph,
+  not always U+2010. With this, the soft-hyphen gate before E4 is met,
+  except for the open case. Nothing changes for users.
