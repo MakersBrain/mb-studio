@@ -7,14 +7,15 @@ plan](../universal-editor-plan.md#103-spikes). Spike code: branch
 `spike/s7-zip-package` of `mb-studio`, folder `spikes/s7/` (its own
 `package.json` and Cargo workspace, outside the product build), with logs in
 `spikes/s7/evidence/` and the commands in `spikes/s7/README.md`: commit
-`40220cc` for the first version of this record, and `9086b31` for the
-fixes an independent review asked for. It builds the Studio module from
-mb-studio-sdk `16d268b`, the commit in `.github/studio-sdk-ref`, and reads
-the package contract, `schema/studio-package.md`, and its fixtures from
-there. The test packages (50 MB of generated JPEGs) are not committed;
-`npm run generate` writes them again. Run on 2026-12-26 and, after the
-review, on 2026-12-27 (UTC), on a 24-thread desktop (i7-13700K) shared with
-other work; each log line carries the load average.
+`40220cc` for the first version of this record, and `9086b31` and `b444490`
+for the fixes an independent review and its re-check asked for. It builds the
+Studio module from mb-studio-sdk `16d268b`, the commit in
+`.github/studio-sdk-ref`, and reads the package contract,
+`schema/studio-package.md`, and its fixtures from there. The test packages (50
+MB of generated JPEGs) are not committed; `npm run generate` writes them
+again. Run on 2026-12-26 and, after the review, on 2026-12-27 (UTC), on a
+24-thread desktop (i7-13700K) shared with other work; each log line carries
+the load average.
 
 The review reran the measurements in its own clone (they reproduced) and
 wrote a differential test of 3,306 packages with the reference reader's
@@ -49,7 +50,7 @@ inflates its two deflated entries, `document.json` and `meta.json`, with the
 browser's `DecompressionStream('deflate-raw')`; SHA-256 from `crypto.subtle`;
 and a writer that builds the new package as a `Blob` of new header bytes and
 slices of the opened file, so entries checked in the session are copied
-without being read again. The spike's reader and writer are 5,904 bytes
+without being read again. The spike's reader and writer are 5,900 bytes
 brotli in the engine worker's chunk and add nothing to the Studio module.
 They return the reference reader's result for all 83 fixture rows in Chromium
 147 and 156, Firefox 148 and WebKit 26.4, and for 3,218 of the differential
@@ -97,7 +98,9 @@ fetch cache mode per engine: Chromium preflights every request with
 `no-store` and runs requests for one URL one at a time with `default`.
 Against a Drive-like server at 80 ms and 20 Mbit/s the first page shows
 1.9 s after the metadata request starts, the version check included,
-against 20.4 s for today's whole download; at 300 ms and 20 Mbit/s, 3.6 s.
+against 20.4 s for today's whole download; at 300 ms and 20 Mbit/s about
+3.7 s (the cold open, 3.1 s, plus the check's two round trips; 3.6 s with a
+warm connection).
 Each ranged read is a media request that costs 200 of the 325,000 quota
 units a user may spend a minute: about 5,600 for this package, but about
 200,000 for a package at X3's size with 1,000 large images, because step 5
@@ -244,16 +247,16 @@ about P11 without failing anything else.
 
 esbuild 0.25.12, minified, ES2022 (the PWA's target), gzip -9 and brotli
 quality 11, window 24 (`evidence/sizes.jsonl`, measured from the source at
-`9086b31`). The Studio module variants are built as the SDK's
+`b444490`). The Studio module variants are built as the SDK's
 `scripts/build_wasm_packages.sh` builds it (Rust 1.98.0, `wasm-release`,
 wasm-bindgen 0.2.127, `wasm-opt -Oz` from binaryen 129;
 `evidence/build-wasm.txt`).
 
 | Code | Raw | gzip | brotli | Lands in |
 | --- | --- | --- | --- | --- |
-| spike reader (`DecompressionStream`) | 14,004 | 5,526 | 5,079 | engine worker chunk |
-| spike reader and writer | 16,670 | 6,414 | 5,904 | engine worker chunk |
-| spike reader with fflate `Inflate` | 19,057 | 7,800 | 7,145 | engine worker chunk |
+| spike reader (`DecompressionStream`) | 14,004 | 5,525 | 5,081 | engine worker chunk |
+| spike reader and writer | 16,670 | 6,411 | 5,900 | engine worker chunk |
+| spike reader with fflate `Inflate` | 19,055 | 7,797 | 7,145 | engine worker chunk |
 | fflate `unzipSync` and `zipSync` | 13,397 | 6,405 | 5,800 | engine worker chunk |
 | fflate, whole module | 33,392 | 12,799 | 11,527 | |
 | Studio module, unchanged | 3,226,687 | 1,229,367 | 898,079 | |
@@ -261,13 +264,15 @@ wasm-bindgen 0.2.127, `wasm-opt -Oz` from binaryen 129;
 | added by zip 9.10 (`deflate-flate2`) | 121,475 | 54,165 | 41,501 | Studio module |
 | added by rc-zip 5.4 (`deflate`) | 277,902 | 175,027 | 143,233 | Studio module |
 
-The review's fixes added 452 bytes brotli to the reader and writer (5,452
-before). The Studio module already links flate2, miniz_oxide and crc32fast,
-so the crates add their zip code only (`evidence/crate-trees.txt`). Every
-load of the Studio module would carry those bytes, the inline host's
+The review's fixes added 448 bytes brotli to the reader and writer (5,452
+before). The WebAssembly figures vary by about 1 KB brotli between builds: the
+review's build of the reference reader's code added 12,408 bytes where this
+one added 13,461. The Studio module already links flate2, miniz_oxide and
+crc32fast, so the crates add their zip code only (`evidence/crate-trees.txt`).
+Every load of the Studio module would carry those bytes, the inline host's
 included, while the TypeScript reader is imported only by
-`apps/pwa/src/app/engine-worker.ts`. fflate 0.8.4 is already a PWA
-dependency, for the Excel reader's worker
+`apps/pwa/src/app/engine-worker.ts`. fflate 0.8.4 is already a PWA dependency,
+for the Excel reader's worker
 (`packages/studio-editor/src/data/workers/excel.ts` at `68cbc74`); that worker
 is not the engine worker, so reusing it would not share bytes.
 
@@ -355,8 +360,15 @@ each (`evidence/reader-memory.jsonl`, and the same tool over the old reader,
 
 | Case | `40220cc` | now |
 | --- | --- | --- |
-| 1,004 directory entries with 65,535-byte names (65.8 MB, the review's case): peak resident set rise before the refusal | 282 MB, 590 ms | 0.2 to 0.6 MB, 231 ms |
+| 1,004 directory entries with 65,535-byte names (65.8 MB, the review's case), in-memory source: peak resident set rise before the refusal | 282 MB, 590 ms | 0.2 MB, 240 ms |
+| the same as a `Blob`, as a `File` would be | | 131.7 MB, 263 ms |
 | every resource of `package-20p.mbs` read: bytes the cache still holds | 50,240,702 | 72,295 |
+
+The in-memory source (`BytesSource`) hands out views of its buffer; a `Blob`
+read copies the 65.8 MB central directory out first, and in Node the rise is
+about twice its size: the reader cannot refuse such a file before it has
+read the directory, so a `File` costs memory in proportion to its
+directory.
 
 ### Lazy open from Drive
 
@@ -411,6 +423,14 @@ allowed to change. The reader instead reads `files/{id}?alt=media` and checks
 of reads, as `open()` checks `version` today
 (`apps/pwa/src/integrations/google-drive/index.ts:290` at `68cbc74`); a
 change between reads is detected, not prevented, and the open starts again.
+The check must also run when the open fails: a file replaced mid-open
+usually fails one of the reader's checks (CRC-32, a local header, P1's
+tiling) before the open ends, and the user would be told the package is
+refused when it only changed. With the mock replacing the 20-page file by
+another package after three media requests (`serve.mjs`, `replaceAfter`;
+`evidence/drive-replaced.jsonl`, one run per link and engine), every open in
+Chromium, Firefox and WebKit was refused with `package.malformed`, found
+`version` moved, started again and showed the new file's first page.
 If a 206 carries the same exposed headers as the 403, `Content-Range` is
 unreadable and `Content-Length` gives only the part's length, so the reader
 takes the file's size from `files.get`'s `size`, which Studio's Drive client
@@ -539,7 +559,9 @@ of `files.get` media with the version check, their media requests and quota
 units, and one of the revision if it is readable. The token stays in the page
 and goes only to `https://www.googleapis.com`; the report it shows and saves
 replaces the token, the file ID and the session's `upload_id` with
-`<redacted>` (checked against the mock), and the README asks the owner to
+`<redacted>`, wherever they appear (the `upload_id` also in an
+`X-GUploader-UploadID` header, which the mock now sends as Drive's media
+server may; checked against the mock), and the README asks the owner to
 revoke the token afterwards.
 
 ### X6: limits, names and zip features
@@ -547,7 +569,8 @@ revoke the token afterwards.
 The reader makes every check of the contract itself, from the central
 directory, before it inflates anything (steps 1 to 5). While it inflates, it
 stops reading output past the declared size (P11); the browser inflates one
-16 KiB slice of input at a time, which can produce up to about 16.5 MB before
+16 KiB slice of input at a time, which can produce up to about 16.9 MB (1,032
+times the slice, deflate's largest ratio) before
 the reader sees it, so the browser's own memory is bounded by the slice, not
 by the declared size plus one byte. What the libraries would do on their own,
 from `tools/library-fixtures.mjs` (`evidence/library-fixtures.jsonl`: each
@@ -597,13 +620,17 @@ On-disk profiles (`PERSISTENT=1`): Playwright's default contexts are off the
 record, where Chromium keeps the origin private file system and IndexedDB in
 memory (`save-*-offrecord.jsonl` for comparison, from `40220cc`). The spike
 writer copies a resource as a slice with the CRC-32 of the central directory
-only when the session has read and checked it (`Entry.checked`, set when P11
-passes, and the SHA-256 check of step 8); any other resource is read and
-checked against its SHA-256 first (`checkResource` in
-`src/package-writer.ts`). With one byte of an unread resource flipped, the
-save stops ("its bytes do not match its name; not copied") instead of
-writing a package Studio would refuse (`tools/writer-damaged.mjs`,
-`evidence/writer-damaged.jsonl`). Milliseconds, build plus write, after the
+only when the session has read and checked it (`Entry.checked`, set by
+`readResource` once P11 and then the SHA-256 of step 8 have passed); any other
+resource, never read or read and refused, is read and checked against its
+SHA-256 first (`checkResource` in `src/package-writer.ts`).
+`tools/writer-damaged.mjs` flips one byte of a resource the session does not
+read, and in a second case also rewrites its CRC-32 so that only the hash is
+wrong and the session reads it and refuses it with `package.resource_hash`: in
+both the save stops ("its bytes do not match its name; not copied") instead of
+writing a package Studio would refuse (`evidence/writer-damaged.jsonl`). At
+`9086b31` the flag was set after the CRC-32, so the second case was written
+(`writer-damaged-9086b31.jsonl`). Milliseconds, build plus write, after the
 fixes (`evidence/save-chromium.jsonl`, `save-firefox-webkit.jsonl`):
 
 | Writer | Chromium 1x | 4x | 6x | Firefox | WebKit (build only) |
@@ -772,14 +799,15 @@ dev shells; Rust 1.98.0, as the SDK pins.
   phone run of E3-48 for X2 itself.
 - Drive (E3): read ranges of `files/{id}?alt=media` with the cache mode per
   engine above, take the size from `files.get`, and check `version` and
-  `headRevisionId` after the open and before each later batch of reads,
-  starting again if they moved; pin a revision only if the real-Drive check
-  shows it readable without `keepForever`. Count media requests: merge
-  local-header reads across gaps of at least 64 KiB, copy the rest of a
-  package in ranges of 8 to 32 MiB, and handle 403 `userRateLimitExceeded`
-  and 429 with exponential backoff. Save packages with resumable uploads, as
-  `storage.ts` already does above 5 MB, and a save after a lazy open waits for
-  the rest of the package.
+  `headRevisionId` after the open, after any refusal or read error of an
+  unpinned open, and before each later batch of reads, starting again once if
+  they moved and only then reporting a refusal; pin a revision only if the
+  real-Drive check shows it readable without `keepForever`. Count media
+  requests: merge local-header reads across gaps of at least 64 KiB, copy the
+  rest of a package in ranges of 8 to 32 MiB, and handle 403
+  `userRateLimitExceeded` and 429 with exponential backoff. Save packages with
+  resumable uploads, as `storage.ts` already does above 5 MB, and a save after
+  a lazy open waits for the rest of the package.
 - After a save to the same file handle, the reader re-opens the new file from
   the writer's directory; reads of the old `File` fail.
 - The contract needs changes the SDK decides (below); the reader follows

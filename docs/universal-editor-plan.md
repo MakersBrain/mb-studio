@@ -2196,26 +2196,25 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   Nothing went to crates.io or npm: the printer publish job was skipped
   (`PUBLISH_TO_REGISTRIES` unset), as questions 3 and 15 decided. E2 is
   done.
-- 2026-12-26 — S7 is done ([record](spikes/s7-zip-package.md), revised
-  on 2026-12-27 after an independent review): E3 reads and writes the
-  package in TypeScript in the engine worker with no zip library, using
-  the browser's `DecompressionStream` (Chrome 103, Firefox 113, Safari
-  16.4 or later) and `crypto.subtle`, and a writer that copies entries
-  checked in the session as slices of the opened file (5.9 KB
-  brotli, nothing added to the Studio module). The spike's reader
-  matches the reference reader on all 83 fixture rows in Chromium,
-  Firefox and WebKit, and on 3,218 of 3,315 generated packages; the 97
-  others are deflate streams the reference inflates and zlib refuses.
-  First page of a 20-page, 50 MB package: 47 ms from disk on the main
-  thread (250 ms at 6x), 1.9 s from a Drive-like server at 80 ms and
-  20 Mbit/s, the version check included, against 20.4 s for today's whole download; a save after the
-  resources were checked 54 ms in Chromium. For 5.1 and E3:
-  autosave stays in IndexedDB; the Drive client reads `files.get` media
-  and checks `version` after the open (Drive serves only revisions marked
-  "Keep Forever"), picks the fetch cache mode per engine, counts media
-  requests against Drive's quota and saves packages with resumable
-  uploads. Follow-ups for mb-studio-sdk: a P13 depth rule, the oracle's
-  answer to invalid deflate distances, `putResource`'s second hash, and
-  step 5's cost for remote packages. Gates left: the real Drive with the
-  owner's token (`spikes/s7/drive-check/` on the spike branch) and a
-  phone, before E3 ships Drive packages (the switch release).
+- 2026-12-26 — S7 is done ([record](spikes/s7-zip-package.md), revised on
+  2026-12-27 after an independent review): E3 reads and writes the package in
+  TypeScript in the engine worker with no zip library, using the browser's
+  `DecompressionStream` (Chrome 103, Firefox 113, Safari 16.4 or later) and
+  `crypto.subtle`, and a writer that copies entries checked in the session as
+  slices of the opened file (5.9 KB brotli, nothing added to the Studio
+  module). The spike's reader matches the reference reader on all 83 fixture
+  rows in Chromium, Firefox and WebKit, and on 3,218 of 3,315 generated
+  packages; the 97 others are deflate streams the reference inflates and zlib
+  refuses. First page of a 20-page, 50 MB package: 47 ms from disk on the main
+  thread (250 ms at 6x), 1.9 s from a Drive-like server at 80 ms and 20
+  Mbit/s, the version check included, against 20.4 s for today's whole
+  download; a save after the resources were checked 54 ms in Chromium. For 5.1
+  and E3: autosave stays in IndexedDB; the Drive client reads `files.get`
+  media and checks `version` after the open or a failed open (Drive serves
+  only revisions marked "Keep Forever"), picks the fetch cache mode per
+  engine, counts media requests against Drive's quota and saves packages with
+  resumable uploads. Follow-ups for mb-studio-sdk: a P13 depth rule, the
+  oracle's answer to invalid deflate distances, `putResource`'s second hash,
+  and step 5's cost for remote packages. Gates left: the real Drive with the
+  owner's token (`spikes/s7/drive-check/` on the spike branch) and a phone,
+  before E3 ships Drive packages (the switch release).
