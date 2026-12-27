@@ -120,7 +120,8 @@ at the new pin, which the package reader's differential test compares with
 repository:
 
 ```sh
-scripts/package-reference.sh       # writes packages/studio-editor/tests/fixtures/package-reference.json
+scripts/package-reference.sh            # writes packages/studio-editor/tests/fixtures/package-reference.json
+scripts/package-reference.sh <folder>   # or prints the reference's result for each .mbs file of a folder
 ```
 
 It builds the test's 3,315 packages, reads each with the SDK's reference reader

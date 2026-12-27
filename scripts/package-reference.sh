@@ -13,7 +13,13 @@
 # replaces this crate. Needs Node and Rust, and mb-studio-sdk beside this repository (or
 # MB_STUDIO_SDK_DIR) with the pinned commit fetched. MB_CARGO names the cargo command (default:
 # cargo).
+#
+#   scripts/package-reference.sh            # the differential test's reference results
+#   scripts/package-reference.sh <folder>   # the reference reader's result for each .mbs file of
+#                                           # <folder>, one JSON line each, on stdout (E3-18)
 set -eu
+folder=
+if [ $# -gt 0 ]; then folder=$(cd "$1" && pwd); fi
 cd "$(dirname "$0")/.."
 sdk=$(cd "${MB_STUDIO_SDK_DIR:-../mb-studio-sdk}" && pwd)
 pin=$(cat .github/studio-sdk-ref)
@@ -82,6 +88,11 @@ fn main() {
     }
 }
 EOF
+if [ -n "$folder" ]; then
+  # shellcheck disable=SC2086 # MB_CARGO may hold a command and its arguments.
+  ${MB_CARGO:-cargo} run --release --quiet --manifest-path "$work/reader/Cargo.toml" -- "$folder"
+  exit 0
+fi
 cd packages/studio-editor
 MB_PACKAGE_CASES_DIR="$work/cases" npx vitest run tests/package-differential.test.ts
 # shellcheck disable=SC2086 # MB_CARGO may hold a command and its arguments.
