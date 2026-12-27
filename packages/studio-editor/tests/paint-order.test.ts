@@ -187,8 +187,22 @@ describe('the equivalence guard', () => {
 
 describe('an entry stored before E3-07', () => {
   it('converts to the file that build saved, with the elements reordered and zOrder renumbered', () => {
-    const entry: unknown = JSON.parse(fixture('stored-entry.json'));
+    const entry = JSON.parse(fixture('stored-entry.json')) as { elements: { id: string; zIndex: number }[] };
+    // The entry's elements are neither sorted nor contiguous in zIndex, with a repeat: the corpus entries never are.
+    expect(entry.elements.map(({ id, zIndex }) => `${id}:${zIndex}`)).toEqual([
+      'base:10',
+      'cover:20',
+      'under:5',
+      'tie:20',
+      'badge:7',
+      'ring:25',
+      'dot:3',
+    ]);
     const read = storedDocuments.decode(entry);
+    expect(ids(read.document)).toEqual(['dot', 'under', 'badge', 'base', 'cover', 'tie', 'ring']);
+    expect(read.document.elements.find((element) => element.id === 'badge')).toMatchObject({
+      children: ['ring', 'tie'],
+    });
     expect(json(read.upgraded)).toBe(renumbered(fixture('before.mbs.json')));
     expect(read.document).toEqual(open(fixture('before.mbs.json')).document);
   });
