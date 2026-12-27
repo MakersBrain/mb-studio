@@ -310,9 +310,10 @@ jobs:
           name: browser-test-results-${{ matrix.shard }}
           path: mb-studio/test-results
           if-no-files-found: ignore
-  # tests/browser/engine-worker.spec.ts in Firefox and WebKit (story E2-33): that spec only, on a
-  # runner of its own beside the browser shards, which install Chromium alone. It needs neither the
-  # printer CLI nor Rust, unless an SDK package cache missed.
+  # tests/browser/engine-worker.spec.ts (story E2-33) and tests/browser/format-worker.spec.ts
+  # (story E5-07) in Firefox and WebKit: those specs only, on a runner of its own beside the browser
+  # shards, which install Chromium alone. It needs neither the printer CLI nor Rust, unless an SDK
+  # package cache missed.
   engines:
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
@@ -386,7 +387,7 @@ jobs:
       # Downloads the two browsers only when the cache missed; always installs their system libraries.
       - run: npx playwright install --with-deps firefox webkit
       # playwright.config.ts defines the firefox and webkit projects, for engine-worker.spec.ts
-      # only, where PLAYWRIGHT_ALL_ENGINES is 1.
+      # and format-worker.spec.ts only, where PLAYWRIGHT_ALL_ENGINES is 1.
       - run: npx playwright test --project firefox --project webkit
         env: { PLAYWRIGHT_ALL_ENGINES: '1' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

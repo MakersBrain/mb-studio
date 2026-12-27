@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { join, posix } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { build } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
@@ -263,6 +264,142 @@ if (JSON.stringify(table.rows) !== '[["0018","Mug"]]') throw new Error('the text
   console.log(
     `plain Node loaded ${data.stdout.trim()} /data exports without a data file reader and the ` +
       `${Object.keys(WORKERS).length} data worker entries with their handlers`,
+  );
+
+  // The format registry and its contract (docs/stories/e5-registries.md, E5-06): /formats exports
+  // createFormatRegistry, which plain Node loads and runs from the tarball, and the contract's types, which a
+  // consumer compiles against the packed declarations. A worker adapter's stub and worker side (E5-07) run over a
+  // MessageChannel, which stands for the format worker.
+  await writeFile(
+    join(temporary, 'formats.mjs'),
+    `import {
+  createFormatRegistry,
+  formatError,
+  installFormatWorker,
+  isOptionsSchema,
+  serveFormatWorker,
+  workerAdapter,
+} from '@makersbrain/studio-editor/formats';
+const registry = createFormatRegistry([
+  { id: 'text', extensions: ['txt'], mimeTypes: ['text/plain'], fidelity: 'placed', runsIn: 'main',
+    import: async () => ({ pages: [], resources: [], fidelity: 'placed', notices: [] }) },
+]);
+const matched = await registry.match(new File(['x'], 'notes.txt'), 'import');
+if (matched.map((adapter) => adapter.id).join() !== 'text') throw new Error('the packed registry matched ' + matched);
+if (registry.accept('import') !== '.txt,text/plain') throw new Error('the packed registry accepts ' + registry.accept('import'));
+if (formatError('format.unknown_file').message !== 'Studio cannot open this kind of file.')
+  throw new Error('the packed format errors lost their messages');
+if (isOptionsSchema({ type: 'object', properties: {} })) throw new Error('isOptionsSchema took a schema outside the subset');
+const echo = { id: 'echo', import: async (file) => ({ pages: [], resources: [], fidelity: 'placed',
+  notices: [{ version: 1, code: 'test.echo', message: await file.text() }] }) };
+if (installFormatWorker(echo)) throw new Error('installFormatWorker installed an adapter outside a worker');
+const { port1, port2 } = new MessageChannel();
+const served = serveFormatWorker(echo, port2);
+const worker = {
+  postMessage: (message, transfer) => port1.postMessage(message, transfer),
+  addEventListener: (type, listener) => port1.addEventListener(type, listener),
+  removeEventListener: (type, listener) => port1.removeEventListener(type, listener),
+  start: () => port1.start(),
+  terminate() {
+    served.close();
+    port1.close();
+    port2.close();
+  },
+};
+const stub = workerAdapter(
+  { id: 'echo', extensions: ['echo'], mimeTypes: [], fidelity: 'placed', runsIn: 'worker', methods: ['import'] },
+  () => worker,
+);
+const echoed = await createFormatRegistry([stub]).import(new File(['round trip'], 'a.echo'), {}, { engine: {} });
+if (echoed.notices[0]?.message !== 'round trip') throw new Error('the packed worker adapter answered ' + JSON.stringify(echoed));
+worker.terminate();
+`,
+  );
+  await exec(process.execPath, ['formats.mjs'], { cwd: temporary });
+  await writeFile(
+    join(temporary, 'formats-types.ts'),
+    `import {
+  createFormatRegistry,
+  resolveExportProfile,
+  workerAdapter,
+  type FormatErrorCode,
+  type WorkerFormatAdapter,
+} from '@makersbrain/studio-editor/formats';
+import type {
+  ExportAdapter,
+  ExportResult,
+  FormatAdapter,
+  FormatContext,
+  FormatRegistry,
+  FormatWorkerEndpoint,
+  OptionsSchema,
+  ProfileOptions,
+  RangeSource,
+  WorkerAdapterInfo,
+  WorkerFormatContext,
+} from '@makersbrain/studio-editor/formats';
+const optionsSchema: OptionsSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { bleed: { type: 'boolean', title: 'Include bleed', default: false } },
+};
+const png: ExportAdapter = {
+  id: 'png',
+  extensions: ['png'],
+  mimeTypes: ['image/png'],
+  runsIn: 'render-wasm',
+  label: 'PNG',
+  description: 'One image per page.',
+  badge: 'image',
+  optionsSchema,
+  export: async (): Promise<ExportResult> => ({ name: 'a.png', mediaType: 'image/png', blob: new Blob([]), notices: [] }),
+};
+const adapters: FormatAdapter[] = [png];
+const registry: FormatRegistry = createFormatRegistry(adapters);
+const source: RangeSource = { name: 'a.mbs', size: 0, read: async () => new Uint8Array() };
+export const checks: [FormatRegistry, RangeSource, ProfileOptions | undefined, FormatErrorCode, FormatContext | undefined] = [
+  registry,
+  source,
+  undefined,
+  'format.unknown_file',
+  undefined,
+];
+export const profile = resolveExportProfile(png, { outputs: [] });
+const slides: WorkerAdapterInfo = {
+  id: 'slides',
+  extensions: ['pptx'],
+  mimeTypes: [],
+  fidelity: 'editable',
+  runsIn: 'worker',
+  methods: ['open'],
+};
+const startWorker = (): FormatWorkerEndpoint => new Worker(new URL('./slides-worker.js', import.meta.url), { type: 'module' });
+export const stub: FormatAdapter = workerAdapter(slides, startWorker);
+export const inWorker: WorkerFormatAdapter = {
+  id: 'slides',
+  import: async (_file: File, _options: unknown, call: WorkerFormatContext) => {
+    call.onProgress?.({ done: 1, total: 1 });
+    return { fonts: [], resources: [], notices: [] };
+  },
+};
+`,
+  );
+  const program = ts.createProgram([join(temporary, 'formats-types.ts')], {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ES2022,
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+    types: [],
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+  });
+  const diagnostics = ts
+    .getPreEmitDiagnostics(program)
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+  if (diagnostics.length) throw new Error(`a consumer of /formats does not compile:\n  ${diagnostics.join('\n  ')}`);
+  console.log(
+    'plain Node ran createFormatRegistry and a worker adapter from /formats, and a consumer compiled against its types',
   );
 
   await writeFile(join(temporary, 'index.html'), '<div id="app"></div><script type="module" src="/main.js"></script>');

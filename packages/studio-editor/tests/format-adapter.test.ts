@@ -89,7 +89,7 @@ const mbsJson: ContentAdapter = {
     return {
       name: `${source.title}.mbs.json`,
       mediaType: 'application/json',
-      bytes: new TextEncoder().encode(text),
+      blob: new Blob([text], { type: 'application/json' }),
       notices,
     };
   },
@@ -122,7 +122,7 @@ const pdf: ContentAdapter = {
   },
   async export(source, _blobs, options, context) {
     const data = await context.engine.export(source, { format: 'pdf', profile: options.profile ?? 'pdf' }, context);
-    return { name: 'label.pdf', mediaType: 'application/pdf', bytes: data, notices };
+    return { name: 'label.pdf', mediaType: 'application/pdf', blob: new Blob([data as BlobPart]), notices };
   },
 };
 
@@ -152,20 +152,42 @@ const font: FontAdapter = {
     }),
 };
 
-/** Export only. */
+/** Export only. Since E5-06 it names itself for the export dialog, in the options schema subset. */
 const png: ExportAdapter = {
   id: 'png',
   extensions: ['png'],
   mimeTypes: ['image/png'],
   runsIn: 'render-wasm',
-  optionsSchema: { type: 'object', properties: { dpi: { type: 'integer' } } },
+  label: 'PNG',
+  description: 'One image per page. Several pages download as a zip.',
+  badge: 'image',
+  optionsSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      dpi: {
+        type: 'integer',
+        title: 'Resolution',
+        oneOf: [
+          { const: 150, title: '150 dpi' },
+          { const: 300, title: '300 dpi' },
+        ],
+        default: 300,
+      },
+    },
+  },
   async export(source, _blobs, options, context) {
     const data = await context.engine.export(
       source,
       { format: 'png', profile: options.profile ?? 'pdf', ...(options.dpi ? { dpi: options.dpi } : {}) },
       context,
     );
-    return { name: 'label.png', mediaType: 'image/png', bytes: data, notices };
+    return {
+      name: 'label.png',
+      mediaType: 'image/png',
+      blob: new Blob([data as BlobPart], { type: 'image/png' }),
+      notices,
+    };
   },
 };
 
@@ -180,7 +202,10 @@ const exportWithFidelity: FormatAdapter = {
   mimeTypes: [],
   runsIn: 'main',
   fidelity: 'raster',
-  export: () => Promise.resolve({ name: 'x', mediaType: 'x', bytes, notices }),
+  label: 'X',
+  description: 'X',
+  badge: 'image',
+  export: () => Promise.resolve({ name: 'x', mediaType: 'x', blob: new Blob([bytes]), notices }),
 };
 const fontThatOpens: FontAdapter = {
   ...font,
@@ -253,9 +278,9 @@ describe('FormatAdapter fakes', () => {
     expect((await pdf.import!(file('a.pdf', 'application/pdf'), { dpi: 203 }, context)).fidelity).toBe('raster');
     expect((await image.import!(file('a.png', 'image/png'), {}, context)).pages[0].elements[0].type).toBe('image');
     expect((await font.import(file('a.woff2', 'font/woff2'), {}, context)).fonts[0].source).toEqual({ resource: hash });
-    expect((await png.export(document, new Map(), { dpi: 300 }, context)).bytes).toBe(bytes);
+    expect((await png.export(document, new Map(), { dpi: 300 }, context)).blob.size).toBe(bytes.length);
     const flat = await mbsJson.export!(document, opened.blobs, {}, context);
-    const written = JSON.parse(new TextDecoder().decode(flat.bytes)) as StudioDocument;
+    const written = JSON.parse(await flat.blob.text()) as StudioDocument;
     expect(written.resources?.[0].dataBase64).toBe(btoa(String.fromCharCode(...bytes)));
     await expect(mbsJson.export!(document, new Map(), {}, context)).rejects.toMatchObject({ code: 'resource.missing' });
     expect(
