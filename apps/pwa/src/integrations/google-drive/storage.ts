@@ -65,13 +65,19 @@ export function invalid() {
     ),
   );
 }
+type Checked = DriveFile & { sha256Checksum?: string };
 /**
  * Whether two reads of a file show the same content. Drive moves `version` on any change, even one it makes by itself
- * seconds after an upload, but `headRevisionId` only when the content changes. Folders and Google Docs, Sheets and
- * Slides have no head revision, so they compare `version`.
+ * shortly after an upload, so files with a head revision compare `headRevisionId` and, when both reads have it, the
+ * SHA-256 checksum: a write that replaces the head revision's content in place keeps its ID. Folders and Google Docs,
+ * Sheets and Slides have no head revision, so they compare `version`.
  */
-export function sameContent(a: DriveFile, b: DriveFile) {
-  return a.headRevisionId && b.headRevisionId ? a.headRevisionId === b.headRevisionId : a.version === b.version;
+export function sameContent(a: Checked, b: Checked) {
+  if (!a.headRevisionId || !b.headRevisionId) return a.version === b.version;
+  return (
+    a.headRevisionId === b.headRevisionId &&
+    (!a.sha256Checksum || !b.sha256Checksum || a.sha256Checksum === b.sha256Checksum)
+  );
 }
 /** The file's content as a key: its head revision, or its version when it has none. */
 export function revision(file: DriveFile) {

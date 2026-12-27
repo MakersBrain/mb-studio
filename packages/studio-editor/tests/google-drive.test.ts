@@ -105,6 +105,19 @@ describe('Drive content checks', () => {
     await expect(api.update(saved, new Blob())).rejects.toBeInstanceOf(DriveConflict);
     expect(methods(moved)).toEqual(['GET']);
   });
+  it('refuses content replaced in place under the same head revision, by its checksum', async () => {
+    const api = await service();
+    const hashed = { ...saved, sha256Checksum: 'a'.repeat(64) };
+    const replaced = drive(() => ({ ...hashed, version: '2', sha256Checksum: 'b'.repeat(64) }));
+    await expect(api.update(hashed, new Blob())).rejects.toBeInstanceOf(DriveConflict);
+    expect(methods(replaced)).toEqual(['GET']);
+    // A read without the checksum falls back to the head revision alone.
+    const unhashed = drive(() => ({ ...saved, version: '2' }));
+    await expect(api.update(hashed, new Blob())).resolves.toMatchObject({ headRevisionId: 'written' });
+    expect(methods(unhashed)).toEqual(['GET', 'PATCH']);
+    drive(() => ({ ...hashed, sha256Checksum: 7 }));
+    await expect(api.inspectFile(hashed.id)).rejects.toThrow(/indisponible/);
+  });
   it('opens a file whose version alone moved during the download and stops when its head revision moved', async () => {
     const api = await service();
     drive(() => ({ ...saved, version: '2' }));

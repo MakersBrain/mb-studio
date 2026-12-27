@@ -88,6 +88,7 @@ function validateFile(file: Metadata, expectedId?: string): Metadata {
     typeof file.version !== 'string' ||
     !/^\d+$/.test(file.version) ||
     (file.headRevisionId !== undefined && typeof file.headRevisionId !== 'string') ||
+    (file.sha256Checksum !== undefined && typeof file.sha256Checksum !== 'string') ||
     !checkedId(file.id) ||
     (expectedId && expectedId !== file.id)
   )
