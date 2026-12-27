@@ -5,9 +5,10 @@
 Decision record for spike S2 of the [universal editor
 plan](../universal-editor-plan.md#103-spikes). Spike code: branch
 `spike/s2-text-layout` of `mb-printer-sdk`, commits `44d8a91` and `e02f794`
-(after review), folder `spikes/s2/` (a standalone cargo workspace from the SDK
-pin `b7a5d36`). The demo PDFs are not committed, because the SDK forbids PDFs
-in its history; the demo commands write them again. Run on 2026-12-21.
+(after review), and `3398782` (the phone run), folder `spikes/s2/` (a
+standalone cargo workspace from the SDK pin `b7a5d36`). The demo PDFs are not
+committed, because the SDK forbids PDFs in its history; the demo commands write
+them again. Run on 2026-12-21; the phone run on 2026-12-27.
 
 ## Question
 
@@ -16,13 +17,15 @@ speed? Parley, cosmic-text, or rustybuzz with our own line breaker?
 
 ## Answer
 
-Yes on a desktop Chromium throttled to stand in for a mid-range phone; not yet
-shown on a phone. Use **parley** (0.14.0, Apache-2.0 OR MIT) as the one layout
-engine in `mb-studio-render`'s `layout/`, and let the canvas draw the engine's
-lines for every outline-face text frame, as the PDF and thermal backends do,
-once two gates are passed before E4 starts: a run of the same harness on a real
-mid-range phone, and a soft-hyphen fix in parley (below). At 4x throttling with
-200 frames, a keystroke relays out and repaints its frame in 5.5 ms (p95 6.0 to 9.6;
+Yes on a desktop Chromium throttled to stand in for a mid-range phone, and on
+2026-12-27 on a real phone, a flagship (below, "Phone run"). Use **parley**
+(0.14.0, Apache-2.0 OR MIT) as the one layout engine in `mb-studio-render`'s
+`layout/`, and let the canvas draw the engine's lines for every outline-face
+text frame, as the PDF and thermal backends do, once two gates are passed
+before E4 starts: a run of the same harness on a real mid-range phone, run on
+2026-12-27 on a flagship throttled to stand in for one, which shows the layout
+and painting budgets but shows the keystroke budget on the flagship only; and a
+soft-hyphen fix in parley (below), still open. At 4x throttling with 200 frames, a keystroke relays out and repaints its frame in 5.5 ms (p95 6.0 to 9.6;
 budget 16 ms), and the frames in view paint in 4.8 ms. Laying out all 200 frames
 takes 81 ms (p95 100 to 111 ms; budget 100 ms), and laying out and painting
 them all takes about 200 ms, four times today's CSS canvas: open a page and
@@ -182,6 +185,73 @@ times; `node bench-summary.mjs bench-r3-`;
 `mutool draw -r 203 -c gray`; `pdftotext -bbox-layout`;
 `node three-outputs.mjs canvas|compare parley stress piece`.
 
+## Phone run (2026-12-27)
+
+The same bench (`web/run-phone.mjs`, the code of `run.mjs bench` driving a
+real Chrome over CDP; `phone-run.sh`) ran on a Pixel 9 Pro in Chrome 159 over
+adb wireless debugging, the page served from the workstation through
+`adb reverse`, with the viewport set to the desktop runs' 1600 x 1200 at scale
+1 so the same 8 frames are in view. The Pixel 9 Pro is a flagship, not a
+mid-range phone, so the product owner chose to run it unthrottled and with
+CDP CPU throttling standing in for a mid-range phone. It ran at 1x, 2x and
+4x; 2x is taken as the mid-range stand-in, on the rough assumption, not
+measured, that a mid-range phone has about half this one's single-core speed.
+Five runs, 45 s apart, on battery (83 % to 79 %; the battery went from 25.4 to
+32.5 °C), took nine minutes. Layout and painting were no slower in the last run
+than in the first; the keystroke was, in the hottest run: run 5's keystroke to
+paint at 4x had a median of 8.2 ms against 6.2 to 6.5 in runs 1 to 4, and the
+p95 of 12.2 ms below is run 5's (runs 1 to 4: 8.4 to 9.9). Each value is the
+median of the five per-run medians, with the per-run p95 range, in ms
+(`data/phone-summary.txt`, `data/phone-pixel9pro-*.json`,
+`data/phone-runs.txt`):
+
+| CPU | what | parley | parley o3 | html today |
+| --- | --- | --- | --- | --- |
+| 1x | keystroke to paint | 6.8 (8.4 to 8.9) | 6.2 (7.9 to 8.6) | 3.1 (4.0 to 4.4) |
+| 1x | layout of 200 | 22.4 (28.5 to 37.2) | 16.5 (25.3 to 53.7) | |
+| 1x | 200 frames to paint | 54 (68 to 82) | 47 (79 to 83) | 11 (14 to 24) |
+| 1x | record switch, 200 to paint | 48 (51 to 60) | 42 (49 to 59) | |
+| 1x | 8 frames in view to paint | 5.3 (6.5 to 7.3) | 4.9 (5.5 to 7.0) | |
+| 2x | keystroke to paint | 3.6 (5.2 to 6.1) | 3.3 (4.5 to 5.0) | 2.5 (3.6 to 5.0) |
+| 2x | layout of 200 | 49.5 (61.0 to 66.8) | 35.7 (44.4 to 76.4) | |
+| 2x | 200 frames to paint | 110 (122 to 128) | 96 (125 to 154) | 21 (23 to 30) |
+| 2x | record switch, 200 to paint | 101 (105 to 116) | 89 (93 to 103) | |
+| 2x | 8 frames in view to paint | 4.4 (6.7 to 8.1) | 4.1 (5.3 to 6.8) | |
+| 4x | keystroke to paint | 6.4 (8.4 to 12.2) | 5.9 (7.0 to 9.8) | 4.6 (6.6 to 8.1) |
+| 4x | layout of 200 | 101.0 (116.6 to 135.2) | 74.1 (89.0 to 105.2) | |
+| 4x | 200 frames to paint | 231 (256 to 269) | 203 (229 to 238) | 46 (52 to 55) |
+| 4x | record switch, 200 to paint | 219 (392 to 412) | 192 (341 to 370) | |
+| 4x | 8 frames in view to paint | 17.5 (19.5 to 28.4) | 15.8 (18.6 to 23.6) | |
+
+Against the budgets that "Consequences for the plan" adds to X2, as p95 on the
+reference phone, for parley (opt-level "z"; the o3 build is within them too):
+the frames in view paint within 100 ms of opening a page (at most 28.4 ms at
+any rate, 8.1 ms at 2x; the bench measures opening a page, and switching a
+record is taken to cost the same); all 200 frames are laid out and drawn
+within 1 s (at most 412 ms, 128 ms at 2x). Laying out all 200 frames stays
+within S2's own 100 ms at 1x and 2x (p95 at most 37 and 67 ms) and misses it at
+4x (117 to 135 ms), as the desktop did at 4x. For layout, the unthrottled phone
+is faster than the desktop at 4x (layout of 200: 22 against 81 ms) and the
+phone at 4x a little slower (101 ms), so for layout the desktop's 4x stood in
+for a phone about three times slower than this one. Painting all 200 frames
+still costs about five times today's CSS canvas, so the plan to paint the
+frames in view first stands.
+
+**The keystroke is shown on the flagship only.** A keystroke relays out and
+repaints its frame within 16 ms on this phone unthrottled (p95 8.4 to 8.9 ms),
+but CDP throttling did not slow it, so the throttled runs do not stand in for
+a slower phone here: keystroke to paint had a median of 6.8 ms at 1x, 3.6 at 2x
+and 6.4 at 4x (keystroke layout 2.4, 1.2 and 2.3 ms), while the layout of 200
+frames grew with the rate as expected (22, 50 and 101 ms). On the desktop the
+keystroke did grow with throttling (1.7, 5.5 and 8.3 ms at 1x, 4x and 6x; it
+never ran at 2x), and for keystrokes the desktop at 4x was faster than this
+phone unthrottled. The likely cause is the phone's CPU frequency governor,
+which this run did not control: a short task right after an idle period may
+run at a low clock. A phone half as fast as this one, scaled from the 1x p95,
+would take about 17 to 18 ms, just over the budget. So the run shows the
+keystroke budget met on a flagship and does not show it on a mid-range phone;
+X2's manual run on a mid-range Android phone before 1.0 is where it is shown.
+
 ## Options rejected
 
 - **Our own breaker on rustybuzz.** Same breaks as parley and half its size,
@@ -203,7 +273,8 @@ times; `node bench-summary.mjs bench-r3-`;
 ## Consequences for the plan
 
 - **2.1 and 3.2.** The one engine is not only for flow mode: the canvas uses it
-  for every outline-face text frame from E4, if the phone run passes.
+  for every outline-face text frame from E4 (the phone run, 2026-12-27, is
+  above).
   `layout/` is parley, pinned, one parley layout per paragraph (parley aligns
   a whole layout; v6 aligns per paragraph). The scene's glyph runs (face, size,
   glyph ids, positions in µm, cluster to text) feed the canvas, the PDF
@@ -257,9 +328,16 @@ times; `node bench-summary.mjs bench-r3-`;
 
 ## Limits of the evidence
 
-- No phone. "Mid-range phone" is desktop Chromium 156, headless, with CDP CPU
-  throttling at 4x and 6x on an i7-13700K. Throttling slows JavaScript and
-  WASM but not the GPU, memory bandwidth or thermal limits of a phone, and
+- One phone, a flagship. Before 2026-12-27, "mid-range phone" was desktop
+  Chromium 156, headless, with CDP CPU throttling at 4x and 6x on an
+  i7-13700K. The phone run used a Pixel 9 Pro, a flagship, with CDP
+  throttling at 2x standing in for a mid-range phone; no mid-range phone was
+  measured. On the phone, throttling slowed layout and painting but not the
+  keystroke, so the keystroke budget is shown on the flagship only. The phone
+  ran the desktop's 1600 x 1200 viewport at scale 1 (`mobile: false`), not its
+  own screen size and pixel density. The device model was read over adb and
+  is not in the evidence files. Throttling slows JavaScript and WASM but not
+  the GPU, memory bandwidth or thermal limits of a phone, and
   `performance.now()` is coarsened to 0.1 ms. "To paint" is main-thread time;
   raster and compositing on other threads are not counted, and frames off
   screen are not rastered.
@@ -281,7 +359,11 @@ times; `node bench-summary.mjs bench-r3-`;
 
 1. Fix the soft hyphen in parley, counting the hyphen's width in the breaker,
    before E4; until then the spike's wrapper is a known defect, not a patch.
-2. Run the harness on a real mid-range Android phone before E4 starts.
+2. Run the harness on a real mid-range Android phone before E4 starts. Run on
+   2026-12-27 on a Pixel 9 Pro, a flagship, at 1x, 2x and 4x, 2x standing in
+   for a mid-range phone ("Phone run"): every X2 text budget met; the
+   keystroke budget is shown on the flagship only, because throttling did not
+   slow it, and stays for X2's manual mid-range run before 1.0.
 3. Product owner: decide on thermal byte identity for outline text (above).
 4. Size an engine-driven text editor for E4, or accept the line jump.
 5. Fix the run-span `display: flex` rule on `main`.
