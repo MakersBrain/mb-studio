@@ -113,3 +113,19 @@ npm run sdk:pin -- studio <sha>    # at an explicit commit
 
 The workflows check out both SDKs at their pins and refuse a pin that is not on
 its SDK's `main`, so the editor never builds from an unmerged branch.
+
+After moving the Studio SDK's pin, record the `.mbs` reference reader's results
+at the new pin, which the package reader's differential test compares with
+(story E3-17). This needs Node and Rust, with mb-studio-sdk beside this
+repository:
+
+```sh
+scripts/package-reference.sh            # writes packages/studio-editor/tests/fixtures/package-reference.json
+scripts/package-reference.sh <folder>   # or prints the reference's result for each .mbs file of a folder
+```
+
+It builds the test's 3,315 packages, reads each with the SDK's reference reader
+(`crates/mb-studio-render/tests/package_support`) and writes its results, with
+the pin and the packages' SHA-256, once the editor's reader agrees with them
+but for the divergences listed in `package-divergences.json` beside it. Until
+then the test fails, as it does when the packages it builds change.

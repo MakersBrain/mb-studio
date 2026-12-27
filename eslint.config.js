@@ -68,7 +68,7 @@ function climbTo(up, folders, modules, exact = true) {
 function restrictImports(
   files,
   restrictions,
-  { browserGlobals = false, componentsBanned = false, ignores = undefined } = {},
+  { browserGlobals = false, componentsBanned = false, ignores = undefined, names = [] } = {},
 ) {
   const syntax = restrictions.flatMap(({ regex, message }) => {
     const literal = `/${new RegExp(regex).source}/`;
@@ -88,7 +88,11 @@ function restrictImports(
   const rules = {
     'no-restricted-imports': [
       'error',
-      { patterns: restrictions.map(({ regex, message }) => ({ regex, message, caseSensitive: true })) },
+      {
+        // `names`: named imports banned from one module, which `import()` can still reach (a known gap).
+        paths: names,
+        patterns: restrictions.map(({ regex, message }) => ({ regex, message, caseSensitive: true })),
+      },
     ],
     'no-restricted-syntax': ['error', ...syntax],
   };
@@ -184,6 +188,18 @@ for (const [layer, allowed] of Object.entries(MAY_IMPORT)) {
     );
   }
 }
+// apps/pwa imports the package through its entry points, and only the engine worker reads `.mbs` packages.
+const PWA_RESTRICTIONS = [
+  {
+    regex: '(?:^|/)(?:packages/studio-editor|node_modules/@makersbrain/studio-editor)/(?:src|dist)(?:/|$)',
+    message: 'apps/pwa imports @makersbrain/studio-editor through its public entry points only.',
+  },
+  {
+    regex: `^@makersbrain/studio-editor/(?!${anySubpath(STUDIO_SUBPATHS)}${QUERY}$)`,
+    message: 'This path is not in the exports of @makersbrain/studio-editor.',
+  },
+];
+const ENGINE_WORKER = 'apps/pwa/src/app/engine-worker.ts';
 // Any other code file directly in src/, or in a folder under src/ that is not a layer, gets model's rules
 // until the table names its place.
 const UNPLACED = {
@@ -218,19 +234,18 @@ layerRules.push(
     ],
   ),
   restrictImports([`${SRC}/index.ts`, `${SRC}/ui/**/*.${CODE}`], [...NO_PACKAGE_PATHS, ...NO_READERS]),
-  restrictImports(
-    [`apps/pwa/**/*.${CODE}`],
-    [
+  restrictImports([`apps/pwa/**/*.${CODE}`], PWA_RESTRICTIONS),
+  // The .mbs package reader runs in the engine worker alone (story E3-17).
+  restrictImports([`apps/pwa/**/*.${CODE}`], PWA_RESTRICTIONS, {
+    ignores: [ENGINE_WORKER],
+    names: [
       {
-        regex: '(?:^|/)(?:packages/studio-editor|node_modules/@makersbrain/studio-editor)/(?:src|dist)(?:/|$)',
-        message: 'apps/pwa imports @makersbrain/studio-editor through its public entry points only.',
-      },
-      {
-        regex: `^@makersbrain/studio-editor/(?!${anySubpath(STUDIO_SUBPATHS)}${QUERY}$)`,
-        message: 'This path is not in the exports of @makersbrain/studio-editor.',
+        name: '@makersbrain/studio-editor/engine',
+        importNames: ['openPackage', 'checkDeflateFloor'],
+        message: `Only ${ENGINE_WORKER} reads .mbs packages (story E3-17).`,
       },
     ],
-  ),
+  }),
 );
 
 export default ts.config(

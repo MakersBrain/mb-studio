@@ -350,3 +350,28 @@ test('apps/pwa imports the package through its exports only', async () => {
     `<script lang="ts">\n  import { value } from '../../../../packages/studio-editor/src/model/model.js';\n</script>\n\n<p>{value}</p>\n`,
   );
 });
+
+test('only the engine worker reads .mbs packages in apps/pwa', async () => {
+  const worker = 'apps/pwa/src/app/engine-worker.ts';
+  const reader = `import { checkDeflateFloor, openPackage } from '@makersbrain/studio-editor/engine';\nexport const read = [checkDeflateFloor, openPackage];\n`;
+  await assertAllowed(worker, reader);
+  for (const name of ['openPackage', 'checkDeflateFloor'])
+    for (const file of ['apps/pwa/src/app/probe.ts', 'apps/pwa/src/App.probe.ts']) {
+      await assertBlocked(
+        file,
+        `import { ${name} } from '@makersbrain/studio-editor/engine';\nexport const read = ${name};\n`,
+      );
+      // The rest of apps/pwa keeps the rule of the package's exports.
+      await assertBlocked(file, valueImport('@makersbrain/studio-editor/dist/engine/index.js'));
+    }
+  await assertBlocked(
+    'apps/pwa/src/app/Probe.svelte',
+    `<script lang="ts">\n  import { openPackage } from '@makersbrain/studio-editor/engine';\n  export const read = openPackage;\n</script>\n`,
+  );
+  // The page may show the reader's messages and codes.
+  await assertAllowed(
+    'apps/pwa/src/app/probe.ts',
+    `import { packageOpenMessage, PACKAGE_REFUSALS } from '@makersbrain/studio-editor/engine';\nexport const read = [packageOpenMessage, PACKAGE_REFUSALS];\n`,
+  );
+  await assertBlocked(worker, valueImport('@makersbrain/studio-editor/dist/engine/index.js'));
+});
