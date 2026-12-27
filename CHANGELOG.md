@@ -6,16 +6,16 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
-- **Saving to Drive again soon after a save no longer reports a change in
-  Drive.** Drive moves a file's `version` by itself shortly after an upload,
-  without changing its content, so a second save could open the "Fichier
-  modifié dans Drive" dialog, which offers to reload over the local edits, and
-  an open could stop with "The file changed while loading". When the file has
-  a head revision, Studio now compares Drive's `headRevisionId` and the
-  file's SHA-256 checksum instead: saves, opens, the library's offline copies
-  and the settings backups. Folders and Google Sheets have none and still
-  compare `version`. A library file's offline copy is no longer downloaded
-  again after such a move.
+- **Saving to Drive again no longer reports a change in Drive.** Drive moves
+  a file's `version` by itself within seconds of each upload, without changing
+  its content, so every save to Drive after the first in a session opened the
+  "Fichier modifié dans Drive" dialog, which offers to reload over the local
+  edits, and an open could stop with "The file changed while loading". When
+  the file has a head revision, Studio now compares Drive's `headRevisionId`
+  and the file's SHA-256 checksum instead: saves, opens, the library's offline
+  copies and the settings backups. Folders and Google Sheets have none and
+  still compare `version`. A library file's offline copy is no longer
+  downloaded again after such a move.
 - **Prints are planned in the engine worker** (story E2-45a). The worker
   compiles the printer module beside the Studio module, warms it up and posts
   it to the page before `ready`; the page instantiates it for the catalogue,
