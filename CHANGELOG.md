@@ -6,6 +6,25 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The engine can read Studio packages (`.mbs`)** (story E3-17), though
+  nothing opens one yet: E3-23 adds opening. The reader follows
+  mb-studio-sdk's package contract in its reading order, with no zip library:
+  it inflates with the browser's `DecompressionStream`, reads the file in
+  ranges, and in its lazy mode reads each image only when a page needs it.
+  Its refusals and notices are the contract's codes with their fixed
+  messages, and never repeat a name or byte of the package. The engine worker
+  checks once when it starts that the browser refuses bytes after a deflate
+  stream; where it does not, packages are refused with "This browser cannot
+  open Studio designs (.mbs) safely. Update it, or open a .mbs.json file."
+  The `/engine` exports gain `openPackage` with `OpenPackageOptions`,
+  `OpenedPackage`, `PackageEntry`, `PackageEntryRole`, `PackageResource`,
+  `PackageSinks` and `PackageValidator`; the sources `blobSource`,
+  `bytesSource` and `fileHandleSource` with `PackageSource` and
+  `BlobPackageSource`; `PackageError`, `isPackageError`, `packageMessage`,
+  `packageOpenMessage`, `PACKAGE_REFUSALS`, `PACKAGE_NOTICES`,
+  `PACKAGE_UNSUPPORTED_BROWSER` and its message, with the code and wire
+  types; `checkDeflateFloor`; and `PACKAGE_MIMETYPE`, `PACKAGE_LIMITS`,
+  `DEFAULT_MERGE_GAP` and `DEFAULT_TAIL`.
 - **Saving to Drive again no longer reports a change in Drive.** Drive moves
   a file's `version` by itself within seconds of each upload, without changing
   its content, so every save to Drive after the first in a session opened the

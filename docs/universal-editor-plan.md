@@ -2529,3 +2529,23 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   desktop. E4 is still gated by the parley soft-hyphen fix (S2 follow-up 1),
   and the engine-driven text editor is still to size (follow-up 4). Nothing
   changes for users.
+- 2026-12-27 — E3-17: the `.mbs` reader is in
+  `packages/studio-editor/src/engine/package/`, exported from `/engine`
+  (`openPackage` in eager and lazy mode, the range sources, `PackageError`
+  with the contract's codes and messages, `checkDeflateFloor`), and the
+  engine worker checks the browser floor when it starts. Over the fixtures of
+  the Studio SDK pin it gives the results of `VALID` and `INVALID` in Vitest
+  and Chromium, with Firefox and WebKit left to CI's engines job, and the
+  seven built cases through a TypeScript port of the SDK's writer. A port of
+  S7's generator builds the 3,315 differential packages byte for byte;
+  against the reference reader's results, made locally, only S7's 97
+  divergences differ in Chromium, and 8 more in Node. The pinned SDK has no
+  test over a folder, so CI checks the known divergences and compares with
+  the reference only when `MB_PACKAGE_REFERENCE` names its results, until
+  the SDK adds one. A lazy open of 20 pages and 50 MB reads no image; the
+  first page takes 126 ms at 4x in Chromium with `putResource` (opt-in
+  `PACKAGE_PERF=1`), and memory after the long-name files grows by 0.1 and
+  0.7 MB. Nesting past P13's bound gives the reference's `document_invalid`
+  (`meta_ignored` in `meta.json`), not the story's `malformed`. E3-19 and
+  E3-04 wire the sinks, E3-23 the open and its message, E3-28 the Drive
+  source. Nothing changes for users.
