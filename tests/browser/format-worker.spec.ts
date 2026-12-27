@@ -26,10 +26,13 @@ interface WorkerRecord {
 interface Harness {
   registry: FormatRegistry;
   workers: WorkerRecord[];
+  /** When each heartbeat of a spinning worker arrived, on the `format-test-worker` broadcast channel. */
+  heartbeats: number[];
   /** A context with an engine that `postMessage` could not clone: the call fails if the stub ever posts it. */
   context(call?: Partial<FormatContext>): FormatContext;
   file(): File;
-  until(check: () => boolean): Promise<void>;
+  /** Settles once `check` holds, or throws after `ms`. */
+  until(check: () => boolean, ms?: number): Promise<void>;
   sleep(ms: number): Promise<void>;
 }
 declare global {
@@ -81,13 +84,17 @@ async function start(page: Page) {
         startWorker,
       );
       const engine = { renderPage: () => undefined } as unknown as FormatContext['engine'];
+      const heartbeats: number[] = [];
+      new BroadcastChannel('format-test-worker').onmessage = () => heartbeats.push(performance.now());
       window.__formatWorker = {
         registry: createFormatRegistry([adapter]),
         workers,
+        heartbeats,
         context: (call = {}) => ({ engine, ...call }),
         file: () => new File(['slide one'], 'deck.twk', { type: 'application/x-test-worker' }),
-        async until(check) {
-          for (let tries = 0; tries < 400 && !check(); tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+        async until(check, ms = 2_000) {
+          const end = performance.now() + ms;
+          while (!check() && performance.now() < end) await new Promise((resolve) => setTimeout(resolve, 5));
           if (!check()) throw new Error('the format worker never did what the test awaited');
         },
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -160,7 +167,7 @@ test('progress arrives in order and only rises', async ({ page }) => {
 /** Starts a call in `mode`, aborts it once three progress messages arrived, and records what followed. */
 async function abortCall(page: Page, mode: 'wait' | 'spin') {
   return page.evaluate(async (mode) => {
-    const { registry, context, file, workers, until, sleep } = window.__formatWorker;
+    const { registry, context, file, workers, heartbeats, until, sleep } = window.__formatWorker;
     const controller = new AbortController();
     const seen: EngineProgress[] = [];
     const call = registry
@@ -187,11 +194,15 @@ async function abortCall(page: Page, mode: 'wait' | 'spin') {
         worker.messages.some(({ type, code }) => type === 'error' && code === 'engine.cancelled'),
     );
     const answer = worker.messages.find(({ type, code }) => type === 'error' && code === 'engine.cancelled');
-    // Nothing more comes from the worker once it stopped.
+    // A worker that answered the cancel still runs: it posts nothing more.
     await sleep(150);
     const messages = worker.messages.length;
     await sleep(300);
     const later = worker.messages.length;
+    // A spinning worker's heartbeat, which reaches the page apart from the worker's messages, stops once its thread
+    // does: Chromium lets a script that never yields run for about 2 s after `terminate()`.
+    const heartbeatsBeforeAbort = heartbeats.filter((at) => at < abortedAt).length;
+    if (mode === 'spin') await until(() => performance.now() - heartbeats.at(-1)! > 300, 8_000);
     // The next call runs, in the same worker or a new one.
     const next = await registry.open(file(), { settings: { mode: 'echo' } }, context());
     return {
@@ -201,20 +212,22 @@ async function abortCall(page: Page, mode: 'wait' | 'spin') {
       terminatedIn: worker.terminatedAt === undefined ? undefined : worker.terminatedAt - abortedAt,
       progressAfterAbort: seen.length - progressAtAbort,
       messagesAfterStop: later - messages,
+      heartbeatsBeforeAbort,
+      heartbeatStoppedIn: heartbeats.length ? heartbeats.at(-1)! - abortedAt : undefined,
       next: next.fidelity,
       workers: workers.length,
     };
   }, mode);
 }
 
-test('aborting a call that watches its signal stops it in its worker within 100 ms, and the worker serves on', async ({
+test('aborting a call that watches its signal rejects at once, and its worker answers within 100 ms and serves on', async ({
   page,
 }) => {
   await start(page);
   const result = await abortCall(page, 'wait');
   expect(result.error).toEqual(cancelled);
   expect(result.rejectedIn).toBeLessThan(100);
-  // The worker answered the cancel itself, in time, and was not terminated.
+  // The worker stopped the call and answered the cancel itself, in time, and was not terminated.
   expect(result.answeredIn).toBeLessThan(100);
   expect(result.terminatedIn).toBeUndefined();
   expect(result.progressAfterAbort).toBe(0);
@@ -223,18 +236,22 @@ test('aborting a call that watches its signal stops it in its worker within 100 
   expect(result.workers).toBe(1);
 });
 
-test('aborting a call that never yields terminates its worker within 100 ms, and the next call starts a new one', async ({
+test('aborting a call that never yields rejects at once, the stub terminates its worker within 100 ms, and the next call starts a new one', async ({
   page,
 }) => {
   await start(page);
   const result = await abortCall(page, 'spin');
   expect(result.error).toEqual(cancelled);
   expect(result.rejectedIn).toBeLessThan(100);
-  // The spinning worker never read the cancel: the stub terminated it, and its progress stopped.
+  // The spinning worker never read the cancel, so the stub terminated it, and no more progress reached the caller.
   expect(result.answeredIn).toBeUndefined();
   expect(result.terminatedIn).toBeLessThan(100);
   expect(result.progressAfterAbort).toBe(0);
-  expect(result.messagesAfterStop).toBe(0);
+  // The thread itself stopped long before its ten-second loop would have ended: in Firefox and WebKit at once, in
+  // Chromium about 2 s after `terminate()`, which forces a script that never yields only then. So a format worker
+  // checks its signal between parts to stop promptly.
+  expect(result.heartbeatsBeforeAbort).toBeGreaterThan(0);
+  expect(result.heartbeatStoppedIn).toBeLessThan(4_000);
   expect(result.next).toBe('editable');
   expect(result.workers).toBe(2);
 });
@@ -270,4 +287,29 @@ test('a failure inside the worker reaches the page as an EngineError', async ({ 
   expect(result.terminated).toBe(true);
   expect(result.next).toBe('editable');
   expect(result.workers).toBe(2);
+});
+
+test("a worker's uncaught error, which may quote the file, never reaches the page's error handlers, and the call gets engine.unknown", async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await start(page);
+  const result = await page.evaluate(async () => {
+    const { registry, context, sleep } = window.__formatWorker;
+    const windowErrors: string[] = [];
+    window.addEventListener('error', (event) => windowErrors.push(String(event.message)));
+    // The worker throws `Error('Cannot read secret-name.prb')` outside the call.
+    const file = new File(['x'], 'secret-name.prb', { type: 'application/x-test-worker' });
+    const error = await registry.open(file, { settings: { mode: 'crash' } }, context(), 'test-worker').then(
+      () => 'resolved',
+      (error: unknown) => error,
+    );
+    // Any report of the error would come within this time.
+    await sleep(300);
+    return { error, windowErrors };
+  });
+  expect(result.error).toEqual(unknown);
+  expect(result.windowErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });

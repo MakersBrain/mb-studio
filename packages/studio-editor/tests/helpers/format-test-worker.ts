@@ -12,9 +12,11 @@
  * - `progress`: five rising progress messages, a few milliseconds apart, then the file as `echo` gives it.
  * - `fail`: rejects with the `EngineError` of `format.too_large`. `throw`: throws an `Error` that names the file.
  * - `crash`: throws an error that nothing catches, outside the call, which ends the worker with an `error` event.
+ *   Its message names the file.
  * - `wait`: posts progress until its signal fires, then stops: it answers the cancel.
- * - `spin`: posts progress from a loop that never yields for five seconds, so it never reads the cancel, as a
- *   synchronous parse would not.
+ * - `spin`: posts progress from a loop that never yields for ten seconds, so it never reads the cancel, as a
+ *   synchronous parse would not. It also posts a heartbeat on the `format-test-worker` broadcast channel, which goes
+ *   on for as long as the loop runs, even once the stub stopped listening to the worker.
  */
 import type { OpenResult, ReadOptions, WorkerFormatContext } from '../../src/formats/format-adapter.js';
 import { formatError } from '../../src/formats/format-errors.js';
@@ -55,14 +57,17 @@ async function prepare(file: File, { settings }: ReadOptions, call: WorkerFormat
       }
       throw new Error('stopped');
     case 'spin': {
-      const end = performance.now() + 5_000;
+      const heartbeat = new BroadcastChannel('format-test-worker');
+      const end = performance.now() + 10_000;
       let done = 0;
       let posted = 0;
       while (performance.now() < end)
         if (performance.now() - posted >= 10) {
           posted = performance.now();
           call.onProgress?.({ done: ++done, total: 1_000_000 });
+          heartbeat.postMessage(done);
         }
+      heartbeat.close();
       return;
     }
   }
