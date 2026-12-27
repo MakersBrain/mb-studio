@@ -69,8 +69,9 @@ type Checked = DriveFile & { sha256Checksum?: string };
 /**
  * Whether two reads of a file show the same content. Drive moves `version` on any change, even one it makes by itself
  * shortly after an upload, so files with a head revision compare `headRevisionId` and, when both reads have it, the
- * SHA-256 checksum: a write that replaces the head revision's content in place keeps its ID. Folders and Google Docs,
- * Sheets and Slides have no head revision, so they compare `version`.
+ * SHA-256 checksum. The checksum is a guard: Google documents a v2 write with newRevision=false as replacing the head
+ * revision's content in place, although such a write made a new head revision in a check on 2026-12-27. Folders and
+ * Google Docs, Sheets and Slides have no head revision, so they compare `version`.
  */
 export function sameContent(a: Checked, b: Checked) {
   if (!a.headRevisionId || !b.headRevisionId) return a.version === b.version;
