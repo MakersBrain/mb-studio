@@ -209,7 +209,9 @@ before deploying to users.
 Autosave stays in the browser. Closing the tab, disconnecting or an expired
 grant clears the link. Reconnect and save a copy to preserve local edits.
 If creation is uncertain, check the selected folder before trying again.
-Drive updates compare the opened version to the latest editable version.
+Drive updates compare the opened file's head revision, which Drive changes only
+with the content, to the latest editable file's (the version for a file without
+one).
 An edit between this check and the write can still be lost. Avoid concurrent
 editing. On a conflict, save a copy or explicitly confirm reloading.
 Use only a disposable file for an approved live check.
