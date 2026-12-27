@@ -30,7 +30,9 @@ type Layer = keyof typeof MAY_IMPORT;
 // of E2-28 (`engine/worker-sdk.ts`) uses without exporting them, as it uses the resource store of E2-31 and the Studio
 // module's errors of E2-36, with the adapter's wrapping of the printer module's errors of E2-37
 // (`engine/printer-calls.ts`). The engine contract of E1-09 (`engine/engine.ts`) is exported from `/engine` since
-// E2-40, and the format adapter contract of E1-10 (`formats/format-adapter.ts`) from `/formats` since E5-06.
+// E2-40, and the format adapter contract of E1-10 (`formats/format-adapter.ts`) from `/formats` since E5-06. The
+// `.mbs` reader of E3-17 exports its reader, sources, errors and browser floor from `/engine`, and keeps its CRC-32,
+// inflate, JSON and zip helpers to itself.
 const INTERNAL = [
   'output/cloud-print/schema.ts',
   'sources/asset-catalog/schema.ts',
@@ -41,6 +43,10 @@ const INTERNAL = [
   'engine/resource-store.ts',
   'engine/studio-errors.ts',
   'engine/printer-calls.ts',
+  'engine/package/crc32.ts',
+  'engine/package/inflate.ts',
+  'engine/package/json.ts',
+  'engine/package/zip.ts',
 ];
 type Exports = Record<string, unknown>;
 
