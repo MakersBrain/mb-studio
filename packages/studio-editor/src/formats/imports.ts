@@ -2,14 +2,7 @@
 import { SaxesParser } from 'saxes';
 import { encodeBarcode } from '../core/codes/encoders.js';
 import { sha256 } from './files.js';
-import {
-  uuid,
-  type BarcodeElement,
-  type FontResource,
-  type PathCommand,
-  type QrElement,
-  type Resource,
-} from '../model/model.js';
+import { type BarcodeElement, type FontFile, type PathCommand, type QrElement, type Resource } from '../model/model.js';
 import type { PrinterSdk } from '../engine/sdk-types.js';
 const base64 = (bytes: Uint8Array) => {
   let binary = '';
@@ -118,7 +111,7 @@ export async function importAsset(
   if (mimeType === 'image/png') name = name.replace(/\.[^.]+$/, '.png');
   const digest = await sha256(new Uint8Array(data).buffer);
   return {
-    resource: { id: uuid(), name, mimeType, sha256: digest, data: base64(data) },
+    resource: { sha256: digest, name, mediaType: mimeType, byteLength: data.length, dataBase64: base64(data) },
     widthMm,
     heightMm,
     ...(editablePath ? { editablePath } : {}),
@@ -330,16 +323,16 @@ export function fontMimeType(data: Uint8Array, name = '', declared = ''): string
 export async function importFont(
   file: File,
   details?: { family?: string; weight?: number; style?: 'normal' | 'italic' },
-): Promise<FontResource> {
+): Promise<FontFile> {
   const data = bytes(await file.arrayBuffer());
   const mimeType = fontMimeType(data, file.name, file.type);
   if (!mimeType) throw new Error(`Unsupported font type: ${file.type || mimeFromName(file.name)}`);
   return {
-    id: uuid(),
-    name: file.name,
-    mimeType,
     sha256: await sha256(new Uint8Array(data).buffer),
-    data: base64(data),
+    name: file.name,
+    mediaType: mimeType,
+    byteLength: data.length,
+    dataBase64: base64(data),
     family: details?.family ?? file.name.replace(/\.[^.]+$/, ''),
     weight: details?.weight ?? 400,
     style: details?.style ?? 'normal',

@@ -20,6 +20,7 @@ import {
   type ResourceOrigin,
   type V5Carry,
 } from '@makersbrain/studio-editor';
+import { fontOf, resourceOf } from '@makersbrain/studio-editor/core';
 import { DriveError } from './google.js';
 import { invalid, type StorageFile } from './storage.js';
 import { libraryText as tr } from '../../locale.js';
@@ -188,12 +189,13 @@ export async function validateAsset(input: File, metadata?: StorageFile): Promis
   const file = typed(svg ? 'image/svg+xml' : rasterType(bytes));
   return { file, kind, digest, ...(await imageSize(file)) };
 }
-export function resourceFile(resource: Resource) {
-  const bytes = Uint8Array.from(atob(resource.data), (char) => char.charCodeAt(0));
-  return new File([bytes], resource.name, { type: resource.mimeType });
+export function resourceFile(resource: Pick<Resource, 'name' | 'mediaType' | 'dataBase64'>) {
+  const bytes = Uint8Array.from(atob(resource.dataBase64), (char) => char.charCodeAt(0));
+  return new File([bytes], resource.name, { type: resource.mediaType });
 }
+/** Checks every resource the document embeds, its images, SVGs and font files, against its hash and the limits. */
 export async function checkEmbedded(document: LabelDocument) {
-  for (const resource of [...document.resources, ...document.fonts]) {
+  for (const resource of document.resources) {
     const asset = await validateAsset(resourceFile(resource));
     if (resource.sha256 !== asset.digest || asset.link) throw invalid();
   }
@@ -255,8 +257,10 @@ export async function placeAsset(
   let element: LabelElement | undefined;
   let command;
   const origin = asset.origin ? { origin: asset.origin } : {};
-  if (asset.font) command = addFont({ ...(await importFont(asset.file, asset.font)), ...origin });
-  else {
+  if (asset.font) {
+    const file = { ...(await importFont(asset.file, asset.font)), ...origin };
+    command = addFont(fontOf(file), resourceOf(file));
+  } else {
     if (asset.link) {
       const value = asset.link.url;
       if (asText)
@@ -282,8 +286,8 @@ export async function placeAsset(
         ...(await importAsset(asset.file, undefined, media.dpi, { preserveSvg: true })).resource,
         ...origin,
       };
-      const svg = resource.mimeType === 'image/svg+xml';
-      const props = { ...base(svg ? 'svg' : 'image', asset.width! / asset.height!), resourceId: resource.id };
+      const svg = resource.mediaType === 'image/svg+xml';
+      const props = { ...base(svg ? 'svg' : 'image', asset.width! / asset.height!), resource: resource.sha256 };
       element = svg
         ? { ...props, type: 'svg' }
         : {

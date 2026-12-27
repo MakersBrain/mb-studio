@@ -7,21 +7,23 @@ import {
   parseDocument,
   removeElements,
   serializeDocument,
-  type FontResource,
+  type Font,
+  type LabelDocument,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 
-function font(id: string): FontResource {
-  return {
-    id,
+/** Embeds a font `id` in `document`, with a file of its own. */
+function addFont(document: LabelDocument, id: string): Font {
+  const font: Font = { id, family: id, weight: 400, style: 'normal', source: { resource: `sha-${id}` } };
+  document.resources.push({
+    sha256: `sha-${id}`,
     name: id,
-    family: id,
-    weight: 400,
-    style: 'normal',
-    mimeType: 'font/ttf',
-    sha256: 'hash',
-    data: btoa(id),
-  };
+    mediaType: 'font/ttf',
+    byteLength: 1,
+    dataBase64: btoa(id),
+  });
+  document.fonts.push(font);
+  return font;
 }
 
 it('drops deleted art, unused fonts, extension caches and row values only from the reusable template', () => {
@@ -40,14 +42,15 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
     'vendor:source': { rows: data.records },
     'makersbrain.render:dither': { algorithm: 'threshold', threshold: 119, extra: 'private-source' },
   };
-  document.fonts = [font('unused-font')];
+  document.fonts = [];
+  addFont(document, 'unused-font');
   for (const id of ['kept', 'removed']) {
-    document.resources.push({ id, name: id, mimeType: 'image/svg+xml', sha256: 'hash', data: btoa(id) });
+    document.resources.push({ sha256: id, name: id, mediaType: 'image/svg+xml', byteLength: 1, dataBase64: btoa(id) });
     document.elements.push({
       type: 'svg',
       id,
       name: id,
-      resourceId: id,
+      resource: id,
       transform: document.elements[0].transform,
       visible: true,
       locked: false,
@@ -69,7 +72,7 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
     'makersbrain.render:dither': { algorithm: 'threshold', threshold: 119 },
   });
   const reopened = parseDocument(encoded);
-  expect(reopened.resources.map((item) => item.id)).toEqual(['kept']);
+  expect(reopened.resources.map((item) => item.sha256)).toEqual(['kept']);
   expect(reopened.elements[0]).toMatchObject({ text: 'Hello {{name}}' });
   expect(reopened.template).toMatchObject({
     fields: ['name', 'copies'],
@@ -86,8 +89,9 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
   const text = doc.elements[0];
   if (text.type !== 'text') throw new Error('Expected text fixture');
   text.fontResourceId = 'explicit';
-  doc.resources = [font('explicit')];
-  doc.fonts = [font('implicit'), font('outline'), font('unused')];
+  doc.resources = [];
+  doc.fonts = [];
+  for (const id of ['explicit', 'implicit', 'outline', 'unused']) addFont(doc, id);
   doc.elements.push(
     { ...text, id: 'hidden', visible: false, fontFamily: 'implicit', fontResourceId: undefined },
     {
@@ -116,7 +120,8 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
   expect(serializeDocument(source, emptyCarry())).toContain('private-path-cache');
   const layout = emptyLayout(source);
   expect(serializeDocument(layout, emptyCarry())).not.toContain('private-');
-  expect(layout.fonts.map((item) => item.id)).toEqual(['implicit', 'outline']);
+  expect(layout.fonts.map((item) => item.id)).toEqual(['explicit', 'implicit', 'outline']);
+  expect(layout.resources.map((item) => item.sha256)).toEqual(['sha-explicit', 'sha-implicit', 'sha-outline']);
   const encoded = JSON.parse(serializeDocument(layout, emptyCarry()));
   expect(encoded.elements[0].fontResource).toBe('explicit');
   expect(encoded.elements[1].fontResource).toBe('implicit');

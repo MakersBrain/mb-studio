@@ -6,7 +6,6 @@ import {
   type DitherSettings,
   type LabelDocument,
   type LabelElement,
-  type Resource,
   type TextElement,
   type TextRun,
   isEffectivelyLocked,
@@ -29,6 +28,13 @@ import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
 import { normalizeRuns } from '../core/text/text-runs.js';
 import type { V5Carry } from '../core/v5-carry.js';
+import {
+  readResourceReference,
+  readResources,
+  resourceHashes,
+  writeResources,
+  type V5Resource,
+} from '../core/v5-resources.js';
 import { runsDrawing } from './text-runs-svg.js';
 export interface SdkBounds {
   x: number;
@@ -158,9 +164,9 @@ export function downgradeSdkDocument(sdk: SdkDocument): SdkDocument {
         while ([...sdk.resources, ...drawings].some((resource) => resource.id === drawing.id)) drawing.id += '-runs';
         drawings.push({
           id: drawing.id,
-          mediaType: drawing.mimeType,
+          mediaType: drawing.mediaType,
           sha256: drawing.sha256,
-          dataBase64: drawing.data,
+          dataBase64: drawing.dataBase64,
         });
         const { id, transform, zOrder, visible, locked, groupId, constraints } = element;
         return { id, transform, zOrder, visible, locked, groupId, constraints, type: 'svg', resource: drawing.id };
@@ -176,13 +182,13 @@ export function downgradeSdkDocument(sdk: SdkDocument): SdkDocument {
 }
 
 /** The printable form of a text element's runs: SDK fields, faces as font resources. */
-function sdkRuns(document: Pick<LabelDocument, 'fonts'>, element: TextElement) {
+function sdkRuns(document: FacesOf, element: TextElement) {
   const runs = normalizeRuns(element);
   if (!runs) return undefined;
-  const own = textFontId(document as LabelDocument, element);
+  const own = textFontId(document, element);
   return runs.map((run) => {
-    // A run names its face only when it prints in another one; null is the built-in face.
-    const face = runFontId(document as LabelDocument, element, run);
+    // A run names its face only when it prints in another one; null is the built-in face (`BITMAP_FONT`).
+    const face = runFontId(document, element, run);
     return {
       text: run.text,
       ...(face !== own ? { fontResource: face ?? null } : {}),
@@ -194,8 +200,11 @@ function sdkRuns(document: Pick<LabelDocument, 'fonts'>, element: TextElement) {
     };
   });
 }
+/** The faces text is matched against: the document's fonts, or the fonts of a file's editor state. */
+type FacesOf = { fonts: readonly Face[] };
+type Face = Pick<LabelDocument['fonts'][number], 'id' | 'family' | 'weight' | 'style'>;
 /** Editor runs from SDK runs written by another program: faces from the label's fonts. */
-function editorRuns(value: unknown, fonts: LabelDocument['fonts']): TextRun[] | undefined {
+function editorRuns(value: unknown, fonts: readonly Face[]): TextRun[] | undefined {
   if (!Array.isArray(value) || !value.length) return undefined;
   return value.map((raw: Record<string, unknown>) => {
     const font = fonts.find((item) => item.id === raw.fontResource);
@@ -217,16 +226,14 @@ function editorRuns(value: unknown, fonts: LabelDocument['fonts']): TextRun[] | 
 
 function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean): SdkDocument {
   assertV4Document(document);
+  // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
+  const written = writeResources(document, carry);
   const generatedResources = document.elements.filter(printsAsSvg).map(thermalSvgResource);
-  const allResources = [
-    ...document.resources,
-    ...document.fonts.filter((font) => !document.resources.some((resource) => resource.id === font.id)),
-    ...generatedResources,
-  ];
+  const allResources: V5Resource[] = [...written.resources, ...generatedResources];
   const generatedByElement = new Map(
     generatedResources.map((resource) => [resource.id.replace(/^thermal-svg-/, ''), resource]),
   );
-  const metadata = encodeEditorMetadata(document, allResources, carry);
+  const metadata = encodeEditorMetadata(document, allResources, written.fonts, carry);
   const images = document.elements.filter((element) => element.type === 'image');
   const preservedDither = document.extensions?.['makersbrain.render:dither'];
   const preferred =
@@ -250,6 +257,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
           ...base,
           type: 'text',
           text: element.text,
+          // null is the SDK's built-in 8x8 face (`BITMAP_FONT`).
           fontResource: textFontId(document, element) ?? null,
           fontSize: mm(element.fontSize),
           horizontalAlign: element.horizontalAlign,
@@ -267,11 +275,11 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
         return {
           ...base,
           type: 'image',
-          resource: element.resourceId,
+          resource: written.idOf(element),
           crop: element.crop ? bounds(element.crop) : null,
         };
       case 'svg':
-        return { ...base, type: 'svg', resource: element.resourceId };
+        return { ...base, type: 'svg', resource: written.idOf(element) };
       case 'line':
         return {
           ...base,
@@ -353,9 +361,9 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
     elements,
     resources: allResources.map((resource) => ({
       id: resource.id,
-      mediaType: resource.mimeType,
+      mediaType: resource.mediaType,
       sha256: resource.sha256,
-      dataBase64: resource.data,
+      dataBase64: resource.dataBase64,
     })),
     fields: allFieldNames(document.template).map((key) => ({
       key,
@@ -412,7 +420,7 @@ function textWithRuns(
   element: TextElement,
   saved: TextRun[] | undefined,
   raw: unknown,
-  fonts: LabelDocument['fonts'],
+  fonts: readonly Face[],
 ): TextElement {
   const same = saved && JSON.stringify(sdkRuns({ fonts }, { ...element, runs: saved })) === JSON.stringify(raw);
   const runs = same ? saved : editorRuns(raw, fonts);
@@ -422,9 +430,10 @@ function textWithRuns(
 /**
  * Reads SDK document v5. The carry, when given, receives what the file holds and the model has no place for (story E3-07,
  * `core/v5-carry.ts`); a caller that keeps the document keeps that carry beside it and writes the document with it.
- * Nothing goes there yet: the model still holds every value of a v5 file until E3-10.
+ * Resources go into the model by hash and fonts by source, and their ids into the carry (story E3-13,
+ * `core/v5-resources.ts`).
  */
-export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument {
+export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument {
   if (!value || typeof value !== 'object') throw new Error('Document must be an object');
   const sdk = value as Partial<SdkDocument>;
   if (
@@ -439,14 +448,7 @@ export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument
   const metadata = decodeEditorMetadata(sdk.extensions?.['makersbrain.editor:state']);
   const seed = defaultDocument();
   const complete = completeEditorMetadata(metadata);
-  const resources: Resource[] = sdk.resources.map((resource) => ({
-    id: resource.id,
-    name: complete.resourceNames[resource.id] ?? resource.id,
-    mimeType: resource.mediaType,
-    sha256: resource.sha256,
-    data: resource.dataBase64,
-    ...(complete.resourceOrigins?.[resource.id] ? { origin: complete.resourceOrigins[resource.id] } : {}),
-  }));
+  const hashes = resourceHashes(sdk.resources);
   const globalDither = ditherSetting(sdk.extensions?.['makersbrain.render:dither']);
   const imageRendering = renderImages(sdk.extensions?.['makersbrain.render:images']);
   /** Drawings generated for printing; the editor rebuilds them from the saved element. */
@@ -502,14 +504,15 @@ export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument
       return {
         ...base,
         type: 'image',
-        resourceId: String(raw.resource),
+        resource: readResourceReference(base.id, String(raw.resource), hashes, carry),
         fit: saved.fit,
         ...(raw.crop ? { crop: fromBounds(raw.crop as SdkBounds) } : {}),
         dither: saved.dither,
         invert: saved.invert,
       };
     }
-    if (type === 'svg') return { ...base, type: 'svg', resourceId: String(raw.resource) };
+    if (type === 'svg')
+      return { ...base, type: 'svg', resource: readResourceReference(base.id, String(raw.resource), hashes, carry) };
     if (type === 'barcode')
       return {
         ...base,
@@ -550,8 +553,21 @@ export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument
       filled: raw.fill === true,
     };
   }) as LabelElement[];
-  const editorFonts = complete.fonts.map((font) =>
-    resources.find((resource) => resource.id === font.id) ? font : { ...font },
+  const stateFonts = new Set(complete.fonts.map((font) => font.id));
+  const { resources, fonts } = readResources(
+    sdk.resources
+      .filter((resource) => !stateFonts.has(resource.id) && !redrawn.has(resource.id))
+      .map((resource) => ({
+        id: resource.id,
+        name: complete.resourceNames[resource.id] ?? resource.id,
+        mediaType: resource.mediaType,
+        sha256: resource.sha256,
+        dataBase64: resource.dataBase64,
+        ...(complete.resourceOrigins?.[resource.id] ? { origin: complete.resourceOrigins[resource.id] } : {}),
+      })),
+    complete.fonts,
+    elements,
+    carry,
   );
   const zones = sdk.media.zones?.map((zone) => ({
     id: zone.id,
@@ -607,10 +623,8 @@ export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument
     },
     coordinateSystem: seed.coordinateSystem,
     elements,
-    resources: resources.filter(
-      (resource) => !editorFonts.some((font) => font.id === resource.id) && !redrawn.has(resource.id),
-    ),
-    fonts: editorFonts,
+    resources,
+    fonts,
     ...(template ? { template } : {}),
     ...(Object.keys(extensions).length ? { extensions } : {}),
     createdAt: complete.createdAt,

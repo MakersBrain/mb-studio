@@ -14,12 +14,20 @@ it('places resources at explicit drop coordinates with the selected image profil
     status: vi.fn(),
     refresh: vi.fn(),
   });
-  const resource: Resource = { id: 'image', name: 'Image', mimeType: 'image/png', sha256: 'hash', data: 'AA==' };
+  const resource: Resource = {
+    sha256: 'hash',
+    name: 'Image',
+    mediaType: 'image/png',
+    byteLength: 1,
+    dataBase64: 'AA==',
+  };
   placement.place(resource, 12, 8, { x: 25, y: 15 });
-  placement.place(resource, 12, 8, { x: 0, y: 0 });
-  expect(editor.document.resources).toHaveLength(1);
+  placement.place({ ...resource, name: 'Image again' }, 12, 8, { x: 0, y: 0 });
+  // The same bytes are one resource, with the first name; each element keeps its own (W6).
+  expect(editor.document.resources).toEqual([resource]);
+  expect(editor.document.elements.map((element) => element.name)).toEqual(['Image', 'Image again']);
   expect(editor.document.elements[0]).toMatchObject({
-    resourceId: 'image',
+    resource: 'hash',
     type: 'image',
     fit: 'contain',
     dither: { algorithm: 'bayer', threshold: 128 },
@@ -82,7 +90,6 @@ it('places a recoverable SVG path as an editable path element', async () => {
   expect(editor.document.resources).toHaveLength(1);
   expect(editor.document.elements[0]).toMatchObject({
     type: 'path',
-    resourceId: editor.document.resources[0].id,
     commands: [
       { kind: 'M', values: [0, 0] },
       { kind: 'L', values: [1, 0] },
@@ -140,7 +147,7 @@ it('keeps multi-path SVG artwork intact instead of dropping paths during import'
     }),
   );
 
-  expect(editor.document.elements[0]).toMatchObject({ type: 'svg', resourceId: editor.document.resources[0].id });
+  expect(editor.document.elements[0]).toMatchObject({ type: 'svg', resource: editor.document.resources[0].sha256 });
 });
 
 it('round-trips an isolated code once and keeps the full SVG when it includes other artwork', async () => {
@@ -172,7 +179,7 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
   });
   await placement.asset(composite);
   expect(editor.document.elements).toMatchObject([{ type: 'svg' }]);
-  expect(atob(editor.document.resources[0].data)).toBe(await composite.text());
+  expect(atob(editor.document.resources[0].dataBase64)).toBe(await composite.text());
   document.elements.shift();
   expect((await importAsset(file())).editableElement).toMatchObject({ type: 'barcode', value: 'A&B', showText: true });
 });
@@ -186,7 +193,7 @@ it.each([
   const file = new File(['<svg>', graphic, '</svg>'], 'mark.svg', { type: 'image/svg+xml' });
   const asset = await importAsset(file);
   expect(asset.editableElement).toBeUndefined();
-  expect(atob(asset.resource.data)).toBe(await file.text());
+  expect(atob(asset.resource.dataBase64)).toBe(await file.text());
 });
 
 it('places a catalogue code as original artwork even when it could be edited locally', async () => {
@@ -218,5 +225,5 @@ it('places a catalogue code as original artwork even when it could be edited loc
     contentUrl: '',
   });
   expect(editor.document.elements).toMatchObject([{ type: 'svg' }]);
-  expect(atob(editor.document.resources[0].data)).toBe(svg);
+  expect(atob(editor.document.resources[0].dataBase64)).toBe(svg);
 });

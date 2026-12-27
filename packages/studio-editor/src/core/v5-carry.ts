@@ -6,10 +6,11 @@
  * with `engine/sdk-document.ts`.
  *
  * - **What fills it.** `fromSdkDocument(value, carry)` (`engine/sdk-document.ts`) fills the carry it is given, and
- *   `toSdkDocument(document, carry)` and `toThermalDocument(document, carry)` write the entries of the elements present.
- *   It starts empty: each convergence story that drops a value from the model moves it here, with a unit test (E3-10
- *   and E3-11 the exact forms, E3-13 the resource ids, E3-14 the media's orientation and Show cut line, E3-15 the
- *   constraint kinds `inside-media` and `min-size`).
+ *   `toSdkDocument(document, carry)` and `toThermalDocument(document, carry)` write the entries of the elements present
+ *   and of the resources the document still holds. Each convergence story that drops a value from the model moves it
+ *   here, with a unit test: E3-13 the resource ids (`resources`, and each image's and SVG's `resource`), E3-10 and
+ *   E3-11 the exact forms, E3-14 the media's orientation and Show cut line, E3-15 the constraint kinds `inside-media`
+ *   and `min-size`.
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
  *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
  *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
@@ -22,7 +23,7 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { Id, LabelDocument } from '../model/model.js';
+import type { Id, LabelDocument, ResourceOrigin } from '../model/model.js';
 
 /**
  * A value the v6 model holds rounded or normalised, kept as the v5 file holds it (millimetres with more than three
@@ -49,12 +50,39 @@ export interface V5ElementCarry {
    * model field has another name or place reads it there. E3-15 adds the constraint kinds v6 drops.
    */
   exact?: Record<string, ExactForm>;
+  /**
+   * The resource id an image or SVG named in the file (story E3-13), with the SHA-256 the element was read as naming:
+   * two ids can hold the same bytes, which the model keeps as one resource.
+   */
+  resource?: ExactForm<string, Id>;
+}
+
+/**
+ * One resource of the v5 file, by the id the file gave it (story E3-13, `core/v5-resources.ts`). The model keeps one
+ * resource per SHA-256, with the name, media type and origin of the first id that holds those bytes (W6); each id's own
+ * are exact forms, whose `value` is the model resource's when the file was read, so an id keeps its own while the
+ * resource is unchanged.
+ */
+export interface V5ResourceEntry {
+  id: Id;
+  sha256: string;
+  name: ExactForm<string, string>;
+  mediaType: ExactForm<string, string>;
+  origin: ExactForm<ResourceOrigin | undefined, ResourceOrigin | undefined>;
+  /**
+   * A font of the editor state (`fonts`), whose id is the document font's: written with the fonts, after the other
+   * resources. The others are written in the order of the file.
+   */
+  font?: true;
 }
 
 export interface V5Carry {
   document: V5DocumentCarry;
-  /** The editor's resource id of each resource, by SHA-256. Empty until E3-13 drops the ids from the model. */
-  resources: Record<string, Id>;
+  /**
+   * The resources of the file, in its order (story E3-13): the editor's resource ids, which v5 files hold and v6 drops,
+   * with the name, media type and origin of each.
+   */
+  resources: V5ResourceEntry[];
   /** One entry per element id. */
   elements: Record<Id, V5ElementCarry>;
 }
@@ -65,14 +93,16 @@ export interface CarriedDocument {
   carry: V5Carry;
 }
 
-export const emptyCarry = (): V5Carry => ({ document: {}, resources: {}, elements: {} });
+export const emptyCarry = (): V5Carry => ({ document: {}, resources: [], elements: {} });
 
 /**
  * The carry the adapter writes its calls into the Studio module with (`engine/printer-sdk-adapter.ts`): render,
  * measure, materialize, validate, plan and export. The module reads no editor state, which is where the exact forms
  * and constraints go, and the document values and resource ids the carry keeps change no raster, measurement, plan or
- * validation, so these calls answer the same with or without the document's carry. A materialized copy keeps the
- * element ids, so its caller writes it with the source's carry, and the adapter strips the copy's element state anyway.
+ * validation, so these calls answer the same with or without the document's carry. Without its resource ids, a call
+ * names each resource by an id of its hash, once however many ids the file had for the same bytes (story E3-13): the
+ * module reads the same bytes. A materialized copy keeps the element ids, so its caller writes it with the source's
+ * carry, and the adapter strips the copy's element state anyway.
  */
 export const moduleCarry = (): V5Carry => emptyCarry();
 

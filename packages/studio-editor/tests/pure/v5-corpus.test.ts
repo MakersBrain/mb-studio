@@ -109,14 +109,30 @@ describe('entries stored before E3-07', () => {
  * the module does not read: the editor state, and the media's `orientation`, which the module does not read either.
  */
 describe('the thermal input the printer module receives', () => {
-  it('differs from the one the corpus check compares only in the editor state and orientation', () => {
+  it('differs from the one the corpus check compares only in the editor state, orientation and resource ids', () => {
+    // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
+    // by hash, as the module reads them.
     const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>) => {
       const copy = structuredClone(value) as unknown as {
         media: Record<string, unknown>;
         extensions: Record<string, unknown>;
+        resources: { id: string; sha256: string }[];
+        elements: { resource?: string; fontResource?: string | null; runs?: { fontResource?: string | null }[] }[];
       };
       delete copy.media.orientation;
       delete copy.extensions['makersbrain.editor:state'];
+      const hashOf = new Map(copy.resources.map(({ id, sha256 }) => [id, sha256]));
+      const byHash = new Map(copy.resources.map((resource) => [resource.sha256, { ...resource, id: resource.sha256 }]));
+      copy.resources = [...byHash.values()].sort((a, b) => a.sha256.localeCompare(b.sha256));
+      const named = <T extends { resource?: string; fontResource?: string | null }>(item: T): T => ({
+        ...item,
+        ...(item.resource ? { resource: hashOf.get(item.resource) ?? item.resource } : {}),
+        ...(item.fontResource ? { fontResource: hashOf.get(item.fontResource) ?? item.fontResource } : {}),
+      });
+      copy.elements = copy.elements.map((element) => ({
+        ...named(element),
+        ...(element.runs ? { runs: element.runs.map(named) } : {}),
+      }));
       return copy;
     };
     for (const name of corpusNames(committed)) {
@@ -124,7 +140,10 @@ describe('the thermal input the printer module receives', () => {
       const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
       // A carry with an entry for every element, as E3-08 to E3-13 fill it.
       for (const element of document.elements)
-        carry.elements[element.id] = { exact: { marker: { value: undefined, exact: 'carry-sentinel' } } };
+        carry.elements[element.id] = {
+          ...carry.elements[element.id],
+          exact: { marker: { value: undefined, exact: 'carry-sentinel' } },
+        };
       const checked = toThermalDocument(document, carry);
       const received = toThermalDocument(document, moduleCarry());
       if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');

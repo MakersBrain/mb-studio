@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Turns what an asset source loads into an edit: a placed graphic, an applied font or an opened template. */
-import { addFont, patchElement } from '../core/commands.js';
+import { patchElement } from '../core/commands.js';
 import { fromSdkDocument } from '../engine/sdk-document.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import { createAssetPlacement } from './asset-placement.js';
 import { insertElement, insertPlacement } from '../core/insert.js';
 import {
   uuid,
-  type FontResource,
+  type FontFile,
   type LabelDocument,
   type LabelElement,
   type Point,
   type Resource,
 } from '../model/model.js';
+import { embedFontFile } from './fonts/fonts.js';
 import type { EditorPort } from '../core/editor-port.js';
 import type { PrinterSdk } from '../engine/sdk-types.js';
 import { visibleLabelArea } from '../core/view.js';
@@ -23,20 +24,20 @@ const decode = (data: string) => Uint8Array.from(atob(data), (character) => char
 /** Width over height from the file itself: an SVG's viewBox or size, a PNG header, or the browser's decoder. */
 export async function graphicAspect(resource: Resource): Promise<number> {
   try {
-    const bytes = decode(resource.data);
-    if (resource.mimeType === 'image/svg+xml') {
+    const bytes = decode(resource.dataBase64);
+    if (resource.mediaType === 'image/svg+xml') {
       const source = new TextDecoder().decode(bytes);
       const box = source.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
       const width = Number(box?.[1] ?? source.match(/<svg[^>]*\swidth\s*=\s*["']([\d.]+)/i)?.[1]);
       const height = Number(box?.[2] ?? source.match(/<svg[^>]*\sheight\s*=\s*["']([\d.]+)/i)?.[1]);
       if (width > 0 && height > 0) return width / height;
-    } else if (resource.mimeType === 'image/png' && bytes.length > 24) {
+    } else if (resource.mediaType === 'image/png' && bytes.length > 24) {
       const view = new DataView(bytes.buffer, bytes.byteOffset);
       const width = view.getUint32(16);
       const height = view.getUint32(20);
       if (width > 0 && height > 0) return width / height;
     } else if (typeof createImageBitmap === 'function') {
-      const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: resource.mimeType }));
+      const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: resource.mediaType }));
       const ratio = bitmap.width / bitmap.height;
       bitmap.close();
       if (ratio > 0 && Number.isFinite(ratio)) return ratio;
@@ -78,15 +79,14 @@ export async function insertGraphic(
     status: () => {},
     refresh: async () => {},
   });
-  const resourceId = editor.document.resources.some((item) => item.id === resource.id) ? uuid() : resource.id;
+  // The same bytes inserted twice are one resource (W6): the new element shows the resource already there.
+  const before = new Set(editor.document.elements.map((element) => element.id));
   placement.insert(
-    { kind: 'graphic', resource: { ...resource, id: resourceId } },
+    { kind: 'graphic', resource },
     { x: corner.x + width / 2, y: corner.y + height / 2 },
     { width, height },
   );
-  const placed = [...editor.document.elements]
-    .reverse()
-    .find((element) => 'resourceId' in element && element.resourceId === resourceId);
+  const placed = [...editor.document.elements].reverse().find((element) => !before.has(element.id));
   if (placed) editor.select([placed.id]);
   return placed;
 }
@@ -96,8 +96,8 @@ export async function insertGraphic(
  * a text box set in the font, named after it.
  */
 export function applyFontContent(editor: EditorPort, content: Extract<AssetContent, { kind: 'font' }>) {
-  const faces: FontResource[] = content.resources.map((resource) => {
-    const face = resource as Partial<FontResource> & Resource;
+  const faces: FontFile[] = content.resources.map((resource) => {
+    const face = resource as Partial<FontFile> & Resource;
     return {
       ...resource,
       family: face.family ?? content.family,
@@ -106,12 +106,7 @@ export function applyFontContent(editor: EditorPort, content: Extract<AssetConte
     };
   });
   if (!faces.length) throw new Error(`${content.family} has no font files to embed.`);
-  const embedded = faces.map((face) => {
-    const existing = editor.document.fonts.find((font) => font.sha256 === face.sha256);
-    if (existing) return existing;
-    editor.execute(addFont(face));
-    return face;
-  });
+  const embedded = faces.map((face) => embedFontFile(editor, face));
   const regular =
     embedded.find((face) => face.weight === 400 && face.style === 'normal') ??
     embedded.find((face) => face.style === 'normal') ??

@@ -8,7 +8,7 @@ import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { evaluateTemplate } from '../../core/template/evaluate.js';
 import { mergeText } from '../../core/template/materialize.js';
 import { elementRuns, resolveRun, runLines } from '../../core/text/text-runs.js';
-import type { FontResource, LabelElement, TextElement, TextRun } from '../../model/model.js';
+import type { FontFile, LabelElement, TextElement, TextRun } from '../../model/model.js';
 import { fontStack } from '../../sources/fonts/fonts.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
@@ -132,13 +132,15 @@ export function createTextFit(options: { record(): Record<string, string> | unde
    * An embedded face is only a byte array until it is registered, so the canvas would otherwise preview
    * every label in the fallback font. `onregistered` runs each time a face has loaded.
    */
-  async function registerFonts(fonts: FontResource[], onregistered: () => void) {
+  async function registerFonts(fonts: FontFile[], onregistered: () => void) {
     if (typeof FontFace !== 'function' || typeof document === 'undefined') return;
     for (const font of fonts) {
-      if (registeredFonts.has(font.id)) continue;
-      registeredFonts.add(font.id);
+      // One face per file and face: two fonts may share a file in different styles.
+      const key = `${font.sha256}\n${font.family}\n${font.weight}\n${font.style}`;
+      if (registeredFonts.has(key)) continue;
+      registeredFonts.add(key);
       try {
-        const face = new FontFace(font.family, `url(data:${font.mimeType};base64,${font.data})`, {
+        const face = new FontFace(font.family, `url(data:${font.mediaType};base64,${font.dataBase64})`, {
           weight: String(font.weight),
           style: font.style,
         });
@@ -146,7 +148,7 @@ export function createTextFit(options: { record(): Record<string, string> | unde
         onregistered();
         lineWidths.clear();
       } catch {
-        registeredFonts.delete(font.id);
+        registeredFonts.delete(key);
       }
     }
   }

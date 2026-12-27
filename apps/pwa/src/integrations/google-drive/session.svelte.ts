@@ -418,14 +418,14 @@ function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][num
   const base = {
     id: uuid(),
     name: resource.name,
-    resourceId: resource.id,
+    resource: resource.sha256,
     transform: { x: 0, y: 0, width: size, height: size, rotation: 0 },
     zIndex: elements.length,
     visible: true,
     locked: false,
   };
   const element = addElement(
-    resource.mimeType === 'image/svg+xml'
+    resource.mediaType === 'image/svg+xml'
       ? { ...base, type: 'svg' }
       : { ...base, type: 'image', fit: 'contain', dither: { algorithm: 'bayer', threshold: 128 } },
   );

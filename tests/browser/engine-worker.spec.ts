@@ -1166,7 +1166,9 @@ test('each resource goes to the worker and its module once: a later call of the 
       const pages = [];
       for (let index = 0; index < 1_000; index++)
         pages.push({ document: await sdk.materializeRecord(layout, record(index), options), copies: 1 });
-      const restored = pages.every(({ document }) => document.resources[0].data === source.resources[0].dataBase64);
+      const restored = pages.every(
+        ({ document }) => document.resources[0].dataBase64 === source.resources[0].dataBase64,
+      );
       const materialized = { posted: [...perf.posted], received: [...perf.received] };
       const batchModule = perf.worker.map((call, index) => ({ name: call, json: perf.workerJson[index] }));
       perf.reset();

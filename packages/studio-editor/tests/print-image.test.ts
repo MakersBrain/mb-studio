@@ -73,13 +73,17 @@ describe('print image', () => {
     const document = card({}, [text({ text: 'ab', runs: [{ text: 'a' }, { text: 'b', fontFamily: 'Oswald' }] })]);
     document.fonts = ['Lato', 'Oswald', 'Inter'].map((family) => ({
       id: family,
-      name: family,
-      mimeType: 'font/ttf',
-      sha256: family,
-      data: 'AAAA',
       family,
       weight: 400,
       style: 'normal' as const,
+      source: { resource: family },
+    }));
+    document.resources = ['Lato', 'Oswald', 'Inter'].map((family) => ({
+      sha256: family,
+      name: family,
+      mediaType: 'font/ttf',
+      byteLength: 3,
+      dataBase64: 'AAAA',
     }));
     const faces = [...svgOf(document).matchAll(/@font-face\{font-family:"([^"]+)"/g)].map((match) => match[1]);
     expect(faces).toEqual(['Lato', 'Oswald']);

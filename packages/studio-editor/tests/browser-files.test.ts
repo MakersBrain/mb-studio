@@ -110,7 +110,7 @@ describe('font import', () => {
   it('accepts a face a catalogue served as application/octet-stream', async () => {
     const { importFont } = await import('../src/formats/imports.js');
     const imported = await importFont(file(ttf, 'Inter-Regular.ttf', 'application/octet-stream'));
-    expect(imported).toMatchObject({ mimeType: 'font/ttf', family: 'Inter-Regular', weight: 400 });
+    expect(imported).toMatchObject({ mediaType: 'font/ttf', family: 'Inter-Regular', weight: 400 });
   });
   it('recognises a face by its signature when neither the type nor the name says so', async () => {
     const { fontMimeType, importFont } = await import('../src/formats/imports.js');

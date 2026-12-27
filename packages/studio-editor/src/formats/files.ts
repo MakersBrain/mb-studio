@@ -4,6 +4,7 @@ import type { LabelDocument } from '../model/model.js';
 import { fromSdkDocument, toSdkDocument } from '../engine/sdk-document.js';
 import { ContinuousMediaError, continuousSettings, isResolvedLabelDocument } from '../core/continuous.js';
 import { emptyCarry, type V5Carry } from '../core/v5-carry.js';
+import { liftStoredResources, type StoredResources } from './stored-resources.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
 
 interface FileSystemFileHandle {
@@ -108,13 +109,16 @@ export async function sha256(data: ArrayBuffer) {
  * file's JSON value, as Save writes it, read back with its carry. A value in the old form, the in-memory model of
  * version 4 that the editor stored until E3-07, is converted with the same writer when it is read. That writer reads
  * the model of E3-07: a story that changes the model or `toSdkDocument` must convert such entries with a frozen copy
- * of the writer from before its change, which `checkStoredEntries` (tools/convert-v5-corpus/check.ts) checks.
+ * of the writer from before its change, or of the reader, which `checkStoredEntries` (tools/convert-v5-corpus/check.ts)
+ * checks. E3-13 reads the old model's resources and fonts, which have ids, as `fromSdkDocument` reads those of the v5
+ * file the writer of E3-07 made of them (`liftStoredResources`), into the carry the writer then takes.
  */
 export const storedDocuments: StoredDocumentCodec = {
   encode: (document, carry) => toSdkDocument(document, carry),
   decode(value) {
     const legacy = !!value && typeof value === 'object' && (value as { version?: unknown }).version === 4;
-    const stored = legacy ? toSdkDocument(value as LabelDocument, emptyCarry()) : value;
+    const read = emptyCarry();
+    const stored = legacy ? toSdkDocument(liftStoredResources(value as StoredResources, read), read) : value;
     const carry = emptyCarry();
     return { document: fromSdkDocument(stored, carry), carry, ...(legacy ? { upgraded: stored } : {}) };
   },

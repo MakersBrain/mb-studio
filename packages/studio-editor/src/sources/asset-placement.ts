@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { addElement, addFont, addResource } from '../core/commands.js';
+import { addElement, addResource } from '../core/commands.js';
 import { fontMimeType, importAsset, importFont, type ImportedSvgElement } from '../formats/imports.js';
-import { uuid, type Resource, type FontResource, type Point } from '../model/model.js';
+import { uuid, type FontFile, type Point, type Resource } from '../model/model.js';
+import { fontByHash } from '../core/resources.js';
+import { embedFontFile } from './fonts/fonts.js';
 import type { CatalogueAsset } from './catalogue.js';
 import type { ExternalAsset, ExternalFont, ExternalResourceProvider } from './external-resources/types.js';
 import type { EditorPort } from '../core/editor-port.js';
 import type { PrinterSdk } from '../engine/sdk-types.js';
-import { bundledFontName as bundledName, embedBundledFont, type BundledFont } from './fonts/bundled-fonts.js';
+import { bundledFontName as bundledName, loadBundledFont, type BundledFont } from './fonts/bundled-fonts.js';
 import type { AssetLibrary } from './library.js';
 import { assetKey, type AssetContent } from './types.js';
 import { providerSourceKind } from './external-resources/settings.js';
@@ -24,9 +26,19 @@ export function createAssetPlacement(options: {
   readonly connections?: Pick<ExternalResourceConnectionManager, 'connections'>;
 }) {
   const { remember, saveResource } = options.library;
+  /**
+   * Embeds a resource and places an element that shows it; a font file is embedded as a font. The same bytes placed
+   * twice are one resource, and each element keeps its own name (W6).
+   */
   function place(resource: Resource, width = 20, height = 20, at?: Point, editableElement?: ImportedSvgElement) {
-    if (resource.mimeType.startsWith('font/')) {
-      options.editor.execute(addFont(resource as FontResource));
+    if (resource.mediaType.startsWith('font/')) {
+      const face = resource as Partial<FontFile> & Resource;
+      embedFontFile(options.editor, {
+        ...resource,
+        family: face.family ?? resource.name.replace(/\.[^.]+$/, ''),
+        weight: face.weight ?? 400,
+        style: face.style === 'italic' ? 'italic' : 'normal',
+      });
       return;
     }
     options.editor.execute(addResource(resource));
@@ -34,7 +46,6 @@ export function createAssetPlacement(options: {
     const base = {
       id: uuid(),
       name: resource.name,
-      resourceId: resource.id,
       transform: { ...origin, width, height, rotation: 0 },
       zIndex: options.editor.document.elements.length,
       visible: true,
@@ -69,9 +80,9 @@ export function createAssetPlacement(options: {
                   symbology: editableElement.symbology,
                   showText: editableElement.showText,
                 }
-              : resource.mimeType === 'image/svg+xml'
-                ? { ...base, type: 'svg' }
-                : { ...base, type: 'image', fit: 'contain', dither },
+              : resource.mediaType === 'image/svg+xml'
+                ? { ...base, type: 'svg', resource: resource.sha256 }
+                : { ...base, type: 'image', resource: resource.sha256, fit: 'contain', dither },
       ),
     );
   }
@@ -92,19 +103,19 @@ export function createAssetPlacement(options: {
         ...(await importFont(new File([data as BlobPart], item.name, { type: font }), item.font)),
         origin,
       };
-      options.editor.execute(addFont(imported));
+      embedFontFile(options.editor, imported);
       await saveResource(imported);
       await remember(item.id);
       options.status(`Added ${item.name}`);
       return;
     }
-    const resource = {
-      id: uuid(),
-      name: item.name,
-      mimeType: item.mediaType,
+    const resource: Resource = {
       sha256: item.sha256,
-      data: item.dataBase64,
+      name: item.name,
+      mediaType: item.mediaType,
+      byteLength: data.length,
       origin,
+      dataBase64: item.dataBase64,
     };
     place(resource, 20, 20, at);
     await saveResource(resource);
@@ -130,7 +141,7 @@ export function createAssetPlacement(options: {
           : undefined;
       if (font) {
         const imported = { ...(await importFont(new File([blob], item.title, { type: font }))), origin };
-        options.editor.execute(addFont(imported));
+        embedFontFile(options.editor, imported);
         await saveResource(imported);
       } else {
         const imported = await importAsset(file, options.sdk, options.editor.document.media.dpi, { preserveSvg: true });
@@ -167,7 +178,7 @@ export function createAssetPlacement(options: {
         })),
         origin: remoteOrigin(options.provider, 'font/' + item.id),
       };
-      options.editor.execute(addFont(imported));
+      embedFontFile(options.editor, imported);
       await saveResource(imported);
       await remember(`remote-font:${family.id}`);
       options.status(`Added ${family.family}`);
@@ -179,14 +190,15 @@ export function createAssetPlacement(options: {
   async function useBundledFont(item: BundledFont) {
     try {
       options.status(`Adding ${bundledName(item)}…`);
-      if (options.editor.document.fonts.some((font) => font.sha256 === item.sha256)) {
+      if (fontByHash(options.editor.document, item.sha256)) {
         options.status(`${bundledName(item)} is already in this label.`);
         return;
       }
-      const imported = await embedBundledFont(options.editor, item, {
-        key: assetKey('browser', '', 'bundled/' + item.id),
-        source: 'browser',
-      });
+      const imported = {
+        ...(await loadBundledFont(item)),
+        origin: { key: assetKey('browser', '', 'bundled/' + item.id), source: 'browser' },
+      };
+      embedFontFile(options.editor, imported);
       await saveResource(imported);
       options.status(`Added ${bundledName(item)}`);
     } catch (error) {
@@ -205,7 +217,7 @@ export function createAssetPlacement(options: {
   }
   async function font(file: File) {
     const imported = await importFont(file);
-    options.editor.execute(addFont(imported));
+    embedFontFile(options.editor, imported);
     await saveResource(imported);
   }
   /**

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * Each resource sent to the engine worker once (story E2-31), and into the Studio module once (story E2-35). A
- * document carries its artwork and embedded fonts as base64 in `resources[]` and `fonts[]` (`data`, or `dataBase64`
- * in a canonical v5 document), with their `sha256`; a call of the document methods would copy every one of them into
+ * document carries its artwork and embedded fonts as base64 in `resources[]` and `fonts[]` (`dataBase64`, or `data`
+ * in the editor's model before E3-13), with their `sha256`; a call of the document methods would copy every one of them into
  * the worker and into WebAssembly again, have the module hash each again, and a materialized record would copy them
  * back. Instead the page keeps the set of resources the worker holds (`createResourceSender`), and the worker puts
  * each into the Studio module's own store, keyed by SHA-256 (`createResourceStore`, over the module's `putResource`):
@@ -127,9 +127,10 @@ interface TextResource {
 
 /**
  * Each resource of `resources[]` and `fonts[]` in `value`, at any depth, whose `sha256` is 64 lower-case hex digits
- * and whose data is base64 text of at least `minLength` characters. The `dataBase64` of a resource in an object whose
- * numeric `version` is below 5 is left out: the module reads only a version 5 document's empty `dataBase64` from its
- * store, and a version 4 one's as an empty resource. The editor's own document, version 4 too, names its data `data`.
+ * and whose data is base64 text of at least `minLength` characters. The `dataBase64` of a resource with an `id` in an
+ * object whose numeric `version` is below 5 is left out: the module reads only a version 5 document's empty
+ * `dataBase64` from its store, and a version 4 one's as an empty resource. The editor's own document, version 4 too,
+ * names its data `data` until E3-13, and `dataBase64` since, in resources keyed by hash that have no `id`: shared.
  */
 function textResources(value: unknown, minLength: number, found: TextResource[] = [], path: WirePath = []) {
   if (Array.isArray(value)) value.forEach((item, index) => textResources(item, minLength, found, [...path, index]));
@@ -141,7 +142,7 @@ function textResources(value: unknown, minLength: number, found: TextResource[] 
         item.forEach((entry, index) => {
           if (!isPlainObject(entry) || typeof entry.sha256 !== 'string' || !SHA256.test(entry.sha256)) return;
           for (const dataKey of DATA_KEYS) {
-            if (dataKey === 'dataBase64' && !readsStore) continue;
+            if (dataKey === 'dataBase64' && !readsStore && 'id' in entry) continue;
             const data = entry[dataKey];
             if (typeof data === 'string' && data.length >= minLength)
               found.push({ owner: entry, dataKey, sha256: entry.sha256, data, path: [...path, key, index, dataKey] });

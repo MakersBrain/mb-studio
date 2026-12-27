@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { renderPng, validateDocument } from '@makersbrain/studio-sdk/node';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { FontResource, LabelDocument, TextElement } from '../src/model/model.js';
+import type { Font, LabelDocument, Resource, TextElement } from '../src/model/model.js';
 import {
   MIXED,
   boxStylePatch,
@@ -22,18 +22,29 @@ import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-f
 import { defaultDocument, downgradeSdkDocument, exportSvg, fromSdkDocument, toSdkDocument } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 
-const face = (id: string, file: string, weight: number): FontResource => ({
-  id,
+/** The file of an Inter face, as a document resource. */
+const file = (path: string, weight: number): Resource => ({
+  sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
   name: `Inter ${weight}`,
-  mimeType: 'font/ttf',
-  sha256: createHash('sha256').update(readFileSync(file)).digest('hex'),
-  data: readFileSync(file).toString('base64'),
+  mediaType: 'font/ttf',
+  byteLength: readFileSync(path).length,
+  dataBase64: readFileSync(path).toString('base64'),
+});
+const files = [file('assets/fonts/inter-400.ttf', 400), file('assets/fonts/inter-700.ttf', 700)];
+const face = (id: string, source: Resource, weight: number): Font => ({
+  id,
   family: 'Inter',
   weight,
   style: 'normal',
+  source: { resource: source.sha256 },
 });
-const regular = face('inter-400', 'assets/fonts/inter-400.ttf', 400);
-const bold = face('inter-700', 'assets/fonts/inter-700.ttf', 700);
+const regular = face('inter-400', files[0], 400);
+const bold = face('inter-700', files[1], 700);
+/** A font with its bytes, as outlining takes it. */
+const outline = (font: Font) => ({
+  id: font.id,
+  dataBase64: files.find(({ sha256 }) => 'resource' in font.source && font.source.resource === sha256)!.dataBase64,
+});
 
 const text = (patch: Partial<TextElement> = {}): TextElement => ({
   id: 'text',
@@ -56,6 +67,7 @@ const text = (patch: Partial<TextElement> = {}): TextElement => ({
 const boldFace = { fontFamily: 'Inter', fontWeight: 700, fontResourceId: 'inter-700' };
 const label = (element: TextElement): LabelDocument => {
   const document = defaultDocument('2026-12-20T00:00:00Z');
+  document.resources = structuredClone(files);
   document.fonts = [regular, bold];
   document.elements = [element];
   return document;
@@ -248,12 +260,20 @@ describe('text runs in documents', () => {
       runs: [{ text: 'Thé', fontFamily: 'sans-serif', fontWeight: 700 }, { text: ' au jasmin' }],
     });
     const document = label(element);
+    const dejavu = bundledFace('DejaVu Sans', 700)!.sha256;
     document.resources.push({
-      id: 'dejavu-700',
+      sha256: dejavu,
       name: 'DejaVu Sans Bold',
-      mimeType: 'font/ttf',
-      sha256: bundledFace('DejaVu Sans', 700)!.sha256,
-      data: '',
+      mediaType: 'font/ttf',
+      byteLength: 0,
+      dataBase64: '',
+    });
+    document.fonts.push({
+      id: 'dejavu-700',
+      family: 'DejaVu Sans',
+      weight: 700,
+      style: 'normal',
+      source: { resource: dejavu },
     });
     const second = structuredClone(document);
     (second.elements[0] as TextElement).runs![0].text = 'Tea';
@@ -320,11 +340,11 @@ describe('text run outlines', () => {
     ({ outlineTextElement } = await import('../src/core/text/text-outline.js'));
   });
   it('draws each run in its own face and size', () => {
-    const plain = outlineTextElement(text(), regular);
+    const plain = outlineTextElement(text(), outline(regular));
     const styled = outlineTextElement(
       text({ runs: [{ text: 'Hello ' }, { text: 'world', ...boldFace, fontSize: 8 }] }),
-      regular,
-      (id) => [regular, bold].find((font) => font.id === id),
+      outline(regular),
+      (id) => [regular, bold].map(outline).find((font) => font.id === id),
     );
     expect(styled.transform).toEqual(plain.transform);
     // The bold, larger word draws different outlines in the same box.

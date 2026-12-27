@@ -7,18 +7,17 @@ import {
   type DitherSettings,
   type FillGradient,
   type FillPattern,
-  type FontResource,
   type LabelDocument,
   type PathElement,
   type ShapeElement,
   type TextRun,
-  type Resource,
   type ResourceOrigin,
 } from '../model/model.js';
 import { allFieldNames, resolvedRecords } from '../core/template/derived.js';
 import { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
 import { portableOrigin, resourceOrigin } from '../core/resources.js';
 import { exactValue, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
+import type { V5Resource, V5StateFont } from '../core/v5-resources.js';
 import { printsAsSvg } from './thermal-svg.js';
 
 /* The setting validators and font matching live in core; this module keeps exporting them. */
@@ -49,7 +48,8 @@ export interface EditorMetadata {
     registrationMarks?: boolean;
     paperColor?: string;
   };
-  fonts: LabelDocument['fonts'];
+  /** The fonts, each a resource of the file with its face (story E3-13: the model's `Font` and its resource). */
+  fonts: V5StateFont[];
   resourceNames: Record<string, string>;
   /**
    * Asset key and source of inserted resources, by resource id. Optional and additive: written only when a
@@ -140,12 +140,14 @@ export function restoreTemplate<T extends NonNullable<LabelDocument['template']>
   };
 }
 /**
- * The editor state of `document`. Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
+ * The editor state of `document`, whose file lists `allResources` and the editor state `fonts` (story E3-13,
+ * `core/v5-resources.ts`). Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
  * `core/v5-carry.ts`) while the element still holds the value each was read as.
  */
 export function encodeEditorMetadata(
   document: LabelDocument,
-  allResources: Resource[],
+  allResources: V5Resource[],
+  fonts: V5StateFont[],
   carry: V5Carry,
 ): EditorMetadata {
   return {
@@ -163,7 +165,7 @@ export function encodeEditorMetadata(
         : {}),
       ...(document.media.paperColor ? { paperColor: document.media.paperColor } : {}),
     },
-    fonts: document.fonts.map((font) => {
+    fonts: fonts.map((font) => {
       const origin = portableOrigin(font.origin);
       return origin === font.origin ? font : { ...font, origin };
     }),
@@ -234,7 +236,7 @@ export function completeEditorMetadata(metadata: Partial<EditorMetadata>): Edito
     elements: metadata.elements ?? {},
   };
 }
-function originsOf(resources: Resource[]): Pick<EditorMetadata, 'resourceOrigins'> {
+function originsOf(resources: V5Resource[]): Pick<EditorMetadata, 'resourceOrigins'> {
   const entries = resources.flatMap((resource) => {
     const origin = portableOrigin(resource.origin);
     return origin ? [[resource.id, origin] as const] : [];
@@ -402,11 +404,11 @@ function stringRecord(value: unknown): Record<string, string> {
     Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   );
 }
-function fontResources(value: unknown): FontResource[] {
+function fontResources(value: unknown): V5StateFont[] {
   if (!Array.isArray(value)) return [];
   return value
     .filter(
-      (font): font is FontResource =>
+      (font): font is V5StateFont =>
         isRecord(font) &&
         typeof font.id === 'string' &&
         typeof font.name === 'string' &&

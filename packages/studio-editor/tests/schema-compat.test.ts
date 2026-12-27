@@ -19,13 +19,15 @@ describe('mb-printer-sdk document compatibility', () => {
 describe('image rendering metadata', () => {
   it('round-trips non-destructive image inversion and emits the SDK render extension', () => {
     const document = defaultDocument('2026-01-01T00:00:00Z');
-    document.resources = [{ id: 'photo', name: 'photo.png', mimeType: 'image/png', sha256: 'hash', data: 'AA==' }];
+    document.resources = [
+      { sha256: 'hash', name: 'photo.png', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' },
+    ];
     document.elements = [
       {
         id: 'picture',
         name: 'Picture',
         type: 'image',
-        resourceId: 'photo',
+        resource: 'hash',
         fit: 'contain',
         invert: true,
         dither: { algorithm: 'atkinson', threshold: 128 },
@@ -76,7 +78,7 @@ it('preserves external canonical fonts, fields, and render policy without editor
   expect(decoded.elements[0]).toMatchObject({ type: 'text', fontResourceId: 'font' });
   expect(decoded.elements[1]).toMatchObject({
     type: 'image',
-    resourceId: 'photo',
+    resource: 'photo-hash',
     invert: true,
     dither: { algorithm: 'bayer', threshold: 117 },
     constraints: [{ kind: 'aspect' }, { kind: 'zone', value: 'right' }],
