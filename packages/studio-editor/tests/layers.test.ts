@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, layerIcon, layerLabel, type LabelElement } from '../src/index.js';
+import { defaultDocument, layerIcon, layerLabel, layerTypeTitle, type LabelElement } from '../src/index.js';
 
 const base = {
   transform: { x: 1, y: 1, width: 12, height: 7.5, rotation: 0 },
@@ -51,5 +51,22 @@ describe('layer labels', () => {
       'rectangle',
     );
     expect(layerIcon({ ...base, id: 'g', name: 'Group', type: 'group', childIds: [] })).toBe('group');
+  });
+  it('titles each row with the type it showed before the v6 names (story E3-08)', () => {
+    const qr: LabelElement = { ...base, id: 'q', name: 'QR', type: 'qr-code', data: 'x', errorCorrection: 'M' };
+    expect(layerTypeTitle(qr)).toBe('qr');
+    expect(layerIcon(qr)).toBe('qr-code');
+    expect(
+      layerTypeTitle({
+        ...base,
+        id: 'b',
+        name: 'Code',
+        type: 'barcode',
+        data: '1',
+        symbology: 'code128',
+        humanReadable: true,
+      }),
+    ).toBe('barcode');
+    expect(layerTypeTitle({ ...base, id: 'g', name: 'Group', type: 'group', childIds: [] })).toBe('group');
   });
 });

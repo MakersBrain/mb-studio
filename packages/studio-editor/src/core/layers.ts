@@ -53,3 +53,8 @@ export function layerLabel(element: LabelElement, document: LabelDocument): Laye
 export function layerIcon(element: LabelElement): LayerIcon {
   return element.type;
 }
+
+/** The title of a layer row's icon: the element's type, and `qr` for a QR code, as before story E3-08 renamed it. */
+export function layerTypeTitle(element: LabelElement): string {
+  return element.type === 'qr-code' ? 'qr' : element.type;
+}

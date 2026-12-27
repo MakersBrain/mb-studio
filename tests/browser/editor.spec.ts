@@ -2226,6 +2226,10 @@ test('inserting the same kind twice cascades the second element by one grid step
     expect(box.x).toBeGreaterThanOrEqual(media.x - 1);
     expect(box.y).toBeGreaterThanOrEqual(media.y - 1);
   }
+  // A QR code's layer row keeps the title `qr` it had before the v6 name `qr-code` (story E3-08).
+  await openPanel(page, 'Layers');
+  await expect(page.locator('aside ol > li .type[title="qr"]')).toHaveCount(2);
+  await expect(page.locator('aside ol > li .type[title="barcode"]')).toHaveCount(1);
 });
 
 test('layers can be renamed inline, reordered from the keyboard and duplicated from their menu', async ({ page }) => {
