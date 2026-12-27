@@ -293,7 +293,11 @@ test("a worker's uncaught error, which may quote the file, never reaches the pag
   page,
 }) => {
   const pageErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('pageerror', (error) => {
+    // WebKit reports the page's own layout warning as a page error; it says
+    // nothing about the worker.
+    if (!error.message.startsWith('ResizeObserver loop')) pageErrors.push(error.message);
+  });
   await start(page);
   const result = await page.evaluate(async () => {
     const { registry, context, sleep } = window.__formatWorker;
