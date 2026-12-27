@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { driveConfig, runtimeDriveConfig } from '../../../apps/pwa/src/integrations/google-drive/config.js';
 import * as google from '../../../apps/pwa/src/integrations/google-drive/google.js';
-import { createDrive, DriveExpired } from '../../../apps/pwa/src/integrations/google-drive/index.js';
+import { createDrive, DriveConflict, DriveExpired } from '../../../apps/pwa/src/integrations/google-drive/index.js';
 
 const env = {
   VITE_GOOGLE_CLIENT_ID: '123456789012-demo.apps.googleusercontent.com',
@@ -80,5 +80,51 @@ describe('Drive writes', () => {
     const drive = await service();
     await expect(drive.create('folder', 'new.json', new Blob())).rejects.toThrow(/non confirmée/);
     expect(request).toHaveBeenCalledOnce();
+  });
+});
+
+/** Answers a download with `body` and every other request, metadata or a write, with `metadata()`. */
+function drive(metadata: () => object, body = '{}') {
+  const request = vi.fn(async (url: string, init?: RequestInit) =>
+    new URL(url).searchParams.get('alt') === 'media'
+      ? new Response(body)
+      : Response.json(init?.method === 'PATCH' ? { ...metadata(), headRevisionId: 'written' } : metadata()),
+  );
+  vi.stubGlobal('fetch', request);
+  return request;
+}
+const methods = (request: ReturnType<typeof drive>) => request.mock.calls.map(([, init]) => init?.method);
+describe('Drive content checks', () => {
+  const saved = { ...file, version: '1', headRevisionId: 'one' };
+  it('saves over a version that Drive moved by itself and refuses a moved head revision', async () => {
+    const api = await service();
+    const request = drive(() => ({ ...saved, version: '2' }));
+    await expect(api.update(saved, new Blob())).resolves.toMatchObject({ headRevisionId: 'written' });
+    expect(methods(request)).toEqual(['GET', 'PATCH']);
+    const moved = drive(() => ({ ...saved, version: '3', headRevisionId: 'two' }));
+    await expect(api.update(saved, new Blob())).rejects.toBeInstanceOf(DriveConflict);
+    expect(methods(moved)).toEqual(['GET']);
+  });
+  it('opens a file whose version alone moved during the download and stops when its head revision moved', async () => {
+    const api = await service();
+    drive(() => ({ ...saved, version: '2' }));
+    await expect(api.open(saved)).resolves.toBeInstanceOf(File);
+    drive(() => ({ ...saved, version: '3', headRevisionId: 'two' }));
+    await expect(api.open(saved)).rejects.toThrow(/pendant la lecture/);
+  });
+  it('compares the version of a file without a head revision, as before', async () => {
+    const api = await service();
+    const plain = { ...file, version: '1' };
+    const request = drive(() => ({ ...plain, version: '2' }));
+    await expect(api.update(plain, new Blob())).rejects.toBeInstanceOf(DriveConflict);
+    expect(methods(request)).toEqual(['GET']);
+    await expect(api.open(plain)).rejects.toThrow(/pendant la lecture/);
+    drive(() => plain);
+    await expect(api.open(plain)).resolves.toBeInstanceOf(File);
+  });
+  it('rejects a head revision that is not a string', async () => {
+    const api = await service();
+    drive(() => ({ ...saved, headRevisionId: 7 }));
+    await expect(api.inspectFile(saved.id)).rejects.toThrow(/indisponible/);
   });
 });

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /// <reference types="vite/client" />
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { driveConfig } from '../../../apps/pwa/src/integrations/google-drive/config.js';
 import * as google from '../../../apps/pwa/src/integrations/google-drive/google.js';
 import { createDrive } from '../../../apps/pwa/src/integrations/google-drive/index.js';
-import { discover, checkFolder } from '../../../apps/pwa/src/integrations/google-drive/folders.js';
+import { discover, checkFolder, recheck } from '../../../apps/pwa/src/integrations/google-drive/folders.js';
+import { driveCache } from '../../../apps/pwa/src/integrations/google-drive/cache.js';
 import { parseSettings, serializeSettings } from '../../../apps/pwa/src/integrations/google-drive/settings.js';
 import { kindOf, parseLink, validateAsset } from '../../../apps/pwa/src/integrations/google-drive/assets.js';
 
-async function connection() {
+async function connection(scope: typeof google.fileScope | typeof google.settingsScope = google.fileScope) {
   vi.spyOn(google, 'authorize').mockResolvedValue({ token: 'synthetic', until: Date.now() + 3600000 });
   const drive = createDrive(
     driveConfig({
@@ -16,6 +18,7 @@ async function connection() {
       VITE_GOOGLE_PICKER_API_KEY: 'AIza' + 'x'.repeat(35),
       VITE_GOOGLE_CLOUD_PROJECT_NUMBER: '123456789012',
     })!,
+    scope,
   );
   await drive.connect();
   return drive.storage!;
@@ -105,6 +108,48 @@ describe('Drive discovery', () => {
     await expect(api.create({ permissionId: 'user' }, 'folder', 'asset.png', {}, data)).rejects.toThrow();
     expect(request.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'POST', 'GET']);
     expect(request.mock.calls.every(([url]) => new URL(url).origin === 'https://www.googleapis.com')).toBe(true);
+  });
+});
+
+describe('Drive content checks', () => {
+  it('deletes a backup whose version alone moved and keeps one whose head revision moved', async () => {
+    const api = await connection(google.settingsScope);
+    const backup = {
+      ...file,
+      mimeType: 'application/json',
+      headRevisionId: 'one',
+      appProperties: { mbKind: 'settings' },
+    };
+    const request = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json({ ...backup, version: '2' }),
+    );
+    vi.stubGlobal('fetch', request);
+    await api.removeSnapshot(backup);
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'DELETE']);
+    request.mockImplementation(async () => Response.json({ ...backup, version: '3', headRevisionId: 'two' }));
+    await expect(api.removeSnapshot(backup)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+  it('still takes any version move of a folder for a change', async () => {
+    const api = await connection();
+    const root = folder('root1', 'root', 'home');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(root)));
+    await expect(recheck(api, root, new AbortController().signal)).resolves.toEqual(root);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...root, version: '2' })));
+    await expect(recheck(api, root, new AbortController().signal)).rejects.toThrow();
+  });
+  it('keys offline copies by head revision, or by version for a file without one', async () => {
+    const cache = driveCache('account', 'library');
+    const signal = new AbortController().signal;
+    const stored = { ...file, headRevisionId: 'one' };
+    await cache.write(stored, new File(['a'], 'logo.svg'), signal);
+    expect(await cache.has({ ...stored, version: '2' })).toBe(true);
+    expect(await cache.has({ ...stored, version: '3', headRevisionId: 'two' })).toBe(false);
+    const plain = { ...file, id: 'plain' };
+    await cache.write(plain, new File(['b'], 'plain.svg'), signal);
+    expect(await cache.has(plain)).toBe(true);
+    expect(await cache.has({ ...plain, version: '2' })).toBe(false);
+    await cache.clear();
   });
 });
 
