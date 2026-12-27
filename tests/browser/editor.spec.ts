@@ -2215,7 +2215,7 @@ test('inserting the same kind twice cascades the second element by one grid step
   const firstX = Number(await page.getByLabel('X (mm)').inputValue());
   const firstY = Number(await page.getByLabel('Y (mm)').inputValue());
   await tools.getByRole('button', { name: 'QR', exact: true }).click();
-  await expect(page.locator('.element.qr')).toHaveCount(2);
+  await expect(page.locator('.element.qr-code')).toHaveCount(2);
   expect(Number(await page.getByLabel('X (mm)').inputValue())).toBeCloseTo(firstX + 1, 6);
   expect(Number(await page.getByLabel('Y (mm)').inputValue())).toBeCloseTo(firstY + 1, 6);
   await tools.getByRole('button', { name: 'Barcode', exact: true }).click();
