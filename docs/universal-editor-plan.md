@@ -2681,3 +2681,23 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   (task 2), the owner's window after E3-49 (task 3), the package flag with
   E3-18, and deleting the tool with the converter in E3-46. Nothing changes
   for users.
+- 2026-12-27 — E3-02 is done (MakersBrain/mb-studio-sdk#15): the v6
+  projection draws as SVG resources every element the editor draws as SVG
+  (`printsAsSvg`, `thermalSvgResource` and `thermalQrResource` ported). In
+  the print form it draws fitted QR codes with a matrix identical to npm
+  `qrcode`'s, checked on 242 fixture cases and about 20,000 more in review.
+  All seven goldens with editor drawings print their `editor` raster, so
+  every raster record of the corpus now passes through the projection.
+  `render.qr_too_small` (with `details.dots` and `details.field`) and
+  `StudioError::from_projection` are added; `engine-errors.json` lists 49
+  codes. Thermal output and the existing fixtures are unchanged. Nothing
+  changes for users. Open: no export runs the projection yet (E3-04 moves
+  the `projectPage` fixture case onto its export and drops the `projection`
+  harness feature); when mb-studio re-pins past this, it adds
+  `render.qr_too_small` to `STUDIO_ERROR_CODES` (index 10), accepts
+  `details.dots` in `isEngineError` and `EngineErrorDetails`, and
+  substitutes `{dots}` from `details.dots` when showing the message; and
+  the native v5 QR encoder (the `qrcode` crate, used for codes not fitted to
+  dots) picks other masks than npm for most corpus data and sometimes a
+  larger version, so those codes print other modules than the canvas shows
+  (left for E4, because changing it changes thermal output).
