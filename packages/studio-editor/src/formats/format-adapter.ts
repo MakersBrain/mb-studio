@@ -360,6 +360,12 @@ export type ImportNoticeSection = 'changes' | 'left-out';
 export interface ImportNoticeCopy {
   /** One line under the badge, such as "Shapes and Inkscape layers become groups you can edit." */
   readonly summary: string;
+  /**
+   * The line under the badge when the file is placed on the page, where it differs from `summary`, such as an image's
+   * "Placed on this page as an image." against "Opens as a new design with one page the size of the image." Absent:
+   * `summary`. A read placed whole shows the notice's own line instead.
+   */
+  readonly placeSummary?: string;
   /** "Stays editable": what arrives as it was. */
   readonly keeps: readonly string[];
   /** "Changes": what arrives changed. */
@@ -368,8 +374,8 @@ export interface ImportNoticeCopy {
   readonly leavesOut: readonly string[];
   /**
    * Whether the editor may place the file on the page. False for a file that opens as a new design only (PDF and
-   * PowerPoint, U6 decision 6): the editor then offers Open only. True for an adapter that also opens the file above
-   * `placed` (an SVG's tree) gives the choice "How to bring it in" in the editor.
+   * PowerPoint, U6 decision 6): the editor then offers Open only. True, for an adapter whose fidelity is above
+   * `placed` and that also opens the file (an SVG's tree), gives the choice "How to bring it in" in the editor.
    */
   readonly place: boolean;
   /**
