@@ -6,6 +6,27 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The element list is the paint order** (story E3-09, decision W2). The
+  model no longer has `zIndex` or `groupId` on `ElementBase`: an element's
+  place in `LabelDocument.elements`, bottom first, is its paint order, and a
+  group lists its children in `children`, which replaces `childIds`.
+  `DocumentIndex` gains `order` and `parent`, and the root exports gain
+  `parentGroup(document, id)`, `paintIndex(document, id)`,
+  `moveToPaintPosition(id, position)`, counted from 1 at the bottom, and
+  `v5PaintOrder(elements)`, the stable sort on `zOrder` that the v5
+  renderer paints by. Reading a v5 file lists its elements in that order;
+  saving writes them in paint order with `zOrder` from the position, so a
+  file whose `zOrder` had gaps, repeats or an array order unlike the paint
+  order is saved with the elements reordered and `zOrder` renumbered, and
+  prints the same. The thermal fallback in the editor state keeps its v4
+  shape and the key order the file held (`V5ElementCarry.fallbackKeys`).
+  `reorderElement` moves the element in the list; `duplicateElements` puts
+  each copied tree just above the topmost element of its source, and the
+  copy of a grouped element joins its group; `groupElements` places the
+  group just above its topmost child; `patchElement` refuses `children`;
+  `copyElements` copies the children of a copied group. In the inspector,
+  the **Layer** field shows and edits the position in the paint order,
+  counted from 1 at the bottom, where it showed the stored `zIndex`.
 - **The browser stores documents as their v5 file** (story E3-07). The
   library, the autosaves and Sheets library templates in IndexedDB hold the
   value of the document's `.mbs.json` file instead of the in-memory model.
