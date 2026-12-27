@@ -98,6 +98,7 @@ Drive-like server); the side runs use 47111 to 47116. The servers start and stop
 | `TOKEN_FILE=... tools/web.sh node tools/run-drive-check-real.mjs chromium upload`                                                                                                             | `drive-real-workstation-chromium-upload.json`          |
 | `TOKEN_FILE=... tools/web.sh node tools/run-drive-check-real.mjs chromium <file id file> whole` (a file uploaded about an hour earlier)                                                       | `drive-real-workstation-chromium-settled.json`         |
 | `CDP=http://127.0.0.1:9222 TOKEN_FILE=... tools/web.sh node tools/run-drive-check-real.mjs cdp <file id file> whole` (Chrome 159 on a Pixel 9 Pro, Wi-Fi; the same file)                      | `drive-real-android-chrome.json`                       |
+| `RENAME=1 TOKEN_FILE=... tools/web.sh node tools/drive-version-check.mjs` (create, v3 update, v2 `newRevision=false` write, rename)                                                           | `drive-version-check.jsonl`                            |
 
 `evidence/gen-package.json` is the generator's report, `build-wasm.txt` the module sizes as built and
 `crate-trees.txt` the Rust crates each zip library pulls in, with their licences.
@@ -179,3 +180,9 @@ through the runner, once uploading and once, with the whole download, on a file 
 Chrome 159 on a Pixel 9 Pro over Wi-Fi through the runner and CDP, on that file, with the whole download. The two Mac
 reports come from the page before `moved` and the redaction of `session_crd` and `X-GUploader-UploadID`: they were
 redacted the same way before they were committed, and their restarts do not say which value moved. Safari was not run.
+
+`drive-version-check.jsonl` is the version check of the same day (`tools/drive-version-check.mjs`, without a
+browser): a small JSON file created with a multipart upload, updated with a v3 media PATCH as Studio's `update` does,
+written again with a v2 `newRevision=false` upload, then renamed, with `version`, the head revision and the SHA-256
+polled every 2 s for a minute after each step. Its output names the file `<file>` and gives the head revisions and
+checksums only as aliases.
