@@ -2457,3 +2457,17 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   says the `<stem>.model.json` files the script writes are the reference
   E5-27 compares against and that E5-28 deletes the folder. Nothing changes
   for users.
+- 2026-12-27 — E3-27 is done: the Sheets template contract (C3) has the two
+  tests that E1-19 named. `integrations/google-sheets/template-references.json`
+  holds the `library` reference the add-on stores for each Sheets template.
+  `packages/studio-editor/tests/sheets-template-contract.test.ts` opens both
+  templates with today's editor and checks that `documentInputs`, the id and
+  the title are those of the converted goldens, read with `git show` at the
+  Studio SDK pin; that `describeLayout` builds the stored reference; and that
+  Review's `mappedLayout` accepts it. The golden's inputs come from
+  `goldenInputs`, which E3-22 replaces with the engine's `fields`. A
+  `test:sheets` case feeds the stored references through `validMapping_` and
+  `saveColumns`, whose stored form is unchanged. The convergence steps, E3-22
+  and E3-23 must keep both passing without changing the references
+  ([README](../integrations/google-sheets/README.md#tests-of-the-contract)).
+  Nothing changes for users.
