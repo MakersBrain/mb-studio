@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -12,6 +11,12 @@ import {
   type Outcome,
   type PackageCase,
 } from '../../packages/studio-editor/tests/helpers/package/cases.js';
+import {
+  CaseDigest,
+  compareWithReference,
+  knownDivergences,
+  loadReference,
+} from '../../packages/studio-editor/tests/helpers/package/reference.js';
 import { contractTables, sdkFolder } from '../../packages/studio-editor/tests/helpers/package/sdk.js';
 
 /**
@@ -36,13 +41,6 @@ test.use({ serviceWorkers: 'block' });
 
 const root = new URL('../../', import.meta.url).pathname;
 const studioGlue = `/@fs${fileURLToPath(import.meta.resolve('@makersbrain/studio-sdk/web'))}`;
-const divergences = JSON.parse(
-  readFileSync(
-    new URL('../../packages/studio-editor/tests/fixtures/package-divergences.json', import.meta.url),
-    'utf8',
-  ),
-) as Record<'browsers' | 'node', { file: string; reference: string; item: number }[]>;
-
 interface Served {
   paths: string[];
   index: { name: string; offset: number; length: number }[];
@@ -96,7 +94,7 @@ async function openReader(page: Page) {
         try {
           const opened = await engine.openPackage(source, { validate, ...options });
           if (options.mode === 'lazy')
-            await opened.loadResources(opened.document.resources.map((_: unknown, item: number) => item));
+            await opened.loadResources((opened.document.resources ?? []).map((_: unknown, item: number) => item));
           const notices = await opened.notices();
           return {
             outcome: {
@@ -222,44 +220,29 @@ test('the differential test of S7: the 3,315 packages give the reference results
 }) => {
   test.setTimeout(240_000);
   await openReader(page);
-  const response = await serve(page, differentialCases());
+  const cases = [...differentialCases()];
+  const digest = new CaseDigest();
+  for (const item of cases) digest.update(item);
+  const reference = loadReference();
+  // The packages the committed results are for (tests/package-differential.test.ts checks the SDK pin).
+  expect(digest.digest()).toBe(reference.sha256);
+  const response = await serve(page, cases);
   expect(response.index).toHaveLength(3_315);
-  const results = await readServed(page, response);
-  expectSafe(results);
-  const reference = process.env.MB_PACKAGE_REFERENCE
-    ? new Map(
-        readFileSync(process.env.MB_PACKAGE_REFERENCE, 'utf8')
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => {
-            const { file, ...row } = JSON.parse(line) as { file: string } & Outcome;
-            return [
-              file,
-              row.accepted
-                ? { accepted: true, notices: row.notices }
-                : { accepted: false, code: row.code, item: row.item },
-            ];
-          }),
-      )
-    : undefined;
-  const known = new Map(divergences.browsers.map((row) => [row.file, row]));
-  const differ: string[] = [];
-  for (const result of results) {
-    const divergence = known.get(result.name);
-    // The browsers refuse the 97 streams the reference reads to their end, and, unlike Node, the trailing bytes.
-    if (divergence)
-      expect(result.outcome, result.name).toEqual({
-        accepted: false,
-        code: 'package.malformed',
-        item: divergence.item,
-      });
-    const trailing = divergences.node.find((row) => row.file === result.name);
-    if (trailing)
-      expect(result.outcome, result.name).toEqual({ accepted: false, code: trailing.reference, item: trailing.item });
-    const want = reference?.get(result.name);
-    if (reference && JSON.stringify(want) !== JSON.stringify(result.outcome)) differ.push(result.name);
+  // The browsers refuse the 97 streams the reference reads to their end and, unlike Node, the trailing bytes.
+  const known = knownDivergences('browser');
+  expect(known.size).toBe(97);
+  // Every mode, as in Node: eager and lazy, with step 5 first and beside the content's reads.
+  for (const options of [
+    { mode: 'eager', localHeaders: 'first' },
+    { mode: 'lazy', localHeaders: 'first' },
+    { mode: 'eager', localHeaders: 'beside' },
+    { mode: 'lazy', localHeaders: 'beside' },
+  ]) {
+    const results = await readServed(page, response, options);
+    expectSafe(results);
+    const outcomes = new Map(results.map((result) => [result.name, result.outcome as Outcome]));
+    expect(compareWithReference(outcomes, reference.outcomes, known), JSON.stringify(options)).toEqual([]);
   }
-  if (reference) expect(differ.sort()).toEqual([...known.keys()].sort());
 });
 
 test('a browser whose DecompressionStream accepts bytes after the final block cannot open packages', async ({
