@@ -2395,3 +2395,24 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   E6a-07 owns output bindings and E3 keeps today's selected printer; E6a-11
   moves the sheet PDF, which plan 5.2 gave to E5; E3 removes the v5
   `exportSheetPdf`. Nothing changes for users.
+- 2026-12-27 — The product owner accepted the recommended answers to all
+  42 questions of the E3, E5, E6a and E7 stories (14, 9, 10 and 9); each
+  file now records them under "Decisions on the open questions", and the
+  sentences that waited on an answer state it. Amended: 3.7 (Drive save
+  from the export dialog after 1.0 unless its gates pass), 4.3 (E3-44's
+  Proof mode stays beside the Proof view), 5.1 (new designs save as `.mbs`;
+  no desktop launch in E3), 5.2 (a placed SVG stays one graphic; PDF and
+  Illustrator files are pictures in 1.0; which images keep their bytes), 6
+  (bindings come with E6a-07), 6.2 (registration marks hidden in 1.0), 7
+  and 8 (the Pages panel in E3, the line between E6a and E7, what the
+  switch clears), 9, 10.1, D7 (E7's message catalogue and French batch)
+  and X2 (4x throttling in desktop Chromium and a phone run; the 100-page
+  PDF is E4's, and E6a's imposition keeps its own 30 s budget for 100
+  sheets). The runbook's step 8 now commits counts and outcomes only, and
+  dated notes in the redesign handoff and the thumbnails plan point to the
+  answers that change them. Left for the owner: S7's real-Drive check with
+  a `drive.file` token, then revoking it; the phone run; allowing a hotfix
+  branch in staging and production during the production freeze from
+  E3-23 to E3-49; the Google Cloud console registration of `.mbs` at
+  E3-32; E6a-01's device and paper checks; and E7's dark-screenshot and
+  French reviews. Nothing changes for users.
