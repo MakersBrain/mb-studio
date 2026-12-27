@@ -1229,7 +1229,7 @@ No success measures are defined for release 1.
 | # | Question | Done when | Blocks |
 | --- | --- | --- | --- |
 | S1 | v6 schema workshop: pages, stories, swatches, profiles, every element kind, units (the SDK stores integers in micrometres, the editor uses millimetre floats), ids unique across pages. Done: in mb-printer-sdk, [`schema/studio-v6.schema.json`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.schema.json), described in [`schema/studio-v6.md`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.md), with [`fixtures/v6/`](https://github.com/MakersBrain/mb-printer-sdk/tree/main/fixtures/v6) ([v6-schema/](v6-schema/README.md) points there). W1 to W14 are decided, and E1-01 applied the review changes S1 to S8 of the E1 stories' Appendix C with the decisions on questions 2 to 4 and 11, so the schema is no longer a draft. E1-03 moved it to mb-printer-sdk, its one owner, where CI validates every fixture. | A `studio-v6.schema.json` with fixtures for a label, a two-page leaflet and a batch | E1 and everything after it |
-| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium; a phone run is still a gate before E4: [record](spikes/s2-text-layout.md). | E4, E10 |
+| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium, and on 2026-12-27 on a Pixel 9 Pro in Chrome at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone: every budget met (keystroke to paint p95 at most 12.2 ms, frames in view at most 28.4 ms, all 200 frames at most 412 ms). The parley soft-hyphen fix is still a gate before E4 starts: [record](spikes/s2-text-layout.md). | E4, E10 |
 | S3 | Render WASM size and start-up. Can the inline host be the full module, or does it need a small build (templates and text metrics only)? | Size, cold and warm start time, offline cache behaviour. Done: [record](spikes/s3-wasm-size.md). | E2 |
 | S4 | PDF backend: krilla or pdf-writer. Check font subsetting, spot colours, embedded files (the Studio package), PDF/X readiness and WASM size. | A two-page PDF with text, a gradient, an image, a spot colour and the embedded package, checked in two PDF readers. Done: [record](spikes/s4-pdf-backend.md). | E4 |
 | S5 | PdfCraft and VectorCraft against our PDF, `.ai` and Inkscape fixtures (roadmap step 4) | A fixture report and a pinned revision, or a rejection | E8 |
@@ -1271,7 +1271,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
 | # | What | Recommended starting value |
 | --- | --- | --- |
 | X1 | Browsers | Chromium on desktop and Android: everything. Safari, iPadOS and Firefox: editing, export and system print, without Web Bluetooth, WebUSB or Web Serial. |
-| X2 | Performance on a mid-range phone | Open a 20-page document with 50 MB of images in under 3 s. Autosave under 100 ms. Export a 100-page PDF in under 30 s, with progress shown. Decided 2026-12-27 (E3 question 7): measured at 4x CPU throttling in desktop Chromium (the median of five runs), plus one manual run on a mid-range Android phone before 1.0. The 100-page PDF target applies to E4's vector PDF. E3 records the raster batch PDF's time with progress shown. E6a's imposition keeps its own budget, 100 imposed sheets in under 30 s at 4x (E6a-04b, E6a-11). |
+| X2 | Performance on a mid-range phone | Open a 20-page document with 50 MB of images in under 3 s. Autosave under 100 ms. Export a 100-page PDF in under 30 s, with progress shown. Decided 2026-12-27 (E3 question 7): measured at 4x CPU throttling in desktop Chromium (the median of five runs), plus one manual run on a mid-range Android phone before 1.0. The 100-page PDF target applies to E4's vector PDF. E3 records the raster batch PDF's time with progress shown. E6a's imposition keeps its own budget, 100 imposed sheets in under 30 s at 4x (E6a-04b, E6a-11). Text on the canvas from E4 (spike S2), as p95: a keystroke relays out and repaints its frame within 16 ms; the frames in view paint within 100 ms of opening a page or switching a record; all 200 frames of a page are laid out and drawn within 1 s. S2's phone run (2026-12-27) met all three on a Pixel 9 Pro at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone. |
 | X3 | Limits | 200 pages, 50 MB per resource, 500 MB per package, 1,000 records per job (as today). |
 | X4 | Accessibility | Keyboard for every action, 44 px touch targets, screen reader names for pages and swatches. |
 | X5 | Font embedding | Respect the font's embedding permissions (OS/2 `fsType`). Text in a font that may not be embedded becomes outlines, and the export says so. |
@@ -2457,3 +2457,16 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   says the `<stem>.model.json` files the script writes are the reference
   E5-27 compares against and that E5-28 deletes the folder. Nothing changes
   for users.
+- 2026-12-27 — S2's phone gate passed
+  ([record](spikes/s2-text-layout.md#phone-run-2026-12-27), evidence at
+  spike commit `3398782` of `mb-printer-sdk` branch `spike/s2-text-layout`):
+  the same bench, driven over CDP in Chrome 159 on a Pixel 9 Pro reached by
+  adb, five runs at 1x, 2x and 4x CPU throttling. The Pixel 9 Pro is a
+  flagship, so the product owner chose 2x as the stand-in for a mid-range
+  phone. Every budget S2 adds to X2 is met at every rate: keystroke to paint
+  p95 at most 12.2 ms (16 ms), the frames in view at most 28.4 ms (100 ms),
+  all 200 frames at most 412 ms (1 s); laying out all 200 frames stays within
+  100 ms at 1x and 2x and misses it at 4x, as on the desktop. The three text
+  budgets are now part of X2. E4 is still gated by the parley soft-hyphen fix
+  (S2 follow-up 1), and the engine-driven text editor is still to size
+  (follow-up 4). Nothing changes for users.
