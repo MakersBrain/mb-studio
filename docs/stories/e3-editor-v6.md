@@ -2042,8 +2042,8 @@ files").
      counts and outcomes: files converted, files not converted with their
      reasons, files that need a package, the SDK commit and the
      `--converted-at` time. The full list stays private with the owner.
-     The tool writes the two separately, and this story changes the
-     runbook's step 8 to say so. It also changes step 6, item 1 ("deploy
+     The tool writes the two separately, as the runbook's step 8 says
+     since 2026-12-27. This story also changes step 6, item 1 ("deploy
      Studio v6 and the Sheets add-on version that E3 ships with it",
      `docs/v6-schema/README.md:261`): no add-on version is needed, because
      the add-on opens the editor's origin (finding F10).
@@ -3117,8 +3117,8 @@ answer below is now the decision.
    in-memory model converges on `main` in nine steps with no behaviour
    change (E3-07 to E3-15), each proved by `check:v5-corpus` and the
    thermal records, with the carry of E3-07; then the files switch in one
-   release (E3-23, E3-24), with the Drive window right after. No
-   integration branch.
+   release (E3-23, E3-24), with the Drive window right after. Each step is
+   at most L and is reviewed alone. No integration branch.
 2. **What Save writes (E3-23).** Decided: a new design saves as a package
    (`.mbs`); a design opened from a flat `.mbs.json` saves back to that
    file, keeping its name and Drive id, while it fits in 16 MiB, and Studio
@@ -3147,8 +3147,8 @@ answer below is now the decision.
    their thermal records stay as `fixtures/v6/corpus/` in mb-studio-sdk;
    the v5 inputs, the reports and the code are deleted.
 7. **X2 (E3-48).** Decided: measured at 4x CPU throttling in desktop
-   Chromium (the median of five runs), plus one manual run on a mid-range
-   Android phone before release 1.0. The 100-page PDF target applies to
+   Chromium as the perf level (the median of five runs), plus one manual
+   run on a mid-range Android phone before release 1.0. The 100-page PDF target applies to
    E4's vector PDF; E3 records the raster batch PDF's time with progress
    shown.
 8. **The unit of new designs (E3-40).** Decided: millimetres for every new
