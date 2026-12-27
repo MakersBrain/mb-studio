@@ -324,8 +324,8 @@ Track F, release           E3-31 run + E3-05 -> E3-46
   Drive and Sheets handle v6 (E3-28 to E3-30), and the owner runs the
   Drive conversion window (E3-31) right after the production promote, as
   the runbook's step 6 says. Before it, the team runs the runbook's dry
-  run, the product owner announces the window, and the owner runs S7's
-  real-Drive check. Production promotes are frozen from E3-23's merge until
+  run and the product owner announces the window; S7's real-Drive check
+  passed on 2026-12-27. Production promotes are frozen from E3-23's merge until
   E3-49; a production hotfix in that time goes on a branch from the last
   commit before the switch (E3-49, task 2).
 - **Pages wait for the names.** E3-33 starts after E3-26, so the
@@ -1828,29 +1828,50 @@ Studio makes.
        API guides "Download and export files" and "Manage file
        revisions"), so pinning would be a write on every open. Instead the
        client's `fields` (`index.ts:68-69`) gain `headRevisionId`, and the
-       source checks `version` and `headRevisionId` after the open and
-       before each later batch of reads, as `open()` checks `version`
-       after a download today (`index.ts:290`, `checkVersion` at
-       `:202-208`). If either changed, the open starts again, once, and
+       source checks `headRevisionId` and `size`, not `version`, after the
+       open and before each later batch of reads. Drive moves `version`
+       without a content change: from 1 to 2 within 40 s of an upload in
+       S7's real-Drive runs, which made every check on a fresh file start
+       the open again for nothing, and on any other change to the file,
+       such as a rename (Drive API reference, `version`). `checkVersion` (`index.ts:202-209`), which `open()` calls
+       after a download today (`:290`), compares the same two values. If
+       either changed, the open starts again, once, and
        then stops with "The file changed while loading. Open it again."
        (`:207`). On any refusal or read error during the open, the source
-       first makes the same check: if `version` or `headRevisionId` moved,
+       first makes the same check: if `headRevisionId` or `size` moved,
        it starts the open again in the same way (once, then stops with that
        message), so a file replaced while it opens is not reported as a
-       refused package. Reading `revisions/{headRevisionId}?alt=media` replaces
-       this only if the real-Drive gate below shows that it works without
-       "Keep Forever".
-     - The fetch cache mode follows the engine, where today every request
-       uses `no-store` (`index.ts:167`): `no-store` in Chromium, `no-cache`
-       in Firefox, `default` in WebKit, which lets parallel ranges of one
-       URL run at once with the fewest preflights.
+       refused package. The real-Drive gate read
+       `revisions/{headRevisionId}?alt=media` without "Keep Forever",
+       against Google's documentation; the source still reads
+       `files/{id}?alt=media`, since that behaviour is undocumented and can
+       change.
+     - Every request keeps `no-store` (`index.ts:167`), in every engine.
+       With `default` or `no-cache` Chromium, Android Chrome included, runs
+       requests for one URL one at a time: on the real Drive eight
+       parallel ranges took about 8 to 11 s instead of 1.4 to 2.1 s, and a
+       lazy open 30 to 36 s instead of 3 to 6.5 s. Firefox showed no
+       difference (S7, "Real Drive and phone runs").
+     - The open makes as few sequential requests as it can, since each
+       media request waited 1.0 to 1.8 s for its first byte on the real
+       Drive whatever the bandwidth: for example, the metadata request, the
+       tail read as a suffix range (which needs no size) and the head read
+       leave together. It records its time to the first page. It may
+       download the whole file instead when the file is small or the link
+       is fast (50 MB took 2.5 to 3 s on the S7 runs' links). Several
+       ranges in one request are not an option: Drive answers them with a
+       network error.
      - Quota: each `alt=media` request costs 200 of Drive's 325,000 query
        units per minute per user (Drive API guide "Usage limits"), so a
        package of about 1,000 images read entry by entry would cost about
        200,000. The source merges local-header reads more widely than from
        disk (gaps up to 1 MiB), reads a page's resources in as few ranges
        as their positions allow, and copies the rest of the package into
-       the blob store in the background in one or a few large ranges. It
+       the blob store in the background in one or a few large ranges. That
+       copy is the local copy: it is kept with the file id,
+       `headRevisionId` and `size`, so reopening a Drive file whose
+       `headRevisionId` and `size` have not moved reads it after one
+       metadata request instead of the package's bytes from Drive. It
        retries 403 `userRateLimitExceeded` and 429 with exponential backoff
        and jitter, as the library's reads do (`retryRead`,
        `google-drive/storage.ts:80-101`, three attempts), with more attempts
@@ -1871,9 +1892,12 @@ Studio makes.
     1.9 s), and saves back with a resumable upload as a new revision with
     the same file id.
   - A mock Drive that answers a range with 200 makes the open fall back to
-    the whole download; one whose `version` changes between two batches
-    makes the open start again; one that answers 429 twice is retried and
-    the open succeeds.
+    the whole download; one whose `headRevisionId` changes between two
+    batches makes the open start again, and one whose `version` alone
+    changes does not; one that answers 429 twice is retried and the open
+    succeeds.
+  - Reopening an unchanged package from the mock Drive after its local
+    copy is complete makes no `alt=media` request.
   - A mock Drive that replaces the file during an open, so that a later
     read fails a package check (a CRC-32 or a local header that no longer
     matches), makes the open start again and succeed on the new file with
@@ -1882,18 +1906,20 @@ Studio makes.
   - Opening the 50 MB package of 23 entries and a package of 1,004
     entries from the mock Drive costs at most 40 `alt=media` requests each,
     the background copy included (a counting mock).
-  - Gate, manual (owner): before the switch release (E3-49) relies on Drive
-    packages, the owner runs S7's real-Drive check (`spikes/s7/drive-check/`,
-    with a `drive.file` token) in Chrome and Firefox and on a phone. It
-    passes with 206 for `files.get` media, eight parallel ranges, a
-    readable resumable `Location` and lazy opens without error, and records
-    whether `revisions.get` media answers without "Keep Forever". If the
-    `Location` is not readable, saves of packages wait for a fix. The
-    results go into `spikes/s7/evidence/`, on a public branch, so the
-    committed evidence leaves out the token, file ids, `upload_id` and the
-    upload session's headers, `location` included; S7's harness now
-    replaces the token, the file id and `upload_id` with `<redacted>` in
-    the report it shows and saves.
+  - Gate, manual (owner), done on 2026-12-27: before the switch release
+    (E3-49) relies on Drive packages, the owner runs S7's real-Drive check
+    (`spikes/s7/drive-check/`, with a `drive.file` token) in Chrome and
+    Firefox and on a phone. It passed in Chrome and Firefox on a Mac,
+    Chromium on Linux and Chrome on an Android phone, Safari not covered
+    (S7, "Real Drive and phone runs"): 206 for `files.get` media, eight
+    parallel ranges, a readable resumable `Location` and `Range` on each
+    308, and lazy opens without error; `revisions.get` media answered
+    without "Keep Forever". The results are in `spikes/s7/evidence/`
+    (`139332c`), on a public branch, so the committed evidence leaves out
+    the token, file ids and the upload session's credentials: S7's harness
+    replaces the token, the file id, `upload_id` and `session_crd` in the
+    session's `location`, and every `X-GUploader-UploadID`, with
+    `<redacted>` in the report it shows and saves.
   - An unrelated zip renamed to `.mbs` is refused with the package
     reader's `package.mimetype` message.
   - A flat file opened from Drive saves back as a flat file with the same
@@ -2680,8 +2706,8 @@ move together.
      to `main`), and the fix also lands on `main`. The freeze lasts as long
      as E3-28 to E3-30 take, so they are worked on first after the switch.
   3. Before the window: E3-28 to E3-30 are merged, the E3-31 tool's dry run
-     is done, S7's real-Drive check has passed (E3-28), and the window is
-     announced.
+     is done, S7's real-Drive check has passed (E3-28; done on 2026-12-27),
+     and the window is announced.
   4. Promote the build to staging, then production (`DEPLOYMENT.md:73-86`),
      and register the package type in each as it gets the build (E3-32).
      No new Sheets add-on version is needed: the add-on opens the editor's
