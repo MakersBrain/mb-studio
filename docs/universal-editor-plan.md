@@ -1132,7 +1132,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E0 Layers and component split | 0 | 1.0 | nothing | written: [stories/e0-layers.md](stories/e0-layers.md) |
 | E1 v6 schema and contracts | 1 | 1.0 | S1 | written: [stories/e1-v6-schema.md](stories/e1-v6-schema.md); its twelve questions decided |
 | E2 SDK split and engine | 2 | 1.0 | S3, C1 | written: [stories/e2-sdk-split.md](stories/e2-sdk-split.md); its fifteen questions decided |
-| E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its thirteen questions open |
+| E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fourteen questions open |
 | E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | after S2 and S4 |
 | E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | after E1 |
 | E6a Outputs: system print, imposition | 6 | 1.0 | U4, U5 | after design review |
@@ -2209,3 +2209,19 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   where the plan differs from the code. S7 has not reported, so the package
   stories mark the library's parts "per S7". Thirteen questions are open
   for the product owner, each with a recommended answer.
+- 2026-12-27 — The E3 stories are revised after review and after S7
+  reported (its record on `docs/s7-zip-package`, #100): 50 stories, 9 S,
+  21 M and 20 L, about 70 to 111 days. The package stories follow S7: a
+  TypeScript reader and writer in the engine worker with no zip library,
+  local headers still checked at open with merged reads (finding F13
+  resolved, contract unchanged), Drive range reads of the pinned revision,
+  resumable uploads for packages, and the owner's real-Drive and phone
+  checks as gates (E3-17, E3-18, E3-28, E3-48). Bindings are left to E6a-07
+  (the bindings story is dropped); `tools/pptx-to-label` keeps its Python
+  tool for E5 (E3-45, before E3-09); E3-19 is split (storage, readers) and
+  so is the release: E3-49 promotes the switch to staging and production
+  and runs the Drive window, E3-50 is release 1.0. GitHub Pages ships the
+  switch at E3-23's merge, and the contracts freeze then. The template
+  files go with the root exports in the major release (E3-26). The Drive
+  conversion record committed to this public repository holds counts and
+  outcomes only. Fourteen questions are open for the product owner.
