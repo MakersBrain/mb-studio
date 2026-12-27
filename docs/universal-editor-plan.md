@@ -1137,7 +1137,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | after E1 |
 | E6a Outputs: system print, imposition | 6 | 1.0 | U4, U5 | after design review |
 | E6b Outputs: ZPL and TSPL, print-and-cut | 6 | 1.1 | S8, S9, S10, C2, C5 | after those items |
-| E7 UI: Home, pages, swatches, export, proof | 7 | 1.0 | U1 to U6 | written: [stories/e7-ui.md](stories/e7-ui.md); its eleven questions open |
+| E7 UI: Home, pages, swatches, export, proof | 7 | 1.0 | U1 to U6 | written: [stories/e7-ui.md](stories/e7-ui.md); its nine questions open |
 | E8 PDF and Illustrator editing, forms, signatures | 8 | later | S5 | after S5 |
 | E9 CMYK, PDF/X, soft proofing | on demand | later | S6, a print shop partner | when a print shop needs it |
 | E10 Flow mode | on demand | later | S2 | when letters or booklets become a workflow |
@@ -2197,25 +2197,33 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   (`PUBLISH_TO_REGISTRIES` unset), as questions 3 and 15 decided. E2 is
   done.
 - 2026-12-27 — The E7 stories are written in
-  [stories/e7-ui.md](stories/e7-ui.md): 23 stories (2 S, 15 M, 6 L), about
-  29 to 50 developer days, all in mb-studio, in six tracks: Home's New by
-  type with its default outputs, Label sizes, the sheet catalogue, a setup
-  page and recent templates (E7-01 to E7-05); swatches, one colour picker
-  for the 13 colour fields, and how each colour prints on each output
-  (E7-06 to E7-10); the active output in the meta bar and a page panel for
-  an empty selection (E7-11, E7-12); one export dialog, with its preview,
-  its entries and a save to My Drive (E7-13 to E7-16); the read-only Proof
-  view for page, thermal and label sheet outputs (E7-17 to E7-19); and the
-  copy, the guides and the checks on every viewport, theme and touch
-  (E7-20 to E7-23). The lines with the other epics follow the reviews of
-  2026-12-27: the Pages panel is E3's, E3-44's Proof mode stays beside the
-  Proof view, the Output panel, the Output section of the inspector and
-  Review's Print tab are E6a's, the import notice is E5's, and E4 owns the
-  page thumbnails and the 30 s target for 100 pages. Checked against the
-  code: every colour field is a native colour input, exports write
-  `label.png`, `label.pdf` and `label.svg`, the Print shop card was added
-  after the design review, and the Review bar keeps the design name on
-  phones, unlike the handoff's open line. Eleven questions are open, the
-  first three confirming those lines. Next: the owner answers the
-  questions; swatches (E7-06) and touch targets (E7-23) can start once
-  E3's switch lands. Nothing changes for users.
+  [stories/e7-ui.md](stories/e7-ui.md), revised after their review: 28
+  stories (1 S, 18 M, 9 L), about 37 to 64 developer days, or 27 stories and
+  36 to 62 days without the optional save to My Drive (E7-16), all in
+  mb-studio, in six tracks: Home's New by type with its default outputs,
+  Label sizes, the sheet catalogue, a setup page and recent templates (E7-01
+  to E7-05); swatches, one colour picker for the 13 colour inputs, and how
+  each colour prints on each output (E7-06 to E7-10); the active output in
+  the meta bar, and a page panel with the Output section of the inspector
+  (E7-11, E7-12); one export dialog drawn from E5-06's export contract, with
+  its preview and its entries beside E6a-07's primary button (E7-13a to
+  E7-15); the read-only Proof view for page, thermal and label sheet outputs
+  (E7-17 to E7-19); and the copy, the guides, the checks on every viewport,
+  theme and touch, a message catalogue and the French batch before release
+  1.0 (E7-20 to E7-25b). The lines with the other epics follow the reviews
+  of 2026-12-27: the Pages panel is E3's; the Output panel, Review's Print
+  tab, the app bar's primary button and the Print menu's first item are
+  E6a's; quantities follow E6a-04a; the export contract and the import
+  notice are E5's; E4 owns the page thumbnails and the 30 s target for 100
+  pages; and E7 owns the Output section of the inspector. Checked against
+  the code: 13 native colour inputs, two of them in loops and two for the
+  tool defaults; PNG, PDF and SVG exports named `label.*` while the JSON and
+  print PNG exports take the design's title; the Print shop card added
+  after the design review; and no translation in the editor package. Open:
+  the design name on phones is a design point, since the prototype's Review
+  hides it below 700 px and the code's keeps it; and today's print PNG with
+  bleed falls between E5-13 task 4 and the PNG adapter's accepted output
+  kinds. Nine questions are open, and E7 assumes the recommended answers of
+  E3 questions 3 and 8 and E6a questions 1, 3, 4, 5 and 7. Next: the owner
+  answers the questions; E7-06 and E7-24 can start once E3's switch (E3-23)
+  lands, and E7-11 and E7-23 once E3-34 does. Nothing changes for users.
