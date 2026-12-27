@@ -93,6 +93,11 @@ Drive-like server); the side runs use 47111 to 47116. The servers start and stop
 | the same with `REVISION_MEDIA=refuse` and without `upload`                                                                                                                                    | `drive-check-mock-revision-refused.json`               |
 | `tools/web.sh sh tools/drive-cors-probe.sh`                                                                                                                                                   | `drive-cors-probe.txt`                                 |
 | `tools/web.sh sh tools/drive-cors-probe-more.sh` (after the review: resource keys, uploads)                                                                                                   | `drive-cors-probe-more.txt`                            |
+| the owner, by hand, in Chrome 159 on a Mac, uploading, through an HTTPS copy of the page reached over Tailscale (saved at `lazyOpenNoStore2`, before `done`)                                  | `drive-real-mac-chrome.json`                           |
+| the same in Firefox 156 on the Mac (saved at `lazyOpenNoStore1`, before `done`)                                                                                                               | `drive-real-mac-firefox.json`                          |
+| `TOKEN_FILE=... tools/web.sh node tools/run-drive-check-real.mjs chromium upload`                                                                                                             | `drive-real-workstation-chromium-upload.json`          |
+| `TOKEN_FILE=... tools/web.sh node tools/run-drive-check-real.mjs chromium <file id file> whole` (a file uploaded about an hour earlier)                                                       | `drive-real-workstation-chromium-settled.json`         |
+| `CDP=http://127.0.0.1:9222 TOKEN_FILE=... tools/web.sh node tools/run-drive-check-real.mjs cdp <file id file> whole` (Chrome 159 on a Pixel 9 Pro, Wi-Fi; the same file)                      | `drive-real-android-chrome.json`                       |
 
 `evidence/gen-package.json` is the generator's report, `build-wasm.txt` the module sizes as built and
 `crate-trees.txt` the Rust crates each zip library pulls in, with their licences.
@@ -104,8 +109,9 @@ its IndexedDB and origin private file system in memory there, so writes measure 
 
 The Drive-like server copies the headers Drive sent to a browser origin without a token. What Drive sends with a
 valid token, a 206 included, only a real token shows. The check uploads the package itself, so the narrow
-`drive.file` scope is enough. The report it shows and saves leaves out the token, the file ID and the upload
-session's ID, so it can be committed.
+`drive.file` scope is enough. The report it shows and saves leaves out the token, the file ID, the upload session's
+`upload_id` and `session_crd`, and every response's `X-GUploader-UploadID` (`<redacted>`), so it can be committed once
+its `origin` is checked: a private or Tailscale address there becomes `"<private address>"`.
 
 1. Generate and build as above, then `tools/web.sh node tools/serve.mjs`.
 2. Get an access token for Drive API v3 with the scope `https://www.googleapis.com/auth/drive.file`, for example in
@@ -116,14 +122,37 @@ session's ID, so it can be committed.
    8 MiB, about 50 MB), then reads it with ranges. After the upload the page puts the new file's ID in the file ID
    field, so a second run (another browser, the phone) can skip the upload. Tick "Also time one download of the whole
    file" once.
-4. Save the result as `evidence/drive-real-<browser>.json`.
-5. On a phone, the page must be a secure context (`crypto.subtle`). Android: connect the phone by USB with USB
+4. Wait for `"done": true` at the end of the report before saving it. The page rewrites the report after every step,
+   and a run took two to three minutes on 2026-12-27; a report saved earlier stops where the run was (the two Mac
+   reports of that day did). A top-level `"error"` also ends the run; a step's own `error` (`rangeMultiple`'s) does
+   not. Save the result as `evidence/drive-real-<browser>.json`.
+5. Or let `tools/run-drive-check-real.mjs` drive the page in one of Playwright's browsers. It reads the token and the
+   file ID from files, so that neither appears on a command line, waits for `done` or a top-level `error`, and prints
+   the report the page shows as one JSON line (format it before committing it). A file ID comes from the file ID
+   field after an upload, or from the file's link in Drive.
+
+   ```sh
+   TOKEN_FILE=<token file> tools/web.sh node tools/run-drive-check-real.mjs chromium upload
+   TOKEN_FILE=<token file> tools/web.sh node tools/run-drive-check-real.mjs chromium <file id file> whole
+   ```
+
+6. On a phone, the page must be a secure context (`crypto.subtle`). Android: connect the phone by USB with USB
    debugging on, run `adb reverse tcp:47101 tcp:47101` (adb from the `android` dev shell or Android's platform tools)
-   and open `http://localhost:47101/drive-check/` in Chrome on the phone. iPhone, or Android without adb:
-   `HOST=0.0.0.0 PAGE_TLS=1 tools/web.sh node tools/serve.mjs`, open
+   and open `http://localhost:47101/drive-check/` in Chrome on the phone. The phone run of 2026-12-27 used no cable:
+   with Wireless debugging on, `adb pair <phone's Tailscale address>:<pairing port>` with the code the phone shows,
+   then `adb connect <phone's Tailscale address>:<port>`; then, with Chrome open on the phone, the runner drives it
+   through Chrome's DevTools socket and opens the page in a new tab:
+
+   ```sh
+   adb reverse tcp:47101 tcp:47101
+   adb forward tcp:9222 localabstract:chrome_devtools_remote
+   CDP=http://127.0.0.1:9222 TOKEN_FILE=<token file> tools/web.sh node tools/run-drive-check-real.mjs cdp <file id file> whole
+   ```
+
+   iPhone, or Android without adb: `HOST=0.0.0.0 PAGE_TLS=1 tools/web.sh node tools/serve.mjs`, open
    `https://<computer's LAN address>:47101/drive-check/` on the phone (same network), accept the warning about the
    self-signed certificate, and paste a token and the file ID there.
-6. Afterwards, delete `s7-check-package-20p.mbs` from Drive and revoke the token: in the Playground, or with
+7. Afterwards, delete `s7-check-package-20p.mbs` from Drive and revoke the token: in the Playground, or with
    `curl -d token=<the token> https://oauth2.googleapis.com/revoke`, or under "Third-party apps and services" in the
    Google Account.
 
@@ -140,4 +169,13 @@ revisions that are marked as "Keep Forever"", so whether an open may pin the hea
 `rangeMultiple` (several ranges in one request would cut step 5's quota cost); `contentRangeReadable` (the design
 does not need it); `redirected`; the `cache-control` the media responses carry; `mediaRequests` and `quotaUnits` of
 the lazy opens; and the times of the `parallel8*` runs: Chromium queued same-URL range requests behind its HTTP cache
-with `default` and `no-cache` against the mock.
+with `default` and `no-cache` against the mock. When a lazy open starts again, `moved` says which value moved:
+`versionFrom`, `versionTo` and `headRevisionMoved`.
+
+The runs of 2026-12-27 are the five `drive-real-*.json` files in the table above, and the record's section "Real
+Drive and phone runs (2026-12-27)" reads them: Chrome 159 and Firefox 156 on a Mac by hand, each uploading its own
+copy, through an HTTPS copy of the page reached over Tailscale; Playwright's headless Chromium 147 on the workstation
+through the runner, once uploading and once, with the whole download, on a file uploaded about an hour earlier; and
+Chrome 159 on a Pixel 9 Pro over Wi-Fi through the runner and CDP, on that file, with the whole download. The two Mac
+reports come from the page before `moved` and the redaction of `session_crd` and `X-GUploader-UploadID`: they were
+redacted the same way before they were committed, and their restarts do not say which value moved. Safari was not run.

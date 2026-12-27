@@ -1,0 +1,321 @@
+{
+  "ranAt": "2026-12-27T15:03:10.099Z",
+  "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
+  "origin": "http://localhost:47101",
+  "api": "drive",
+  "metadata": {
+    "status": 200,
+    "ms": 713.1,
+    "size": "50188116",
+    "version": "2",
+    "hasHeadRevisionId": true,
+    "hasSha256": true
+  },
+  "headRevision": {
+    "status": 200,
+    "keepForever": false
+  },
+  "rangeFirst100": {
+    "range": "bytes=0-99",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:10 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:10 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 1248.6,
+    "bodyMs": 7.3
+  },
+  "rangeFirst100Again": {
+    "range": "bytes=0-99",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:11 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:11 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 1219.3,
+    "bodyMs": 3.2
+  },
+  "rangeFirst100CacheDefault": {
+    "range": "bytes=0-99",
+    "cache": "default",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:13 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:13 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 1403.1,
+    "bodyMs": 3
+  },
+  "rangeFirst100CacheDefaultAgain": {
+    "range": "bytes=0-99",
+    "cache": "default",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:14 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:14 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 1030.2,
+    "bodyMs": 3.5
+  },
+  "rangeSuffix64k": {
+    "range": "bytes=-65536",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "65536",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:15 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:15 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 65536,
+    "headersMs": 1352.2,
+    "bodyMs": 38.5
+  },
+  "rangeOpenEnded": {
+    "range": "bytes=50187116-",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "1000",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:17 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:17 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 1000,
+    "headersMs": 1379.8,
+    "bodyMs": 1.9
+  },
+  "rangePastEnd": {
+    "range": "bytes=50188116-50188215",
+    "cache": "no-store",
+    "status": 416,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0",
+      "content-length": "232",
+      "content-range": "bytes */50188116",
+      "content-type": "application/json; charset=UTF-8",
+      "date": "Sun, 27 Dec 2026 15:03:18 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:18 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": true,
+    "bodyBytes": 232,
+    "headersMs": 1044.6,
+    "bodyMs": 4.1
+  },
+  "rangeMultiple": {
+    "range": "bytes=0-99,1000-1099",
+    "error": "TypeError: Failed to fetch"
+  },
+  "rangeWithResourceKeysHeader": {
+    "range": "bytes=0-99",
+    "cache": "no-store",
+    "extraHeaders": ["X-Goog-Drive-Resource-Keys"],
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:19 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:19 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 1116.5,
+    "bodyMs": 4.2
+  },
+  "rangeRevision": {
+    "range": "bytes=0-99",
+    "cache": "no-store",
+    "status": 206,
+    "redirected": false,
+    "readableHeaders": {
+      "cache-control": "private, max-age=0, must-revalidate",
+      "content-disposition": "attachment",
+      "content-length": "100",
+      "content-type": "application/vnd.makersbrain.studio+zip",
+      "date": "Sun, 27 Dec 2026 15:03:20 GMT",
+      "expires": "Sun, 27 Dec 2026 15:03:20 GMT",
+      "server": "ESF",
+      "vary": "Origin, X-Origin",
+      "x-guploader-uploadid": "<redacted>"
+    },
+    "contentRangeReadable": false,
+    "bodyBytes": 100,
+    "headersMs": 1111.2,
+    "bodyMs": 4.1
+  },
+  "revisionReadable": true,
+  "parallel8NoStore": {
+    "ms": 1387.6,
+    "statuses": [206, 206, 206, 206, 206, 206, 206, 206],
+    "bytes": [1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
+  },
+  "parallel8CacheDefault": {
+    "ms": 8188.6,
+    "statuses": [206, 206, 206, 206, 206, 206, 206, 206],
+    "bytes": [1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
+  },
+  "parallel8NoCache": {
+    "ms": 8681.6,
+    "statuses": [206, 206, 206, 206, 206, 206, 206, 206],
+    "bytes": [1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
+  },
+  "lazyOpenNoStore1": {
+    "directoryMs": 1129.5,
+    "documentMs": 25.299999952316284,
+    "validateMs": 0,
+    "resourcesMs": 2062.7000000476837,
+    "totalMs": 3217.5999999046326,
+    "reads": 28,
+    "roundTrips": 2,
+    "bytesRead": 2989510,
+    "firstPageResources": 4,
+    "firstPageBytes": 2788790,
+    "entries": 27,
+    "versionCheckMs": 599.5,
+    "unchanged": true,
+    "totalWithCheckMs": 3820.7,
+    "mediaRequests": 28,
+    "quotaUnits": 5605
+  },
+  "lazyOpenNoStore2": {
+    "directoryMs": 1382.6000000238419,
+    "documentMs": 22.600000023841858,
+    "validateMs": 0,
+    "resourcesMs": 2636.2999999523163,
+    "totalMs": 4041.5,
+    "reads": 29,
+    "roundTrips": 3,
+    "bytesRead": 2989540,
+    "firstPageResources": 4,
+    "firstPageBytes": 2788790,
+    "entries": 27,
+    "versionCheckMs": 475.2,
+    "unchanged": true,
+    "totalWithCheckMs": 4520,
+    "mediaRequests": 29,
+    "quotaUnits": 5805
+  },
+  "lazyOpenNoCache1": {
+    "directoryMs": 2392,
+    "documentMs": 23.40000009536743,
+    "validateMs": 0,
+    "resourcesMs": 29934.199999928474,
+    "totalMs": 32349.600000023842,
+    "reads": 30,
+    "roundTrips": 4,
+    "bytesRead": 2989570,
+    "firstPageResources": 4,
+    "firstPageBytes": 2788790,
+    "entries": 27,
+    "versionCheckMs": 548.6,
+    "unchanged": true,
+    "totalWithCheckMs": 32901.8,
+    "mediaRequests": 30,
+    "quotaUnits": 6005
+  },
+  "lazyOpenNoCache2": {
+    "directoryMs": 2288.2999999523163,
+    "documentMs": 19.5,
+    "validateMs": 0,
+    "resourcesMs": 33993.10000002384,
+    "totalMs": 36301,
+    "reads": 31,
+    "roundTrips": 5,
+    "bytesRead": 2989600,
+    "firstPageResources": 4,
+    "firstPageBytes": 2788790,
+    "entries": 27,
+    "versionCheckMs": 645.8,
+    "unchanged": true,
+    "totalWithCheckMs": 36950.1,
+    "mediaRequests": 31,
+    "quotaUnits": 6205
+  },
+  "lazyOpenRevisionNoStore": {
+    "directoryMs": 1479.5,
+    "documentMs": 24.399999976158142,
+    "validateMs": 0,
+    "resourcesMs": 3991.4000000953674,
+    "totalMs": 5495.399999976158,
+    "reads": 30,
+    "roundTrips": 4,
+    "bytesRead": 2989570,
+    "firstPageResources": 4,
+    "firstPageBytes": 2788790,
+    "entries": 27
+  },
+  "wholeDownload": {
+    "status": 200,
+    "headersMs": 1184.3,
+    "bodyMs": 1272.1,
+    "bytes": 50188116
+  },
+  "done": true,
+  "runnerMs": 118240
+}

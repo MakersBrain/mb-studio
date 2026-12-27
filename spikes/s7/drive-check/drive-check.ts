@@ -12,8 +12,9 @@
  * - how long the lazy open of a 50 MB package takes, and how many media requests (200 quota units each) it makes.
  *
  * The token stays in this page's memory and is sent only to https://www.googleapis.com. The report shown and saved
- * leaves out the token, the file ID and the upload session's ID (`<redacted>`); the file ID goes into the file ID
- * field instead, for a second run without uploading.
+ * leaves out the token, the file ID, the upload session's `upload_id` and `session_crd`, and every
+ * `X-GUploader-UploadID` (`<redacted>`); the file ID goes into the file ID field instead, for a second run without
+ * uploading.
  */
 import { firstPage } from '../src/first-page.ts';
 import { HttpRangeSource } from '../src/source.ts';
@@ -26,7 +27,11 @@ const out = $('out') as HTMLPreElement;
 const report: Record<string, unknown> = {};
 const secrets = new Set<string>();
 const redact = (text: string) => {
-  let safe = text.replace(/upload_id=[^&"\s]+/g, 'upload_id=<redacted>');
+  // Drive also puts a session credential (`session_crd`) in the upload URL and a request ID in every response's
+  // X-GUploader-UploadID: neither is needed to read the report.
+  let safe = text
+    .replace(/(upload_id|session_crd)=[^&"\s]+/g, '$1=<redacted>')
+    .replace(/("x-guploader-uploadid":\s*")[^"]+"/gi, '$1<redacted>"');
   for (const secret of secrets) if (secret.length >= 8) safe = safe.split(secret).join('<redacted>');
   return safe;
 };
@@ -167,6 +172,7 @@ async function lazyOpen(
   const start = performance.now();
   let mediaRequests = 0;
   let restartedAfter: string | undefined;
+  let moved: { versionFrom: string; versionTo: string; headRevisionMoved: boolean } | undefined;
   for (let attempt = 0; ; attempt++) {
     const source = new HttpRangeSource(API + media, size, token, {}, cache);
     let result: Awaited<ReturnType<typeof firstPage>> | undefined;
@@ -182,17 +188,24 @@ async function lazyOpen(
       const after = await check.response.json();
       const unchanged = after.version === version && after.headRevisionId === headRevisionId;
       if (!unchanged && attempt === 0) {
+        // Which value moved: `version` also counts changes Drive makes that leave the content alone.
+        moved = {
+          versionFrom: version,
+          versionTo: after.version,
+          headRevisionMoved: after.headRevisionId !== headRevisionId,
+        };
         restartedAfter = failure ? String(failure) : 'the version moved after the first page';
         [size, version, headRevisionId] = [Number(after.size), after.version, after.headRevisionId];
         continue;
       }
       report[label] = failure
-        ? { error: String(failure), unchanged, restartedAfter, mediaRequests }
+        ? { error: String(failure), unchanged, restartedAfter, moved, mediaRequests }
         : {
             ...result,
             versionCheckMs: check.ms,
             unchanged,
             restartedAfter,
+            moved,
             totalWithCheckMs: ms(start),
             mediaRequests,
             quotaUnits: mediaRequests * MEDIA_UNITS + (attempt + 1) * METADATA_UNITS,
