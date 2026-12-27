@@ -2470,3 +2470,23 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   registry, which stays empty until E5-08 adds the first adapters, so no
   input or picker uses `accept` or `pickerTypes` yet. Nothing changes for
   users.
+- 2026-12-27 — E5-07: worker adapters run through a page-side stub.
+  `workerAdapter(info, startWorker)` (`formats/worker-adapter.ts`) gives
+  the registry a `runsIn: 'worker'` adapter whose methods run in a format
+  worker of its own, which the host starts, as it starts the data workers;
+  `installFormatWorker` (`formats/format-worker.ts`) serves the adapter
+  there over the engine's worker envelope (`engine/host.ts`). This settles
+  5.2's open point (Appendix C, P10, of the E5 stories): a format worker
+  gets no engine, its adapter takes a `WorkerFormatContext` (the signal and
+  progress), and an adapter that needs the engine runs on the page. The
+  stub starts the worker on the first call, runs one call at a time,
+  forwards progress (only rising) and cancels (the call rejects at once
+  with `engine.cancelled`; a worker that has not answered within 50 ms is
+  terminated), maps every other failure to an `EngineError`, and
+  terminates the worker after a minute without a call. Result bytes are
+  transferred. ESLint lets only the entries in `formats/workers/` import a
+  format worker's dependency (fflate, for E5-27), and
+  `tests/browser/format-worker.spec.ts` runs the stub with a test worker in
+  Chromium, Firefox and WebKit. No format worker exists yet: E5-27 adds
+  `formats/workers/pptx.ts`, its package export and the PWA's start.
+  Nothing changes for users.
