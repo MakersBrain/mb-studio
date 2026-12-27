@@ -35,7 +35,9 @@ The four known v5 labels, converted to v6 by story E1-18, are in
 [`fixtures/v6/converted/`](https://github.com/MakersBrain/mb-studio-sdk/tree/main/fixtures/v6/converted),
 each with the converter's report and the thermal record of what it printed
 in v5, which E4 checks printing against. They stay after the converter is
-deleted.
+deleted. Decided 2026-12-27 (E3 question 6): the 18 corpus documents and
+their thermal records stay too, as `fixtures/v6/corpus/` in mb-studio-sdk
+(E3-46).
 
 ## Converting v5 files: the runbook
 
@@ -197,7 +199,10 @@ braces, correct the media), save it and convert it again, or record it as
 not converted, with the reason. Record a file over 16 MiB as "needs a
 package (E3)": the converter writes flat files only, and E3 writes such a
 document as a `.mbs` package. Or make it smaller first, by replacing its
-largest images in today's Studio with smaller ones.
+largest images in today's Studio with smaller ones. Decided 2026-12-27 (E3
+question 5): E3's tool writes such a file as a package only when the owner
+asks for it, because that changes its type and extension; by default it
+stays recorded as not converted.
 
 ### Before E3: the dry run
 
@@ -287,9 +292,17 @@ has a new id, and every reference to the old one breaks.
    `uploadType=media`: the backup from step 3, or the kept revision
    (`revisions.get` with `alt=media`). This keeps its id too. Roll the files
    back together with today's Studio, which cannot open the converted ones.
-8. **Keep the record.** The list, with each file's outcome, the
-   `--converted-at` time and the SDK commit, goes with E3's pull request.
+8. **Keep the record.** The record that goes with E3's pull request
+   (E3-46) holds counts and outcomes only, with the `--converted-at` time
+   and the SDK commit, never file ids, names, folders or owners, because
+   this repository is public. The list, with each file's outcome, stays
+   private with the owner. Decided 2026-12-27 (question 5 of the
+   [E3 stories](../stories/e3-editor-v6.md#decisions-on-the-open-questions)).
 
 E3 chooses the tool that makes these Drive calls, run with the account of
 someone who may edit each file. Studio's own grant, `drive.file`, sees only
-the files Studio opened, so it cannot find the others.
+the files Studio opened, so it cannot find the others. Decided 2026-12-27
+(E3 question 5): the tool is a Node script, `tools/convert-drive/` (E3-31),
+dry run by default, which the owner runs with an access token for such an
+account and which is deleted with the converter; the owner lists the
+folders and shared drives.
