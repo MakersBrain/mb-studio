@@ -17,6 +17,10 @@
  * worker's life, so a glue chunk imported on first use would fail every later import once the first failed offline,
  * while a fetch that failed is simply made again. The service worker does not precache the module; it caches it on
  * that first import (question 11 of the E2 stories).
+ *
+ * The worker alone reads `.mbs` packages (story E3-17), and checks the reader's browser floor when it starts: its
+ * `DecompressionStream` must refuse bytes after a final deflate block (`checkDeflateFloor`). The check runs once, and
+ * the reader's `openPackage` awaits it before it opens a package.
  */
 import initPdf, * as pdf from '@makersbrain/studio-sdk/pdf/web';
 import initStudio, * as studio from '@makersbrain/studio-sdk/web';
@@ -25,7 +29,10 @@ import initPrinters, * as printers from '@makersbrain/printer-sdk/web';
 import studioModuleUrl from '@makersbrain/studio-sdk/module.wasm?url';
 import pdfModuleUrl from '@makersbrain/studio-sdk/pdf/module.wasm?url';
 import printerModuleUrl from '@makersbrain/printer-sdk/module.wasm?url';
-import { compileModule, serveEngine } from '@makersbrain/studio-editor/engine';
+import { checkDeflateFloor, compileModule, serveEngine } from '@makersbrain/studio-editor/engine';
+
+// It never rejects: a browser that fails the check cannot open packages.
+checkDeflateFloor().catch(() => undefined);
 
 serveEngine(
   async () => {
