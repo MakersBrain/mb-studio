@@ -12,7 +12,7 @@
   import { libraryText as tr } from '../../locale.js';
   import { directories, requireConfirmation } from './folders.js';
   import { placeAsset } from './assets.js';
-  import { driveUrl } from './storage.js';
+  import { driveUrl, revision } from './storage.js';
   import { DriveExpired } from './index.js';
   import type { DriveSession } from './session.svelte.js';
   import type { PersonalLibrary, LibraryFile } from './library.svelte.js';
@@ -229,7 +229,7 @@
 {/if}
 {#if visible.length}
   <div class="tiles" role="group" aria-label={tr('Drive assets', 'Ressources Drive')}>
-    {#each visible as file (file.id + ':' + file.version)}
+    {#each visible as file (file.id + ':' + revision(file))}
       {@const draggable = canInsert && file.kind !== 'labels' && file.kind !== 'templates' && file.kind !== 'fonts'}
       <button
         class="tile"
