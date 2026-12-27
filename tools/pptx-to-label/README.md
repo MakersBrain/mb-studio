@@ -28,6 +28,6 @@ is the reference that Studio's PowerPoint import compares against (E5-27 in
 images and their crops, shapes. E5-28 deletes this folder.
 
 The steps that saved each model with the editor's serialiser and checked it with the v5 Studio SDK
-were removed before the editor moved to v6 (E3-45 in
+were removed ahead of the editor's move to v6 (E3-45 in
 [the E3 stories](../../docs/stories/e3-editor-v6.md)), so nothing here reads the editor's source
 or the SDK.
