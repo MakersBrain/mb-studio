@@ -83,7 +83,7 @@
       <button onclick={onClose} aria-label={`Close ${title}`}>✕</button>
     </header>
     <div class="body">{@render children?.()}</div>
-    {#if footer}<footer>{@render footer()}</footer>{/if}
+    {#if footer}<div class="footer">{@render footer()}</div>{/if}
   </div>
 {/if}
 
@@ -163,7 +163,7 @@
     overscroll-behavior: contain;
   }
   /* The actions stay in view below the body; on a phone, where the dialog fills the screen, at its foot. */
-  .dialog > footer {
+  .dialog > .footer {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
