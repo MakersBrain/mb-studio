@@ -2462,6 +2462,29 @@ test('dialogs move focus inside, trap Tab and hand focus back on close', async (
   await expect(dialog).toHaveCount(0);
 });
 
+test('keys pressed in an open dialog leave the selection behind it alone', async ({ page }) => {
+  await page.goto('/');
+  await drawShape(page, 'Rectangle');
+  const selected = page.locator('.element.rectangle.selected');
+  await expect(selected).toHaveCount(1);
+  const before = await selected.boundingBox();
+  await page.getByText('Help', { exact: true }).click();
+  await page.getByRole('button', { name: 'Keyboard shortcuts…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect.poll(async () => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  for (const key of ['Delete', 'Backspace', 'Control+x', 'ArrowRight', 'r']) await page.keyboard.press(key);
+  await expect(dialog).toBeVisible();
+  await expect(selected).toHaveCount(1);
+  expect(await selected.boundingBox()).toEqual(before);
+  const tools = page.getByRole('navigation', { name: 'Drawing tools' });
+  await expect(tools.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  // Back in the editor, the same key acts on the selection the dialog left as it was.
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.element.rectangle')).toHaveCount(0);
+});
+
 test("the data tab can start from the label's fields and dock the sheet beside the label", async ({ page }) => {
   await page.goto('/');
   await page

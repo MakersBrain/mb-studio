@@ -21,6 +21,12 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   `data-mb-symbology="upca"`, do not change, and an entry an earlier build
   stored in the browser still converts to the file it was. Nothing changes
   for users.
+- **Keys pressed in a dialog no longer change the design behind it.** With
+  a dialog open, such as Keyboard shortcuts, Delete or Backspace on one of
+  its buttons removed the selected element, and the other shortcuts acted on
+  the design under the dialog. A dialog now keeps every key pressed in it; ?
+  no longer closes the shortcut list while it has the focus, which Escape
+  does.
 - **The browser stores documents as their v5 file** (story E3-07). The
   library, the autosaves and Sheets library templates in IndexedDB hold the
   value of the document's `.mbs.json` file instead of the in-memory model.

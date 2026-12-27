@@ -33,7 +33,10 @@
       | 'box3d'
       | 'nodes'
       | 'data'
-      | 'print';
+      | 'print'
+      | 'tick'
+      | 'changed'
+      | 'lost';
   } = $props();
   const paths: Record<string, string> = {
     text: 'M3 3.75h10M8 3.75v8.5M5.75 12.25h4.5',
@@ -67,6 +70,11 @@
     nodes: 'M3 11.5l4.2-7 5.2 4.8M3 11.5h2M7.2 4.5h2M12.4 9.3h1.1',
     data: 'M2.75 3.25h10.5v9.5H2.75zM2.75 6.25h10.5M2.75 9.5h10.5M6.5 3.25v9.5',
     print: 'M4.75 5.75v-3h6.5v3M4.75 10.75h-2v-5h10.5v5h-2M4.75 8.75h6.5v4.5h-6.5z',
+    // The import notice's lists (U6): what stays, what changes and what is left out.
+    tick: 'M2.75 8.25l3.5 3.5 7-7.5',
+    changed:
+      'M2.75 8a5.25 5.25 0 019.25-3.4l1.25 1.15M13.25 2.5v3.25H10M13.25 8A5.25 5.25 0 014 11.4l-1.25-1.15M2.75 13.5v-3.25H6',
+    lost: 'M8 2.25a5.75 5.75 0 100 11.5 5.75 5.75 0 000-11.5zM4 4l8 8',
   };
 </script>
 
