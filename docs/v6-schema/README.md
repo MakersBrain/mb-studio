@@ -216,7 +216,9 @@ still be fixed:
 
 1. Find, list and download the files as in steps 1 to 3 of the next
    section.
-2. Convert the download folder with any `--converted-at`.
+2. Convert the download folder with any `--converted-at`. The dry run of
+   [`tools/convert-drive`](../../tools/convert-drive/README.md) (E3-31)
+   makes these two steps and changes no file.
 3. Look for refusals, above all keys over 128 characters (until S13), DPIs
    outside 72 to 2,400 and preferred minimum lengths above the maximum, and
    for `editor_state.field_invalid` notices on fallbacks, which files saved
@@ -267,7 +269,12 @@ has a new id, and every reference to the old one breaks.
 6. **Update in place, at E3's switch only.** Today's Studio cannot open a
    converted file, and Studio v6 does not open a v5 file, so the update runs
    in one announced window, while nobody edits Studio files:
-   1. deploy Studio v6 and the Sheets add-on version that E3 ships with it;
+   1. deploy Studio v6. No Sheets add-on version is needed: the add-on
+      opens the editor's origin (`editorOrigin_` in
+      `integrations/google-sheets/addon/Addon.gs`), so the deploy updates
+      its dialogs, and it stores only a template's title, reference and
+      field names, a format E1-19 keeps (finding F10 of the
+      [E3 stories](../stories/e3-editor-v6.md#d1-the-plan));
    2. right after, update every converted file as below. Until a file is
       updated, Studio v6 says it uses an old format;
    3. end the window when every file is updated or recorded as not
@@ -275,10 +282,14 @@ has a new id, and every reference to the old one breaks.
 
    For each converted file:
    - check that it has not changed since it was downloaded: the same
-     `version` and `sha256Checksum`. This is a check before the update,
-     not a compare-and-swap, which `files.update` does not offer, so it
-     holds only because nobody edits during the window. If the file
-     changed, download and convert it again;
+     `headRevisionId` and `sha256Checksum` that step 2 recorded. Not
+     `version`: Drive moves it without a content change, within seconds of
+     an upload and on a rename
+     ([S7](../spikes/s7-zip-package.md#real-drive-and-phone-runs-2026-12-27)).
+     This is a check before the update, not a compare-and-swap, which
+     `files.update` does not offer, so it holds only because nobody edits
+     during the window. If the file changed, download and convert it
+     again;
    - keep its v5 content: Drive deletes a file's earlier revisions 30 days
      after newer content is uploaded unless they are kept, so first read
      its `headRevisionId` (`files.get` with `fields=headRevisionId`) and
@@ -302,11 +313,17 @@ has a new id, and every reference to the old one breaks.
    this repository is public. The list, with each file's outcome, stays
    private with the owner. Decided 2026-12-27 (question 5 of the
    [E3 stories](../stories/e3-editor-v6.md#decisions-on-the-open-questions)).
+   The tool writes the two separately: `record.public.json`, counts and
+   outcomes only, and `list.private.json`, with its log, the download
+   folder and the converted files, in a folder the owner names outside
+   the repository.
 
-E3 chooses the tool that makes these Drive calls, run with the account of
-someone who may edit each file. Studio's own grant, `drive.file`, sees only
-the files Studio opened, so it cannot find the others. Decided 2026-12-27
-(E3 question 5): the tool is a Node script, `tools/convert-drive/` (E3-31),
-dry run by default, which the owner runs with an access token for such an
+The tool that makes these Drive calls is
+[`tools/convert-drive`](../../tools/convert-drive/README.md) (E3-31), run
+with the account of someone who may edit each file. Studio's own grant,
+`drive.file`, sees only the files Studio opened, so it cannot find the
+others. Decided 2026-12-27 (E3 question 5): the tool is a Node script, dry
+run by default, which the owner runs with an access token for such an
 account and which is deleted with the converter; the owner lists the
-folders and shared drives.
+folders and shared drives. It makes steps 1 to 4, 6 and 7, and writes
+step 8's two records.
