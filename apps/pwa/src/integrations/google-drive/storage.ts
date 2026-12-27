@@ -65,6 +65,18 @@ export function invalid() {
     ),
   );
 }
+/**
+ * Whether two reads of a file show the same content. Drive moves `version` on any change, even one it makes by itself
+ * seconds after an upload, but `headRevisionId` only when the content changes. Folders and Google Docs, Sheets and
+ * Slides have no head revision, so they compare `version`.
+ */
+export function sameContent(a: DriveFile, b: DriveFile) {
+  return a.headRevisionId && b.headRevisionId ? a.headRevisionId === b.headRevisionId : a.version === b.version;
+}
+/** The file's content as a key: its head revision, or its version when it has none. */
+export function revision(file: DriveFile) {
+  return file.headRevisionId || file.version;
+}
 export function driveUrl(file: StorageFile) {
   if (file.webViewLink) {
     try {
@@ -308,8 +320,7 @@ export function createStorage(api: Transport) {
     removeSnapshot: async (item: StorageFile, cancel?: AbortSignal) => {
       const signal = api.signal(cancel);
       const current = await inspect(item.id, signal);
-      if (!privateSpace || current.version !== item.version || current.appProperties?.mbKind !== 'settings')
-        throw invalid();
+      if (!privateSpace || !sameContent(current, item) || current.appProperties?.mbKind !== 'settings') throw invalid();
       await api.request(signal, files + '/' + checkedId(item.id), 'DELETE');
     },
   };

@@ -4,7 +4,7 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { libraryText as tr } from '../../locale.js';
 import type { GoogleDriveService } from './index.js';
 import { DriveError } from './google.js';
-import { invalid, type Storage, type Account, type StorageFile } from './storage.js';
+import { invalid, sameContent, type Storage, type Account, type StorageFile } from './storage.js';
 import { driveCache } from './cache.js';
 import {
   discover,
@@ -193,7 +193,7 @@ export function personalLibrary(service: GoogleDriveService, api: Storage) {
       cached.size <= limit &&
       (!file.sha256Checksum || (await sha256(await cached.arrayBuffer())) === file.sha256Checksum)
     ) {
-      if (navigator.onLine && (await api.inspect(file.id, signal)).version !== file.version) throw invalid();
+      if (navigator.onLine && !sameContent(await api.inspect(file.id, signal), file)) throw invalid();
       signal.throwIfAborted();
       return cached;
     }

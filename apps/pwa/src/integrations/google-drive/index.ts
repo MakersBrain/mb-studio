@@ -15,11 +15,18 @@ import {
   spreadsheetType,
   type Selection,
 } from './google.js';
-import { createStorage, DriveHttpError, type StorageFile } from './storage.js';
+import { createStorage, DriveHttpError, sameContent, type StorageFile } from './storage.js';
 import { sheetSource } from './sheets.js';
 
 export { DriveError };
-export type DriveFile = { id: string; name: string; version: string; mimeType?: string; size?: string };
+export type DriveFile = {
+  id: string;
+  name: string;
+  version: string;
+  headRevisionId?: string;
+  mimeType?: string;
+  size?: string;
+};
 export interface GoogleDriveService {
   storage?: ReturnType<typeof createStorage>;
   settings?: () => GoogleDriveService;
@@ -66,7 +73,7 @@ export function driveMessage(reason: unknown) {
 
 type Metadata = StorageFile;
 const fields =
-  'id,name,version,mimeType,size,trashed,ownedByMe,parents,shared,driveId,webViewLink,modifiedTime,sha256Checksum,appProperties,capabilities(canEdit,canAddChildren,canDownload)';
+  'id,name,version,headRevisionId,mimeType,size,trashed,ownedByMe,parents,shared,driveId,webViewLink,modifiedTime,sha256Checksum,appProperties,capabilities(canEdit,canAddChildren,canDownload)';
 const files = '/drive/v3/files';
 const tooLarge = () => new DriveError(tr('Choose a smaller file.', 'Choisissez un fichier plus petit.'));
 function checkedId(id: string) {
@@ -80,6 +87,7 @@ function validateFile(file: Metadata, expectedId?: string): Metadata {
     typeof file.name !== 'string' ||
     typeof file.version !== 'string' ||
     !/^\d+$/.test(file.version) ||
+    (file.headRevisionId !== undefined && typeof file.headRevisionId !== 'string') ||
     !checkedId(file.id) ||
     (expectedId && expectedId !== file.id)
   )
@@ -199,10 +207,10 @@ export function createDrive(
       id === 'root' ? undefined : id,
     );
   }
-  async function checkVersion(signal: AbortSignal, file: DriveFile) {
+  async function checkContent(signal: AbortSignal, file: DriveFile) {
     const current = await inspect(signal, file.id);
     signal.throwIfAborted();
-    if (current.version !== file.version)
+    if (!sameContent(current, file))
       throw new DriveError(
         tr('The file changed while loading. Open it again.', 'Fichier modifié pendant la lecture. Rouvrez-le.'),
       );
@@ -287,7 +295,7 @@ export function createDrive(
         fileHeaders(file.id),
       );
       const data = await download(response, file, limit);
-      await checkVersion(signal, file);
+      await checkContent(signal, file);
       return data;
     },
     async openSpreadsheet(file, cancel) {
@@ -300,7 +308,8 @@ export function createDrive(
         const bytes = await download(response, file, limit);
         const json: unknown = JSON.parse(await bytes.text());
         signal.throwIfAborted();
-        if (suffix.startsWith('/values/')) await checkVersion(signal, file);
+        // A spreadsheet has no head revision, so this compares its version.
+        if (suffix.startsWith('/values/')) await checkContent(signal, file);
         return json;
       });
     },
@@ -332,8 +341,8 @@ export function createDrive(
         const latest = await inspect(signal, file.id);
         if (!latest.capabilities?.canEdit)
           throw new DriveError(tr('Read-only file. Save a copy.', 'Fichier en lecture seule. Enregistrez une copie.'));
-        if (file.version !== latest.version) throw new DriveConflict(latest);
-        // Drive v3 version is a preflight check, not an atomic compare-and-swap.
+        if (!sameContent(file, latest)) throw new DriveConflict(latest);
+        // Comparing the content is a preflight check, not an atomic compare-and-swap.
         const url = '/upload' + files + '/' + checkedId(file.id) + '?uploadType=media&fields=' + fields;
         return metadata(await request(signal, url, 'PATCH', data, fileHeaders(file.id)), file.id);
       });
