@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   checkFiles,
   checkStoredEntries,
+  corpusNames,
   readCommittedCorpus,
   type CommittedCorpus,
 } from '../../../../tools/convert-v5-corpus/check.js';
-import { storedDocuments } from '../../src/formats/files.js';
+import { parseDocument, storedDocuments } from '../../src/formats/files.js';
 import type { StoredDocumentCodec } from '../../src/persistence/database.js';
+import { toThermalDocument } from '../../src/engine/sdk-document.js';
+import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 
 /**
  * `npm run check:v5-corpus` in the form story E3-07 gives it: today's editor must open, save and print every corpus
@@ -96,5 +99,37 @@ describe('entries stored before E3-07', () => {
         /^example-label\.editor\.json: stored before E3-07, it converts to a file that differs from example-label\.mbs\.json at /,
       ),
     ]);
+  });
+});
+
+/**
+ * The printer module gets `toThermalDocument(document, moduleCarry())` (engine/printer-sdk-adapter.ts), not the
+ * document's carry, while `checkFiles` compares the thermal input written with the carry the open filled. The
+ * module reads only the `makersbrain.render:*` extensions, so the two may differ only where the carry writes and
+ * the module does not read: the editor state, and the media's `orientation`, which the module does not read either.
+ */
+describe('the thermal input the printer module receives', () => {
+  it('differs from the one the corpus check compares only in the editor state and orientation', () => {
+    const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>) => {
+      const copy = structuredClone(value) as unknown as {
+        media: Record<string, unknown>;
+        extensions: Record<string, unknown>;
+      };
+      delete copy.media.orientation;
+      delete copy.extensions['makersbrain.editor:state'];
+      return copy;
+    };
+    for (const name of corpusNames(committed)) {
+      const carry = emptyCarry();
+      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
+      // A carry with an entry for every element, as E3-08 to E3-13 fill it.
+      for (const element of document.elements)
+        carry.elements[element.id] = { exact: { marker: { value: undefined, exact: 'carry-sentinel' } } };
+      const checked = toThermalDocument(document, carry);
+      const received = toThermalDocument(document, moduleCarry());
+      if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
+      expect(JSON.stringify(received), name).not.toContain('carry-sentinel');
+      expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(checked));
+    }
   });
 });
