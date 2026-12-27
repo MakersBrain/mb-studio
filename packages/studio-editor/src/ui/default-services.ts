@@ -2,6 +2,7 @@
 import type { FormatAdapter } from '../formats/format-adapter.js';
 import { createFormatRegistry } from '../formats/registry.js';
 import { EditorDatabase } from '../persistence/database.js';
+import { storedDocuments } from '../formats/files.js';
 import type { StudioAssetServices } from '../services.js';
 import { createBrowserAssetSource } from '../sources/browser.js';
 import { createExternalAssetSource } from '../sources/external.js';
@@ -36,7 +37,7 @@ export function createDefaultServices({
 }: DefaultServicesOptions) {
   let sources: AssetSourceRegistry | undefined;
   function defaultSources() {
-    const browser = createBrowserAssetSource({ library, database: new EditorDatabase() });
+    const browser = createBrowserAssetSource({ library, database: new EditorDatabase(storedDocuments) });
     let external: { provider: ExternalResourceProvider; source: AssetSource } | undefined;
     return createAssetSourceRegistry(() => {
       const provider = resourceProvider();

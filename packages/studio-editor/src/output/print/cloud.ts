@@ -139,7 +139,7 @@ export class CloudPrintRoute implements PrintRoute {
       source: 'mb-studio',
       request: {
         // The cloud service forwards to agents of unknown age: v4 prints everywhere, in black.
-        documents: request.documents.map((document) => downgradeSdkDocument(toSdkDocument(document))),
+        documents: request.documents.map((document) => downgradeSdkDocument(toSdkDocument(document, request.carry))),
         model: printer.model,
         copies: request.copies,
         ...(request.continuous ? { continuous: request.continuous } : {}),
@@ -183,7 +183,7 @@ export class CloudPrintRoute implements PrintRoute {
       printerId: printer.id,
       source: 'mb-studio',
       request: {
-        document: downgradeSdkDocument(toSdkDocument(request.document)),
+        document: downgradeSdkDocument(toSdkDocument(request.document, request.carry)),
         model: printer.model,
         copies: request.copies,
         ...(request.density === undefined ? {} : { density: request.density }),

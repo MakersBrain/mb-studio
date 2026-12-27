@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultDocument, type QrElement } from '../src/model/model.js';
 import { fromSdkDocument, toSdkDocument, toThermalDocument } from '../src/engine/sdk-document.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 function label(settings: Partial<QrElement> = {}) {
   const document = defaultDocument();
@@ -26,17 +27,17 @@ describe('QR print size', () => {
   it('leaves existing templates on the native printer renderer, including custom quiet zones', () => {
     for (const quietZone of [undefined, 0, 1, 4]) {
       const doc = label({ quietZone });
-      expect(toThermalDocument(doc)).toEqual(toSdkDocument(doc));
+      expect(toThermalDocument(doc, emptyCarry())).toEqual(toSdkDocument(doc, emptyCarry()));
     }
   });
 
   it('keeps the editable QR field in a saved file and centers its square on the shorter side at output', () => {
     const doc = label({ value: '{{qr}}', fitToBox: true, quietZone: 0 });
-    const saved = toSdkDocument(doc);
+    const saved = toSdkDocument(doc, emptyCarry());
     expect(saved.elements[0]).toMatchObject({ type: 'qr-code', data: '{{qr}}', quietZone: 0 });
     const restored = fromSdkDocument(saved);
     expect(restored.elements[0]).toMatchObject({ type: 'qr', fitToBox: true, quietZone: 0 });
-    const output = toThermalDocument(restored);
+    const output = toThermalDocument(restored, emptyCarry());
     expect(output.elements[0]).toMatchObject({
       type: 'svg',
       transform: { width: 15000, height: 12500 },
@@ -50,21 +51,23 @@ describe('QR print size', () => {
   });
 
   it('keeps an explicit quiet zone and correction level through a save and prints them', () => {
-    const doc = fromSdkDocument(toSdkDocument(label({ fitToBox: true, quietZone: 1, errorCorrection: 'H' })));
+    const doc = fromSdkDocument(
+      toSdkDocument(label({ fitToBox: true, quietZone: 1, errorCorrection: 'H' }), emptyCarry()),
+    );
     expect(doc.elements[0]).toMatchObject({ fitToBox: true, quietZone: 1, errorCorrection: 'H' });
-    expect(atob(toThermalDocument(doc).resources[0].dataBase64)).toContain('M4 4');
+    expect(atob(toThermalDocument(doc, emptyCarry()).resources[0].dataBase64)).toContain('M4 4');
   });
 
   it('rejects undersized boxes before any modules are lost', () => {
     const doc = label({ fitToBox: true, quietZone: 0 });
     doc.elements[0].transform.width = 2;
-    expect(() => toThermalDocument(doc)).toThrow('at least 21 printer dots');
+    expect(() => toThermalDocument(doc, emptyCarry())).toThrow('at least 21 printer dots');
   });
 });
 
 it('prints fitted QR modules solid, never dithered', () => {
   const drawing = (color: string) =>
-    atob(toThermalDocument(label({ fitToBox: true, color })).resources.at(-1)!.dataBase64);
+    atob(toThermalDocument(label({ fitToBox: true, color }), emptyCarry()).resources.at(-1)!.dataBase64);
   expect(drawing('#003366')).toContain('fill="#000000"');
   expect(drawing('#c0c0c0')).toContain('fill="#ffffff"');
 });

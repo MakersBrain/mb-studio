@@ -23,11 +23,12 @@ import {
   type CatalogueAsset,
   type LabelElement,
 } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 describe('authoritative sibling JSON Schema', () => {
   const validate = new Ajv2020({ strict: false }).compile(siblingSchema);
   const validateV4 = new Ajv2020({ strict: false }).compile(siblingV4Schema);
   it('validates empty canonical documents emitted by the editor', () => {
-    expect(validate(toSdkDocument(defaultDocument())), JSON.stringify(validate.errors)).toBe(true);
+    expect(validate(toSdkDocument(defaultDocument(), emptyCarry())), JSON.stringify(validate.errors)).toBe(true);
   });
   it('validates colour, opacity and text spacing, and their v4 downgrade', () => {
     const doc = defaultDocument();
@@ -67,7 +68,7 @@ describe('authoritative sibling JSON Schema', () => {
         strokeColor: '#fff',
       },
     ];
-    const v5 = toSdkDocument(doc);
+    const v5 = toSdkDocument(doc, emptyCarry());
     expect(validate(v5), JSON.stringify(validate.errors)).toBe(true);
     expect(v5.version).toBe(5);
     expect(v5.elements[0]).toMatchObject({
@@ -77,7 +78,7 @@ describe('authoritative sibling JSON Schema', () => {
       opacityPermille: 500,
     });
     expect(v5.elements[1]).toMatchObject({ fillColor: '#3d3b3a', strokeColor: '#ffffff', strokeWidth: 0 });
-    const v4 = downgradeSdkDocument(toSdkDocument(doc));
+    const v4 = downgradeSdkDocument(toSdkDocument(doc, emptyCarry()));
     expect(validateV4(v4), JSON.stringify(validateV4.errors)).toBe(true);
     expect(JSON.stringify(v4.elements)).not.toMatch(/color|Color|Permille|letterSpacing/);
   });
@@ -96,7 +97,7 @@ describe('authoritative sibling JSON Schema', () => {
     });
     doc.elements = [shape('a', 2), shape('b', 12)];
     doc = groupElements(['a', 'b']).apply(doc);
-    expect(validate(toSdkDocument(doc)), JSON.stringify(validate.errors)).toBe(true);
+    expect(validate(toSdkDocument(doc, emptyCarry())), JSON.stringify(validate.errors)).toBe(true);
   });
   it('accepts the sibling non-empty compatibility fixture', () => {
     expect(validate(fixtureJson), JSON.stringify(validate.errors)).toBe(true);
@@ -211,7 +212,7 @@ describe('operational zone batches', () => {
       ['A', 1, 'left'],
       ['B', 1, 'right'],
     ]);
-    expect((toSdkDocument(pages[0]).elements[1].constraints as { zone: string }).zone).toBe('right');
+    expect((toSdkDocument(pages[0], emptyCarry()).elements[1].constraints as { zone: string }).zone).toBe('right');
     expect(pages[1].elements.map((item) => [item.type === 'text' ? item.text : '', item.transform.x])).toEqual([
       ['C', 1],
     ]);

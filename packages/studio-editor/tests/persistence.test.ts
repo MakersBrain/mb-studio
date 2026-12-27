@@ -9,13 +9,16 @@ import {
   parseDocument,
   parseDocumentStrict,
   serializeDocument,
+  storedDocuments,
   toSdkDocument,
   downgradeSdkDocument,
+  type LabelDocument,
 } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 describe('local persistence', () => {
   it('round-trips saved files', () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
-    expect(parseDocument(serializeDocument(doc))).toEqual(doc);
+    expect(parseDocument(serializeDocument(doc, emptyCarry()))).toEqual(doc);
     expect(() => parseDocument('{"version":3}')).toThrow(/version 5/);
   });
   it('keeps shape paint and element opacity through a save', () => {
@@ -70,7 +73,7 @@ describe('local persistence', () => {
         lineHeight: 1.33,
       },
     ];
-    const saved = serializeDocument(doc);
+    const saved = serializeDocument(doc, emptyCarry());
     expect(parseDocument(saved)).toEqual(doc);
     // The SDK fields carry the printable form; the editor state keeps the exact values.
     const sdk = JSON.parse(saved);
@@ -108,7 +111,7 @@ describe('local persistence', () => {
       },
       { ...common, id: 'qr', name: 'QR', type: 'qr', value: 'makersbrain', errorCorrection: 'M', color: '#003366' },
     ];
-    const saved = serializeDocument(doc);
+    const saved = serializeDocument(doc, emptyCarry());
     const sdk = JSON.parse(saved);
     expect(sdk.media.background).toBe('#f5f0e6');
     // Paper colour is the stock, never ink: only the editor state keeps it.
@@ -116,7 +119,7 @@ describe('local persistence', () => {
     expect(JSON.stringify(sdk.elements)).not.toContain('#fdf6e3');
     expect(sdk.elements.map((element: { color?: string }) => element.color)).toEqual(['#1f2a44', '#003366']);
     expect(parseDocument(saved)).toEqual(doc);
-    const old = downgradeSdkDocument(toSdkDocument(doc));
+    const old = downgradeSdkDocument(toSdkDocument(doc, emptyCarry()));
     expect(old.media).not.toHaveProperty('background');
     expect(old.elements[0]).not.toHaveProperty('color');
   });
@@ -151,7 +154,7 @@ describe('local persistence', () => {
       locked: false,
     });
     doc.elements = [text('plain'), text('emphasis', 'italic')];
-    const sdk = toSdkDocument(doc);
+    const sdk = toSdkDocument(doc, emptyCarry());
     expect(sdk.elements.map((element) => element.fontResource)).toEqual(['upright', 'slanted']);
     expect(sdk.elements[1]).toMatchObject({ fontStyle: 'italic' });
   });
@@ -172,24 +175,109 @@ describe('local persistence', () => {
         opacity: 0.4,
       },
     ];
-    const v4 = JSON.stringify(downgradeSdkDocument(toSdkDocument(doc)));
+    const v4 = JSON.stringify(downgradeSdkDocument(toSdkDocument(doc, emptyCarry())));
     expect(JSON.parse(v4).version).toBe(4);
     expect(() => parseDocument(v4)).toThrow(/version 5/);
   });
-  it('stores documents in IndexedDB', async () => {
-    const database = new EditorDatabase();
+  it('stores documents in IndexedDB as the value of their v5 file (story E3-07)', async () => {
+    const database = new EditorDatabase(storedDocuments);
     const doc = defaultDocument();
-    await database.saveDocument(doc);
-    expect(await database.get('documents', doc.id)).toEqual(doc);
+    await database.saveDocument(doc, emptyCarry());
+    expect(await database.get('documents', doc.id)).toEqual(toSdkDocument(doc, emptyCarry()));
+    expect(JSON.stringify(await database.get('documents', doc.id)) + '\n').toBe(
+      JSON.stringify(JSON.parse(serializeDocument(doc, emptyCarry()))) + '\n',
+    );
+    expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry() });
+    expect((await database.listDocuments()).find((item) => item.document.id === doc.id)).toEqual({
+      document: doc,
+      carry: emptyCarry(),
+    });
+    await database.autosave(doc, emptyCarry());
+    expect(await database.get('autosaves', doc.id)).toMatchObject({ document: toSdkDocument(doc, emptyCarry()) });
+    await database.removeDocument(doc.id);
+    expect(await database.getDocument(doc.id)).toBeUndefined();
+  });
+  it('needs a document codec to read or write documents', async () => {
+    const database = new EditorDatabase();
+    expect(() => database.saveDocument(defaultDocument(), emptyCarry())).toThrow(/without a document codec/);
+    expect(() => database.autosave(defaultDocument(), emptyCarry())).toThrow(/without a document codec/);
+  });
+  it('reads and writes back documents and autosaves stored in the old form', async () => {
+    const database = new EditorDatabase(storedDocuments);
+    const doc = defaultDocument('2030-01-01T00:00:00Z');
+    doc.title = 'Stored before E3-07';
+    const draft: LabelDocument = { ...defaultDocument('2030-01-02T00:00:00Z'), title: 'Draft before E3-07' };
+    // What the editor stored until E3-07: the in-memory model itself.
+    await database.put('documents', doc.id, doc);
+    await database.put('autosaves', draft.id, { document: draft, savedAt: '2030-01-02T00:00:00Z' });
+    expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry() });
+    expect((await database.listDocuments())[0]).toEqual({ document: doc, carry: emptyCarry() });
+    expect(await database.latestAutosave()).toEqual({
+      document: draft,
+      carry: emptyCarry(),
+      savedAt: '2030-01-02T00:00:00Z',
+    });
+    await vi.waitFor(async () => {
+      expect(await database.get('documents', doc.id)).toEqual(toSdkDocument(doc, emptyCarry()));
+      expect(await database.get('autosaves', draft.id)).toEqual({
+        document: toSdkDocument(draft, emptyCarry()),
+        savedAt: '2030-01-02T00:00:00Z',
+      });
+    });
+    await database.removeDocument(doc.id);
+    await database.removeDocument(draft.id);
+  });
+  it('never writes a converted entry back over one saved since it was read', async () => {
+    const doc: LabelDocument = { ...defaultDocument('2030-01-03T00:00:00Z'), title: 'Read in the old form' };
+    const newer: LabelDocument = { ...doc, title: 'Saved while it was converted', modifiedAt: '2030-01-04T00:00:00Z' };
+    // A save that lands after `listDocuments` read the entry and before its write-back: the codec starts it while it
+    // converts the entry, so its transaction comes before the write-back's.
+    const codec: typeof storedDocuments = {
+      ...storedDocuments,
+      decode(value) {
+        const read = storedDocuments.decode(value);
+        if (read.upgraded !== undefined && read.document.id === doc.id)
+          raw
+            .transaction('documents', 'readwrite')
+            .objectStore('documents')
+            .put(toSdkDocument(newer, emptyCarry()), doc.id);
+        return read;
+      },
+    };
+    const database = new EditorDatabase(codec);
+    await database.put('documents', doc.id, doc);
+    const raw = await new Promise<IDBDatabase>((done, fail) => {
+      const request = indexedDB.open('makersbrain-studio');
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => fail(request.error);
+    });
+    expect((await database.listDocuments()).find((item) => item.document.id === doc.id)?.document.title).toBe(
+      'Read in the old form',
+    );
+    await new Promise((settled) => setTimeout(settled, 50));
+    expect(await database.get('documents', doc.id)).toEqual(toSdkDocument(newer, emptyCarry()));
+    expect((await database.getDocument(doc.id))?.document.title).toBe('Saved while it was converted');
+    raw.close();
+    await database.removeDocument(doc.id);
+  });
+  it('leaves out stored documents that cannot be read', async () => {
+    const database = new EditorDatabase(storedDocuments);
+    await database.put('documents', 'broken', { version: 5, elements: 'none' });
+    await database.put('autosaves', 'broken', { document: { version: 9 }, savedAt: '2999-01-01T00:00:00Z' });
+    expect(await database.getDocument('broken')).toBeUndefined();
+    expect((await database.listDocuments()).some((item) => item.document.id === 'broken')).toBe(false);
+    expect((await database.latestAutosave())?.savedAt).not.toBe('2999-01-01T00:00:00Z');
+    expect(await database.get('documents', 'broken')).toEqual({ version: 5, elements: 'none' });
+    await database.removeDocument('broken');
   });
   it('stores resource origins without the account while the open document keeps the full key', async () => {
-    const database = new EditorDatabase();
+    const database = new EditorDatabase(storedDocuments);
     const origin = { key: 'drive:account-one:file-1', source: 'drive' };
     const resource = { id: 'r', name: 'R', mimeType: 'image/png', sha256: 'h-origin', data: 'AA==', origin };
     const font = { ...resource, id: 'f', mimeType: 'font/ttf', family: 'Face', weight: 400, style: 'normal' as const };
     const doc = { ...defaultDocument(), resources: [resource], fonts: [font] };
-    await database.saveDocument(doc);
-    await database.autosave(doc);
+    await database.saveDocument(doc, emptyCarry());
+    await database.autosave(doc, emptyCarry());
     await database.saveAsset(resource);
     const stored = JSON.stringify([
       await database.get('documents', doc.id),
@@ -204,14 +292,22 @@ describe('local persistence', () => {
     await database.delete('assets', 'h-origin');
   });
   it('selects the newest autosave for crash recovery', async () => {
-    const database = new EditorDatabase();
+    const database = new EditorDatabase(storedDocuments);
     const older = defaultDocument('2026-01-01T00:00:00Z');
     older.title = 'older';
     const newer = defaultDocument('2026-01-02T00:00:00Z');
     newer.title = 'newer';
-    await database.put('autosaves', older.id, { document: older, savedAt: '2026-01-01T00:00:00Z' });
-    await database.put('autosaves', newer.id, { document: newer, savedAt: '2026-01-02T00:00:00Z' });
+    await database.put('autosaves', older.id, {
+      document: toSdkDocument(older, emptyCarry()),
+      savedAt: '2026-01-01T00:00:00Z',
+    });
+    await database.put('autosaves', newer.id, {
+      document: toSdkDocument(newer, emptyCarry()),
+      savedAt: '2026-01-02T00:00:00Z',
+    });
     expect((await database.latestAutosave())?.document.title).toBe('newer');
+    await database.removeDocument(older.id);
+    await database.removeDocument(newer.id);
   });
 });
 describe('stored preferences', () => {
@@ -285,7 +381,7 @@ describe('stored preferences', () => {
 });
 describe('strict document opening', () => {
   it('passes the untouched canonical value to the authoritative validator', async () => {
-    const raw = { ...toSdkDocument(defaultDocument()), unknownField: true };
+    const raw = { ...toSdkDocument(defaultDocument(), emptyCarry()), unknownField: true };
     const validateCanonical = vi.fn(async (value: unknown) => ({
       valid: !(value as Record<string, unknown>).unknownField,
       errors: ['unknown field unknownField'],
@@ -306,19 +402,23 @@ describe('persistence lifecycle', () => {
     expect(entries.find((item) => item.key === 'second')?.value).toEqual(second);
   });
   it('flushes only the latest pending autosave and ignores schedules after disposal', async () => {
-    const database = new EditorDatabase();
+    const database = new EditorDatabase(storedDocuments);
     const autosaver = createAutosaver(database, 60_000);
     const first = defaultDocument('2026-01-01T00:00:00Z');
     const latest = { ...first, title: 'latest' };
-    autosaver(first);
-    autosaver(latest);
+    const title = async () =>
+      storedDocuments.decode((await database.get<{ document: unknown }>('autosaves', first.id))?.document).document
+        .title;
+    autosaver(first, emptyCarry());
+    autosaver(latest, emptyCarry());
     await autosaver.flush();
-    expect((await database.get<{ document: typeof first }>('autosaves', first.id))?.document.title).toBe('latest');
+    expect(await title()).toBe('latest');
     await autosaver.dispose();
     const ignored = { ...first, title: 'ignored' };
-    autosaver(ignored);
+    autosaver(ignored, emptyCarry());
     await autosaver.flush();
-    expect((await database.get<{ document: typeof first }>('autosaves', first.id))?.document.title).toBe('latest');
+    expect(await title()).toBe('latest');
+    await database.removeDocument(first.id);
   });
   it('saves at the maximum wait even while changes keep arriving, then again once they settle', async () => {
     vi.useFakeTimers();
@@ -334,7 +434,7 @@ describe('persistence lifecycle', () => {
       );
       const base = defaultDocument();
       for (let step = 0; step < 16; step++) {
-        autosaver({ ...base, title: `edit ${step}` });
+        autosaver({ ...base, title: `edit ${step}` }, emptyCarry());
         await vi.advanceTimersByTimeAsync(500);
       }
       expect(autosave).toHaveBeenCalledTimes(1);
@@ -354,10 +454,10 @@ describe('persistence lifecycle', () => {
       const autosave = vi.fn().mockRejectedValueOnce(new Error('quota')).mockResolvedValue(undefined);
       const errors: unknown[] = [];
       const autosaver = createAutosaver({ autosave } as unknown as EditorDatabase, 10, (error) => errors.push(error));
-      autosaver(defaultDocument());
+      autosaver(defaultDocument(), emptyCarry());
       await vi.advanceTimersByTimeAsync(10);
       expect(errors).toHaveLength(1);
-      autosaver(defaultDocument());
+      autosaver(defaultDocument(), emptyCarry());
       await vi.advanceTimersByTimeAsync(10);
       expect(autosave).toHaveBeenCalledTimes(2);
       await autosaver.dispose();

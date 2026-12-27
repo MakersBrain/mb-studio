@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { describe, expect, it } from 'vitest';
+import {
+  addElement,
+  cloneCarry,
+  copyElements,
+  defaultDocument,
+  duplicateElements,
+  EditorStore,
+  emptyCarry,
+  exactValue,
+  groupElements,
+  parseDocument,
+  pasteElements,
+  patchElement,
+  removeElements,
+  serializeDocument,
+  storedDocuments,
+  toSdkDocument,
+  toThermalDocument,
+  type LabelDocument,
+  type LabelElement,
+  type V5Carry,
+} from '../src/index.js';
+
+/**
+ * The carry (story E3-07, `core/v5-carry.ts`). Nothing fills it until E3-10, so these tests give it an exact form by
+ * hand: the opacity a v5 file held as 0.70000001, which the model reads as 0.7.
+ */
+const shape = (id: string, x: number): LabelElement => ({
+  id,
+  name: id,
+  type: 'rectangle',
+  transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
+  zIndex: 0,
+  visible: true,
+  locked: false,
+  strokeWidth: 0.2,
+  filled: false,
+  opacity: 0.7,
+});
+const exactOpacity = () => ({ exact: { opacity: { value: 0.7, exact: 0.70000001 } } });
+function label() {
+  const document = defaultDocument('2026-12-27T00:00:00Z');
+  document.elements = [shape('box', 2)];
+  const carry = emptyCarry();
+  carry.elements.box = exactOpacity();
+  return { document, carry };
+}
+/** The opacity each element's editor state holds in the v5 file `document` saves as with `carry`. */
+function savedOpacities(document: LabelDocument, carry: V5Carry) {
+  const file = JSON.parse(serializeDocument(document, carry)) as {
+    extensions: { 'makersbrain.editor:state': { elements: Record<string, { opacity?: number }> } };
+  };
+  return Object.fromEntries(
+    Object.entries(file.extensions['makersbrain.editor:state'].elements).map(([id, state]) => [id, state.opacity]),
+  );
+}
+
+describe('the v5 carry', () => {
+  it('writes an exact form while the element holds the value it was read as, and today’s value once edited', () => {
+    const { document, carry } = label();
+    expect(savedOpacities(document, carry)).toEqual({ box: 0.70000001 });
+    expect(savedOpacities(document, emptyCarry())).toEqual({ box: 0.7 });
+    const state = (value: ReturnType<typeof toSdkDocument>) =>
+      (value.extensions['makersbrain.editor:state'] as { elements: Record<string, unknown> }).elements.box;
+    expect(state(toThermalDocument(document, carry))).toEqual(state(toSdkDocument(document, carry)));
+    const edited = { ...document, elements: [{ ...document.elements[0], opacity: 0.5 }] };
+    expect(savedOpacities(edited, carry)).toEqual({ box: 0.5 });
+    // Back to the value it was read as, the element saves its original bytes again.
+    expect(savedOpacities({ ...edited, elements: [{ ...edited.elements[0], opacity: 0.7 }] }, carry)).toEqual({
+      box: 0.70000001,
+    });
+  });
+
+  it('compares values as JSON and copies what it writes', () => {
+    const form = { value: { x: 1, y: undefined }, exact: { x: 1.0001 } };
+    expect(exactValue(form, { x: 1 }, { x: 1 })).toEqual({ x: 1.0001 });
+    expect(exactValue(form, { x: 2 }, { x: 2 })).toEqual({ x: 2 });
+    expect(exactValue(undefined, 1, 1)).toBe(1);
+    const written = exactValue(form, { x: 1 }, { x: 1 });
+    written.x = 5;
+    expect(form.exact.x).toBe(1.0001);
+  });
+
+  it('duplicates, deletes and undoes an element with a carry entry, and each save holds the entry’s values', () => {
+    const { document, carry } = label();
+    const editor = new EditorStore(document, carry);
+    expect(editor.carry).toBe(carry);
+    const duplicate = duplicateElements(['box']);
+    editor.execute(duplicate);
+    const copy = editor.document.elements[1].id;
+    expect(copy).not.toBe('box');
+    expect(editor.carry.elements[copy]).toEqual(exactOpacity());
+    expect(editor.carry.elements[copy]).not.toBe(editor.carry.elements.box);
+    expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.70000001 });
+
+    editor.execute(removeElements(['box']));
+    expect(savedOpacities(editor.document, editor.carry)).toEqual({ [copy]: 0.70000001 });
+    // The entry of a deleted element stays, so undo finds it.
+    expect(editor.carry.elements.box).toEqual(exactOpacity());
+    editor.undo();
+    expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.70000001 });
+    editor.undo();
+    expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001 });
+    editor.redo();
+    expect(editor.document.elements[1].id).toBe(copy);
+    expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.70000001 });
+
+    // An edit of the copy saves what today's editor writes for it; the original keeps its bytes.
+    editor.execute(patchElement(copy, { opacity: 0.4 }));
+    expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.4 });
+    // Saved with no carry, the file round-trips the model; with this hand-made one, the model reads the exact form.
+    expect(parseDocument(serializeDocument(editor.document, emptyCarry()))).toEqual(editor.document);
+    expect(parseDocument(serializeDocument(editor.document, editor.carry)).elements[0].opacity).toBe(0.70000001);
+  });
+
+  it('gives the copies of a duplicated group their sources’ entries, and an inserted element none', () => {
+    const { document, carry } = label();
+    const editor = new EditorStore(document, carry);
+    editor.execute(addElement(shape('plain', 9)));
+    const group = groupElements(['box', 'plain']);
+    editor.execute(group);
+    editor.execute(duplicateElements([group.createdId]));
+    const copies = editor.document.elements.slice(3);
+    expect(copies.map((element) => element.name)).toEqual(['box copy', 'plain copy', 'Group copy']);
+    expect(editor.carry.elements[copies[0].id]).toEqual(exactOpacity());
+    expect(Object.hasOwn(editor.carry.elements, copies[1].id)).toBe(false);
+    expect(Object.hasOwn(editor.carry.elements, copies[2].id)).toBe(false);
+  });
+
+  it('copies and pastes the entries of the copied elements into the carry of the document pasted into', () => {
+    const { document, carry } = label();
+    expect(copyElements(document.elements, ['box'], carry)).toBe(1);
+    // An entry added to the source after the copy is not the clipboard's.
+    carry.elements.box.exact!.opacity.exact = 0.9;
+    const target = emptyCarry();
+    const [pasted] = pasteElements(undefined, target);
+    expect(target.elements[pasted.id]).toEqual(exactOpacity());
+    const [again] = pasteElements(undefined, target);
+    expect(target.elements[again.id]).toEqual(exactOpacity());
+    expect(again.id).not.toBe(pasted.id);
+    // Without a carry the elements are pasted as before.
+    copyElements(document.elements, ['box']);
+    const empty = emptyCarry();
+    pasteElements(undefined, empty);
+    expect(empty.elements).toEqual({});
+  });
+
+  it('swaps the carry with the document, and a clone shares no entry', () => {
+    const { document, carry } = label();
+    const editor = new EditorStore(document, carry);
+    const next = emptyCarry();
+    editor.replace(defaultDocument(), next);
+    expect(editor.carry).toBe(next);
+    const copy = cloneCarry(carry);
+    copy.elements.box.exact!.opacity.exact = 1;
+    expect(carry.elements.box).toEqual(exactOpacity());
+  });
+
+  it('stores the v5 file of a document, which reading back gives a carry of its own', () => {
+    const { document, carry } = label();
+    expect(storedDocuments.encode(document, carry)).toEqual(toSdkDocument(document, carry));
+    const stored = storedDocuments.encode(document, emptyCarry());
+    const read = storedDocuments.decode(stored);
+    expect(read.document).toEqual(document);
+    expect(read.upgraded).toBeUndefined();
+    // Until E3-10 moves values out of the model, reading fills nothing: the model holds the value, the file the bytes.
+    expect(read.carry).toEqual(emptyCarry());
+    const legacy = storedDocuments.decode(structuredClone(document));
+    expect(legacy.document).toEqual(document);
+    expect(legacy.upgraded).toEqual(toSdkDocument(document, emptyCarry()));
+  });
+});

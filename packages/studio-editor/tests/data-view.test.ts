@@ -5,6 +5,7 @@ import { emptyQuery, queryTable, type Condition } from '../src/data/query.js';
 import { recordsFor, suggestMapping, prepareDraft, starterBindings } from '../src/data/mapping.js';
 import { materializeRecord } from '../src/core/template/materialize.js';
 import { parseDocument, serializeDocument } from '../src/formats/files.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 const fields = ['SKU', 'Price', 'Date', 'Copies'];
 const table = {
@@ -57,7 +58,7 @@ describe('data selection', () => {
     expect(layout.template!.records).toEqual([]);
     expect(draft.document.id).not.toBe(layout.id);
     expect(materializeRecord(draft.document, 1).elements).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
-    expect(parseDocument(serializeDocument(draft.document)).template).toMatchObject({
+    expect(parseDocument(serializeDocument(draft.document, emptyCarry())).template).toMatchObject({
       quantityField: 'Copies',
       records: template.records,
     });

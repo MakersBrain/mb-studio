@@ -5,7 +5,9 @@
   import { BrandLockup } from '@makersbrain/ui/svelte';
   import {
     BatchPanel,
+    cloneCarry,
     DataView,
+    emptyCarry,
     emptyLayout,
     reviewQuantities,
     DirectPrintPanel,
@@ -73,7 +75,8 @@
   async function saveCopy(withRecords: boolean) {
     const copy = withRecords ? { ...editor.document, id: uuid() } : emptyLayout(editor.document);
     try {
-      await database.saveDocument(copy);
+      // Both copies keep the element ids, so the carry applies to them (story E3-07).
+      await database.saveDocument(copy, editor.carry);
       status = withRecords
         ? 'Saved a copy with records in the browser library.'
         : 'Saved a template without records in the browser library.';
@@ -203,7 +206,8 @@
   /** From Home, a graphic or font starts a blank design with it, and a template opens as a copy. */
   async function insertFromHome({ item, source, content, profile }: AssetInsertRequest) {
     if (content.kind === 'template') {
-      editor.replace(templateDocument(content.document, item.title));
+      const carry = content.carry ? cloneCarry(content.carry) : emptyCarry();
+      editor.replace(templateDocument(content.document, item.title, carry), carry);
       routes.dismissHomeAssets();
       routes.leaveHome();
       status = `Opened ${item.title} as a new design.`;
@@ -295,7 +299,7 @@
       showCutLine: !!label?.cut,
       registrationMarks: !!label?.marks,
     };
-    editor.replace(document);
+    editor.replace(document, emptyCarry());
     routes.leaveHome();
     const stockPrinter = label?.printerId && printers.find((item) => item.id === label.printerId);
     if (stockPrinter && stockPrinter.id !== printerId) selectPrinter(stockPrinter.id);
@@ -308,7 +312,7 @@
     try {
       const prepared = await prepareCurrent(true);
       const filename = studioFileName(editor.document.title);
-      downloadBytes(new TextEncoder().encode(serializeDocument(prepared.document)), {
+      downloadBytes(new TextEncoder().encode(serializeDocument(prepared.document, editor.carry)), {
         filename,
         mimeType: 'application/json',
       });
@@ -439,6 +443,7 @@
         : { ...continuousPrint, cutMode: modes[0] ?? 'none' };
       const result = await printCurrentLabel(route, loaded, {
         document: prepared.document,
+        carry: editor.carry,
         printer,
         copies: 1,
         ...(editor.document.media.shape === 'continuous' && printer.continuousMedia ? { continuous: cut } : {}),
@@ -508,6 +513,7 @@
     </p>{/if}{#if sdk}<BatchPanel
       title=""
       document={editor.document}
+      carry={editor.carry}
       {quantityField}
       onQuantityChange={changeCount}
       {sdk}
@@ -576,9 +582,10 @@
     <div hidden={!routes.browsing} class="browse">
       <DataView
         current={editor.document}
+        currentCarry={editor.carry}
         accept={dataFileAccept}
         openFile={openDataFile}
-        openTemplate={async (file) => (await files.open(file)).document}
+        openTemplate={(file) => files.open(file)}
         onCancel={routes.returnToDesign}
         onApply={routes.useData}
         {...integrations.props.data}
@@ -736,6 +743,7 @@
           {/snippet}
           {#snippet sidebar()}{#if sdk}<DirectPrintPanel
                 document={editor.document}
+                carry={editor.carry}
                 {sdk}
                 materializer={sdk}
                 printer={printers.find((item) => item.id === printerId)}

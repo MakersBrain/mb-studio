@@ -28,6 +28,7 @@ import {
   type LabelDocument,
   type Resource,
 } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>';
 const svgBase64 = btoa(svg);
@@ -96,7 +97,10 @@ function browserFixture(extra: { saved?: Resource[]; privateAssets?: CatalogueAs
     restore: vi.fn(async () => {}),
   };
   const documents = extra.documents ?? [];
-  const database = { listDocuments: vi.fn(async () => documents), removeDocument: vi.fn(async () => {}) };
+  const database = {
+    listDocuments: vi.fn(async () => documents.map((document) => ({ document, carry: emptyCarry() }))),
+    removeDocument: vi.fn(async () => {}),
+  };
   const source = createBrowserAssetSource({
     library: library as never,
     database,
@@ -553,7 +557,7 @@ describe('inserted asset origin', () => {
       saved: [{ id: 'r1', name: 'Logo.svg', mimeType: 'image/svg+xml', sha256: await svgHash(), data: svgBase64 }],
     });
     const editor = createEditorStore(defaultDocument());
-    const plain = serializeDocument(editor.document);
+    const plain = serializeDocument(editor.document, emptyCarry());
     const placement = createAssetPlacement({
       editor,
       sdk: undefined,
@@ -567,7 +571,7 @@ describe('inserted asset origin', () => {
     placement.insert(await source.load(item), { x: 10, y: 10 });
     expect(editor.document.elements).toHaveLength(1);
     expect(editor.document.resources[0].origin).toEqual({ key: item.key, source: 'browser' });
-    const saved = serializeDocument(editor.document);
+    const saved = serializeDocument(editor.document, emptyCarry());
     expect(JSON.parse(saved).resources[0].dataBase64).toBe(svgBase64);
     expect(JSON.parse(saved).extensions['makersbrain.editor:state'].resourceOrigins).toEqual({
       r1: { key: item.key, source: 'browser' },
@@ -582,7 +586,7 @@ describe('inserted asset origin', () => {
     const resource = { id: 'r', name: 'R', mimeType: 'image/png', sha256: 'h', data: 'AA==', origin };
     const font = { ...resource, id: 'f', mimeType: 'font/ttf', family: 'Face', weight: 400, style: 'normal' as const };
     const document = { ...defaultDocument(), resources: [resource], fonts: [font] };
-    const text = serializeDocument(document);
+    const text = serializeDocument(document, emptyCarry());
     expect(text).not.toContain('account-one');
     const reopened = parseDocument(text);
     expect(reopened.resources[0].origin).toEqual({ key: 'drive::file-1', source: 'drive' });
@@ -593,7 +597,7 @@ describe('inserted asset origin', () => {
   it('drops malformed origins written by other tools', () => {
     const editor = createEditorStore(defaultDocument());
     const resource = { id: 'r', name: 'R', mimeType: 'image/png', sha256: 'h', data: 'AA==' };
-    const text = serializeDocument({ ...editor.document, resources: [resource] });
+    const text = serializeDocument({ ...editor.document, resources: [resource] }, emptyCarry());
     const value = JSON.parse(text);
     value.extensions['makersbrain.editor:state'].resourceOrigins = { r: { key: 5, source: 'Bad Source' } };
     expect(parseDocument(JSON.stringify(value)).resources[0]).not.toHaveProperty('origin');

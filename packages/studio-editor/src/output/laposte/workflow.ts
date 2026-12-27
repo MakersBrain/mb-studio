@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { LabelDocument } from '../../model/model.js';
+import { emptyCarry } from '../../core/v5-carry.js';
 import type { LaPosteFormat, LaPosteSlot, PrinterSdk } from '../../engine/sdk-types.js';
 import type { PrintRequest, PrintResult, PrintRoute } from '../print-types.js';
 import { LA_POSTE_FORMATS } from '../../engine/sdk-types.js';
@@ -44,11 +45,12 @@ export async function printLaPoste(
   sdk: PrinterSdk,
   inspection: LaPosteInspection,
   route: PrintRoute,
-  request: Omit<PrintRequest, 'document'>,
+  request: Omit<PrintRequest, 'document' | 'carry'>,
 ): Promise<PrintResult[]> {
   const results: PrintResult[] = [];
+  // Each stamp is a new document, which has no carry (story E3-07).
   for (const document of await selectedDocuments(sdk, inspection)) {
-    const result = await route.print({ ...request, document });
+    const result = await route.print({ ...request, document, carry: emptyCarry() });
     results.push(result);
     if (result.outcome !== 'completed') break;
   }

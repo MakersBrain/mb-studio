@@ -2626,6 +2626,81 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   parley release carries #999. The canvas draws the engine's hyphen glyph,
   not always U+2010. With this, the soft-hyphen gate before E4 is met,
   except for the open case. Nothing changes for users.
+- 2026-12-27 — E3-07 is done: IndexedDB's `documents` and `autosaves` hold
+  the value of each document's v5 file, and an entry stored before is
+  converted when read and written back in the new form, unless a save has
+  replaced it since. Beside the document the editor keeps the carry
+  `{ document, resources, elements }` (`core/v5-carry.ts`, not `engine/`,
+  which the layer rules keep core and persistence from importing; the
+  database takes the v5 writer as a codec, `storedDocuments`); it is empty
+  until E3-10 fills it. Every v5 writer, the store's `replace`, the
+  database's saves and the print requests take it, Review reads its
+  template with `getDocument(id)`, and the store copies a carry entry with
+  its element on duplicate and paste. The printer module still receives
+  the thermal input written with an empty carry (`moduleCarry`), which a
+  test keeps different from the checked one only in the editor state and
+  `orientation`, the parts the module does not read. `check:v5-corpus` now
+  checks the v5 files and thermal inputs committed in mb-studio-sdk byte
+  for byte, with the round trip and the coverage, and no longer compares
+  `.editor.json` with today's model; instead it converts each
+  `.editor.json`, exactly what a build before E3-07 stored, as the browser
+  converts an old entry, and compares the result with the v5 file.
+  E3-08 to E3-15 keep that passing (shared criterion 2), for example by
+  converting `version: 4` entries with a frozen copy of the writer from
+  before their change. `generate:v5-corpus` and its builders are gone,
+  which E3-25's line now says. At 4x CPU throttling an autosave of
+  `product-label.mbs.json` took 2.3 ms (median of seven) and Home listed
+  50 stored documents in 159 ms (median of five). After E3-07 deploys,
+  roll forward and do not revert: a build without it shows an empty
+  library and its canvas throws on a recovered v5 autosave, though nothing
+  stored is lost. Nothing changes for users.
+- 2026-12-27 — E3-31's tool is done: `tools/convert-drive/`
+  (`npm run convert:drive`, [README](../tools/convert-drive/README.md))
+  makes the runbook's steps 1 to 4, 6 and 7 for the team's Drive files with
+  an access token read from `CONVERT_DRIVE_TOKEN` or a prompt that does not
+  echo, never an argument. It is a dry run unless `--update` is given, has
+  no Drive call that creates or deletes a file, and converts only after the
+  converter given with `--converter` writes the goldens of its corpus at the
+  Studio SDK pin. Before each update it compares `headRevisionId` and
+  `sha256Checksum` with the download (not `version`, S7), keeps the head
+  revision forever, writes its list, uploads to the same id and reads the
+  file back, so a run killed between Drive's commit and its reply can still
+  be rolled back; `rollback` puts the v5 bytes back from the run's backup
+  folder or the kept revision. The token leaves the environment before any
+  child process starts. Each run writes, in a folder outside the repository
+  (it refuses one inside), a private list with ids, names, folders and
+  owners, and a public record of counts and outcomes only, which E3-46
+  commits for every update run. A `document.too_large` refusal is recorded
+  as "needs a package"; `--package` refuses until E3-18's writer exists.
+  `npm test` runs it against a mock Drive and a stand-in converter
+  (`npm run test:convert-drive`; with `CONVERT_V5` set, also the real
+  converter). The runbook's step 6 now needs no add-on version (F10) and
+  checks `headRevisionId` and `sha256Checksum`; step 8 names the two
+  records. E3-46 gains a task to delete the tool and its scripts, and E3-18
+  one to enable `--package`. Left open: the dry run on the team's files
+  (task 2), the owner's window after E3-49 (task 3), the package flag with
+  E3-18, and deleting the tool with the converter in E3-46. Nothing changes
+  for users.
+- 2026-12-27 — E3-02 is done (MakersBrain/mb-studio-sdk#15): the v6
+  projection draws as SVG resources every element the editor draws as SVG
+  (`printsAsSvg`, `thermalSvgResource` and `thermalQrResource` ported). In
+  the print form it draws fitted QR codes with a matrix identical to npm
+  `qrcode`'s, checked on 242 fixture cases and about 20,000 more in review.
+  All seven goldens with editor drawings print their `editor` raster, so
+  every raster record of the corpus now passes through the projection.
+  `render.qr_too_small` (with `details.dots` and `details.field`) and
+  `StudioError::from_projection` are added; `engine-errors.json` lists 49
+  codes. Thermal output and the existing fixtures are unchanged. Nothing
+  changes for users. Open: no export runs the projection yet (E3-04 moves
+  the `projectPage` fixture case onto its export and drops the `projection`
+  harness feature); when mb-studio re-pins past this, it adds
+  `render.qr_too_small` to `STUDIO_ERROR_CODES` (index 10), accepts
+  `details.dots` in `isEngineError` and `EngineErrorDetails`, and
+  substitutes `{dots}` from `details.dots` when showing the message; and
+  the native v5 QR encoder (the `qrcode` crate, used for codes not fitted to
+  dots) picks other masks than npm for most corpus data and sometimes a
+  larger version, so those codes print other modules than the canvas shows
+  (left for E4, because changing it changes thermal output).
 - 2026-12-28 — E3-17: the `.mbs` reader is in
   `packages/studio-editor/src/engine/package/`, exported from `/engine`
   (`openPackage` in eager and lazy mode, the range sources, `PackageError`

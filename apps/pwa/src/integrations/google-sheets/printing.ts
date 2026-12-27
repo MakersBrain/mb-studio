@@ -10,6 +10,7 @@ import {
   type PrinterDefinition,
   type PrinterSdk,
   type PrintOutcome,
+  type V5Carry,
 } from '@makersbrain/studio-editor';
 import { labels } from './counts.js';
 import type { Preview } from './preview.js';
@@ -73,6 +74,8 @@ export async function inspectDone(id: string) {
 export async function printReviewed(
   session: Session,
   jobs: Preview[],
+  /** The carry of the template the jobs were resolved from (story E3-07). */
+  carry: V5Carry,
   signal: AbortSignal,
   progress: (row: number, finished: number) => void,
 ) {
@@ -117,7 +120,7 @@ export async function printReviewed(
       progress(job.row, finished);
       try {
         const result = await session.route.printLocked(
-          { printer: session.printer, document: job.document, copies: job.copies, signal },
+          { printer: session.printer, document: job.document, carry, copies: job.copies, signal },
           lock,
         );
         entry.state = result.outcome;

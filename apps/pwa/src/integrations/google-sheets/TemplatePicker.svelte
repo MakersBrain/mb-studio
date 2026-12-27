@@ -1,7 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { EditorDatabase, type LabelDocument } from '@makersbrain/studio-editor';
+  import {
+    EditorDatabase,
+    storedDocuments,
+    type LabelDocument,
+    type StoredDocument,
+    type V5Carry,
+  } from '@makersbrain/studio-editor';
   import { configuredDrive, driveMessage, DriveError } from '../google-drive/index.js';
   import { tr } from '../../locale.js';
   import { describeLayout, readLayout } from './templates.js';
@@ -9,11 +15,11 @@
   import type { TemplateRef } from './handoff.js';
 
   let { send }: { send: (ref: TemplateRef) => void } = $props();
-  const db = new EditorDatabase();
+  const db = new EditorDatabase(storedDocuments);
   const drive = configuredDrive();
-  let library = $state.raw<LabelDocument[]>([]);
+  let library = $state.raw<StoredDocument[]>([]);
   let fileInput: HTMLInputElement;
-  let choice = $state.raw<{ ref: TemplateRef; layout: LabelDocument; save?: boolean }>();
+  let choice = $state.raw<{ ref: TemplateRef; layout: LabelDocument; carry: V5Carry; save?: boolean }>();
   let error = $state('');
   let busy = $state(false);
   let browserId = $state('');
@@ -32,7 +38,7 @@
     }
     error = '';
     try {
-      library = (await db.listDocuments()).filter(validMedia);
+      library = (await db.listDocuments()).filter(({ document }) => validMedia(document));
     } catch {
       error = tr('Browser library unavailable.', 'Bibliothèque indisponible.');
     }
@@ -44,8 +50,8 @@
     busy = true;
     try {
       if (source === 'library') {
-        const layout = library.find((doc) => doc.id === browserId);
-        if (layout) choice = { ref: describeLayout(layout), layout };
+        const stored = library.find(({ document }) => document.id === browserId);
+        if (stored) choice = { ref: describeLayout(stored.document), layout: stored.document, carry: stored.carry };
         return;
       }
       browserId = '';
@@ -54,14 +60,14 @@
         if (stopped) return;
         const file = await drive.pickFile('label');
         if (!file || stopped) return;
-        const layout = await readLayout(await drive.open(file, maxTemplateBytes));
-        choice = { ref: describeLayout(layout, file.id), layout };
+        const { document: layout, carry } = await readLayout(await drive.open(file, maxTemplateBytes));
+        choice = { ref: describeLayout(layout, file.id), layout, carry };
       } else {
         const file = fileInput.files?.[0];
         fileInput.value = '';
         if (!file) return;
-        const layout = await readLayout(file);
-        choice = { ref: describeLayout(layout), layout, save: true };
+        const { document: layout, carry } = await readLayout(file);
+        choice = { ref: describeLayout(layout), layout, carry, save: true };
       }
     } catch (reason) {
       error = reason instanceof Error && !(reason instanceof DriveError) ? reason.message : driveMessage(reason);
@@ -75,7 +81,7 @@
     if (!choice || busy) return;
     busy = true;
     try {
-      if (choice.save) await db.saveDocument(choice.layout);
+      if (choice.save) await db.saveDocument(choice.layout, choice.carry);
       if (!stopped) send(choice.ref);
     } catch {
       error = tr(
@@ -112,7 +118,7 @@
       }}
     >
       <option value="">{tr('Browser library', 'Bibliothèque du navigateur')}</option>
-      {#each library as doc (doc.id)}<option value={doc.id}>{doc.title}</option>{/each}
+      {#each library as { document: doc } (doc.id)}<option value={doc.id}>{doc.title}</option>{/each}
     </select>
     <button disabled={busy} onclick={refresh}>{tr('Refresh library', 'Actualiser la bibliothèque')}</button>
   </div>

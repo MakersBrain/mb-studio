@@ -27,6 +27,7 @@
  * fixed message (story E2-37).
  */
 import { assertDocumentReadyForOutput } from '../core/continuous.js';
+import { moduleCarry } from '../core/v5-carry.js';
 import { defaultDocument, uuid, type LabelDocument, type Resource } from '../model/model.js';
 import { refusesBatch } from './batch-jobs.js';
 import { boundDocument } from './document-methods.js';
@@ -465,7 +466,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     async measure(document, call) {
       throwIfCancelled(call);
       onCall?.('measure');
-      return measurement(JSON.parse(studio.measureDocument(JSON.stringify(toThermalDocument(document)))) as unknown);
+      return measurement(
+        JSON.parse(studio.measureDocument(JSON.stringify(toThermalDocument(document, moduleCarry())))) as unknown,
+      );
     },
     async materializeRecord(document, record, options, call) {
       throwIfCancelled(call);
@@ -474,7 +477,7 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
         return materializedDocument(
           JSON.parse(
             studio.materializeRecord(
-              JSON.stringify(toSdkDocument(document)),
+              JSON.stringify(toSdkDocument(document, moduleCarry())),
               JSON.stringify(record),
               JSON.stringify(materializeOptions(options)),
             ),
@@ -488,7 +491,7 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     async planZoneBatch(document, input) {
       try {
         const plan = JSON.parse(
-          studio.planZoneBatch(JSON.stringify(toSdkDocument(document)), JSON.stringify(input)),
+          studio.planZoneBatch(JSON.stringify(toSdkDocument(document, moduleCarry())), JSON.stringify(input)),
         ) as unknown;
         if (!isZoneBatchPlanForRequest(plan, input)) throw new DocumentMaterializationError('request.encode_failed');
         return plan;
@@ -501,7 +504,7 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       try {
         const pages = JSON.parse(
           studio.materializeZoneBatch(
-            JSON.stringify(toSdkDocument(document)),
+            JSON.stringify(toSdkDocument(document, moduleCarry())),
             JSON.stringify(records),
             JSON.stringify(materializeOptions(options)),
           ),
@@ -517,7 +520,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       return { valid: !errors.length, errors };
     },
     async validate(document) {
-      const errors = JSON.parse(studio.validateDocument(JSON.stringify(toSdkDocument(document)))) as string[];
+      const errors = JSON.parse(
+        studio.validateDocument(JSON.stringify(toSdkDocument(document, moduleCarry()))),
+      ) as string[];
       return { valid: !errors.length, errors };
     },
     async validateV6(json, options, call) {
@@ -533,16 +538,18 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       throwIfCancelled(call);
       onCall?.('render');
       assertDocumentReadyForOutput(document);
-      return decodePng(studio.renderPng(JSON.stringify(toThermalDocument(document))));
+      return decodePng(studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry()))));
     },
     async exportPng(document) {
       assertDocumentReadyForOutput(document);
-      return studio.renderPng(JSON.stringify(toThermalDocument(document)));
+      return studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry())));
     },
     async exportPdf(documents, call) {
       throwIfCancelled(call);
       documents.forEach(assertDocumentReadyForOutput);
-      return studio.renderBatchPdf(JSON.stringify(documents.map(toThermalDocument)));
+      return studio.renderBatchPdf(
+        JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry()))),
+      );
     },
     async planSheet(input, layout, options) {
       const started = performance.now();
@@ -574,7 +581,7 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       const started = performance.now();
       try {
         const data = studio.buildSheetPdf(
-          JSON.stringify(documents.map(toThermalDocument)),
+          JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry()))),
           JSON.stringify(layout),
           JSON.stringify(options),
         );
@@ -598,7 +605,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     },
     async renderMonoPages(documents) {
       documents.forEach(assertDocumentReadyForOutput);
-      return documents.map((document) => studio.renderMonoPage(JSON.stringify(toThermalDocument(document))));
+      return documents.map((document) =>
+        studio.renderMonoPage(JSON.stringify(toThermalDocument(document, moduleCarry()))),
+      );
     },
     async importFirstPdfPage(data, dpi) {
       const [page] = (await pdfModule()).normalizePdf(data, dpi, true);

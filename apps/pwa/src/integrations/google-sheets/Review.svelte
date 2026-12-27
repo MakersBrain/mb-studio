@@ -9,12 +9,16 @@
     EditorDatabase,
     DataGrid,
     Modal,
+    cloneCarry,
     downloadBytes,
+    emptyCarry,
     emptyLayout,
     exportBatchPdf,
     resolveRecord,
+    storedDocuments,
     withThermalFallback,
     type LabelDocument,
+    type V5Carry,
     type DataTable,
     type RasterPreview,
   } from '@makersbrain/studio-editor';
@@ -43,8 +47,13 @@
     editing: boolean;
     onEdit: (draft: SheetDraft, apply: (draft: SheetDraft) => void) => void;
   } = $props();
-  const database = new EditorDatabase();
+  const database = new EditorDatabase(storedDocuments);
   const drive = configuredDrive();
+  /**
+   * The carry of each layout by its id (story E3-07): a layout keeps the element ids of the label it was read from,
+   * so that label's carry applies to it, to its records and to a draft laid out from it.
+   */
+  const carries: Record<string, V5Carry> = {};
   let generation = 0;
   let drivePending = $state(false);
   let library = $state.raw<LabelDocument[]>([]);
@@ -69,6 +78,8 @@
   let qrPrefix = $state(addon ? '' : ceramics.qrPrefix);
   let previews = $state.raw<Record<number, Preview>>({});
   let jobs = $state.raw<Preview[]>([]);
+  /** The carry of the template `jobs` were resolved from. */
+  let jobsCarry = $state.raw<V5Carry>(emptyCarry());
   let status = $state('');
   let error = $state('');
   const template = $derived(
@@ -108,11 +119,15 @@
   const skipped = $derived(review.items.filter((item) => item.count === 0).length);
   const readyJobs = $derived(invalid || error || loading || drivePending ? [] : jobs);
 
+  /** The carry of the template the review shows. */
+  function templateCarry() {
+    return edited ? (edited.carry ?? emptyCarry()) : (carries[templateId] ?? emptyCarry());
+  }
   function edit(pickRows = false) {
     if (!printLayout || busy || exporting || loading || drivePending) return;
     const draft = edited
       ? { ...edited, document: { ...printLayout, template: edited.document.template } }
-      : startDraft(printLayout, review);
+      : { ...startDraft(printLayout, review), carry: cloneCarry(templateCarry()) };
     if (!pickRows) return onEdit(draft, applyChanges);
     const { fields, records } = draft.document.template!;
     selection = records.map((_, i) => i);
@@ -143,9 +158,9 @@
     if (ref) {
       if (ref.source === 'library') {
         try {
-          const doc = await database.get<LabelDocument>('documents', ref.id);
-          if (!doc || doc.id !== ref.id) throw new Error();
-          useMapped(doc);
+          const stored = await database.getDocument(ref.id);
+          if (!stored || stored.document.id !== ref.id) throw new Error();
+          useMapped(stored.document, stored.carry);
         } catch {
           libraryMessage = tr(
             'Template unavailable in this browser. Choose it again in Sheets.',
@@ -162,11 +177,15 @@
     }
     const request = generation;
     try {
-      const saved = (await database.listDocuments()).filter(validMedia);
-      library = saved.map(emptyLayout);
+      const saved = (await database.listDocuments()).filter(({ document }) => validMedia(document));
+      library = saved.map(({ document, carry }) => {
+        const layout = emptyLayout(document);
+        carries[layout.id] = carry;
+        return layout;
+      });
       if (printing && request === generation) {
         const preferred = localStorage.getItem('makersbrain.sheets.layout');
-        const index = saved.findIndex((doc) => doc.id === preferred);
+        const index = saved.findIndex(({ document }) => document.id === preferred);
         if (index !== -1) templateId = library[index].id;
       }
     } catch {
@@ -213,10 +232,11 @@
     }
   }
 
-  function useMapped(doc: LabelDocument) {
+  function useMapped(doc: LabelDocument, carry: V5Carry) {
     if (!ref) return;
     try {
       local = mappedLayout(doc, ref);
+      carries[local.id] = carry;
       templateId = local.id;
     } catch (reason) {
       libraryMessage = reason instanceof Error ? reason.message : tr('Invalid template.', 'Modèle invalide.');
@@ -274,15 +294,16 @@
         libraryMessage = tr('Choose a template no larger than 8 MiB.', 'Choisissez un modèle de 8 Mio au maximum.');
         return;
       }
-      const document = await readLayout(file);
+      const { document, carry } = await readLayout(file);
       if (request !== generation) return;
-      if (ref) return useMapped(document);
+      if (ref) return useMapped(document, carry);
       if (!validMedia(document)) {
         libraryMessage = invalidMediaMessage();
         return;
       }
       // Give the layout its own Library identity. Never persist embedded data rows or the resolved label.
       local = document;
+      carries[local.id] = carry;
       if (builtIn) local.title = tr('Workshop template', 'Modèle d’atelier');
       templateId = local.id;
     } catch {
@@ -299,7 +320,7 @@
     if (!local || template !== local || loading) return;
     loading = true;
     try {
-      await database.saveDocument(local);
+      await database.saveDocument(local, carries[local.id] ?? emptyCarry());
       if (printing) {
         try {
           localStorage.setItem('makersbrain.sheets.layout', local.id);
@@ -325,6 +346,7 @@
 
   $effect(() => {
     const layout = printLayout;
+    const carry = templateCarry();
     const input = review;
     const printer = printing ? model : null;
     previews = {};
@@ -354,6 +376,7 @@
           if (signal.aborted) return;
           // A partial preview is safe to show. Only a fully checked batch can be exported or printed.
           jobs = input.printable.map((item) => result[item.row]);
+          jobsCarry = carry;
           status =
             tr('Previews ready.', 'Aperçus prêts.') +
             (printing ? '' : tr(' No labels sent.', ' Aucune étiquette envoyée.'));
@@ -598,7 +621,7 @@
 {#if printing && !editing}
   {#key jobs}
     <fieldset class="print" disabled={exporting}>
-      <PrintPanel {model} onBusy={(v) => (busy = v)} jobs={readyJobs} />
+      <PrintPanel {model} onBusy={(v) => (busy = v)} jobs={readyJobs} carry={jobsCarry} />
     </fieldset>
   {/key}
 {/if}

@@ -28,6 +28,7 @@ import { printsAsSvg, thermalSvgResource } from './thermal-svg.js';
 import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
 import { normalizeRuns } from '../core/text/text-runs.js';
+import type { V5Carry } from '../core/v5-carry.js';
 import { runsDrawing } from './text-runs-svg.js';
 export interface SdkBounds {
   x: number;
@@ -109,14 +110,21 @@ const common = (element: LabelElement, document: LabelDocument) => {
 /** The canvas always letterboxes SVGs and contain-fit images, so the printer must keep the same ratio instead of stretching artwork to the element box. */
 const rendersContained = (element: LabelElement): boolean =>
   element.type === 'svg' || (element.type === 'image' && element.fit === 'contain');
-/** Writes SDK document v5; pass the result through `downgradeSdkDocument` for a reader that only knows v4. */
-export function toSdkDocument(document: LabelDocument): SdkDocument {
-  return sdkDocument(document, false);
+/**
+ * Writes SDK document v5; pass the result through `downgradeSdkDocument` for a reader that only knows v4. `carry` holds
+ * what the file holds and the model has no place for (story E3-07, `core/v5-carry.ts`): pass the carry kept beside the
+ * document, or `emptyCarry()` for a document that has none.
+ */
+export function toSdkDocument(document: LabelDocument, carry: V5Carry): SdkDocument {
+  return sdkDocument(document, carry, false);
 }
 
-/** Only convert fitted QR codes after record substitution. Files keep the editable QR data. */
-export function toThermalDocument(document: LabelDocument): SdkDocument {
-  return sdkDocument(document, true);
+/**
+ * Only convert fitted QR codes after record substitution. Files keep the editable QR data. The thermal input holds the
+ * editor state too, so it takes the carry as `toSdkDocument` does.
+ */
+export function toThermalDocument(document: LabelDocument, carry: V5Carry): SdkDocument {
+  return sdkDocument(document, carry, true);
 }
 
 const version5ElementFields = [
@@ -207,7 +215,7 @@ function editorRuns(value: unknown, fonts: LabelDocument['fonts']): TextRun[] | 
   });
 }
 
-function sdkDocument(document: LabelDocument, thermal: boolean): SdkDocument {
+function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean): SdkDocument {
   assertV4Document(document);
   const generatedResources = document.elements.filter(printsAsSvg).map(thermalSvgResource);
   const allResources = [
@@ -218,7 +226,7 @@ function sdkDocument(document: LabelDocument, thermal: boolean): SdkDocument {
   const generatedByElement = new Map(
     generatedResources.map((resource) => [resource.id.replace(/^thermal-svg-/, ''), resource]),
   );
-  const metadata = encodeEditorMetadata(document, allResources);
+  const metadata = encodeEditorMetadata(document, allResources, carry);
   const images = document.elements.filter((element) => element.type === 'image');
   const preservedDither = document.extensions?.['makersbrain.render:dither'];
   const preferred =
@@ -411,7 +419,12 @@ function textWithRuns(
   const normal = runs ? normalizeRuns({ ...element, runs }) : undefined;
   return normal ? { ...element, runs: normal } : element;
 }
-export function fromSdkDocument(value: unknown): LabelDocument {
+/**
+ * Reads SDK document v5. The carry, when given, receives what the file holds and the model has no place for (story E3-07,
+ * `core/v5-carry.ts`); a caller that keeps the document keeps that carry beside it and writes the document with it.
+ * Nothing goes there yet: the model still holds every value of a v5 file until E3-10.
+ */
+export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument {
   if (!value || typeof value !== 'object') throw new Error('Document must be an object');
   const sdk = value as Partial<SdkDocument>;
   if (

@@ -11,9 +11,11 @@ import {
   EditorDatabase,
   parseDocument,
   serializeDocument,
+  storedDocuments,
   updateDocument,
   type LabelDocument,
 } from '../src/index.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 /** A library with a current folder whose files read as `libraryFiles` gives them (the Drive library's opens). */
 const libraryFiles = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<File>) }));
@@ -40,7 +42,7 @@ function fixture() {
     ),
     inspectFile: vi.fn(),
     openSpreadsheet: vi.fn(),
-    open: vi.fn(async () => new File([serializeDocument(original)], file.name)),
+    open: vi.fn(async () => new File([serializeDocument(original, emptyCarry())], file.name)),
     create: vi.fn(async (_parent: string, _name: string, _data: Blob) => copy),
     update: vi.fn(async (target: DriveFile, _data: Blob) => target),
   } satisfies GoogleDriveService;
@@ -48,7 +50,7 @@ function fixture() {
   const session = createDriveSession(service, {
     editor,
     files: {
-      open: async (source) => ({ document: parseDocument(await source!.text()) }),
+      open: async (source) => ({ document: parseDocument(await source!.text()), carry: emptyCarry() }),
       save: vi.fn(),
     },
     prepare: async (document: LabelDocument) => ({ document }),
@@ -59,21 +61,23 @@ function fixture() {
 
 it('isolates identical Drive files and flushes both drafts even within one debounce interval', async () => {
   const { editor, session, service, original, copy } = fixture();
-  const database = new EditorDatabase();
+  const database = new EditorDatabase(storedDocuments);
   const autosave = createAutosaver(database, 60000);
   await session.open();
   editor.execute(updateDocument({ title: 'Original edits' }));
   const first = editor.document;
-  autosave(first);
+  autosave(first, emptyCarry());
   service.pickFile.mockResolvedValueOnce(copy);
   await session.open();
   editor.execute(updateDocument({ title: 'Other edits' }));
   const second = editor.document;
-  autosave(second);
+  autosave(second, emptyCarry());
   await autosave.dispose();
   expect(new Set([first.id, second.id, original.id]).size).toBe(3);
-  for (const document of [first, second])
-    expect(await database.get('autosaves', document.id)).toMatchObject({ document });
+  for (const document of [first, second]) {
+    const stored = await database.get<{ document: unknown }>('autosaves', document.id);
+    expect(storedDocuments.decode(stored!.document).document).toEqual(document);
+  }
   await session.save('save');
   const [target, data] = service.update.mock.calls[0];
   expect(target.id).toBe(copy.id);
@@ -136,7 +140,7 @@ it('ignores a late copy response after a different document opens', async () => 
   await session.open();
   const next = defaultDocument();
   service.create.mockImplementationOnce(async () => {
-    editor.replace(next);
+    editor.replace(next, emptyCarry());
     return copy;
   });
   await session.save('copy');
@@ -162,7 +166,7 @@ function engineFixture(withLibrary = false) {
     openSpreadsheet: vi.fn(),
     open: vi.fn(async () => {
       order.push('download');
-      return new File([serializeDocument(next)], 'next.mbs.json');
+      return new File([serializeDocument(next, emptyCarry())], 'next.mbs.json');
     }),
     create: vi.fn(),
     update: vi.fn(),
@@ -170,12 +174,12 @@ function engineFixture(withLibrary = false) {
   } satisfies GoogleDriveService;
   libraryFiles.read = async () => {
     order.push('download');
-    return new File([serializeDocument(next)], 'next.mbs.json');
+    return new File([serializeDocument(next, emptyCarry())], 'next.mbs.json');
   };
   const editor = createEditorStore(defaultDocument());
   const check = vi.fn(async (source?: File) => {
     order.push('check');
-    return { document: parseDocument(await source!.text()) };
+    return { document: parseDocument(await source!.text()), carry: emptyCarry() };
   });
   const status = vi.fn();
   const session = createDriveSession(service, {

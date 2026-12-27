@@ -7,6 +7,7 @@ import type { PrinterDefinition } from '../src/engine/sdk-types.js';
 import { EditorDatabase } from '../src/persistence/database.js';
 import { JobJournal } from '../src/output/jobs.js';
 import { defaultDocument } from '../src/model/model.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 const printer: CloudPrinter = {
   id: '4b066d0c-1f58-4149-a802-018714a606dd',
@@ -96,6 +97,7 @@ describe('cloud print OpenAPI client and route', () => {
     });
     const progress: unknown[] = [];
     const result = await route.print({
+      carry: emptyCarry(),
       document: defaultDocument(),
       printer: definition,
       copies: 1,
@@ -147,7 +149,13 @@ describe('cloud print OpenAPI client and route', () => {
       controller: new CloudPrintJobController(client, 0),
     });
     const document = defaultDocument();
-    const request = { document, documents: [document, defaultDocument()], printer: definition, copies: 2 };
+    const request = {
+      document,
+      documents: [document, defaultDocument()],
+      carry: emptyCarry(),
+      printer: definition,
+      copies: 2,
+    };
     expect((await (mode === 'batch' ? route.printBatch(request) : route.print(request))).outcome).toBe(
       'outcome-unknown',
     );
@@ -214,7 +222,12 @@ describe('cloud print OpenAPI client and route', () => {
     const second = defaultDocument();
     second.media.height = 45;
     second.media.printableBounds.height = 45;
-    const result = await route.printBatch!({ documents: [defaultDocument(), second], printer: definition, copies: 1 });
+    const result = await route.printBatch!({
+      carry: emptyCarry(),
+      documents: [defaultDocument(), second],
+      printer: definition,
+      copies: 1,
+    });
     expect(result.outcome).toBe('completed');
     const wire = JSON.parse(bodies[0]);
     expect(wire.request).not.toHaveProperty('document');
@@ -253,8 +266,14 @@ it('recovers an accepted batch by polling its ID without resubmitting', async ()
     controller: new CloudPrintJobController(client, 0),
   });
   expect(
-    (await route.printBatch({ documents: [defaultDocument(), defaultDocument()], printer: definition, copies: 2 }))
-      .outcome,
+    (
+      await route.printBatch({
+        carry: emptyCarry(),
+        documents: [defaultDocument(), defaultDocument()],
+        printer: definition,
+        copies: 2,
+      })
+    ).outcome,
   ).toBe('outcome-unknown');
   const pending = (await journal.recent('cloud-api')).find(
     (item) =>

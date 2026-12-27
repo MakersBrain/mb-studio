@@ -147,7 +147,7 @@ export function createDriveSession(
       const opened = await files.open(data).catch(() => {
         throw new DriveError(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
       });
-      return emptyLayout(opened.document);
+      return { document: emptyLayout(opened.document), carry: opened.carry };
     });
   }
   function open(reload?: DriveFile, launch?: DriveLaunch) {
@@ -198,7 +198,7 @@ export function createDriveSession(
         // Copies made in Drive can have identical file contents. Give each open
         // its own browser draft and preserve the portable ID on linked updates.
         const id = reload ? initial.id : uuid();
-        editor.replace({ ...opened.document, id });
+        editor.replace({ ...opened.document, id }, opened.carry);
         link = {
           session: editor.documentSession,
           file,
@@ -232,7 +232,7 @@ export function createDriveSession(
       // The current label leaves the engine before the file's check puts the new one's resources (story E2-47).
       const leaving = replacing?.();
       try {
-        const { document } = await files.open(data);
+        const { document, carry } = await files.open(data);
         await checkEmbedded(document);
         if (!current() || signal.aborted || before !== editor.document) return;
         if (
@@ -244,7 +244,7 @@ export function createDriveSession(
           )
         )
           return;
-        editor.replace(template ? emptyLayout(document) : { ...document, id: uuid() });
+        editor.replace(template ? emptyLayout(document) : { ...document, id: uuid() }, carry);
         link = template
           ? undefined
           : {
@@ -267,6 +267,7 @@ export function createDriveSession(
   function save(mode: 'save' | 'copy' | 'template', chooseFolder = false) {
     return run(async (current) => {
       const document = editor.document;
+      const carry = editor.carry;
       const existing = mode === 'save' ? target() : undefined;
       if (existing?.readOnly) throw new DriveError(libraryText('Save a copy.', 'Enregistrez une copie.'));
       const destination = !existing && !chooseFolder && library?.current ? library : undefined;
@@ -289,7 +290,7 @@ export function createDriveSession(
       const source = mode === 'template' ? emptyLayout(document) : { ...document, id };
       const prepared = await prepare(source);
       if (!current()) return;
-      const data = new Blob([serializeDocument(prepared.document)], { type: 'application/json' });
+      const data = new Blob([serializeDocument(prepared.document, carry)], { type: 'application/json' });
       if (destination || existing?.libraryFile) {
         if (data.size > labelLimit)
           throw new DriveError(
