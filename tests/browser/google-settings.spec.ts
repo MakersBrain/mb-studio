@@ -85,6 +85,8 @@ test('requires a verified replacement and explicit selection before deleting any
   const old = panel.getByRole('checkbox', { name: /old-/ }).last();
   const id = (await old.locator('..').innerText()).split(' · ').pop()!;
   await old.check();
+  // Drive can move a backup's version by itself; its content and head revision stay, so it is still the one chosen.
+  store.files.get(id)!.version = '2';
   await button(page, 'Delete selected backups').click();
   await expect(panel).toContainText('Selected backups deleted.');
   expect(store.writes).toEqual(['POST appDataFolder', 'POST appDataFolder', 'DELETE ' + id]);

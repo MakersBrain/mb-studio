@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { StorageFile } from './storage.js';
+import { revision, type StorageFile } from './storage.js';
 
 const limit = 64 * 1024 * 1024;
 type Entry = { key: string; account: string; used: number; file: File };
@@ -31,11 +31,11 @@ async function transaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectS
 
 /**
  * Offline copies of Drive library files. Entries are scoped to one account and one library and keyed by the
- * file's id and version, so another library or a newer Drive revision never reuses them; the size limit applies
- * per account.
+ * file's id and head revision (its version when it has none), so another library or a newer Drive revision never
+ * reuses them, and a change Drive makes to the version alone keeps them; the size limit applies per account.
  */
 export function driveCache(account: string, library: string) {
-  const key = (file: StorageFile) => [account, library, file.id, file.version].join(':');
+  const key = (file: StorageFile) => [account, library, file.id, revision(file)].join(':');
   return {
     read: (item: StorageFile) =>
       transaction('readwrite', async (store) => {
@@ -46,7 +46,7 @@ export function driveCache(account: string, library: string) {
         }
         return entry?.file;
       }),
-    /** True when this version of the file is cached; unlike `read`, it does not count as a use. */
+    /** True when the file's current content is cached; unlike `read`, it does not count as a use. */
     has: (item: StorageFile) =>
       transaction('readonly', async (store) => (await result(store.getKey(key(item)))) !== undefined),
     write: (item: StorageFile, file: File, signal: AbortSignal) =>

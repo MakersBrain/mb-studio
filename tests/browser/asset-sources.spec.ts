@@ -94,6 +94,34 @@ test('a Drive graphic is inserted after connecting, with Save offline from the a
   expect(store.writes).toEqual([]);
 });
 
+test('a version Drive moves by itself keeps a Drive graphic usable and its offline copy', async ({ page }) => {
+  const store = await libraryDrive(page.context(), driveWithLibrary());
+  await page.route('http://127.0.0.1:8766/**', (route) => route.abort());
+  await page.goto('/');
+  await openPanel(page, 'Assets');
+  await chooser(page).getByLabel('Asset source', { exact: true }).selectOption('drive');
+  await chooser(page).getByRole('button', { name: 'Connect My Drive' }).click();
+  const card = chooser(page).getByRole('button', { name: 'drive-logo.svg, account-one@example.test' });
+  await card.click();
+  // Drive moves the version by itself seconds after an upload; the content and its head revision stay.
+  const file = store.files.get('drive-logo')!;
+  file.version = '2';
+  await picked(page).getByRole('button', { name: 'Save offline' }).click();
+  await expect(chooser(page).getByText('drive-logo.svg is saved in this browser.')).toBeVisible();
+  expect(store.downloads).toEqual(['drive-logo']);
+  file.version = '3';
+  await picked(page).getByRole('button', { name: 'Insert', exact: true }).click();
+  await expect(page.locator('.element.svg')).toHaveCount(1);
+  // The offline copy served the insert.
+  expect(store.downloads).toEqual(['drive-logo']);
+  // New content moves the head revision, and the offline copy is refused as before.
+  Object.assign(file, { version: '4', headRevisionId: 'rev-2' });
+  await picked(page).getByRole('button', { name: 'Insert', exact: true }).click();
+  await expect(chooser(page).getByRole('alert')).toContainText('Could not insert drive-logo.svg');
+  await expect(page.locator('.element.svg')).toHaveCount(1);
+  expect(store.writes).toEqual([]);
+});
+
 test('removing a saved graphic asks first, and saved designs cannot be removed from the chooser', async ({ page }) => {
   await page.route('http://127.0.0.1:8766/**', (route) => route.abort());
   await page.goto('/');

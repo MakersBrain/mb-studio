@@ -364,7 +364,8 @@ before saving and keep local export available.
 
 ### Independent copies and autosaves
 
-Use the Drive file ID and version for remote updates. Give each separately
+Use the Drive file ID and head revision (the version for a file without
+one) for remote updates. Give each separately
 opened Drive file a fresh browser draft ID because copies made in Drive
 can contain identical JSON. A linked update preserves the file's embedded
 document ID. A confirmed reload reuses the current draft ID.
@@ -381,7 +382,8 @@ an unconfirmed upload leaves the original ID and target in place.
 Use a separate PWA IndexedDB database for rebuildable Drive data. Keep
 the current browser library and autosaves intact. Hold the active file
 list in memory. Key cached bytes by project, permission ID, library ID,
-file ID and Drive version. Store pending create receipts separately.
+file ID and Drive head revision (the version for a file without one).
+Store pending create receipts separately.
 Keep Google responses out of the service worker cache.
 
 - While connected, cache validated files on use. Start with a 64 MiB

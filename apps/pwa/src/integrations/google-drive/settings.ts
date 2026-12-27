@@ -10,7 +10,7 @@ import { libraryText as tr } from '../../locale.js';
 import { DriveError } from './google.js';
 import type { GoogleDriveService } from './index.js';
 import type { DriveSession } from './session.svelte.js';
-import type { Account, StorageFile } from './storage.js';
+import { sameContent, type Account, type StorageFile } from './storage.js';
 
 const limit = 256 * 1024;
 type Portable = Pick<EditorPreferences, 'theme' | 'gridSize' | 'showGrid' | 'showRulers' | 'snapping' | 'sheet'>;
@@ -175,7 +175,7 @@ export function settingsStore(service: GoogleDriveService, drive: DriveSession, 
     await read(file, hash);
     const after = await list();
     const unchanged = after.filter(
-      (item) => item.id !== file.id && before.some((old) => old.id === item.id && old.version === item.version),
+      (item) => item.id !== file.id && before.some((old) => old.id === item.id && sameContent(old, item)),
     );
     return { file, hash, older: unchanged.slice(9) };
   }
@@ -183,7 +183,7 @@ export function settingsStore(service: GoogleDriveService, drive: DriveSession, 
     const files = await list();
     for (const id of new Set(selected)) {
       const match = verified.older.find((file) => file.id === id);
-      if (!match || id === verified.file.id || !files.some((file) => file.id === id && file.version === match.version))
+      if (!match || id === verified.file.id || !files.some((file) => file.id === id && sameContent(file, match)))
         throw invalid();
       await read(verified.file, verified.hash);
       await api.removeSnapshot(match, signal);

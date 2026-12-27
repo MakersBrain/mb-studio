@@ -299,7 +299,9 @@ test('edit capability and conflict checks preserve work until reload is confirme
   await fileAction(page, save);
   await expect(page.locator('footer')).toContainText('lecture seule');
   mock.canEdit = true;
+  // New content saved elsewhere moves both the version and the head revision.
   mock.version++;
+  mock.revision++;
   await fileAction(page, save);
   await page.getByRole('button', { name: 'Garder les modifications locales' }).click();
   await expect(title(page)).toHaveValue('Édition locale');
@@ -313,6 +315,57 @@ test('edit capability and conflict checks preserve work until reload is confirme
   await fileAction(page, 'Enregistrer une copie Drive');
   await expect(page.locator('footer')).toContainText('Création non confirmée');
   await expect(title(page)).toHaveValue('Workshop template');
+});
+
+test('a version that Drive moves without the content is no conflict and no change while loading', async ({ page }) => {
+  const mock = await start(page);
+  await fileAction(page, save);
+  await expect(page.locator('footer')).toContainText('Enregistré dans Drive');
+  // Drive moves the version by itself seconds after an upload; the head revision stays.
+  mock.version++;
+  await title(page).fill('Deuxième enregistrement');
+  await title(page).press('Enter');
+  await fileAction(page, save);
+  await expect.poll(() => mock.writes).toEqual(['POST', 'PATCH']);
+  await expect(page.locator('.save-state')).toHaveText('Drive enregistré');
+  await expect(page.getByRole('button', { name: 'Confirmer le rechargement' })).toHaveCount(0);
+  expect(JSON.parse(mock.data).name).toBe('Deuxième enregistrement');
+  // The same move between the download and its check still opens the file.
+  let release!: () => void;
+  mock.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const requests = mock.requests.length;
+  await fileAction(page, open);
+  await expect.poll(() => mock.requests.length).toBe(requests + 2);
+  mock.version++;
+  release();
+  await expect(page.locator('footer')).toContainText('ouverte depuis Drive');
+  // New content during the download is still a change while loading.
+  mock.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  await fileAction(page, open);
+  await expect.poll(() => mock.requests.length).toBe(requests + 5);
+  mock.version++;
+  mock.revision++;
+  release();
+  await expect(page.locator('footer')).toContainText('Fichier modifié pendant la lecture');
+  await expect(title(page)).toHaveValue('Deuxième enregistrement');
+});
+
+test('a file without a head revision still compares its version', async ({ page }) => {
+  const mock = await start(page);
+  mock.headRevision = false;
+  await fileAction(page, open);
+  await expect(title(page)).toHaveValue('Workshop template');
+  await title(page).fill('Édition locale');
+  await title(page).press('Enter');
+  mock.version++;
+  await fileAction(page, save);
+  await page.getByRole('button', { name: 'Garder les modifications locales' }).click();
+  await expect(title(page)).toHaveValue('Édition locale');
+  expect(mock.writes).toEqual([]);
 });
 
 test('late download cannot replace a different document', async ({ page }) => {

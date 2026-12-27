@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /// <reference types="vite/client" />
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { driveConfig } from '../../../apps/pwa/src/integrations/google-drive/config.js';
 import * as google from '../../../apps/pwa/src/integrations/google-drive/google.js';
-import { createDrive } from '../../../apps/pwa/src/integrations/google-drive/index.js';
-import { discover, checkFolder } from '../../../apps/pwa/src/integrations/google-drive/folders.js';
-import { parseSettings, serializeSettings } from '../../../apps/pwa/src/integrations/google-drive/settings.js';
+import { createDrive, type GoogleDriveService } from '../../../apps/pwa/src/integrations/google-drive/index.js';
+import { discover, checkFolder, recheck } from '../../../apps/pwa/src/integrations/google-drive/folders.js';
+import { driveCache } from '../../../apps/pwa/src/integrations/google-drive/cache.js';
+import {
+  parseSettings,
+  serializeSettings,
+  settingsStore,
+} from '../../../apps/pwa/src/integrations/google-drive/settings.js';
+import type { DriveSession } from '../../../apps/pwa/src/integrations/google-drive/session.svelte.js';
+import type { StorageFile } from '../../../apps/pwa/src/integrations/google-drive/storage.js';
 import { kindOf, parseLink, validateAsset } from '../../../apps/pwa/src/integrations/google-drive/assets.js';
 
-async function connection() {
+async function connection(scope: typeof google.fileScope | typeof google.settingsScope = google.fileScope) {
   vi.spyOn(google, 'authorize').mockResolvedValue({ token: 'synthetic', until: Date.now() + 3600000 });
   const drive = createDrive(
     driveConfig({
@@ -16,6 +24,7 @@ async function connection() {
       VITE_GOOGLE_PICKER_API_KEY: 'AIza' + 'x'.repeat(35),
       VITE_GOOGLE_CLOUD_PROJECT_NUMBER: '123456789012',
     })!,
+    scope,
   );
   await drive.connect();
   return drive.storage!;
@@ -105,6 +114,87 @@ describe('Drive discovery', () => {
     await expect(api.create({ permissionId: 'user' }, 'folder', 'asset.png', {}, data)).rejects.toThrow();
     expect(request.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'POST', 'GET']);
     expect(request.mock.calls.every(([url]) => new URL(url).origin === 'https://www.googleapis.com')).toBe(true);
+  });
+});
+
+describe('Drive content checks', () => {
+  it('deletes a backup whose version alone moved and keeps one whose head revision moved', async () => {
+    const api = await connection(google.settingsScope);
+    const backup = {
+      ...file,
+      mimeType: 'application/json',
+      headRevisionId: 'one',
+      appProperties: { mbKind: 'settings' },
+    };
+    const request = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json({ ...backup, version: '2' }),
+    );
+    vi.stubGlobal('fetch', request);
+    await api.removeSnapshot(backup);
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'DELETE']);
+    request.mockImplementation(async () => Response.json({ ...backup, version: '3', headRevisionId: 'two' }));
+    await expect(api.removeSnapshot(backup)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+  it('offers an old backup whose version alone moved during a backup for removal', async () => {
+    const backups = Array.from({ length: 10 }, (_, i) => ({
+      ...file,
+      id: 'old-' + i,
+      mimeType: 'application/json',
+      headRevisionId: 'one',
+      modifiedTime: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+      appProperties: { mbKind: 'settings' },
+    }));
+    const preferences = { theme: 'dark' as const, gridSize: 2, showGrid: true, showRulers: false, snapping: true };
+    for (const [moved, older] of [
+      [{ version: '2' }, ['old-0']],
+      [{ version: '2', headRevisionId: 'two' }, []],
+    ] as const) {
+      let data = new Blob();
+      let created: StorageFile | undefined;
+      let listings = 0;
+      const storage = {
+        account: async () => ({ permissionId: 'user' }),
+        // The second listing, after the new backup, sees every old backup moved.
+        list: async () => (listings++ ? [...backups.map((item) => ({ ...item, ...moved })), created] : backups),
+        create: async (_user: unknown, _parent: string, name: string, _properties: unknown, blob: Blob) => {
+          data = blob;
+          created = { ...backups[0], id: 'new', name, size: String(blob.size), modifiedTime: new Date().toISOString() };
+          return created;
+        },
+      };
+      const service = { storage, connect: async () => {}, open: async () => new File([data], 'new.json') };
+      const drive = { identity: async () => undefined };
+      const store = settingsStore(
+        service as unknown as GoogleDriveService,
+        drive as unknown as DriveSession,
+        new AbortController().signal,
+      );
+      await store.connect();
+      const verified = await store.backup(preferences);
+      expect(verified.older.map((item) => item.id)).toEqual(older);
+    }
+  });
+  it('still takes any version move of a folder for a change', async () => {
+    const api = await connection();
+    const root = folder('root1', 'root', 'home');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(root)));
+    await expect(recheck(api, root, new AbortController().signal)).resolves.toEqual(root);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...root, version: '2' })));
+    await expect(recheck(api, root, new AbortController().signal)).rejects.toThrow();
+  });
+  it('keys offline copies by head revision, or by version for a file without one', async () => {
+    const cache = driveCache('account', 'library');
+    const signal = new AbortController().signal;
+    const stored = { ...file, headRevisionId: 'one' };
+    await cache.write(stored, new File(['a'], 'logo.svg'), signal);
+    expect(await cache.has({ ...stored, version: '2' })).toBe(true);
+    expect(await cache.has({ ...stored, version: '3', headRevisionId: 'two' })).toBe(false);
+    const plain = { ...file, id: 'plain' };
+    await cache.write(plain, new File(['b'], 'plain.svg'), signal);
+    expect(await cache.has(plain)).toBe(true);
+    expect(await cache.has({ ...plain, version: '2' })).toBe(false);
+    await cache.clear();
   });
 });
 

@@ -9,7 +9,8 @@ plan](../universal-editor-plan.md#103-spikes). Spike code: branch
 `spikes/s7/evidence/` and the commands in `spikes/s7/README.md`: commit
 `40220cc` for the first version of this record, `9086b31` and `b444490`
 for the fixes an independent review and its re-check asked for, and
-`139332c` for the real-Drive and phone runs of 2026-12-27. It builds the
+`139332c` for the real-Drive and phone runs of 2026-12-27, and `3b7d198`
+for the Drive version check of the same day. It builds the
 Studio module from mb-studio-sdk `16d268b`, the commit in
 `.github/studio-sdk-ref`, and reads the package contract,
 `schema/studio-package.md`, and its fixtures from there. The test packages (50
@@ -103,10 +104,12 @@ served it without, but that is undocumented and can change. Read
 run that recorded it, Drive moved `version` from 1 to 2 within 40 s of a
 resumable create with the content unchanged, and every check on that fresh
 file then started the open again for nothing (the Mac runs started again the
-same way, without saying which value moved). Use **`no-store`** for every
-request, as Studio's Drive client already does: with `default` or `no-cache`
-Chromium runs requests for one URL one at a time, and an open with `no-cache`
-took 30 to 36 s on the real Drive against 3.2 to 6.5 s with `no-store`.
+same way, without saying which value moved). A later check moved it by one
+within 3 s of a small multipart create and of a v3 media update alike. Use
+**`no-store`** for every request, as Studio's Drive client already does: with
+`default` or `no-cache` Chromium runs requests for one URL one at a time, and
+an open with `no-cache` took 30 to 36 s on the real Drive against 3.2 to 6.5 s
+with `no-store`.
 Firefox showed no difference in one sample, though against the mock its
 `no-store` costs a preflight per request; WebKit was measured only against the
 mock. Several ranges in one request fail with a network error. Against a
@@ -673,9 +676,17 @@ Findings:
   Google's reference says why: `version` "reflects every change made to the
   file on the server, even those not visible to the user" ([Files
   resource](https://developers.google.com/workspace/drive/api/reference/rest/v3/files),
-  read 2026-12-27). Every upload here was a 50 MB resumable create; an update
-  and a multipart create were not tested. The harness reads the metadata once
-  and gives that `version` to every lazy open, so every open of a run started
+  read 2026-12-27). Every upload of these runs was a 50 MB resumable create.
+  A separate check without a browser (`tools/drive-version-check.mjs`,
+  `evidence/drive-version-check.jsonl`, run once with `RENAME=1`) answers for
+  the other writes: a small multipart create and a v3 media `PATCH` update,
+  as Studio's `update()` sends it, both moved `version` by one within 3 s,
+  the head revision unchanged, and the update's response already held the
+  head revision that later reads gave; a rename moved only `version`; a v2
+  upload with `newRevision=false`, which Google documents as replacing the
+  head revision's content, still made a new head revision, with a new
+  SHA-256. The harness reads the metadata once and gives that `version` to
+  every lazy open, so every open of a run started
   again; an app that reads the metadata at each open would start again only
   for an open soon after a save, but also after any change that moves
   `version` and leaves the content alone, such as a rename or a sharing
@@ -683,12 +694,14 @@ Findings:
   Studio's `open()` reads fresh metadata first and compares `version` after
   its whole download (`checkVersion`,
   `apps/pwa/src/integrations/google-drive/index.ts:202-209` at `03dba96`), so
-  an open that starts within about 40 s of creating a file (after an update:
-  not tested) can report "The file changed while loading. Open it again." when
-  `version` moves during the download and the content did not change. Its
-  `update()` makes the same comparison against the previous save's metadata
-  (`index.ts:335`; `session.svelte.ts:313-316` keeps that metadata), so the
-  next save of a newly created file can be refused as a conflict.
+  an open that starts within seconds of creating or updating a file can
+  report "The file changed while loading. Open it again." when `version`
+  moves during the download and the content did not change. Its `update()`
+  makes the same comparison against the previous save's metadata
+  (`index.ts:335`; `session.svelte.ts:313-316` keeps that metadata), and
+  that metadata is the write's response, whose `version` Drive moves within
+  3 s: every save to Drive after the first in a session is refused as a
+  conflict.
 - **Drive's time to first byte, not the bandwidth, sets the open's time.** The
   four `rangeFirst100*` waited 1.0 to 1.8 s for their first byte (every ranged
   read 0.87 to 1.84 s; the four took 1.0 to 1.6 s on the workstation and the
@@ -926,6 +939,7 @@ ONLY=cold-parallel-head128k,cold-unpinned-check tools/web.sh node tools/run-driv
 PORT=47115 DRIVE_PORT=47116 tools/web.sh node tools/run-parallel.mjs chromium,firefox,webkit
 PORT=47111 DRIVE_PORT=47112 tools/web.sh node tools/run-drive-check-mock.mjs upload
 TOKEN_FILE=<token file> tools/web.sh node tools/run-drive-check-real.mjs chromium upload
+RENAME=1 TOKEN_FILE=<token file> tools/web.sh node tools/drive-version-check.mjs
 tools/web.sh sh tools/drive-cors-probe.sh && tools/web.sh sh tools/drive-cors-probe-more.sh
 ```
 
@@ -1016,9 +1030,10 @@ dev shells; Rust 1.98.0, as the SDK pins.
   after any refusal or read error of an unpinned open, and before each later
   batch of reads, starting again once if they moved and only then reporting a
   refusal; a save's conflict check compares the same values. Drive moved
-  `version` without a content change within 40 s of a resumable create, and
-  moves it on any other change to the file. Do not pin a revision, though the
-  real Drive served one without `keepForever`. Make as few sequential requests
+  `version` without a content change within 40 s of a resumable create and
+  within 3 s of a multipart create and of a v3 update, and moves it on any
+  other change to the file, a rename included. Do not pin a revision, though
+  the real Drive served one without `keepForever`. Make as few sequential requests
   as the open allows, since each waits about a second for Drive: at most two
   waves after the metadata request, against a mock Drive that waits 1 s before
   each first byte (the metadata request, a suffix range for the tail, checked
@@ -1079,9 +1094,11 @@ dev shells; Rust 1.98.0, as the SDK pins.
 - The real Drive ran once per browser on 2026-12-27: single runs, from two
   places (the workstation, and the Mac and the phone on their own links), with
   up to 1.7 times between two opens of one run. The two Mac reports stop
-  before the end. `moved` was recorded in one run only, and every upload was a
-  50 MB resumable create: no update or multipart create was tested. The
-  harness gave the first metadata request's `version` to every lazy open, so
+  before the end. `moved` was recorded in one run only, and every upload of
+  those runs was a 50 MB resumable create; the version check covered a small
+  multipart create, a v3 update, a v2 `newRevision=false` write and a rename,
+  once each, on one small file. The harness gave the first metadata
+  request's `version` to every lazy open, so
   the restarts it shows are more frequent than an app's would be. The page
   left the v6 validation out of its lazy opens. Safari, and any WebKit engine,
   did not run against the real Drive. The mock has no server latency;
@@ -1137,12 +1154,12 @@ dev shells; Rust 1.98.0, as the SDK pins.
   disk and reopening from the local copy; a first open from Drive gets E3-28's
   bound of two waves and E3-48's recorded phone time instead.
 - Today's app compares `version` too, which the real Drive moves without a
-  content change (code of E2 and earlier, outside this record; a code fix is
-  in progress): `checkVersion` after a download and `update()`'s conflict
-  check (`apps/pwa/src/integrations/google-drive/index.ts:202-209`, `:335`),
-  the library's offline copies, keyed by the file's id and `version`
-  (`cache.ts:38`), and the library's check before it uses one, which throws
-  `invalid()` when `version` differs (`library.svelte.ts:196`).
+  content change (code of E2 and earlier, outside this record; the fix is
+  pull request #104): `checkVersion` after a download and `update()`'s
+  conflict check (`apps/pwa/src/integrations/google-drive/index.ts:202-209`,
+  `:335`), the library's offline copies, keyed by the file's id and
+  `version` (`cache.ts:38`), and the library's check before it uses one,
+  which throws `invalid()` when `version` differs (`library.svelte.ts:196`).
 - E3 package story: the reader and writer, the tables and the differential
   test in three engines, the worker's start check, merged reads of local
   headers, `no-store`, the `headRevisionId` and size check for opens and
