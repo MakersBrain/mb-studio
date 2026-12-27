@@ -53,7 +53,7 @@
    * The carry of each layout by its id (story E3-07): a layout keeps the element ids of the label it was read from,
    * so that label's carry applies to it, to its records and to a draft laid out from it.
    */
-  const carries = new Map<string, V5Carry>();
+  const carries: Record<string, V5Carry> = {};
   let generation = 0;
   let drivePending = $state(false);
   let library = $state.raw<LabelDocument[]>([]);
@@ -121,7 +121,7 @@
 
   /** The carry of the template the review shows. */
   function templateCarry() {
-    return edited ? (edited.carry ?? emptyCarry()) : (carries.get(templateId) ?? emptyCarry());
+    return edited ? (edited.carry ?? emptyCarry()) : (carries[templateId] ?? emptyCarry());
   }
   function edit(pickRows = false) {
     if (!printLayout || busy || exporting || loading || drivePending) return;
@@ -180,7 +180,7 @@
       const saved = (await database.listDocuments()).filter(({ document }) => validMedia(document));
       library = saved.map(({ document, carry }) => {
         const layout = emptyLayout(document);
-        carries.set(layout.id, carry);
+        carries[layout.id] = carry;
         return layout;
       });
       if (printing && request === generation) {
@@ -236,7 +236,7 @@
     if (!ref) return;
     try {
       local = mappedLayout(doc, ref);
-      carries.set(local.id, carry);
+      carries[local.id] = carry;
       templateId = local.id;
     } catch (reason) {
       libraryMessage = reason instanceof Error ? reason.message : tr('Invalid template.', 'Modèle invalide.');
@@ -303,7 +303,7 @@
       }
       // Give the layout its own Library identity. Never persist embedded data rows or the resolved label.
       local = document;
-      carries.set(local.id, carry);
+      carries[local.id] = carry;
       if (builtIn) local.title = tr('Workshop template', 'Modèle d’atelier');
       templateId = local.id;
     } catch {
@@ -320,7 +320,7 @@
     if (!local || template !== local || loading) return;
     loading = true;
     try {
-      await database.saveDocument(local, carries.get(local.id) ?? emptyCarry());
+      await database.saveDocument(local, carries[local.id] ?? emptyCarry());
       if (printing) {
         try {
           localStorage.setItem('makersbrain.sheets.layout', local.id);
