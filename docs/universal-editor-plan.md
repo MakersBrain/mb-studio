@@ -2448,3 +2448,19 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   open from Drive in 1.0, but E3-28's bound of two waves against the 1 s
   mock, and E3-48 records the real time on the phone. Nothing changes for
   users.
+- 2026-12-27 — E3-07 is done: IndexedDB's `documents` and `autosaves` hold
+  the value of each document's v5 file, and an entry stored before is
+  converted when read and written back in the new form. Beside the
+  document the editor keeps the carry `{ document, resources, elements }`
+  (`core/v5-carry.ts`, not `engine/`, which the layer rules keep core and
+  persistence from importing); it is empty until E3-08 fills it. Every v5
+  writer, the store's `replace`, the database's saves and the print
+  requests take it, Review reads its template with `getDocument(id)`, and
+  the store copies a carry entry with its element on duplicate and paste.
+  `check:v5-corpus` now checks the v5 files and thermal inputs committed in
+  mb-studio-sdk byte for byte, with the round trip and the coverage, and
+  no longer compares `.editor.json`; `generate:v5-corpus` and its builders
+  are gone, which E3-25's line now says. At 4x CPU throttling an autosave
+  of `product-label.mbs.json` took 2.3 ms (median of seven) and Home listed
+  50 stored documents in 159 ms (median of five). Nothing changes for
+  users.
