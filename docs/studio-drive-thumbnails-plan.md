@@ -43,7 +43,11 @@ file on every save.
 - [ ] Preserve the aspect ratio and add white padding so Drive can show the
       whole label. Aim for 1,600 pixels wide and keep the PNG at least
       220 pixels wide and under 2 MB. Encode the bytes as URL-safe Base64
-      with MIME type `image/png`, without a data URL prefix.
+      with MIME type `image/png`, without a data URL prefix. Decided
+      2026-12-27 (question 9 of the
+      [E3 stories](stories/e3-editor-v6.md#decisions-on-the-open-questions)):
+      from E3-29 the hint is the package entry's image, at most 1,024
+      pixels and 512 KiB, for flat files too.
 - [ ] Generate once per confirmed Drive save. Skip rendering on local
       autosave, browse, open, print and cancellation. Discard the result
       if the user disconnects or changes account while it renders.
