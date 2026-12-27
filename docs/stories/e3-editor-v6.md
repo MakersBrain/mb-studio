@@ -142,11 +142,14 @@ These apply to every E3 story, in addition to its own criteria:
    (`tools/convert-v5/fixtures/expected/*.thermal.json` and
    `fixtures/v6/converted/*.thermal.json`, and from E3-46
    `fixtures/v6/corpus/`, where question 6 keeps them), the WASM goldens
-   and the protocol fixtures do not change. Two changes are intended:
-   E3-01 adds a raster to the `image-crop-small` record, which today
-   records the error "canvas is too large" (E1 question 4), and E3-43
-   makes new text use embedded DejaVu Sans, which changes documents
-   created after it and no fixture.
+   and the protocol fixtures do not change. Three changes are intended:
+   E3-01 adds a `v6` raster to the `image-crop-small` record, which today
+   records the error "canvas is too large" (E1 question 4), and to the
+   `images` record, whose two crops of a 1,200-pixel image print other
+   pixels once read in permille (E1 question 4, which the converter reports
+   as `image.crop_output_changes`; added on 2026-12-27); and E3-43 makes new
+   text use embedded DejaVu Sans, which changes documents created after it
+   and no fixture.
 2. **Nothing changes for users before E3-23.** Until the switch deploys, the
    editor opens, saves, previews, exports and prints v5 as today, and
    `npm run check:v5-corpus` passes in the form E3-07 gives it. Three small
@@ -396,10 +399,16 @@ the dots it prints today until E4 builds the scene.
      `sdk-v5-text`) and renders it as the thermal record was made.
 - **Acceptance criteria:**
   - Each golden whose thermal record has no editor drawing (`colours`,
-    `example-label`, `images`, `media-continuous-fit`,
-    `media-continuous-fixed`, `media-rectangle`, `media-round`,
-    `product-label`, `resources`, `sdk-v5-text`) renders to its record's
-    `editor` raster: the same width, height, black count and SHA-256.
+    `example-label`, `media-continuous-fit`, `media-continuous-fixed`,
+    `media-rectangle`, `media-round`, `product-label`, `resources`,
+    `sdk-v5-text`) renders to its record's `editor` raster: the same width,
+    height, black count and SHA-256.
+  - `images`, whose record also has no editor drawing, renders to a `v6`
+    raster added to its record: the editor's print document with its two
+    crops of the 1,200 by 4 pixel image read in permille, which v5 read as
+    pixels (E1 question 4; the converter reports both with
+    `image.crop_output_changes`). Amended on 2026-12-27, when E3-01 found
+    that the criterion above could not hold for `images`.
   - `image-crop-small`, whose record is today's error "canvas is too large"
     because v5 read the crop as pixels, renders the cropped quarter of the
     image; its new raster is added to the record with the E1 question 4
@@ -653,10 +662,17 @@ v6 until C2 (E1 question 7).
 - **Acceptance criteria:**
   - For each converted golden, the v5 JSON `projectForPrint` returns (the
     projection with `thermal` off) equals `toSdkDocument` of today's editor
-    document for the same v5 file, apart from the
-    `makersbrain.editor:state` extension, which v6 has no counterpart for,
-    and resource ids, which become hashes; its downgrade equals today's
-    downgrade the same way. Rendered by the v5 renderer, both give the
+    document for the same v5 file as the v5 renderer reads it, apart from
+    the `makersbrain.editor:state` extension, which v6 has no counterpart
+    for, and resource ids, which become hashes; its downgrade equals today's
+    downgrade the same way. The JSON may differ where nothing drawn changes,
+    as E3-01's review found on 2026-12-27: the orientation is written from
+    the page's shape, filled shapes without an outline get `strokeWidth` 0,
+    `quietZone` is always written, only the resources the page uses are
+    listed, derived columns are labelled with their name, and elements the
+    converter renamed or dropped differ; mb-studio-sdk's
+    `tools/convert-v5/tests/projection.rs` (`read_as_drawn`) compares that
+    way. Rendered by the v5 renderer, both give the
     golden's `saved` raster where its record has one.
   - The local-agent browser test (`tests/browser/local-api-process.spec.ts`)
     and the cloud print test (`cloud-print.spec.ts`) pass on v6 documents.

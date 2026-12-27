@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExternalResourceProvider } from '../src/index.js';
+import { isOptionsSchema } from '../src/formats/options-schema.js';
+import { EXPORT_BADGE_LABELS, MAX_EXPORT_DESCRIPTION } from '../src/formats/registry.js';
 
 /** Counts the databases the defaults create; none of them opens IndexedDB until it is used. */
 const databases = vi.hoisted(() => ({ created: 0 }));
@@ -72,5 +74,30 @@ describe('createDefaultServices', () => {
 
     current = undefined;
     expect(sources.sources()).toEqual([browser]);
+  });
+
+  it('builds the format registry once, from the editor’s adapters', () => {
+    const defaults = createDefaultServices({ resourceProvider: () => undefined });
+    expect(defaults.formats).toBe(defaults.formats);
+    expect(typeof defaults.formats.match).toBe('function');
+  });
+
+  // Story E5-06: each adapter E5's later stories add to the default registry is checked here when it is added. The
+  // registry refuses such an adapter when it is made; this test says why in its own words.
+  it('gives every adapter of the default registry an options schema inside the subset, and every export its names', () => {
+    const { formats } = createDefaultServices({ resourceProvider: () => undefined });
+    const problems: string[] = [];
+    for (const adapter of formats.adapters) {
+      if (adapter.optionsSchema !== undefined && !isOptionsSchema(adapter.optionsSchema))
+        problems.push(`${adapter.id}: options schema outside the subset`);
+      if (!adapter.export) continue;
+      if (!adapter.label?.trim()) problems.push(`${adapter.id}: no label`);
+      if (!adapter.description?.trim() || adapter.description.length > MAX_EXPORT_DESCRIPTION)
+        problems.push(`${adapter.id}: no description of at most ${MAX_EXPORT_DESCRIPTION} characters`);
+      if (!adapter.badge || !Object.hasOwn(EXPORT_BADGE_LABELS, adapter.badge))
+        problems.push(`${adapter.id}: no badge`);
+    }
+    expect(problems).toEqual([]);
+    expect(formats.exporters().every((adapter) => formats.adapters.includes(adapter))).toBe(true);
   });
 });

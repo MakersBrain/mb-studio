@@ -12,6 +12,7 @@
 import type { LabelDocument } from './model/model.js';
 import type { DocumentMaterializer } from './engine/materialization.js';
 import type { PrinterDefinition, PrinterSdk } from './engine/sdk-types.js';
+import type { FormatRegistry } from './formats/format-adapter.js';
 import type { AssetCatalogClient } from './sources/asset-catalog/client.js';
 import type { ExternalResourceProvider } from './sources/external-resources/types.js';
 import type { AssetSourceRegistry } from './sources/types.js';
@@ -56,10 +57,15 @@ export interface StudioServices {
   printing?: StudioPrintingServices;
   assets?: StudioAssetServices;
   host?: StudioHostServices;
+  /**
+   * The format registry every open, import and export goes through (story E5-06), with the host's adapters.
+   * Without it, the editor's default (`createDefaultServices`), built from the adapters E5's stories add.
+   */
+  formats?: FormatRegistry;
 }
 
-/** Services with every group present, as `resolveServices` returns them. */
-export type ResolvedStudioServices = Required<StudioServices>;
+/** Services with every group present, as `resolveServices` returns them, and the host's format registry if any. */
+export type ResolvedStudioServices = Required<Omit<StudioServices, 'formats'>> & Pick<StudioServices, 'formats'>;
 
 /**
  * The names a group can give: its own properties and those of its prototypes, so that the accessors of a class
@@ -92,9 +98,12 @@ function resolveGroup<T extends object>(props: T | undefined, context: T | undef
  * plain snapshot, so call it where reactive reads are tracked (for example in `$derived`) to follow getters.
  */
 export function resolveServices(props: StudioServices, context?: StudioServices): ResolvedStudioServices {
-  return {
+  const resolved: ResolvedStudioServices = {
     printing: resolveGroup(props.printing, context?.printing),
     assets: resolveGroup(props.assets, context?.assets),
     host: resolveGroup(props.host, context?.host),
   };
+  const formats = props.formats ?? context?.formats;
+  if (formats) resolved.formats = formats;
+  return resolved;
 }
