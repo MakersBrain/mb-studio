@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The check of the v5 corpus (story E1-11, reshaped by story E3-07): today's editor must still open, save and
+// print every corpus file the SDK has committed exactly as the editor did when the corpus was written. build.ts
+// runs it from the command line; packages/studio-editor/tests/pure/v5-corpus.test.ts proves it fails on one byte.
+//
+// For every corpus file <name> committed in mb-studio-sdk at tools/convert-v5/fixtures/v5:
+// - <name>.mbs.json is opened with `parseDocument`, as the editor opens a file, into a new carry, and saved with
+//   `serializeDocument` and that carry. A file the editor wrote, the fourteen synthetic ones, must come back
+//   byte for byte. The four known files of Appendix A were not written by the editor: each must equal its copy
+//   in this repository, save back to an equal document, and keep their bytes from the second save on.
+// - <name>.thermal-input.json must equal `toThermalDocument` of the document as opened, with the same carry,
+//   byte for byte: what the editor sends to the SDK to print, preview, export or measure it.
+// - <name>.editor.json is not compared: it is the in-memory model as `parseDocument` read the file when E1-11
+//   wrote the corpus, which E3-07 to E3-15 change on purpose. The SDK keeps it as the converter's parity input
+//   (E1-13), and checklist.ts reads it as the record of what each file holds.
+// The coverage of the v5 schema, the editor state and the render extensions, and the checklist of Appendix B,
+// run over the committed files.
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { parseDocument, serializeDocument } from '../../packages/studio-editor/src/formats/files.js';
+import { documentsEqual, type LabelDocument } from '../../packages/studio-editor/src/model/model.js';
+import { toThermalDocument } from '../../packages/studio-editor/src/engine/sdk-document.js';
+import { decodeEditorMetadata } from '../../packages/studio-editor/src/engine/editor-metadata.js';
+import { emptyCarry, type V5Carry } from '../../packages/studio-editor/src/core/v5-carry.js';
+import { continuousSettings, isResolvedLabelDocument } from '../../packages/studio-editor/src/core/continuous.js';
+import { resolveContinuousDocument } from '../../packages/studio-editor/src/output/continuous-media.js';
+import type { DocumentMeasurement } from '../../packages/studio-editor/src/engine/sdk-types.js';
+import { gaps, observe, renderExtensionsShape, schemaShape, typeShape, type Gap, type Seen } from './coverage.js';
+import { checklist, type CorpusFile, type RecordedDocument } from './checklist.js';
+
+const root = new URL('../../', import.meta.url);
+export const SDK_CORPUS = 'tools/convert-v5/fixtures/v5';
+/** The known files of Appendix A, by corpus name, and their copy in this repository. */
+export const KNOWN_FILES: Record<string, string> = {
+  'atelier-products': 'integrations/google-sheets/atelier-products.mbs.json',
+  'example-label': 'integrations/google-sheets/example-label.json',
+  'product-label': 'tests/fixtures/product-label.mbs.json',
+  'sdk-v5-text': 'packages/studio-editor/tests/fixtures/sdk-v5-text.mbs.json',
+};
+/** Stand-ins for the id and times the editor invents for a file without them; only the editor state carries them. */
+const INVENTED = {
+  id: 'editor-invented-id',
+  createdAt: '1970-01-01T00:00:00.000Z',
+  modifiedAt: '1970-01-01T00:00:00.000Z',
+};
+/** Enum values no corpus file can hold, with the reason. */
+const EXEMPT = new Map([
+  ['$.version=4', 'the corpus is v5: the editor writes version 5 (sdk-document.ts:326) and opens nothing else (:418)'],
+  ['$.elements[text].fontStyle=normal', 'the editor writes fontStyle only when it is italic (sdk-document.ts:252)'],
+  ['$.elements[text].underline=false', 'the editor writes underline only when it is true (sdk-document.ts:253)'],
+  [
+    '$.elements[svg].constraints.preserveAspect=false',
+    'the editor always keeps the aspect of an SVG it prints (sdk-document.ts:98-111)',
+  ],
+  [
+    'editor:state.elements{}.fitToBox=false',
+    'the editor state holds fitToBox only when it is true (editor-metadata.ts:182)',
+  ],
+  [
+    'extensions.makersbrain.render:images{}.invert=false',
+    'the editor writes invert only when it is true (sdk-document.ts:628-631)',
+  ],
+]);
+/**
+ * Known files that today's editor changes on their first save, and the only fields of the in-memory model it may
+ * change. Both come from files the editor did not write: a contain-fit image gains the `aspect` constraint the saved
+ * `preserveAspect` reads back as (sdk-document.ts:98-111, :642), and an image without a dither gains the `auto`
+ * dither the editor writes for printing (:635-638), read back as the image's own (:437, :448). The editor prints the
+ * file the same before and after: `toThermalDocument` writes both already. A convergence story that moves these
+ * fields in the model names their new paths here.
+ */
+const FIRST_SAVE_CHANGES: Record<string, string[]> = {
+  'product-label': ['elements[1].constraints', 'elements[1].dither'],
+};
+
+/** The committed corpus: every file of `SDK_CORPUS` by name, and the two schemas the coverage reads. */
+export interface CommittedCorpus {
+  files: Map<string, string>;
+  v5Schema: string;
+  v6Schema: string;
+  /** Where it was read, for the messages. */
+  source: string;
+}
+
+/**
+ * Reads the corpus with `git show <sdkRef>:<path>` from the mb-studio-sdk checkout at `sdkDir`: by default the
+ * sibling checkout and the commit `.github/studio-sdk-ref` pins.
+ */
+export function readCommittedCorpus(
+  sdkDir = process.env.MB_STUDIO_SDK_DIR ?? fileURLToPath(new URL('../mb-studio-sdk/', root)),
+  sdkRef = readFileSync(new URL('.github/studio-sdk-ref', root), 'utf8').trim(),
+): CommittedCorpus {
+  const git = (...command: string[]) =>
+    execFileSync('git', ['-C', sdkDir, ...command], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 1 << 28,
+    });
+  const show = (path: string) => {
+    try {
+      return git('show', `${sdkRef}:${path}`);
+    } catch (error) {
+      const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
+      throw new Error(`Cannot read ${path} at ${sdkRef} from ${sdkDir}: ${reason}`, { cause: error });
+    }
+  };
+  let listing: string[];
+  try {
+    listing = git('ls-tree', '--name-only', `${sdkRef}:${SDK_CORPUS}`).split('\n').filter(Boolean);
+  } catch (error) {
+    const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
+    throw new Error(`The SDK at ${sdkRef} in ${sdkDir} has no ${SDK_CORPUS}: ${reason}`, { cause: error });
+  }
+  return {
+    files: new Map(listing.map((name) => [name, show(`${SDK_CORPUS}/${name}`)])),
+    v5Schema: show('schema/mb-label-v5.schema.json'),
+    v6Schema: show('schema/studio-v6.schema.json'),
+    source: `mb-studio-sdk ${SDK_CORPUS} at ${sdkRef}`,
+  };
+}
+
+const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
+/** The paths where two documents differ, `modifiedAt` and undefined fields ignored as `documentsEqual` does. */
+function differences(a: unknown, b: unknown, path = ''): string[] {
+  if (documentsEqual({ value: a } as never, { value: b } as never)) return [];
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+    return [path];
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].filter((key) => key !== 'modifiedAt');
+  const at = (key: string) => (Array.isArray(a) ? `${path}[${key}]` : path ? `${path}.${key}` : key);
+  return keys.flatMap((key) => differences(left[key], right[key], at(key)));
+}
+/** The elements' own boxes as the measurement of a fit-content label, as the corpus was resolved with. */
+function boxMeasurement(document: LabelDocument): DocumentMeasurement {
+  return {
+    layoutVersion: 'corpus-element-boxes',
+    elements: document.elements
+      .filter((element) => element.type !== 'group')
+      .map((element) => ({
+        instanceId: element.id,
+        sourceElementId: element.id,
+        bounds: {
+          x: element.transform.x,
+          y: element.transform.y,
+          width: element.transform.width,
+          height: element.transform.height,
+        },
+      })),
+  };
+}
+/** Saves as the editor does; a fit-content label is resolved first, as the editor resolves it before saving. */
+function save(document: LabelDocument, carry: V5Carry): string {
+  const ready =
+    document.media.shape === 'continuous' &&
+    continuousSettings(document).lengthMode === 'fit-content' &&
+    !isResolvedLabelDocument(document)
+      ? resolveContinuousDocument(document, boxMeasurement(document)).document
+      : document;
+  return serializeDocument(ready, carry);
+}
+/** Opens a file as the editor does, with the carry the open fills. */
+function open(text: string) {
+  const carry = emptyCarry();
+  return { document: parseDocument(text, carry), carry };
+}
+
+/** The corpus names: every `<name>.mbs.json` of the committed corpus. */
+export const corpusNames = (corpus: CommittedCorpus) =>
+  [...corpus.files.keys()].filter((name) => name.endsWith('.mbs.json')).map((name) => name.slice(0, -9));
+
+/**
+ * The problems of opening, saving and printing every committed corpus file with today's editor, as the header
+ * describes: empty when the editor writes every v5 file and thermal input byte for byte.
+ */
+export function checkFiles(corpus: CommittedCorpus): string[] {
+  const problems: string[] = [];
+  const names = corpusNames(corpus);
+  if (!names.length) problems.push(`${corpus.source} holds no corpus file`);
+  for (const name of Object.keys(KNOWN_FILES))
+    if (!names.includes(name)) problems.push(`${name}: the known file is not in the corpus`);
+  for (const name of names) {
+    const text = corpus.files.get(`${name}.mbs.json`)!;
+    const known = KNOWN_FILES[name];
+    let opened: ReturnType<typeof open>;
+    try {
+      opened = open(text);
+    } catch (error) {
+      problems.push(`${name}: the editor cannot open it: ${(error as Error).message}`);
+      continue;
+    }
+    const { document, carry } = opened;
+    const again = save(document, carry);
+    if (known) {
+      if (readFileSync(new URL(known, root), 'utf8') !== text)
+        problems.push(`${name}: ${known} differs from ${name}.mbs.json in ${corpus.source}`);
+      // Opens and saves back to an equal document, then keeps the bytes of that save.
+      const reopened = open(again);
+      if (!documentsEqual(document, reopened.document)) {
+        const changed = differences(document, reopened.document);
+        const allowed = FIRST_SAVE_CHANGES[name] ?? [];
+        if (changed.sort().join() !== [...allowed].sort().join())
+          problems.push(`${name}: saving it changes ${changed.join(', ')}`);
+      } else if (FIRST_SAVE_CHANGES[name]) problems.push(`${name}: no longer changes on its first save`);
+      // From the second save on, the file keeps its bytes.
+      const second = save(reopened.document, reopened.carry);
+      const third = open(second);
+      if (save(third.document, third.carry) !== second) problems.push(`${name}: saving it again changes its bytes`);
+    } else if (again !== text) problems.push(`${name}.mbs.json: the editor no longer saves it byte for byte`);
+    const saved = decodeEditorMetadata(
+      (JSON.parse(text) as { extensions?: Record<string, unknown> }).extensions?.['makersbrain.editor:state'],
+    );
+    const invented = (['id', 'createdAt', 'modifiedAt'] as const).filter((key) => saved[key] === undefined);
+    const printed = { ...document, ...Object.fromEntries(invented.map((key) => [key, INVENTED[key]])) };
+    const thermal = corpus.files.get(`${name}.thermal-input.json`);
+    if (thermal === undefined) problems.push(`${name}.thermal-input.json is not in ${corpus.source}`);
+    else if (json(toThermalDocument(printed, carry)) !== thermal)
+      problems.push(`${name}.thermal-input.json: the editor no longer prints it byte for byte`);
+  }
+  return problems;
+}
+
+/** The coverage and checklist problems of the committed corpus, and how many paths it covers. */
+export function checkCoverage(corpus: CommittedCorpus): { problems: string[]; paths: number } {
+  const problems: string[] = [];
+  const files: CorpusFile[] = corpusNames(corpus).map((name) => ({
+    name,
+    sdk: JSON.parse(corpus.files.get(`${name}.mbs.json`)!) as Record<string, unknown>,
+    editor: JSON.parse(corpus.files.get(`${name}.editor.json`) ?? 'null') as RecordedDocument,
+  }));
+  for (const file of files)
+    if (!file.editor) problems.push(`${file.name}.editor.json is not in ${corpus.source}: the checklist reads it`);
+  // Coverage: the v5 schema at the pinned SDK commit, the editor state's declared type, the render extensions.
+  const schema = schemaShape(JSON.parse(corpus.v5Schema));
+  const editorState = typeShape(
+    new URL('packages/studio-editor/src/engine/editor-metadata.ts', root),
+    'EditorMetadata',
+  );
+  const renderExtensions = renderExtensionsShape();
+  const v6Id = new RegExp(JSON.parse(corpus.v6Schema).$defs.id.pattern);
+  const seen: Seen = new Map();
+  const unknown = new Set<string>();
+  for (const file of files) {
+    observe(schema, file.sdk, '$', file.name, seen, unknown);
+    const extensions = (file.sdk.extensions ?? {}) as Record<string, unknown>;
+    if (extensions['makersbrain.editor:state'] !== undefined)
+      observe(editorState, extensions['makersbrain.editor:state'], 'editor:state', file.name, seen, unknown);
+    const rendering = Object.fromEntries(
+      Object.entries(extensions).filter(([key]) => key.startsWith('makersbrain.render:')),
+    );
+    observe(renderExtensions, rendering, 'extensions', file.name, seen, unknown);
+  }
+  const missing: Gap[] = [
+    ...gaps(schema, '$', seen, EXEMPT),
+    ...gaps(editorState, 'editor:state', seen, EXEMPT),
+    ...gaps(renderExtensions, 'extensions', seen, EXEMPT),
+  ];
+  for (const gap of missing) problems.push(`coverage: no corpus file has ${gap.missing} at ${gap.path}`);
+  for (const path of unknown) problems.push(`coverage: ${path} is in a corpus file but not in the schema or type`);
+  if (files.every((file) => file.editor))
+    for (const { item, holds } of checklist(v6Id))
+      if (!holds(files)) problems.push(`checklist: no corpus file has ${item}`);
+  return { problems, paths: seen.size };
+}

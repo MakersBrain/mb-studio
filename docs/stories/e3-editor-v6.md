@@ -1694,8 +1694,8 @@ editor has one document model (plan, phase 3).
   `schema-compat.test.ts` and the v5 cases of `printer-sdk-adapter.test.ts`,
   `persistence.test.ts` and `text-runs.test.ts`. The importers in `tests/browser/engine-worker.spec.ts`
   (`:148` to `:1129`) follow. `tools/convert-v5-corpus` imports them, so it
-  goes too, with the scripts `check:v5-corpus` and `generate:v5-corpus`
-  (`package.json:23-24`); E3-23 already took the check out of CI. The
+  goes too, with the script `check:v5-corpus` (`package.json:23`; E3-07
+  removed `generate:v5-corpus`); E3-23 already took the check out of CI. The
   converter itself stays in mb-studio-sdk until E3-46.
 - **Acceptance criteria:**
   - `rg "toSdkDocument|toThermalDocument|fromSdkDocument|editor-metadata|v5-carry"`
