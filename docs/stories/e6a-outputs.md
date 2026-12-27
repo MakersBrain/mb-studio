@@ -1665,7 +1665,9 @@ answer below is now the decision.
    meta bar's output and the Output section of the inspector, the export
    dialog, U6's Proof view and Home's **New** with its default outputs.
    Plan 7's "Panels that depend on the profile" means that Output section
-   of the inspector. Review keeps its Export tab until E7's dialog lands.
+   of the inspector, while the same rules (density only for thermal, bleed
+   and crop marks for print and PDF) shape E6a-12b's form. Review keeps its
+   Export tab until E7's dialog lands.
 2. **The print dialog or a new tab (E6a-09).** Decided: yes, per browser,
    from E6a-01's measurements. Where a hidden frame prints every page at
    100%, the button opens the dialog; elsewhere it opens the PDF in a new
@@ -1690,12 +1692,13 @@ answer below is now the decision.
    bleed edge when the bleed is output and wider; a generic registration
    target is a 5 mm circle with a cross at the middle of each side; a grid
    sheet gets its marks in the paper margins only; marks print in black
-   only in 1.0. A `page-print` output leaves its marks and bleed out when
+   only in 1.0; marks on every plate (the PDF `All` colourant) wait for E9
+   and print shops. A `page-print` output leaves its marks and bleed out when
    the page with them is larger than both A4 and Letter, in either
    orientation, and its form and Review say so; a `pdf` output always keeps
-   them. Catalogue sheets with small margins get no or shortened marks,
-   reported in the preview, and plain paper grids with margins get their
-   marks in full.
+   them. Catalogue sheets with small margins get shortened marks or none,
+   and the preview reports the marks left out; plain paper grids with
+   margins get their marks in full.
 7. **Registration marks in 1.0 (E6a-05, E6a-12b).** Decided: the Output
    panel offers them only on cutter outputs, as the prototype does, so they
    are hidden in 1.0; the engine draws `generic` marks on any print output
