@@ -10,15 +10,20 @@
 //   in this repository, save back to an equal document, and keep their bytes from the second save on.
 // - <name>.thermal-input.json must equal `toThermalDocument` of the document as opened, with the same carry,
 //   byte for byte: what the editor sends to the SDK to print, preview, export or measure it.
-// - <name>.editor.json is not compared: it is the in-memory model as `parseDocument` read the file when E1-11
-//   wrote the corpus, which E3-07 to E3-15 change on purpose. The SDK keeps it as the converter's parity input
-//   (E1-13), and checklist.ts reads it as the record of what each file holds.
+// - <name>.editor.json is the in-memory model as `parseDocument` read the file when E1-11 wrote the corpus, which
+//   E3-07 to E3-15 change on purpose: it is not compared with today's model. It is exactly what a build before
+//   E3-07 stored in IndexedDB for that file, so `checkStoredEntries` converts it as the browser converts such an
+//   entry when it reads it (`storedDocuments.decode`) and compares the result with <name>.mbs.json: whatever the
+//   model becomes, an entry stored before E3-07 must still become the file it was. The SDK keeps the file as the
+//   converter's parity input (E1-13), and checklist.ts reads it as the record of what each file holds.
 // The coverage of the v5 schema, the editor state and the render extensions, and the checklist of Appendix B,
 // run over the committed files.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseDocument, serializeDocument } from '../../packages/studio-editor/src/formats/files.js';
+import { isDeepStrictEqual } from 'node:util';
+import { parseDocument, serializeDocument, storedDocuments } from '../../packages/studio-editor/src/formats/files.js';
+import type { StoredDocumentCodec } from '../../packages/studio-editor/src/persistence/database.js';
 import { documentsEqual, type LabelDocument } from '../../packages/studio-editor/src/model/model.js';
 import { toThermalDocument } from '../../packages/studio-editor/src/engine/sdk-document.js';
 import { decodeEditorMetadata } from '../../packages/studio-editor/src/engine/editor-metadata.js';
@@ -72,6 +77,30 @@ const EXEMPT = new Map([
  */
 const FIRST_SAVE_CHANGES: Record<string, string[]> = {
   'product-label': ['elements[1].constraints', 'elements[1].dither'],
+};
+
+/**
+ * Known files whose entry, stored before E3-07, converts to more than the file holds, and the paths it adds. The
+ * editor did not write these files, so the entry holds what the editor adds when it opens one, which its first save
+ * writes too: the editor state, with the id and times it invents for a file without them; the `auto` dither it prints
+ * an image with (sdk-document.ts:635-638); the line height it reads a text element without one as; and the empty
+ * fields the model keeps as `null`. The other two known files convert to the value they hold, written with the
+ * editor's whitespace.
+ */
+const STORED_ADDITIONS: Record<string, string[]> = {
+  'product-label': [
+    ...[0, 1, 2, 3, 4, 5].map((index) => `elements[${index}].groupId`),
+    ...[0, 1, 2, 3, 4, 5].map((index) => `elements[${index}].constraints`),
+    ...[0, 2, 4, 5].flatMap((index) => [`elements[${index}].fontResource`, `elements[${index}].lineHeightPermille`]),
+    'elements[1].crop',
+    'extensions.makersbrain.render:dither',
+    'extensions.makersbrain.editor:state',
+  ],
+  'sdk-v5-text': [
+    'elements[0].lineHeightPermille',
+    'extensions.makersbrain.render:dither',
+    'extensions.makersbrain.editor:state',
+  ],
 };
 
 /** The committed corpus: every file of `SDK_CORPUS` by name, and the two schemas the coverage reads. */
@@ -131,6 +160,18 @@ function differences(a: unknown, b: unknown, path = ''): string[] {
   const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].filter((key) => key !== 'modifiedAt');
   const at = (key: string) => (Array.isArray(a) ? `${path}[${key}]` : path ? `${path}.${key}` : key);
   return keys.flatMap((key) => differences(left[key], right[key], at(key)));
+}
+/** The paths where two JSON values differ, compared strictly. */
+function valueDifferences(a: unknown, b: unknown, path = ''): string[] {
+  if (isDeepStrictEqual(a, b)) return [];
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+    return [path];
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const at = (key: string) => (Array.isArray(a) ? `${path}[${key}]` : path ? `${path}.${key}` : key);
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])].flatMap((key) =>
+    valueDifferences(left[key], right[key], at(key)),
+  );
 }
 /** The elements' own boxes as the measurement of a fit-content label, as the corpus was resolved with. */
 function boxMeasurement(document: LabelDocument): DocumentMeasurement {
@@ -217,6 +258,56 @@ export function checkFiles(corpus: CommittedCorpus): string[] {
     if (thermal === undefined) problems.push(`${name}.thermal-input.json is not in ${corpus.source}`);
     else if (json(toThermalDocument(printed, carry)) !== thermal)
       problems.push(`${name}.thermal-input.json: the editor no longer prints it byte for byte`);
+  }
+  return problems;
+}
+
+/**
+ * The problems of reading what a build before E3-07 stored for each corpus file, its <name>.editor.json, as the
+ * browser reads an IndexedDB entry in that form: `codec.decode` must convert it to the value of <name>.mbs.json,
+ * byte for byte for a file the editor wrote, and with only the paths of `STORED_ADDITIONS` added for a known file.
+ * An entry always holds an id and times, which the editor invents for a file without them: the corpus recorded
+ * the two known files without, and `INVENTED` stands in for them. Empty when every entry converts.
+ */
+export function checkStoredEntries(corpus: CommittedCorpus, codec: StoredDocumentCodec = storedDocuments): string[] {
+  const problems: string[] = [];
+  for (const name of corpusNames(corpus)) {
+    const recorded = corpus.files.get(`${name}.editor.json`);
+    if (recorded === undefined) {
+      problems.push(`${name}.editor.json is not in ${corpus.source}: it is what a build before E3-07 stored`);
+      continue;
+    }
+    const model = JSON.parse(recorded) as Record<string, unknown>;
+    const stored = {
+      ...Object.fromEntries(Object.entries(INVENTED).filter(([key]) => model[key] === undefined)),
+      ...model,
+    };
+    let upgraded: unknown;
+    try {
+      upgraded = codec.decode(stored).upgraded;
+    } catch (error) {
+      problems.push(
+        `${name}.editor.json: the browser cannot read it as stored before E3-07: ${(error as Error).message}`,
+      );
+      continue;
+    }
+    const text = corpus.files.get(`${name}.mbs.json`)!;
+    if (upgraded === undefined)
+      problems.push(`${name}.editor.json: the browser no longer converts it as stored before E3-07`);
+    else if (KNOWN_FILES[name]) {
+      const changed = valueDifferences(upgraded, JSON.parse(text)).sort();
+      const allowed = [...(STORED_ADDITIONS[name] ?? [])].sort();
+      if (changed.join() !== allowed.join()) {
+        const unexpected = changed.filter((path) => !allowed.includes(path));
+        const missing = allowed.filter((path) => !changed.includes(path));
+        problems.push(
+          `${name}.editor.json: stored before E3-07, it converts to a file that differs from ${name}.mbs.json` +
+            (unexpected.length ? ` at ${unexpected.join(', ')}` : '') +
+            (missing.length ? `${unexpected.length ? ',' : ''} no longer adding ${missing.join(', ')}` : ''),
+        );
+      }
+    } else if (json(upgraded) !== text)
+      problems.push(`${name}.editor.json: stored before E3-07, it converts to other bytes than ${name}.mbs.json`);
   }
   return problems;
 }

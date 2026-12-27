@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { checkFiles, readCommittedCorpus, type CommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
+import {
+  checkFiles,
+  checkStoredEntries,
+  readCommittedCorpus,
+  type CommittedCorpus,
+} from '../../../../tools/convert-v5-corpus/check.js';
+import { storedDocuments } from '../../src/formats/files.js';
+import type { StoredDocumentCodec } from '../../src/persistence/database.js';
 
 /**
  * `npm run check:v5-corpus` in the form story E3-07 gives it: today's editor must open, save and print every corpus
@@ -47,7 +54,47 @@ describe('the v5 corpus check', () => {
     ]);
   });
 
-  it('no longer compares the in-memory model the corpus recorded', () => {
+  it('no longer compares the in-memory model the corpus recorded with today’s', () => {
     expect(checkFiles(withOneByte('common.editor.json', nextDigit('x')))).toEqual([]);
+  });
+});
+
+/**
+ * Each <name>.editor.json is what a build before E3-07 stored in IndexedDB for that file. The browser converts such
+ * an entry when it reads it; E3-08 to E3-15 change the model and the writer, and an entry nobody has read yet must
+ * still become the file it was (`checkStoredEntries`).
+ */
+describe('entries stored before E3-07', () => {
+  it('convert to the committed v5 files', () => {
+    expect(checkStoredEntries(committed)).toEqual([]);
+  });
+
+  it('fail when the conversion loses a field, as converting with a renamed model field would', () => {
+    // E3-08 renames `value` to `data`: today's writer, reading `data`, would drop the value of every code element.
+    const renamed: StoredDocumentCodec = {
+      ...storedDocuments,
+      decode(value) {
+        const model = structuredClone(value) as { elements: Record<string, unknown>[] };
+        for (const element of model.elements)
+          if (element.type === 'qr' || element.type === 'barcode') delete element.value;
+        return storedDocuments.decode(model);
+      },
+    };
+    const problems = checkStoredEntries(committed, renamed);
+    expect(problems).toContain(
+      'elements.editor.json: stored before E3-07, it converts to other bytes than elements.mbs.json',
+    );
+    expect(problems).toContainEqual(expect.stringMatching(/^product-label\.editor\.json: .* at elements\[3\]\.data$/));
+  });
+
+  it('fail when one byte of what was stored changes', () => {
+    expect(checkStoredEntries(withOneByte('common.editor.json', nextDigit('x')))).toEqual([
+      'common.editor.json: stored before E3-07, it converts to other bytes than common.mbs.json',
+    ]);
+    expect(checkStoredEntries(withOneByte('example-label.editor.json', nextDigit('x')))).toEqual([
+      expect.stringMatching(
+        /^example-label\.editor\.json: stored before E3-07, it converts to a file that differs from example-label\.mbs\.json at /,
+      ),
+    ]);
   });
 });

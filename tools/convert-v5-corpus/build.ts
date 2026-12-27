@@ -7,7 +7,7 @@
 //
 // The corpus is read with `git show <sdk-ref>:<path>` from the sibling mb-studio-sdk checkout, or the clone
 // MB_STUDIO_SDK_DIR points at.
-import { checkCoverage, checkFiles, corpusNames, readCommittedCorpus } from './check.js';
+import { checkCoverage, checkFiles, checkStoredEntries, corpusNames, readCommittedCorpus } from './check.js';
 
 const args = process.argv.slice(2);
 const option = (name: string) => {
@@ -26,7 +26,7 @@ try {
   process.exit(1);
 }
 const coverage = checkCoverage(corpus);
-const problems = [...checkFiles(corpus), ...coverage.problems];
+const problems = [...checkFiles(corpus), ...checkStoredEntries(corpus), ...coverage.problems];
 const count = corpusNames(corpus).length;
 if (problems.length) {
   for (const problem of problems) console.error(problem);
@@ -34,6 +34,6 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `v5 corpus: today's editor saves and prints the ${count} files of ${corpus.source} byte for byte; ` +
-    `they cover ${coverage.paths} paths.`,
+  `v5 corpus: today's editor saves and prints the ${count} files of ${corpus.source} byte for byte, ` +
+    `and converts to them what a build before E3-07 stored; they cover ${coverage.paths} paths.`,
 );
