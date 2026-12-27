@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { FormatRegistry } from '../src/formats/format-adapter.js';
+import { createFormatRegistry } from '../src/formats/registry.js';
 import { resolveServices, type PrinterDefinition, type StudioServices } from '../src/index.js';
 import { RunesPrinting, resolvedPrinterId } from './helpers/services.svelte.js';
 
@@ -10,6 +12,16 @@ describe('resolveServices', () => {
   it('returns every group, empty, when neither props nor context give a service', () => {
     expect(resolveServices({})).toEqual({ printing: {}, assets: {}, host: {} });
     expect(resolveServices({}, {})).toEqual({ printing: {}, assets: {}, host: {} });
+    expect('formats' in resolveServices({}, {})).toBe(false);
+  });
+
+  it('takes the format registry from the props, else from the context (story E5-06)', () => {
+    const fromProps = createFormatRegistry([]);
+    const fromContext = createFormatRegistry([]);
+    expect(resolveServices({ formats: fromProps }, { formats: fromContext }).formats).toBe(fromProps);
+    expect(resolveServices({}, { formats: fromContext }).formats).toBe(fromContext);
+    expect(resolveServices({ formats: undefined }, { formats: fromContext }).formats).toBe(fromContext);
+    expectTypeOf<StudioServices['formats']>().toEqualTypeOf<FormatRegistry | undefined>();
   });
 
   it('uses the context alone', () => {

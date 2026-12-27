@@ -29,7 +29,7 @@ layers below it, never the Svelte components:
 | `@makersbrain/studio-editor/core` | commands, history, geometry, text runs, templates, codes, `EditorPort` |
 | `@makersbrain/studio-editor/engine` | SDK boundary: document translation, materialization, plan execution, `createPrinterSdk` and the `StudioSdkWasm` and `PrinterSdkWasm` module interfaces |
 | `@makersbrain/studio-editor/persistence` | `EditorDatabase` (IndexedDB) and the autosaver |
-| `@makersbrain/studio-editor/formats` | Studio files, asset imports, SVG export, browser file helpers |
+| `@makersbrain/studio-editor/formats` | Studio files, asset imports, SVG export, browser file helpers, and the format registry: `createFormatRegistry`, the format adapter contract, its options schema subset and its error codes |
 | `@makersbrain/studio-editor/output` | print routes and jobs, continuous media, batches, sheets, La Poste, device transports |
 | `@makersbrain/studio-editor/sources` | asset sources and registry, asset catalog client, external resources, fonts, `AssetLibrary` |
 | `@makersbrain/studio-editor/data` | data sources, queries and field mapping, data table limits, `openDataFile` and the data file worker protocol |
@@ -136,9 +136,11 @@ value that changes as a getter so the editor follows it:
 The groups are `printing` (`sdk`, `materializer`, `printers`, `printerId`,
 `onPrinter`), `assets` (`resourceProvider`, `sources`, `library`,
 `revision`) and `host` (`onStorageSettings`, `onOpenTemplate`,
-`onChooseData`, `persistData`). An absent service keeps the editor's
-default: without `assets.sources`, for example, the chooser offers This
-browser and `assets.resourceProvider`. The matching `LabelEditor` props,
+`onChooseData`, `persistData`). Beside them, `formats` takes a format
+registry made with `createFormatRegistry` from `/formats`, through which the
+editor's file paths move one format adapter at a time. An absent service
+keeps the editor's default: without `assets.sources`, for example, the
+chooser offers This browser and `assets.resourceProvider`. The matching `LabelEditor` props,
 such as `sdk` and `persistData`, are deprecated but keep working until the
 next major release, and a prop wins over the same service in the context.
 

@@ -1,0 +1,22 @@
+[
+  {
+    "template": "atelier-products.mbs.json",
+    "golden": "atelier-products",
+    "reference": {
+      "source": "library",
+      "id": "479d9670-e45c-47fb-9bda-9480144127f4",
+      "title": "Atelier · Products",
+      "fields": ["reference", "unit_price", "description"]
+    }
+  },
+  {
+    "template": "example-label.json",
+    "golden": "example-label",
+    "reference": {
+      "source": "library",
+      "id": "a5f09815-610a-434e-8e53-246e3bb9f08f",
+      "title": "Workshop template",
+      "fields": ["qr", "ref", "price_short", "batch", "name"]
+    }
+  }
+]
