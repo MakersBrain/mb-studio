@@ -521,21 +521,37 @@ goes through one place and a host can add an adapter.
        `page-print`, `pdf`, `image`, `cut`) whose settings it takes,
        listed under "Settings from" (the prototype filters them,
        `:17845-17852`); `optionsFromProfile(profile)`, the settings such a
-       profile implies; `baseProfile`, the profile "This export only"
-       starts from when the design has no output of an accepted kind
-       (absent for the native formats, which ignore the profile); and
-       `takesCopies`, true only where copies mean something.
+       profile implies; `exportProfile(profile, settings)`; `baseProfile`,
+       the profile "This export only" starts from when the design has no
+       output of an accepted kind (absent for the native formats, which
+       ignore the profile); and `takesCopies`, true only where copies mean
+       something.
      - `ExportOptions` changes its fallback. Today an absent `profile` means
        the document's default output, else its first (`:166-169`), so a PDF
        of a design whose only output is a thermal label would be drawn with
        that mono 203 dpi profile. Now an absent `profile`, or one whose kind
        the adapter does not accept, means the adapter's `baseProfile`.
-       Settings come from `optionsFromProfile` of that profile, and
-       `ExportOptions.settings` overrides them with only what the maker
-       changed; the dialog sends nothing else. A profile value that an
-       enumeration cannot show, such as a thermal label's 203 dpi or a
-       CMYK colour space, is not mapped: it stays with the profile, and the
-       adapter sends the engine nothing for it unless the maker changes it.
+     - `optionsFromProfile(profile)` returns the settings the profile
+       implies, and the profile values no option can show, such as a
+       thermal label's 203 dpi or a PDF colour space of `mono` or `cmyk`,
+       each with a display value (`{ key: 'dpi', label: 'Resolution',
+       display: '203 dpi' }`), so the dialog shows "From {output}: {value}"
+       without a mapping of its own. Such a value stays with the profile:
+       the adapter sends the engine nothing for it unless the maker changes
+       it.
+     - `exportProfile(profile, settings)` is the adapter's own step that
+       applies the settings to a copy of the profile, which the export
+       sends the engine and the design never stores (E5-20). E7-14's
+       preview renders through the same step, so the preview and the export
+       cannot disagree. Settings that are no profile field, such as the
+       PDF's embedded design or the SVG's text outlines, go into the
+       adapter's request as before.
+     - What the dialog sends. With an output chosen under "Settings from",
+       the request carries that output's id and only the settings the maker
+       changed, applied over it through `exportProfile`. When the maker
+       picks "This export only" in the select, the dialog sends every value
+       it shows as settings over `baseProfile`, so that the crop marks and
+       bleed of a print shop PDF output are not lost.
   7. `StudioServices` (`services.ts:55-59`) gets `formats?: FormatRegistry`,
      as asset sources are a service (`:37`); `ui/default-services.ts` builds
      the default registry from the adapters the later stories add.
@@ -557,8 +573,11 @@ goes through one place and a host can add an adapter.
     later story's adapter is checked when it is added; with a test PDF
     adapter, the export of a design whose only output is a thermal profile
     uses the base profile, a setting the maker did not change follows the
-    chosen profile, and a profile value outside an enumeration reaches the
-    engine unchanged.
+    chosen profile, a profile value outside an enumeration reaches the
+    engine unchanged and is reported with its display value, the preview
+    and the export receive the same profile from `exportProfile`, and
+    "This export only" picked after a print shop output keeps its crop
+    marks and bleed over the base profile.
   - The packed tarball exports `createFormatRegistry` and the types from
     `/formats` (`npm run test:package`).
 - **Test level:** unit, package.
@@ -952,19 +971,29 @@ image it asks for.
      `format: 'png'` and `dpi` (`engine/engine.ts:283-297`). Its
      `optionsSchema` holds the prototype's options
      (`single-inspector.html:17650-17676`): Resolution 150, 300 or 600 dpi;
-     Colour, Grey or Black and white; Transparent background. Its export
-     contract (E5-06): label "PNG", badge `image`, the description below;
-     settings from `image` and `thermal` outputs, as the prototype offers
-     them (`:17849-17850`); `optionsFromProfile` maps the colour space
-     (`mono` to Black and white, `grey` to Grey, `srgb` to Colour) and a
-     dpi of 150, 300 or 600 to the resolution; the base profile is an
-     `image` profile in sRGB at 300 dpi; no copies.
+     Colour, Grey or Black and white; Transparent background; and Include
+     bleed, which the prototype lacks (InDesign's "Use Document Bleed
+     Settings", Affinity's "Include bleed"). Its export contract (E5-06):
+     label "PNG", badge `image`, the description below; settings from
+     `image` and `thermal` outputs, as the prototype offers them
+     (`:17849-17850`), and from `pdf` and `page-print` outputs, so that a
+     print shop design's PNG keeps its bleed (task 4); `optionsFromProfile`
+     maps the colour space (`mono` to Black and white, `grey` to Grey,
+     `srgb` to Colour), a dpi of 150, 300 or 600 to the resolution and
+     `marks.bleed` to Include bleed, and reports any other dpi with its
+     display value; the base profile is an `image` profile in sRGB at
+     300 dpi, bleed off; no copies. `exportProfile` makes the copy the
+     engine draws: an image never has crop marks, and prints ink spots as
+     `process`, with their fallback colours.
   2. The resolution of a profile the choice cannot show stays the
      profile's. The adapter sets `ExportRequest.dpi`, which is separate
      from the profile (`engine/engine.ts:293-294`: "Absent: the profile's
-     dpi"), only from a resolution the maker changed. So with the settings
-     from a thermal output the PNG is at that output's dpi, such as 203,
-     and the dialog's untouched default of 300 is not sent.
+     dpi"), only from a resolution the maker changed, or to the option's
+     default of 300 when the profile has no dpi, as the `pdf` and
+     `page-print` outputs of a leaflet or a print shop card have none. So
+     with the settings from a thermal output the PNG is at that output's
+     dpi, such as 203, and the dialog's untouched default of 300 is not
+     sent.
   3. For a thermal profile the PNG holds the printer's dots, as Export PNG
      does today (`App.svelte:388-399`, `printer-sdk-adapter.ts:538`). After
      E4 the dithering lives only in the printer module: the worker renders
@@ -976,8 +1005,12 @@ image it asks for.
      on first use (E5-31's loader once it lands, `loadPrinterSdk` until
      then).
   4. Export print PNG (`App.svelte:411-420`, `ui/canvas/print-image.ts:35`)
-     becomes the `png` adapter with the document's print profile at 300 dpi,
-     bleed included. `print-image.ts` draws through `exportSvg`, which E4
+     becomes the dialog's PNG with "Settings from" the print profile: the
+     `png` adapter with the document's print shop output (kind `pdf`), which
+     gives 300 dpi in colour with the bleed included, as today. Until E7's
+     dialog the File menu's Export print PNG button makes that call; E7-15
+     removes the button once this lands. `print-image.ts` draws through
+     `exportSvg`, which E4
      deletes; if E4 has not removed `print-image.ts`, this story does
      (Appendix C, P3). The pHYs chunk that `withResolution` writes (`:124`)
      stays.
@@ -989,9 +1022,14 @@ image it asks for.
   6. Until E7's export dialog, the File menu's Export PNG and Export print
      PNG buttons call the adapter with today's choices.
 - **Acceptance criteria:**
-  - `tests/browser/print-shop.spec.ts:99` ('the print PNG is 300 DPI
-    colour, fills the bleed ...') passes through the adapter, and
-    `tests/print-image.test.ts` moves to the adapter.
+  - `tests/browser/print-shop.spec.ts:121` ('a VistaPrint card opens at
+    its size and downloads with its bleed') downloads the PNG through the
+    adapter with Settings from the print profile, by the button until E7-15
+    and the dialog after it (today it clicks "Export print PNG", `:142`):
+    `Business card-print.png` at 1039 by 685 pixels, bleed included.
+    `:99` ('the print PNG is 300 DPI colour, fills the bleed ...'), which
+    calls `exportPrintPng` directly (`:7-69`), and
+    `tests/print-image.test.ts` call the adapter with the same profile.
   - A thermal label's Export PNG gives the same pixels as before (a recorded
     PNG from `68cbc74`'s path, compared pixel for pixel).
   - A 600 dpi export of an A4 page without bleed gives 4961 x 7016 pixels
@@ -1006,9 +1044,10 @@ image it asks for.
 - **Size:** M.
 - **Depends on:** E5-06; E4's RGBA raster backend and `PrinterClient.prepare`
   for grey and RGBA pages; E3's generic zip module.
-- **English copy:** options as above; status line unchanged: "Exported print
-  PNG: {width} × {height} pixels at {dpi} DPI."; the export registry text:
-  "One image per page. Several pages download as a zip."
+- **English copy:** options as above, with "Include bleed"; a resolution
+  from the profile shown as "{dpi} dpi"; status line unchanged: "Exported
+  print PNG: {width} × {height} pixels at {dpi} DPI."; the export registry
+  text: "One image per page. Several pages download as a zip."
 
 ### E5-14 Export JPEG and WebP
 
@@ -1032,9 +1071,11 @@ email and the web.
      called.
   4. The export contract of E5-06 and the rules for profiles, resolution,
      records and copies follow E5-13's `png`: labels "JPEG" and "WebP",
-     badge `image`, the descriptions below, settings from `image` and
-     `thermal` outputs, the resolution mapped only when it is 150 or 300,
-     one file per record and page in one zip, no copies.
+     badge `image`, the descriptions below, settings from `image`,
+     `thermal`, `pdf` and `page-print` outputs, Include bleed, no crop
+     marks and ink spots as `process`, the resolution mapped only when it
+     is 150 or 300 and 300 sent when the profile has none, one file per
+     record and page in one zip, no copies.
 - **Acceptance criteria:**
   - A JPEG and a WebP export of a fixture decode to the page's size, and the
     JPEG has no alpha.
@@ -1411,9 +1452,10 @@ go through one adapter, so that every PDF Studio writes has the same options.
      settings from `pdf`, `page-print` and `cut` outputs, as the prototype
      offers them (`:17847-17848`); `optionsFromProfile` maps `marks.crop`,
      `marks.bleed`, `colour.spots` and a colour space of `srgb` or `grey`,
-     leaving `mono` and `cmyk` to the profile; the base profile is a `pdf`
-     profile in sRGB, spots printed as colour, without marks; copies
-     apply.
+     and leaves `mono` and `cmyk` to the profile, reported as "Black and
+     white" and "CMYK"; `exportProfile` applies the options to the copy;
+     the base profile is a `pdf` profile in sRGB, spots printed as colour,
+     without marks; copies apply.
   2. Route through it: Export PDF (`App.svelte:388-399`); the batch PDF
      (`ui/components/BatchPanel.svelte:217-231`,
      `output/print/batch-pdf.ts:27`) and Review's
@@ -1732,7 +1774,7 @@ place it, so that I do not have to find the right button.
      Upload (`App.svelte:652`) take the registry's open types
      (`accept('open')`, `pickerTypes('open')`), and the Assets panel its
      import types.
-  4. Labels of today's buttons do not change (E7 renames the menus).
+  4. Labels of today's buttons do not change (E7-20 renames the menus).
 - **Acceptance criteria:**
   - Browser: dropping a PNG places it at the pointer; dropping an SVG shows
     the notice with both choices; dropping a `.mbs.json` on Home opens it
@@ -2073,7 +2115,7 @@ other paths not starting with `apps/` or `tools/` are in
 | none: an SVG opened from Home | `svg` open | E5-16, editable from E5-17 to E5-19 |
 | Export SVG (`App.svelte:400-409`, `formats/svg-export.ts:17`) | `svg` export | E5-15 |
 | Export PNG (`App.svelte:388-399`, `engine/printer-sdk-adapter.ts:538`) | `png` | E5-13 |
-| Export print PNG (`App.svelte:411-420`, `ui/canvas/print-image.ts:35`) | `png`, print profile | E5-13 |
+| Export print PNG (`App.svelte:411-420`, `ui/canvas/print-image.ts:35`) | `png` with Settings from the print profile, bleed included; E7-15 removes the button | E5-13 |
 | none | `jpeg`, `webp` | E5-14 |
 | Export PDF (`App.svelte:388-399`, `engine/printer-sdk-adapter.ts:542`) | `pdf` export | E5-20 |
 | Batch PDF (`ui/components/BatchPanel.svelte:217-231`, `output/print/batch-pdf.ts:27`), Review's batch PDF (`google-sheets/Review.svelte:201`) | `pdf` export with records, quantities and copies | E5-20, once E6a-04a's `export` applies the quantity column |
