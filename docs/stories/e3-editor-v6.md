@@ -989,7 +989,9 @@ format change.
      names a `Story` (`:428-456`) in `document.stories`: the text, its runs,
      the paragraph settings and the defaults (font id, size in
      micrometres, colour, alignment, line height in permille, letter
-     spacing). One frame per story (rule 5 of `studio-v6.md`).
+     spacing). One frame per story (rule 5 of `studio-v6.md`). A story
+     without an embedded face names the builtin font (`BITMAP_FONT`, W7,
+     from E3-13).
   2. Commands that add, duplicate, paste, delete or convert text keep the
      story with its frame: a copy gets its own story, and deleting the
      frame deletes the story.
@@ -1032,7 +1034,9 @@ are v6's.
   2. A font (`Font`, `generated.ts:495-513`) has an id, a family, weight,
      style and `source`: `{ resource: <sha256> }` or
      `{ builtin: 'bitmap-8x8' }`. Text without an embedded face, which
-     prints in the bitmap face today, names the builtin font (W7).
+     prints in the bitmap face today, names the builtin font (W7): E3-13
+     defines it (`BITMAP_FONT`), and E3-12's stories name it, since text
+     keeps `fontResourceId`, absent for the built-in face, until then.
   3. Readers: the sources (`sources/asset-insert.ts`, `asset-placement.ts`,
      `browser.ts`, `fonts/`), the canvas's image URLs, `svg-export.ts:154`,
      `print-image.ts`, `core/resources.ts`, the Drive asset code
