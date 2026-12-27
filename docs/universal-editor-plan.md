@@ -1135,7 +1135,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fourteen questions open |
 | E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | after S2 and S4 |
 | E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | written: [stories/e5-registries.md](stories/e5-registries.md); its nine questions open |
-| E6a Outputs: system print, imposition | 6 | 1.0 | U4, U5 | after design review |
+| E6a Outputs: system print, imposition | 6 | 1.0 | E3, E4, E5 (U4 and U5 decided) | written: [stories/e6a-outputs.md](stories/e6a-outputs.md); its ten questions open |
 | E6b Outputs: ZPL and TSPL, print-and-cut | 6 | 1.1 | S8, S9, S10, C2, C5 | after those items |
 | E7 UI: Home, pages, swatches, export, proof | 7 | 1.0 | U1 to U6 | written: [stories/e7-ui.md](stories/e7-ui.md); its nine questions open |
 | E8 PDF and Illustrator editing, forms, signatures | 8 | later | S5 | after S5 |
@@ -2308,3 +2308,28 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   questions 1, 3, 4, 5 and 7. Next: the owner answers the questions; E7-06
   and E7-24 can start once E3's switch (E3-23) lands, and E7-11 and E7-23
   once E3-34 does. Nothing changes for users.
+- 2026-12-26 — The E6a stories are written in
+  [stories/e6a-outputs.md](stories/e6a-outputs.md): 15 stories (2 S, 6 M,
+  7 L), about 22 to 35 developer days, in two tracks. E6a-01 (how each
+  browser prints a PDF; its Safari and Android rows need the owner's
+  devices), E6a-02 (unique media preset ids) and most of E6a-03 (one sheet
+  catalogue) can start now. The SDK track (the catalogue, planning v6
+  sheets, marks, drawing sheets to PDF) waits for E3's v6 `planSheet` and
+  `materialize` and for E4's PDF backend. The editor track (output targets,
+  bindings on the device, Review's Print tab, system print, download, label
+  sheets, the Output panel) waits for E3, and system print also for E4's
+  export and E5's `pdf` adapter. Checked against the code: no print dialog
+  is ever opened (the sheet PDF opens in a new tab), sheets are 300 DPI
+  bilevel rasters on A4 or Letter without marks, the PWA already has an
+  interface named `PrintTarget`, `defaultRoute` is saved but chooses no
+  route, TSPL already prints the PM-241-BT, `export` does not say whether
+  it applies the quantity column (`data.quantityField`; E6a-04a has it
+  apply the count E3's `materialize` reads), the shape sampler fixture's
+  label sheet outputs break the one-page rule, and Phomemo repeats `30x15`
+  and `30x12` within a model. Ten questions are open, the first being where
+  E6a ends and E7 begins for U4 and U5 (recommended: E6a builds U4's Output
+  panel and Review's Print tab, E7 the meta bar's output, the Output section
+  of the inspector, the export dialog and U6's Proof view). Across epics:
+  E6a-07 owns output bindings and E3 keeps today's selected printer; E6a-11
+  moves the sheet PDF, which plan 5.2 gave to E5; E3 removes the v5
+  `exportSheetPdf`. Nothing changes for users.
