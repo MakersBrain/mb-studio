@@ -2214,14 +2214,18 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   21 M and 20 L, about 70 to 111 days. The package stories follow S7: a
   TypeScript reader and writer in the engine worker with no zip library,
   local headers still checked at open with merged reads (finding F13
-  resolved, contract unchanged), Drive range reads of the pinned revision,
-  resumable uploads for packages, and the owner's real-Drive and phone
-  checks as gates (E3-17, E3-18, E3-28, E3-48). Bindings are left to E6a-07
+  resolved, contract unchanged), Drive range reads of the file within
+  Drive's quota, resumable uploads for packages, and the owner's real-Drive
+  and phone checks as gates (E3-17, E3-18, E3-28), with the findings of
+  S7's review folded in. Bindings are left to E6a-07
   (the bindings story is dropped); `tools/pptx-to-label` keeps its Python
   tool for E5 (E3-45, before E3-09); E3-19 is split (storage, readers) and
   so is the release: E3-49 promotes the switch to staging and production
   and runs the Drive window, E3-50 is release 1.0. GitHub Pages ships the
-  switch at E3-23's merge, and the contracts freeze then. The template
-  files go with the root exports in the major release (E3-26). The Drive
-  conversion record committed to this public repository holds counts and
-  outcomes only. Fourteen questions are open for the product owner.
+  switch at E3-23's merge, and the contracts freeze then; production
+  promotes wait for E3-49. The TypeScript evaluator's files go with their
+  root exports in the major release (E3-26). The Drive conversion record
+  committed to this public repository holds counts and outcomes only, and
+  the conversion tool keeps the private list, the downloads and the token
+  out of it. Appendix D now has 21 findings. Fourteen questions are open
+  for the product owner.

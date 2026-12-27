@@ -16,7 +16,7 @@ E3 is the first epic that users see. Each story is written for the developer
 who does the work and names the maker workflow it serves (decision D1): A to
 D, or "labels unchanged" when its purpose is that today's labels survive the
 switch. The maker persona (D2) is the user those workflows are for. Stories
-are in English (D7). Twenty-three stories write text that users see; each
+are in English (D7). Twenty-four stories write text that users see; each
 gives its English copy, and Appendix C lists every string for the French
 batch before release 1.0.
 
@@ -45,8 +45,11 @@ written, at `c01bdf4`), with the spike's code in `spikes/s7/` of the branch
 zip library; the engine worker reads and writes the package in TypeScript,
 inflating with the browser's `DecompressionStream`, hashing with
 `crypto.subtle`, and saving by building a `Blob` that reuses slices of the
-opened file. If the review changes the answer, E3-17, E3-18 and E3-28
-change with it.
+opened file. The findings of S7's review, which PR #100 is being revised
+to match, are folded in: the reader's hardening and a differential test
+(E3-17), slices copied only once checked (E3-18), and Drive reads of the
+file rather than a pinned revision, within Drive's quota (E3-28). If the
+revised record changes the answer, those three stories change with it.
 
 ## Settled before these stories
 
@@ -113,8 +116,9 @@ change with it.
     panel's Proof entry comes with U4 and U6 in E7.
   - Agreed with the E5 stories: E3-45 deletes only the parts of
     `tools/pptx-to-label` that depend on the editor and the v5 SDK; the
-    Python tool and its README stay as E5's reference (E5-25 compares
-    against the tool's output, E5-26 deletes the folder). E3 owns reading
+    Python tool and its README stay as E5's reference (E5-27 compares
+    against the `<stem>.model.json` files `pptx_to_label.py` writes, E5-28
+    deletes the folder). E3 owns reading
     Drive files by range (E3-17, E3-28); E5's `open` takes E3's range source
     for `.mbs`.
 - **Every push to `main` deploys to GitHub Pages**
@@ -281,20 +285,20 @@ alternative, a long-lived integration branch merged once.
 ## Order
 
 ```text
-Track A, engine            E3-01 -> E3-02 -> E3-04 -> E3-05 -> E3-06
-(mb-studio-sdk, then        E3-03 -> E3-04
+Track A, engine            E3-01 -> E3-02 -> E3-04 -> E3-05;  E3-04 -> E3-06
+(mb-studio-sdk, then        E3-03 -> E3-04;  E3-15 -> E3-06's mb-studio half
 mb-studio)
 Track B, convergence       E3-45 before E3-09;  E3-27 first, as the Sheets guard
 (mb-studio)                E3-07 -> E3-09 -> E3-10 -> E3-11 -> E3-12 -> E3-14 -> E3-15
                            E3-07 -> E3-08 (any time after E3-07);  E3-07 -> E3-13 -> E3-12
 Track C, files and         E3-16 (any time);  E3-17 (S7 reported) -> E3-18
 the switch                 E3-13 + E3-07 -> E3-19 -> E3-20
-                           E3-15 + E3-16 + E3-05 + E3-06 -> E3-21 -> E3-22 (also E3-03)
-                           E3-16 + E3-17 + E3-18 + E3-20 + E3-22 + E3-27 -> E3-23, with E3-24
+                           E3-15 + E3-16 + E3-05 -> E3-21 -> E3-22 (also E3-04)
+                           E3-06 + E3-16 + E3-17 + E3-18 + E3-20 + E3-22 + E3-27 -> E3-23, with E3-24
                            E3-23 -> E3-25 -> E3-26
 Track D, Drive, Sheets     E3-23 -> E3-28 -> E3-29;  E3-23 + E3-28 -> E3-30
 and the switch release     E3-31 tool (any time);  E3-28 -> E3-32 (owner, per environment)
-                           E3-23 to E3-30 + E3-31 tool -> E3-49 (owner) -> E3-31 run (owner)
+                           E3-23 + E3-28 to E3-30 + E3-31 tool -> E3-49 (owner) -> E3-31 run (owner)
 Track E, pages, profiles   E3-26 -> E3-33 -> E3-34 -> E3-35 -> E3-36
 and units                  E3-33 + E3-21 -> E3-37;  E3-23 -> E3-38 -> E3-39
                            E3-23 -> E3-40 -> E3-41;  E3-33 -> E3-42
@@ -319,7 +323,9 @@ Track F, release           E3-31 run + E3-05 -> E3-46
   Drive conversion window (E3-31) right after the production promote, as
   the runbook's step 6 says. Before it, the team runs the runbook's dry
   run, the product owner announces the window, and the owner runs S7's
-  real-Drive check.
+  real-Drive check. Production promotes are frozen from E3-23's merge until
+  E3-49; a production hotfix in that time goes on a branch from the last
+  commit before the switch (E3-49, task 2).
 - **Pages wait for the names.** E3-33 starts after E3-26, so the
   multi-page work does not merge against the rename of 125 files. After
   E3-15 the types are already aliases of the generated ones, so E3-33
@@ -374,7 +380,11 @@ the dots it prints today until E4 builds the scene.
      cloud, which keeps it a native code (`sdk-document.ts:113-120`,
      `:299-311`; E3-06).
   3. The projection reads no resource bytes except an image's header for
-     its pixel size; resources stay in the store by hash (E2-35).
+     its pixel size; resources stay in the store by hash (E2-35). E5-11
+     makes one exception, for the agent and cloud form of E3-06: it turns
+     WebP, GIF and EXIF-rotated JPEG images into derived PNGs, stored in
+     the resource store by their derived hash, because v5 reads PNG and
+     JPEG only and ignores EXIF orientation.
   4. Elements the v5 renderer cannot draw are refused with
      `project.unsupported` and the element's index until E3-02 draws them.
   5. A test projects every converted golden (the 18 corpus documents of
@@ -527,7 +537,24 @@ the editor's previews, fit-content rolls and batches can move to v6.
   6. The worker's package reader (E3-17) puts resources page by page as
      they are needed, never the whole package, since X3 allows 500 MB and
      the store stops at 256 MiB (E2-47).
+  7. E3-22's synchronous callers need what E3-03 computes in Rust, and the
+     `Engine` has neither: `evaluate(source, context)` takes a record
+     without derived columns (`engine.ts:412`,
+     `core/template/context.ts:6-18`).
+     So add two inline-host methods, with their bindings in
+     `mb-studio-wasm`, to `engine/engine.ts` and `docs/engine-api.md`:
+     `fields(document)`, which returns E3-03's field names and derived
+     columns, and `resolveRecord(document, record, context)`, which returns
+     the record with its derived columns computed, or the `template.*`
+     error of the first derived column that fails. The worker's method
+     table gets both as asynchronous methods, for a page without an inline
+     host. This widens E2's `Engine` contract, additively: the CHANGELOG of
+     the `/engine` entry point names both methods.
 - **Acceptance criteria:**
+  - `fields` and `resolveRecord`, inline and in the worker, give what the
+    TypeScript `documentInputs` and `resolvedRecords` give for the
+    `template` golden, the Sheets templates and the cases of
+    `derived.test.ts` and `placeholders.test.ts`.
   - The worker's `renderPage` of each converted golden, sent as v6, gives
     the same raster as E3-01 and E3-02 in Node, in Chromium and in the
     worker.
@@ -564,10 +591,12 @@ editor has today can take a v6 document.
      `output/sheets/normalize.ts:71-77` sends sizes today; lift the v5
      sheet planning into a version-neutral module (E2 question 2).
   3. `importPdf` returns `ImportedContent` and `importLaPoste` returns
-     `LaPosteStamp[]` (`engine.ts:438-440`) in v6 terms, so the editor no
-     longer builds a v4 document from a La Poste slot
-     (`printer-sdk-adapter.ts:986-1011`). Lift the La Poste crop (E2
-     question 2).
+     `LaPosteStamp[]` (`engine.ts:438-440`) in v6 terms, and the La Poste
+     crop is lifted (E2 question 2). This story's mb-studio half adds the
+     methods to the worker and tests them there; the editor's callers move
+     in E3-21, once the editor holds a v6 document (E3-15), and only then
+     does it stop building a v4 document from a La Poste slot
+     (`printer-sdk-adapter.ts:986-1011`).
   4. `planPrint` (`engine.ts:441-452`) takes a v6 `PrintSource`: each
      document's pages for its profile, or a template and its records,
      rendered through `renderPage` and planned in the worker as E2-45a
@@ -600,7 +629,15 @@ v6 until C2 (E1 question 7).
      returns the v5 documents of a job as JSON with every resource's
      `dataBase64` filled from the store, because both services take whole
      documents over HTTP. It is marked in `engine.ts` and in
-     `docs/engine-api.md` as deleted by C2.
+     `docs/engine-api.md` as deleted by C2. Since E3-04 allows images of
+     50 MB, the JSON can outgrow what the services accept: 8 MiB per request
+     by default for both, and 6 MiB per document for the agent
+     (mb-printer-cli `src/config.rs:134-139` at `45e9cd9`, mb-print-cloud
+     `src/config.rs:41-43` at `17d874a`; both configurable). The caller
+     passes the limits, 8 MiB and 6 MiB unless the route says otherwise,
+     and `projectForPrint` refuses a job over them with the typed error
+     `print.too_large` before anything is sent. E5-11 adds derived PNGs to
+     this form (E3-01, task 3).
   2. `output/print/local-api.ts` (`sdk()` at `:329-332`) and
      `output/print/cloud.ts` (`:142`, `:186`) send its result; the agent
      without the `document-v5` feature (`local-api.ts:160`, `:191`) and the
@@ -621,10 +658,15 @@ v6 until C2 (E1 question 7).
     golden's `saved` raster where its record has one.
   - The local-agent browser test (`tests/browser/local-api-process.spec.ts`)
     and the cloud print test (`cloud-print.spec.ts`) pass on v6 documents.
+  - A job with a 20 MB image is refused with `print.too_large` and its
+    message, and nothing reaches the mock service.
 - **Test level:** unit, browser.
 - **Size:** M.
-- **Depends on:** E3-04.
-- **English copy:** none.
+- **Depends on:** E3-04 (the mb-studio-sdk half); E3-15 (the mb-studio
+  half, which sends the editor's v6 document and exists only once the
+  editor holds one).
+- **English copy:** `print.too_large`: "This design is too large to print
+  through {service}. Use smaller images, or print from this device."
 
 ### E3-07 Store browser documents as files, define the carry, and guard the convergence
 
@@ -692,6 +734,21 @@ and the check still proves that nothing else changed.
        forms, E3-13 the resource ids, E3-14 the orientation and **Show cut
        line**, E3-15 the two constraint kinds. `coordinateSystem` needs no
        entry: `toSdkDocument` writes a constant (`sdk-document.ts:344`).
+     - Every writer takes it: `toSdkDocument(document, carry)` and
+       `toThermalDocument(document, carry)`, because the thermal input
+       holds editor state too (`common.thermal-input.json` has the 24
+       constraints). Their callers pass the store's carry: the browser
+       store and autosave (task 1); `serializeDocument` (`files.ts:25`) for
+       Save, the Drive save (`google-drive/session.svelte.ts:292`) and
+       Export JSON (`App.svelte:311`); Drive's size check
+       (`google-drive/assets.ts:201`); the print serialisations, whose JSON
+       the job journal keeps as the submission snapshot
+       (`output/print/direct.ts:122`, `:181`, `local-api.ts:330`,
+       `cloud.ts:142`, `:186`); the adapter's v5 calls
+       (`printer-sdk-adapter.ts:468-601`); and the corpus tool
+       (`tools/convert-v5-corpus/build.ts:121`, `:161`). A print request
+       carries the carry beside its documents; a record's materialized copy
+       keeps the element ids, so the same entries apply.
 - **Acceptance criteria:**
   - A browser test seeds IndexedDB with a library document, an autosave and
     a Sheets library template written by today's build; after the change
@@ -703,6 +760,8 @@ and the check still proves that nothing else changed.
     Home's recent list shows 50 stored documents in under 1 s.
   - A unit test duplicates, deletes and undoes an element with a carry
     entry, and the saved v5 file holds the entry's values each time.
+  - `rg "toSdkDocument\(|toThermalDocument\("` finds no call without a
+    carry outside the tests.
 - **Test level:** unit, browser, perf.
 - **Size:** M.
 - **Depends on:** none.
@@ -1142,8 +1201,11 @@ large designs open fast and untrusted packages are refused safely.
      (Appendix D, F13). To keep it cheap, the reader merges the reads of
      local headers closer than 64 KiB: for 1,004 entries, 26 reads instead
      of 1,004 (S7: 63.7 against 220.1 ms in Chromium). It may read step 5's
-     headers beside the reads of steps 6 to 8 as long as step 5's refusals
-     are reported first, as S7's `localHeaders: 'parallel'` does.
+     headers beside the reads of steps 6 to 8, but it awaits every header
+     check and the tiling check of step 5 before it reports any later
+     refusal. S7's `localHeaders: 'parallel'` mode did not: S7's review
+     found 22 mutated packages where it reported a content error before
+     step 5's tiling refusal.
   4. `document.json` goes to `Engine.validate` with
      `container: 'package'`; each resource read is checked against its hash
      and put in the blob store (E3-19) and, page by page, in the engine's
@@ -1152,6 +1214,31 @@ large designs open fast and untrusted packages are refused safely.
      contract asks of a reader, because `DecompressionStream` differs: Node's
      accepts bytes after the final deflate block, which the three browsers
      refuse (S7, "Conformance").
+  6. Browser floor: `DecompressionStream('deflate-raw')` needs Chrome 103,
+     Firefox 113 or Safari 16.4. When the engine worker starts, the reader
+     inflates a stream with junk after its final block once; if that does
+     not fail, the browser cannot refuse P11's trailing bytes, and Studio
+     refuses to open packages in it with the message below, while flat
+     files still open.
+  7. Hardening that S7's review asked for, beyond the fixtures:
+     - P13 is checked on the raw text of `document.json` and `meta.json`,
+       before `JSON.parse`: a `\u` escape of a lone surrogate and a number
+       outside the range P13 allows are refused, and nesting deeper than a
+       fixed bound is refused as `malformed`, where the spike reader threw
+       a `RangeError` instead of a package error.
+     - Memory stays bounded by what is in use: a resource's bytes leave the
+       reader's cache once they are checked and handed on, and the check
+       for duplicate names keys each name as a Latin-1 string or a hash,
+       not as decoded text. With the spike, a 1,004-entry file with names
+       of 65,535 bytes grew memory by about 290 MB before it was refused.
+  8. A differential test in CI runs the reader and the reference reader
+     (`tests/package_support/reader.rs`, through mb-studio-sdk's test over
+     a folder) over the fixtures, the contract's built cases and a set of
+     mutated packages from the generator of S7's review (3,306 cases, a
+     few seconds), and fails on any difference of code or `details`.
+  9. Two findings of S7's review belong to the SDK, not to E3, and are
+     recorded there as follow-ups: a nesting-depth rule for P13, and the
+     oracle refusing "invalid distance too far back" as `malformed`.
 - **Acceptance criteria:**
   - Run over every file of `fixtures/package/valid` and
     `fixtures/package/invalid`, read from the pinned mb-studio-sdk commit as
@@ -1166,15 +1253,26 @@ large designs open fast and untrusted packages are refused safely.
   - No error or notice repeats `USERDATA-7f3a` (the contract's check).
   - A counting source proves that the lazy reader, opening a package with
     20 pages and 50 MB of images, reads no resource entry before one is
-    needed, and that it shows the first page in under 300 ms at 4x CPU
-    throttling in Chromium (S7 measured 168 ms).
+    needed.
+  - Perf: CPU throttling does not slow a worker (S7 measured about 45 ms
+    in a worker at "4x"), so the timing runs the reader on the page's main
+    thread as a proxy, as S7's harness did. There it shows the first page
+    in under 300 ms at 4x in Chromium, `putResource` of the page's
+    resources included (S7: 168 ms for the reader, and 61 ms at 4x for
+    `putResource` on the main thread). The real check of open time is E3-48's
+    phone run.
+  - A browser test with a stubbed `DecompressionStream` that accepts
+    trailing bytes shows the message below; the hardening cases of task 7
+    are refused with their codes, and the reader's memory after opening
+    the long-name file stays under 50 MB more than before it.
 - **Test level:** unit, contract, browser, perf.
 - **Size:** L.
 - **Depends on:** S7 (record `docs/spikes/s7-zip-package.md`, pull request
   #100).
 - **English copy:** the contract's fixed messages (`studio-package.md`,
   "Errors and notices"), after "Could not open {name}: ". A notice is not
-  shown.
+  shown. A browser below the floor: "This browser cannot open Studio
+  designs (.mbs) safely. Update it, or open a .mbs.json file."
 
 ### E3-18 Write a `.mbs` package
 
@@ -1196,9 +1294,13 @@ Studio saves designs of any size up to X3 without base64.
      ratio stays under 100 (P19).
   2. It builds the package as a `Blob` of new header bytes and slices: an
      entry unchanged since the package was opened is a slice of the opened
-     file, copied without being read, with its CRC-32 from the central
-     directory; other resources are blobs from the blob store (E3-19). A
-     500 MB package is never one buffer. S7 built a 50 MB package in 9 ms
+     file, copied without being read again, with its CRC-32 from the
+     central directory; other resources are blobs from the blob store
+     (E3-19). It copies as a slice only an entry whose CRC-32 and SHA-256
+     this session has checked, at open or during E3-23's background copy;
+     an unchecked entry is checked before it is written, so a corrupt
+     source never becomes a saved package that Studio later refuses (P19).
+     A 500 MB package is never one buffer. S7 built a 50 MB package in 9 ms
      and wrote it in 43 ms, with a peak of 36 MB in Node.
   3. Expose the zip part (entries in, a stored-or-deflated zip `Blob` out,
      and the matching central-directory reader) as a small generic module,
@@ -1218,6 +1320,8 @@ Studio saves designs of any size up to X3 without base64.
     in its title and saved reads back with every resource unchanged.
   - A document of 10,000 near-identical elements is written with
     `document.json` stored, not deflated past the ratio.
+  - A package opened lazily with one resource corrupted on disk refuses the
+    save with that resource's `package.*` refusal and writes nothing.
 - **Test level:** unit, contract, browser.
 - **Size:** M.
 - **Depends on:** E3-16, E3-17.
@@ -1340,7 +1444,7 @@ editor still saves v5.
   - `toThermalDocument` has no caller left outside the corpus tool.
 - **Test level:** unit, contract, browser, emulator.
 - **Size:** L.
-- **Depends on:** E3-15, E3-16, E3-05, E3-06.
+- **Depends on:** E3-15, E3-16, E3-05.
 - **English copy:** none.
 
 ### E3-22 Evaluate templates in the engine
@@ -1353,19 +1457,22 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
 - **Repository:** mb-studio.
 - **Serves:** B; labels unchanged.
 - **Tasks:**
-  1. The canvas and the panels that show evaluated text call
-     `Engine.evaluate` in the inline host (E2-39): `ui/canvas/text-fit.ts`
-     (`evaluateTemplate`, `mergeText`), `ui/canvas/ElementLayer.svelte`
-     (`currentResolvedRecord`), `ui/components/DataPanel.svelte`,
-     `DataSheet.svelte` (whose `validateDerivedField` becomes the engine's
-     `template.*` error), `TemplateSyntaxPanel.svelte` and
-     `ui/data/DataMapping.svelte`.
+  1. The canvas and the panels that show evaluated text call the inline
+     host (E2-39), synchronously as today: `Engine.evaluate` in
+     `ui/canvas/text-fit.ts` (`evaluateTemplate`, `mergeText`),
+     `ui/components/DataPanel.svelte`, `TemplateSyntaxPanel.svelte` and
+     `ui/data/DataMapping.svelte`; E3-04's `resolveRecord` for the record
+     the canvas shows (`currentResolvedRecord`,
+     `ui/canvas/ElementLayer.svelte:151`) and for `DataSheet.svelte`'s
+     `validateDerivedField`, which becomes the engine's `template.*`
+     error.
   2. A page can have no inline host: where the worker's `ready` carries no
      Studio module, or the module's warm-up calls disagree
      (`apps/pwa/src/app/printer-sdk.ts:78-84`, `:152-157`). For it, the
      worker's method table gains an asynchronous `evaluate`
-     (`engine/document-methods.ts`), and the canvas shows each text's value
-     when the call returns. Until the inline host is ready, about 66 ms
+     (`engine/document-methods.ts`), beside E3-04's `fields` and
+     `resolveRecord`, and the canvas shows each text's value when the call
+     returns. Until the inline host is ready, about 66 ms
      after the worker starts (E2's P18), or while a worker call is in
      flight, the canvas draws the text with its expressions as written
      (shared criterion 2). Without a worker there is no engine, and the
@@ -1379,10 +1486,16 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
      `materializeZoneBatch` replaces. In the PWA the Sheets preview's
      `resolveRecord` (`google-sheets/preview.ts:4`, `:94`, `:133`;
      `Review.svelte:15`, `:346`) follows.
-  4. Field lists come from E3-03's `fields`: `documentInputs` and
+  4. Field lists come from E3-04's `fields`: `documentInputs` and
      `documentFields` (`core/template/placeholders.ts:17-42`), used by the
      data mapping (`data/mapping.ts:4`, `ui/data/DataMapping.svelte:4`), the
-     data panel and Sheets (`google-sheets/templates.ts:24`, `:47`).
+     data panel and Sheets (`google-sheets/templates.ts:24`, `:47`). In
+     Sheets, `describeLayout` and `mappedLayout` (`templates.ts:18-48`)
+     become asynchronous, so that they can ask the worker when the page
+     has no inline host. TemplatePicker's `choose` (`:40-70`) is already
+     asynchronous; Review's `useMapped` (`:216-224`) becomes so, and its two
+     callers, in `onMount` (`:148`) and `readTemplate` (`:279`), are
+     asynchronous already.
      `DERIVED_NAME` (`data/mapping.ts:5`) and `SAMPLE_CSV`
      (`placeholders.ts:45`, used by `DataPanel.svelte:81`) move to
      `core/template/context.ts`, which stays (E2-26).
@@ -1407,7 +1520,7 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
     text with five expressions, at 4x throttling (perf).
 - **Test level:** unit, browser, perf.
 - **Size:** L.
-- **Depends on:** E3-21, E3-03.
+- **Depends on:** E3-21, E3-04.
 - **English copy:** none.
 
 ### E3-23 Open and save v6 files: the switch
@@ -1434,7 +1547,10 @@ file tells me why it does not open.
      profiles and no thermal one. Studio opens such a file on its first
      page, keeps the other pages and profiles untouched and saves them back,
      and says so in the status line. A profile without `dpi` counts as 300
-     dpi wherever the editor needs a resolution (E3-14).
+     dpi wherever the editor needs a resolution (E3-14). Until E3-38 asks
+     to add a thermal output, **Print** is disabled for a design without
+     one, with the reason as its title and in the status line; Export
+     works.
   3. Save follows question 2: a new design saves as a package; a design
      opened from a flat file saves back to it while it fits in 16 MiB,
      and Studio offers a package when it no longer fits. `studioFileName`
@@ -1486,7 +1602,8 @@ file tells me why it does not open.
   - `leaflet-a5.json`, `shape-sampler-sheets.json` and
     `sticker-print-and-cut.json` open on their first page with the status
     line below, and save back with their other pages and profiles
-    byte-identical in the canonical form.
+    byte-identical in the canonical form; **Print** is disabled for
+    `sticker-print-and-cut.json`.
   - Opening any v5 file shows the old-format message of E3-16 and leaves
     the open design as it was.
   - The browser suite passes with the converted fixtures, and
@@ -1496,7 +1613,7 @@ file tells me why it does not open.
     v5; E3-25 deletes the old tool.
 - **Test level:** unit, browser, release.
 - **Size:** L.
-- **Depends on:** E3-16, E3-17, E3-18, E3-20, E3-22, E3-27.
+- **Depends on:** E3-06, E3-16, E3-17, E3-18, E3-20, E3-22, E3-27.
 - **English copy:**
   - Save picker type: "MakersBrain Studio design" (`.mbs`) and "MakersBrain
     Studio flat file" (`.mbs.json`).
@@ -1510,7 +1627,8 @@ file tells me why it does not open.
   - A file with more than the editor shows: "Showing page 1 of {n}. The
     other pages are kept and saved with the design." and, for a design
     without a thermal output, "This design has no thermal output. Its
-    other outputs are kept and saved with it."
+    other outputs are kept and saved with it. It cannot be printed on a
+    label printer yet."
 
 ### E3-24 Clear the browser's v5 documents
 
@@ -1567,9 +1685,9 @@ editor has one document model (plan, phase 3).
   `core/template/evaluate.ts`, `derived.ts`, `materialize.ts` and
   `placeholders.ts` are then used only by the root and `/core` entry
   points, which E3-26 removes with the files. Their tests go or move to
-  the engine: `thermal-svg.test.ts`, `thermal-qr.test.ts`, `schema-compat.test.ts` and the v5 cases of
-  `printer-sdk-adapter.test.ts`, `persistence.test.ts` and
-  `text-runs.test.ts`. The importers in `tests/browser/engine-worker.spec.ts`
+  the engine: `thermal-svg.test.ts`, `thermal-qr.test.ts`,
+  `schema-compat.test.ts` and the v5 cases of `printer-sdk-adapter.test.ts`,
+  `persistence.test.ts` and `text-runs.test.ts`. The importers in `tests/browser/engine-worker.spec.ts`
   (`:148` to `:1129`) follow. `tools/convert-v5-corpus` imports them, so it
   goes too, with the scripts `check:v5-corpus` and `generate:v5-corpus`
   (`package.json:23-24`); E3-23 already took the check out of CI. The
@@ -1696,18 +1814,41 @@ Studio makes.
      Studio-file check (`assets.ts:57`, `isStudioFileName`) knows both
      extensions.
   5. **Lazy reads, as S7 measured them:** a Drive range source for E3-17's
-     reader. The client's `fields` (`index.ts:68-69`) gain
-     `headRevisionId`; the source reads ranges of that revision
-     (`revisions/{headRevisionId}?alt=media`), so one open never mixes two
-     revisions, and takes the file's size from `files.get`'s `size`, since
-     Drive does not expose `Content-Range`. The fetch cache mode follows the
-     engine, where today every request uses `no-store` (`index.ts:167`):
-     `no-store` in Chromium, `no-cache` in Firefox, `default` in WebKit,
-     which lets parallel ranges of one URL run at once with the fewest
-     preflights. If Drive answers a range with anything but 206, the
-     source stops and the package is downloaded whole, with the byte limit
-     of `index.ts:92-108`, and read from memory. After the first page, the
-     rest of the package is copied into the blob store in the background.
+     reader.
+     - It reads ranges of `files/{id}?alt=media` and takes the file's size
+       from `files.get`'s `size`, since Drive does not expose
+       `Content-Range`. It does not pin the revision by default: Google
+       serves a revision's content only when the revision is marked "Keep
+       Forever" (at most 200 per file, counted against storage; Drive
+       API guides "Download and export files" and "Manage file
+       revisions"), so pinning would be a write on every open. Instead the
+       client's `fields` (`index.ts:68-69`) gain `headRevisionId`, and the
+       source checks `version` and `headRevisionId` after the open and
+       before each later batch of reads, as `open()` checks `version`
+       after a download today (`index.ts:290`, `checkVersion` at
+       `:202-208`). If either changed, the open starts again, once, and
+       then stops with "The file changed while loading. Open it again."
+       (`:207`). Reading `revisions/{headRevisionId}?alt=media` replaces
+       this only if the real-Drive gate below shows that it works without
+       "Keep Forever".
+     - The fetch cache mode follows the engine, where today every request
+       uses `no-store` (`index.ts:167`): `no-store` in Chromium, `no-cache`
+       in Firefox, `default` in WebKit, which lets parallel ranges of one
+       URL run at once with the fewest preflights.
+     - Quota: each `alt=media` request costs 200 of Drive's 325,000 query
+       units per minute per user (Drive API guide "Usage limits"), so a
+       package of about 1,000 images read entry by entry would cost about
+       200,000. The source merges local-header reads more widely than from
+       disk (gaps up to 1 MiB), reads a page's resources in as few ranges
+       as their positions allow, and copies the rest of the package into
+       the blob store in the background in one or a few large ranges. It
+       retries 403 `userRateLimitExceeded` and 429 with exponential backoff
+       and jitter, as the library's reads do (`retryRead`,
+       `google-drive/storage.ts:80-101`, three attempts), with more attempts
+       for the background copy.
+     - If Drive answers a range with anything but 206, the source stops and
+       the package is downloaded whole, with the byte limit of
+       `index.ts:92-108`, and read from memory.
   6. The Data view's **Template from Drive** (`pickTemplate`,
      `session.svelte.ts:142-152`, registered by `register.ts:31`) is an
      editor path, not a Sheets one, so it opens packages too (Appendix D,
@@ -1721,14 +1862,24 @@ Studio makes.
     1.8 s), and saves back with a resumable upload as a new revision with
     the same file id.
   - A mock Drive that answers a range with 200 makes the open fall back to
-    the whole download.
+    the whole download; one whose `version` changes between two batches
+    makes the open start again; one that answers 429 twice is retried and
+    the open succeeds.
+  - Opening the 50 MB package of 23 entries and a package of 1,004
+    entries from the mock Drive costs at most 40 `alt=media` requests each,
+    the background copy included (a counting mock).
   - Gate, manual (owner): before the switch release (E3-49) relies on Drive
     packages, the owner runs S7's real-Drive check (`spikes/s7/drive-check/`,
-    with a `drive.file` token) in Chrome and Firefox and on a phone, and
-    its results go into `spikes/s7/evidence/`. It passes with 206 for
-    `files.get` and `revisions.get` media, eight parallel ranges, a
-    readable resumable `Location` and lazy opens without error. If the
-    `Location` is not readable, saves of packages wait for a fix.
+    with a `drive.file` token) in Chrome and Firefox and on a phone. It
+    passes with 206 for `files.get` media, eight parallel ranges, a
+    readable resumable `Location` and lazy opens without error, and records
+    whether `revisions.get` media answers without "Keep Forever". If the
+    `Location` is not readable, saves of packages wait for a fix. The
+    results go into `spikes/s7/evidence/`, on a public branch, so the
+    committed evidence leaves out the token, file ids, `upload.id` and the
+    upload session's headers, `location` included, which today's report
+    records (`drive-check.ts:70-81`; S7's harness is being changed to
+    redact them).
   - An unrelated zip renamed to `.mbs` is refused with the package
     reader's `package.mimetype` message.
   - A flat file opened from Drive saves back as a flat file with the same
@@ -1745,6 +1896,8 @@ Studio makes.
   - "This design is larger than 500 MB." and "This file is larger than
     16 MiB. Save it as a Studio design (.mbs)." (replace "Label exceeds
     8 MiB. Export it locally.")
+  - "Google Drive is busy. Trying again…" while a rate-limited read
+    waits.
 
 ### E3-29 Attach a thumbnail to each save
 
@@ -1876,7 +2029,17 @@ files").
      reasons, files that need a package, the SDK commit and the
      `--converted-at` time. The full list stays private with the owner.
      The tool writes the two separately, and this story changes the
-     runbook's step 8 to say so.
+     runbook's step 8 to say so. It also changes step 6, item 1 ("deploy
+     Studio v6 and the Sheets add-on version that E3 ships with it",
+     `docs/v6-schema/README.md:261`): no add-on version is needed, because
+     the add-on opens the editor's origin (finding F10).
+  5. What else stays out of the repository: by default the tool writes the
+     private list, the step-3 download folder (the team's v5 files) and the
+     backup folder under a folder the owner names, outside the working
+     tree, and refuses any output path inside the repository (checked with
+     `git rev-parse --show-toplevel`). It reads the access token from the
+     environment or from a prompt that does not echo, never from an
+     argument, and never logs it or writes it to any file.
 - **Acceptance criteria:**
   - Against the mock Drive, the tool converts files in place with the same
     ids, keeps each head revision forever before the update, refuses a file
@@ -1884,6 +2047,8 @@ files").
     rolls back from its backup folder.
   - The tool's public record holds no file id, name, folder, owner or
     email (a unit test over a mock run).
+  - The tool refuses an output path inside the repository, and after a
+    mock run no file it wrote and no line of its log holds the token.
   - Manual: every listed file opens in Studio v6, or is recorded with its
     reason.
 - **Test level:** unit, manual.
@@ -2154,8 +2319,8 @@ no longer mixed (D4, W1).
      have no thermal profile asks first when it is printed (question 11):
      **Add and print** adds a thermal profile from the selected printer as
      one undo step, makes it the default and prints; **Cancel** changes
-     nothing. E3-23's status line about a design without a thermal output
-     goes.
+     nothing. **Print** is enabled again for such a design, and E3-23's
+     status line about it goes.
 - **Acceptance criteria:**
   - Every field round-trips through save and open, and the thermal output
     of each corpus file prints the same dots after opening and saving the
@@ -2376,9 +2541,10 @@ its reference (agreed with the E5 stories).
   (`:8-9`), which E3-09 and E3-15 change, and `sdk-check.cjs` validates and
   renders with the v5 SDK's Node build (`:5-12`). No npm script or CI job
   runs either. Delete the two, and say in the tool's README (`:18-21`) that
-  its output, the v4 model JSON `pptx_to_label.py` writes (`:486-501`), is
-  the reference E5's PPTX import compares against (E5-25), and that E5-26
-  deletes the folder. `pptx_to_label.py` and the README stay.
+  its output, the `<stem>.model.json` files of v4 model JSON that
+  `pptx_to_label.py` writes (`:486-501`), is the reference E5's PowerPoint
+  import compares against (E5-27), and that E5-28 deletes the folder.
+  `pptx_to_label.py` and the README stay.
 - **Acceptance criteria:** nothing in the repository imports the editor's
   source or the SDK from `tools/pptx-to-label/`; CI passes.
 - **Test level:** unit (CI passes).
@@ -2391,7 +2557,8 @@ its reference (agreed with the E5 stories).
 As the Studio developer, I want the one-time converter gone once the team's
 files are converted, so that no v5 reader is left beside the renderer (D6).
 
-- **Repository:** mb-studio-sdk; mb-studio for the record.
+- **Repository:** mb-studio-sdk, then mb-studio (the re-pin and the
+  record).
 - **Serves:** labels unchanged.
 - **Tasks:**
   1. mb-studio-sdk: delete `tools/convert-v5` (its README says it is deleted
@@ -2408,8 +2575,18 @@ files are converted, so that no v5 reader is left beside the renderer (D6).
      never file ids, names, folders or owners (E3-31, task 4). The full
      list stays private with the owner. `docs/v6-schema/README.md` says the
      runbook is done.
+  4. mb-studio, in the PR that re-pins mb-studio-sdk: `check:v6-corpus`
+     (E3-21) reads the goldens and thermal records from
+     `tools/convert-v5/fixtures/expected/` of the pinned commit; it reads
+     them from `fixtures/v6/corpus/` instead, or the re-pin breaks CI.
+     `tests/print-through-pages.test.ts:158` reads the corpus's v5 thermal
+     inputs (`tools/convert-v5/fixtures/v5/`), which go with the
+     converter; it reads the v6 corpus through `planPrint` instead, as
+     task 2 does in the SDK, and the plan records keep their names.
 - **Acceptance criteria:** both repositories' CI passes; the E2-02 plan
-  records and the corpus thermal records are unchanged.
+  records and the corpus thermal records are unchanged; after the re-pin
+  `rg "convert-v5"` finds nothing in mb-studio outside the docs that
+  describe history.
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E3-31 (the window ended), E3-05.
@@ -2454,8 +2631,7 @@ v6 editor, so that release 1.0 meets them or names what misses.
      50 MB of images from disk and from the mock Drive with range reads
      (at 80 ms round trip and 20 Mbit/s, as S7 shaped it); autosave after
      an edit; a 100-page batch PDF with its progress.
-  2. Manual: the same on a mid-range Android phone (question 7), which
-     also covers S7's phone gate.
+  2. Manual: the same on a mid-range Android phone (question 7).
 - **Acceptance criteria:**
   - At 4x throttling: open from disk under 3 s (S7 measured the first page
     in 168 ms), from the mock Drive under 3 s, autosave under 100 ms (X2).
@@ -2481,22 +2657,30 @@ move together.
      build sets no Google client), so it counts as a user environment for
      the browser clear and the old-format message, and not for the Drive
      window.
-  2. Before the window: E3-23 to E3-30 are merged, the E3-31 tool's dry run
+  2. Production promotes are frozen from E3-23's merge until this release:
+     `main` then holds the switch, and staging and production must not get
+     it before Drive and Sheets handle v6. A production hotfix in that time
+     is built from a branch cut at the last commit before E3-23's merge,
+     which needs the owner to allow that branch in the staging and
+     production environments for the time (`DEPLOYMENT.md` restricts them
+     to `main`), and the fix also lands on `main`. The freeze lasts as long
+     as E3-28 to E3-30 take, so they are worked on first after the switch.
+  3. Before the window: E3-28 to E3-30 are merged, the E3-31 tool's dry run
      is done, S7's real-Drive check has passed (E3-28), and the window is
      announced.
-  3. Promote the build to staging, then production (`DEPLOYMENT.md:73-86`),
+  4. Promote the build to staging, then production (`DEPLOYMENT.md:73-86`),
      and register the package type in each as it gets the build (E3-32).
      No new Sheets add-on version is needed: the add-on opens the editor's
      origin (`integrations/google-sheets/addon/Addon.gs:193-195`), so the
      promote updates its dialogs (Appendix D, F10).
-  4. Right after the production promote, run E3-31's update and end the
-     window.
+  5. Right after the production promote, run E3-31's update and end the
+     window, and lift the freeze.
 - **Acceptance criteria:** the plan's handoff records the merge commit,
   each environment's promote and registration, and the window's public
   outcome (counts only, E3-31).
 - **Test level:** manual, release.
 - **Size:** S.
-- **Depends on:** E3-23 to E3-30, E3-31's tool.
+- **Depends on:** E3-23, E3-24, E3-28, E3-29, E3-30 and E3-31's tool.
 - **English copy:** none.
 
 ### E3-50 Release 1.0 (owner)
@@ -2528,7 +2712,7 @@ the contracts stable, so that release 1.0 is what other programs build on.
 | E3-03 | Evaluate templates on v6 in Rust | mb-studio-sdk | L | none |
 | E3-04 | Render, measure and materialize v6 in the engine | mb-studio-sdk, mb-studio | L | E3-01, E3-02, E3-03 |
 | E3-05 | Export, plan sheets, import PDFs and plan prints on v6 | mb-studio-sdk, mb-studio | L | E3-04 |
-| E3-06 | Send v5 and v4 to the agent and the cloud until C2 | mb-studio-sdk, mb-studio | M | E3-04 |
+| E3-06 | Send v5 and v4 to the agent and the cloud until C2 | mb-studio-sdk, mb-studio | M | E3-04; E3-15 (mb-studio half) |
 | E3-07 | Store browser documents as files, define the carry, and guard the convergence | mb-studio | M | none |
 | E3-08 | Use the v6 names for codes | mb-studio | S | E3-07 |
 | E3-09 | Paint order and group children | mb-studio | L | E3-07, E3-45 |
@@ -2543,9 +2727,9 @@ the contracts stable, so that release 1.0 is what other programs build on.
 | E3-18 | Write a `.mbs` package | mb-studio | M | E3-16, E3-17 |
 | E3-19 | Keep resources as blobs by hash: storage | mb-studio | M | E3-13, E3-07 |
 | E3-20 | Keep resources as blobs by hash: readers | mb-studio | M | E3-19 |
-| E3-21 | Preview, export and print through the v6 engine | mb-studio | L | E3-15, E3-16, E3-05, E3-06 |
-| E3-22 | Evaluate templates in the engine | mb-studio | L | E3-21, E3-03 |
-| E3-23 | Open and save v6 files: the switch | mb-studio | L | E3-16, E3-17, E3-18, E3-20, E3-22, E3-27 |
+| E3-21 | Preview, export and print through the v6 engine | mb-studio | L | E3-15, E3-16, E3-05 |
+| E3-22 | Evaluate templates in the engine | mb-studio | L | E3-21, E3-04 |
+| E3-23 | Open and save v6 files: the switch | mb-studio | L | E3-06, E3-16, E3-17, E3-18, E3-20, E3-22, E3-27 |
 | E3-24 | Clear the browser's v5 documents | mb-studio | S | E3-23 (merges with it) |
 | E3-25 | Delete the v5 document code | mb-studio | M | E3-23 |
 | E3-26 | Take the Studio names and make the v6 major release | mb-studio | M | E3-25 |
@@ -2571,7 +2755,7 @@ the contracts stable, so that release 1.0 is what other programs build on.
 | E3-46 | Delete the converter | mb-studio-sdk, mb-studio | M | E3-31, E3-05 |
 | E3-47 | Update the guides and the docs | mb-studio, mb-studio-sdk | M | user-facing stories |
 | E3-48 | Check X2 on v6 | mb-studio | M | E3-19, E3-28, E3-34 |
-| E3-49 | Release the switch (owner) | mb-studio, mb-infra | S | E3-23 to E3-30, E3-31's tool |
+| E3-49 | Release the switch (owner) | mb-studio, mb-infra | S | E3-23, E3-24, E3-28 to E3-30, E3-31's tool |
 | E3-50 | Release 1.0 (owner) | mb-studio, mb-studio-sdk | S | all |
 
 | Size | Stories | Count |
@@ -2618,7 +2802,7 @@ story, or is placed elsewhere with the reason.
 | Rewrite the inline v5 test documents as v6 | E1 Appendix A | E3-23 |
 | The local agent and the cloud receive v5 or v4 until C2 | E1 question 7, finding F11 | E3-06 |
 | mb-printer-cli builds v4 from editor jobs | E1 Appendix A | not E3: the agent keeps receiving the v5 documents it accepts today (E3-06); C2 changes the CLI |
-| `tools/pptx-to-label`: point it at v6 or retire it until E5 | E1 Appendix A | E3-45 deletes `save.mts` and `sdk-check.cjs`; the Python tool and its README stay as E5's reference (E5-25), and E5-26 deletes them (agreed with the E5 stories) |
+| `tools/pptx-to-label`: point it at v6 or retire it until E5 | E1 Appendix A | E3-45 deletes `save.mts` and `sdk-check.cjs`; the Python tool and its README stay as E5's reference (E5-27), and E5-28 deletes them (agreed with the E5 stories) |
 | Browser storage cleared, not migrated | E1, decision after question 12; plan 8, phase 3 | E3-24 (question 4) |
 | A printed page keeps its media in micrometres | E2-08 | E3-04 |
 | `renderMonoPage` becomes `Engine.renderPage` for v6 | E2-09; `engine-api.md:135`, `:595`, `:652` | E3-04 |
@@ -2654,7 +2838,7 @@ story, or is placed elsewhere with the reason.
 | `text-runs-svg.ts` deleted in phase 4 | plan 8, phase 4 | E3-06 moves it with the v4 downgrade; C2 deletes it (finding F5) |
 | The installed app opening `.mbs` from the desktop | plan 5.1 ("a separate choice") | not E3 (question 10) |
 | How a reader checks local headers when it reads lazily (finding F13) | E3-17 as first written; contract, "Reading order" | S7: step 5 stays at open, with merged reads; the contract is unchanged; E3-17 |
-| Range reads from Drive, resumable uploads for packages, the real-Drive and phone checks | S7, "Consequences for the plan" | E3-28 (reads, uploads, the real-Drive gate), E3-48 (the phone) |
+| Range reads from Drive, resumable uploads for packages, the real-Drive and phone checks | S7, "Consequences for the plan" | E3-28 (reads, uploads, and the real-Drive gate, phone included); E3-48 times the open on a phone |
 | Copy a lazily opened package's resources into the blob store in the background | S7, "Consequences for the plan" | E3-23 (from disk), E3-28 (from Drive) |
 | Whether `putResource` can skip its second SHA-256 when the caller has just checked the hash | S7, open follow-up | not E3: it changes E2-35's store contract, so the SDK owner decides; E3-20 calls `putResource` as it is |
 | A generic zip module for E5's formats that write several files | E5 stories (E5-13, E5-15); S7, "Answer" (no zip library) | E3-18, task 3: S7's own writer, not a library |
@@ -2728,14 +2912,16 @@ French it replaces is given, so the batch can start from it.
 | --- | --- | --- |
 | E3-02 | This QR code needs at least {dots} printer dots. Enlarge it or shorten its data. | (English only today) |
 | E3-05 | This export format is not available yet. | |
+| E3-06 | This design is too large to print through {service}. Use smaller images, or print from this device. | (local service today: "The document or job is too large for the local service.", `local-api.ts:691`, English only) |
 | E3-09 | Position in the paint order. 1 is the bottom. | |
 | E3-16 | {name} uses an older Studio format and cannot be opened. / {name} is not a Studio file. / {name} is not a valid Studio document. / {name} is larger than 16 MiB, the limit for a .mbs.json file. | |
-| E3-17 | Could not open {name}: and the contract's fixed messages | |
-| E3-23 | MakersBrain Studio design / MakersBrain Studio flat file / Export flat JSON / Export flat JSON with records / Exported flat JSON. / the two 16 MiB messages / Showing page 1 of {n}. The other pages are kept and saved with the design. / This design has no thermal output. Its other outputs are kept and saved with it. | (English only today: "Export JSON", "Export JSON with records", `App.svelte:645`, `:785`) |
+| E3-17 | Could not open {name}: and the contract's fixed messages / This browser cannot open Studio designs (.mbs) safely. Update it, or open a .mbs.json file. | |
+| E3-23 | MakersBrain Studio design / MakersBrain Studio flat file / Export flat JSON / Export flat JSON with records / Exported flat JSON. / the two 16 MiB messages / Showing page 1 of {n}. The other pages are kept and saved with the design. / This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet. | (English only today: "Export JSON", "Export JSON with records", `App.svelte:645`, `:785`) |
 | E3-24 | Studio now uses a new file format. ... Your assets and settings are still here. | |
 | E3-28 | Choose a .mbs or .mbs.json file in Drive. | Choisissez un fichier .mbs.json dans Drive. (`session.svelte.ts:169`) |
 | E3-28 | Invalid Studio document. Choose a Studio file (.mbs or .mbs.json). | Étiquette invalide. Choisissez un fichier Studio (.mbs.json). (`:191`) |
 | E3-28 | This design is larger than 500 MB. / This file is larger than 16 MiB. Save it as a Studio design (.mbs). | Étiquette de plus de 8 Mio. Exportez-la localement. (`:294-297`) |
+| E3-28 | Google Drive is busy. Trying again… | |
 | E3-29 | Saved without a thumbnail. | Enregistré sans miniature (the thumbnails plan) |
 | E3-30 | Choose a .mbs.json template. Sheets cannot use a Studio design package (.mbs). / This template uses an older Studio format and cannot be used. | Modèle invalide. Choisissez un fichier Studio (.mbs.json). (`Review.svelte:292`) |
 | E3-30 | This template has {n} pages. Sheets prints one-page templates. / This template has no thermal output. Sheets prints on label printers. | |
@@ -2767,7 +2953,7 @@ package contract's rules P1 to P19.
 | F7 | `renderPage` returns an sRGB image (3.3, `engine.ts:274-280`). | Through the v5 renderer it can only draw black and white, so until E4 every profile's page is drawn that way, as today's previews and exports are (E3-04). The colour canvas stays the DOM and `svg-export.ts`. |
 | F8 | X2: export a 100-page PDF in under 30 s with progress. | Today's PDF is the 1-bit raster batch PDF, at most 100 documents per call and merged with pdf-lib (`batch-pdf.ts:84-111`). The vector PDF is E4's. Question 7. |
 | F9 | Phase 3 evaluates templates "through the inline engine". | The SDK computes no derived columns and extracts no field names: mb-studio-sdk `src/model/expression.rs:29-51` only checks that expressions parse, and `src/v5/template.rs:46-87` evaluates the fields it is given; the editor computes derived columns in TypeScript (`core/template/derived.ts:34-52`, `engine/editor-metadata.ts:121-128`). E3-03 adds both in Rust. |
-| F10 | The runbook's step 6 deploys "the Sheets add-on version that E3 ships". | The add-on stores only a template's title, reference and field names (`TemplatePicker.svelte:93`), and E1-19 keeps that format, so no add-on change is needed; E3-47 corrects the runbook. |
+| F10 | The runbook's step 6 deploys "the Sheets add-on version that E3 ships". | The add-on stores only a template's title, reference and field names (`TemplatePicker.svelte:93`), and E1-19 keeps that format, so no add-on change is needed; E3-31 corrects the runbook's step 6. |
 | F11 | The handoff and E1-19 record the Sheets contract as written. | Its two acceptance tests are not in the repository (`rg validMapping_` finds only `Addon.gs`; no test reads the converted goldens). E3-27. |
 | F12 | 5.1 lists `pickTemplate` in `google-drive/session.svelte.ts` with the Sheets paths that must refuse packages. | `pickTemplate` (`:142-152`) is the Data view's **Template from Drive** (`google-drive/register.ts:31`), an editor path; E3-28 lets it open packages. |
 | F13 | S7 checks reads "the central directory, then `document.json`, then each resource when it is needed" (contract, "Reading order"). | The reading order checks every entry's local header (step 5, P9) before `document.json`, and each local header sits before its entry's data, so a naive lazy reader on Drive makes one range request per entry at open, up to 1,004. S7 settled it without changing the contract: checking a local header only when its entry is read lets two invalid fixtures through, so step 5 stays at open, and merging the reads of headers closer than 64 KiB makes 26 reads from disk, or 28 requests to a Drive-like server, for 1,004 entries; at 300 ms round trip that cut a warm open in Chromium from 8.1 s to 3.5 s. E3-17 does both. |
@@ -2856,7 +3042,7 @@ is decided (U6, group 2, decision 5; E3-44).
 7. **How is X2 measured, and which export does its 30 s apply to (E3-48)?**
    Recommended: at 4x CPU throttling in desktop Chromium as the perf level
    (the median of five runs), plus one manual run on a mid-range Android
-   phone before release 1.0, which is also S7's phone gate; the 100-page
+   phone before release 1.0; the 100-page
    PDF target applies to E4's vector PDF, and E3 records the raster batch
    PDF's time with progress shown.
 8. **Which unit do new designs use (E3-40)?** Recommended: millimetres for
