@@ -183,6 +183,8 @@ const isMapSchema = (node) => node.type === 'object' && node.properties === unde
  * any depth, is left out, so the writer copies its value as it is.
  */
 const shapes = {};
+/** The property schemas whose `default` the table holds, checked against every `default` of the schema below. */
+const heldDefaults = new Set();
 const defNodes = new Map();
 const PENDING = Symbol('pending');
 function nodeOf(node, name) {
@@ -224,6 +226,7 @@ function shapeOf(node, name) {
       if (isScalar(property.default)) defaults[key] = property.default;
       else if (!isEmptyCollection(property.default) || !optionalCollection)
         throw new Error(`${name}/${key}: only scalar defaults and empty ones of optional collections are supported`);
+      heldDefaults.add(property);
     }
     if (optionalCollection) omitEmpty.push(key);
     const child = nodeOf(property, `${name}/${key}`);
@@ -294,6 +297,40 @@ function unionOf(node, name) {
 if (shapeOf(schema, 'document') !== 'document') throw new Error('the document has no defaults');
 for (const entry of NO_DEFAULT)
   if (!noDefaultsUsed.has(entry)) throw new Error(`${entry.union}: no alternative is tagged ${entry.tag}`);
+
+// Keywords whose value is data, not a schema: a `default` inside one is not a keyword.
+const DATA_KEYWORDS = new Set(['default', 'const', 'enum', 'examples']);
+const pointerStep = (key) => `/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`;
+/** Every schema in `node` that carries a `default` keyword, with its JSON pointer. */
+function defaultsIn(node, pointer, found = []) {
+  if (Array.isArray(node)) {
+    node.forEach((entry, index) => defaultsIn(entry, pointer + pointerStep(index), found));
+    return found;
+  }
+  if (node === null || typeof node !== 'object') return found;
+  if ('default' in node) found.push({ node, pointer });
+  for (const [key, value] of Object.entries(node)) {
+    if (DATA_KEYWORDS.has(key)) continue;
+    const at = pointer + pointerStep(key);
+    if (SCHEMA_MAPS.has(key) && value !== null && typeof value === 'object')
+      for (const [name, entry] of Object.entries(value)) defaultsIn(entry, at + pointerStep(name), found);
+    else defaultsIn(value, at, found);
+  }
+  return found;
+}
+// The table holds the defaults of the properties of objects the document reaches, through `$ref`, `allOf`, `oneOf`
+// and array items. A `default` anywhere else (on a map's `additionalProperties`, inside an `if`, `then` or `else`, on
+// the items of an array themselves, on a property the document never reaches) would be left out of it without a word,
+// so each `default` keyword of the schema must be one the table holds. An entry of `NO_DEFAULT` only drops, for one
+// tag of a union, a default the table holds for the others.
+const missed = defaultsIn(schema, '#')
+  .filter(({ node }) => !heldDefaults.has(node))
+  .map(({ pointer }) => pointer);
+if (missed.length)
+  throw new Error(
+    `the table of defaults does not hold the default at ${missed.join(', ')}; ` +
+      'scripts/generate-model-types.mjs needs to learn where it applies',
+  );
 const sortedShapes = Object.fromEntries(
   Object.keys(shapes)
     .sort()
