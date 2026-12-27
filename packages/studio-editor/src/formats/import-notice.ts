@@ -11,8 +11,13 @@
  * - for a file in the editor whose adapter opens it and places it (an SVG), with the choice "How to bring it in";
  * - for any read that returns notices or arrives below its adapter's fidelity.
  * An image or font placed in the editor that arrives whole goes in without it.
+ *
+ * A caller that knows the adapter and the read it wants calls the registry itself and asks `showsImportNotice`,
+ * without `readImport`: the Assets panel places a PDF's first page as a grey picture (question 3 of the E5 stories,
+ * E5-21) with `registry.import(file, { fidelity: 'raster' }, context, 'pdf')`, although the `pdf` adapter's copy says
+ * it is not placed, which `readImport` reads as open only.
  */
-import type { EngineError } from '../engine/engine.js';
+import { isEngineError, type EngineError } from '../engine/engine.js';
 import type {
   ContentAdapter,
   Fidelity,
@@ -62,6 +67,20 @@ export function showsImportNotice({ choice, adapter, result, offersChoice = fals
   )
     return true;
   return choice === 'open' && !STUDIO_FILE_ADAPTERS.includes(adapter.id);
+}
+
+/**
+ * Whether a read arrives as one graphic although its adapter reads more, such as an SVG past E5-16's limits: the
+ * notice then says it is placed as one graphic, and the copy's lines, which describe the file converted, do not apply.
+ * A read at its adapter's fidelity, such as an image placed, or one above `placed` is not.
+ */
+export function placedWhole({ adapter, result }: OpenRead | PlaceRead): boolean {
+  return (
+    'fidelity' in result &&
+    result.fidelity === 'placed' &&
+    adapter.fidelity !== undefined &&
+    FIDELITY_RANK[adapter.fidelity] > FIDELITY_RANK.placed
+  );
 }
 
 /** A notice code as the notice lists it: once, with its fixed message and how often the read returned it. */
@@ -147,9 +166,10 @@ export function importDecision(pending: PendingImport, choice: ImportChoice = pe
  * - From Home the file opens as a new design.
  * - In the editor the file is placed with the best adapter that imports it, unless that adapter's copy says it cannot
  *   be placed (`place: false`), when it opens instead. The editor also offers to open it, and the notice shows with
- *   the choice, when that adapter opens it too, its copy says it can be placed, and it reads above `placed` (an SVG's
- *   tree): an image, which arrives `placed`, goes in at once (question 6). For the choice the file is read both ways,
- *   so that each shows its own notices.
+ *   the choice, when that adapter opens it too, its copy says it can be placed, and its fidelity is above `placed`
+ *   (an SVG's tree): an image, whose adapter reads at `placed`, goes in at once (question 6). For the choice the file
+ *   is read both ways, so that each shows its own notices. When the open read fails, the editor offers Place alone,
+ *   since placing is what was asked for there; a cancelled call still rejects.
  */
 export async function readImport(
   registry: FormatRegistry,
@@ -163,9 +183,18 @@ export async function readImport(
     const copy = placer && importNoticeCopy(placer);
     if (placer && copy?.place !== false) {
       const place: PlaceRead = { adapter: placer, result: await registry.import(file, {}, context, placer.id) };
-      if (placer.fidelity !== undefined && placer.fidelity !== 'placed' && copy?.place && placer.open) {
-        const open: OpenRead = { adapter: placer, result: await registry.open(file, {}, context, placer.id) };
-        return { name, open, place, initial: 'place', shows: true };
+      if (
+        placer.fidelity !== undefined &&
+        FIDELITY_RANK[placer.fidelity] > FIDELITY_RANK.placed &&
+        copy?.place &&
+        placer.open
+      ) {
+        try {
+          const open: OpenRead = { adapter: placer, result: await registry.open(file, {}, context, placer.id) };
+          return { name, open, place, initial: 'place', shows: true };
+        } catch (error) {
+          if (!isEngineError(error) || error.code === 'engine.cancelled') throw error;
+        }
       }
       const shows = showsImportNotice({ choice: 'place', adapter: placer, result: place.result });
       return { name, place, initial: 'place', shows };

@@ -10,10 +10,12 @@ import type {
   OpenResult,
 } from '../src/formats/format-adapter.js';
 import { formatError } from '../src/formats/format-errors.js';
+import { cancelledError } from '../src/engine/host.js';
 import {
   countImportNotices,
   importDecision,
   importNoticeCopy,
+  placedWhole,
   readImport,
   showsImportNotice,
   STUDIO_FILE_ADAPTERS,
@@ -249,9 +251,63 @@ describe('readImport', () => {
     await expect(readImport(createFormatRegistry([failing]), file('a.drawing'), 'home', context)).rejects.toEqual(
       formatError('format.too_large'),
     );
-    await expect(readImport(createFormatRegistry([failing]), file('a.drawing'), 'editor', context)).rejects.toEqual(
+    const unplaceable = drawing({ import: () => Promise.reject(formatError('format.too_large')) });
+    await expect(readImport(createFormatRegistry([unplaceable]), file('a.drawing'), 'editor', context)).rejects.toEqual(
       formatError('format.too_large'),
     );
+    expect(unplaceable.open).not.toHaveBeenCalled();
+  });
+
+  it('offers Place alone in the editor when the open read fails, and still rejects a cancelled call', async () => {
+    const failing = drawing({ open: vi.fn(() => Promise.reject(formatError('format.too_large'))) });
+    const pending = await readImport(createFormatRegistry([failing]), file('a.drawing'), 'editor', context);
+    // Placed whole, below the adapter's fidelity: the notice shows, without the choice.
+    expect(pending).toMatchObject({ name: 'a.drawing', initial: 'place', shows: true });
+    expect(pending?.open).toBeUndefined();
+    expect(importDecision(pending!)).toEqual({ choice: 'place', adapter: failing, result: imported('placed') });
+    expect(failing.open).toHaveBeenCalledOnce();
+
+    const editable = drawing({
+      open: () => Promise.reject(formatError('format.too_large')),
+      import: vi.fn(() => Promise.resolve(imported('editable'))),
+    });
+    expect(await readImport(createFormatRegistry([editable]), file('a.drawing'), 'editor', context)).toMatchObject({
+      initial: 'place',
+      shows: false,
+    });
+
+    const cancelled = drawing({ open: () => Promise.reject(cancelledError()) });
+    await expect(readImport(createFormatRegistry([cancelled]), file('a.drawing'), 'editor', context)).rejects.toEqual(
+      cancelledError(),
+    );
+  });
+
+  it('offers no choice for an adapter that reads no better than placed, whatever its copy says', async () => {
+    const flat = drawing({
+      fidelity: 'raster',
+      open: vi.fn(() => Promise.resolve(opened('raster'))),
+      import: vi.fn(() => Promise.resolve(imported('raster'))),
+    });
+    const pending = await readImport(createFormatRegistry([flat]), file('a.drawing'), 'editor', context);
+    expect(pending?.open).toBeUndefined();
+    expect(flat.open).not.toHaveBeenCalled();
+  });
+});
+
+describe('placedWhole', () => {
+  it('is true for a read that arrives placed from an adapter that reads above placed', () => {
+    expect(placedWhole({ adapter: drawing(), result: imported('placed') })).toBe(true);
+    // An open read that falls back to one graphic, as an SVG past its limits will.
+    expect(placedWhole({ adapter: drawing(), result: opened('placed') })).toBe(true);
+  });
+
+  it('is false for a read that arrives editable, at its adapter fidelity, as a picture or as a font', () => {
+    // A placed read can arrive editable, as a QR code, a barcode or a single path an SVG holds will (question 1).
+    expect(placedWhole({ adapter: drawing(), result: imported('editable') })).toBe(false);
+    expect(placedWhole({ adapter: drawing(), result: opened('editable') })).toBe(false);
+    expect(placedWhole({ adapter: image(), result: imported('placed') })).toBe(false);
+    expect(placedWhole({ adapter: drawing(), result: imported('raster') })).toBe(false);
+    expect(placedWhole({ adapter: font(), result: { fonts: [], resources: [], notices: [] } })).toBe(false);
   });
 });
 
