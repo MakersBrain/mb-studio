@@ -3,10 +3,10 @@ import { defineConfig } from '@playwright/test';
 const port = process.env.PLAYWRIGHT_PORT ?? '4173';
 const origin = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
 /**
- * Firefox and WebKit run tests/browser/engine-worker.spec.ts (story E2-33) and package-reader.spec.ts (story E3-17)
- * only, where PLAYWRIGHT_ALL_ENGINES=1 says their browsers match the pinned Playwright: CI's engines job and the pinned
- * image (`npm run test:engines`). The web dev shell's Firefox and WebKit builds do not speak this Playwright's protocol
- * (docs/spikes/s3-wasm-size.md).
+ * Firefox and WebKit run tests/browser/engine-worker.spec.ts (story E2-33), tests/browser/format-worker.spec.ts
+ * (story E5-07) and tests/browser/package-reader.spec.ts (story E3-17) only, where PLAYWRIGHT_ALL_ENGINES=1 says their
+ * browsers match the pinned Playwright: CI's engines job and the pinned image (`npm run test:engines`). The web dev
+ * shell's Firefox and WebKit builds do not speak this Playwright's protocol (docs/spikes/s3-wasm-size.md).
  */
 const allEngines = process.env.PLAYWRIGHT_ALL_ENGINES === '1';
 /** `withholdModule`: the page receives neither module the engine worker posts (tests/browser/engine-fixture.ts). */
@@ -43,7 +43,7 @@ export default defineConfig<{ withholdModule: boolean }>({
     ...(allEngines
       ? (['firefox', 'webkit'] as const).map((browserName) => ({
           name: browserName,
-          testMatch: ['engine-worker.spec.ts', 'package-reader.spec.ts'],
+          testMatch: ['engine-worker.spec.ts', 'format-worker.spec.ts', 'package-reader.spec.ts'],
           // The engine is slower in Playwright's Firefox: the resource test (E2-31), which triples this timeout, took two
           // minutes there on a 24-core host, and CI's 4-vCPU runner runs both engines at once.
           ...(browserName === 'firefox' ? { timeout: 150000 } : {}),

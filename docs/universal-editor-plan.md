@@ -1229,7 +1229,7 @@ No success measures are defined for release 1.
 | # | Question | Done when | Blocks |
 | --- | --- | --- | --- |
 | S1 | v6 schema workshop: pages, stories, swatches, profiles, every element kind, units (the SDK stores integers in micrometres, the editor uses millimetre floats), ids unique across pages. Done: in mb-printer-sdk, [`schema/studio-v6.schema.json`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.schema.json), described in [`schema/studio-v6.md`](https://github.com/MakersBrain/mb-printer-sdk/blob/main/schema/studio-v6.md), with [`fixtures/v6/`](https://github.com/MakersBrain/mb-printer-sdk/tree/main/fixtures/v6) ([v6-schema/](v6-schema/README.md) points there). W1 to W14 are decided, and E1-01 applied the review changes S1 to S8 of the E1 stories' Appendix C with the decisions on questions 2 to 4 and 11, so the schema is no longer a draft. E1-03 moved it to mb-printer-sdk, its one owner, where CI validates every fixture. | A `studio-v6.schema.json` with fixtures for a label, a two-page leaflet and a batch | E1 and everything after it |
-| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium, and on 2026-12-27 on a Pixel 9 Pro (a flagship) in Chrome at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone: the frames in view painted within 28.4 ms and all 200 frames within 412 ms (p95) at every rate; a keystroke repainted its frame within 8.9 ms unthrottled, but throttling did not slow the keystroke on this phone, so that budget is shown on the flagship only and stays for X2's manual mid-range run before 1.0. The parley soft-hyphen fix is still a gate before E4 starts: [record](spikes/s2-text-layout.md). | E4, E10 |
+| S2 | Text layout: can the canvas use the engine's line breaks for every text element at editing speed? Parley, cosmic-text, or rustybuzz with our own line breaker? | Measured on a phone with 200 text elements, with the same line breaks on the canvas, in the PDF and in thermal output. Done on throttled desktop Chromium, and on 2026-12-27 on a Pixel 9 Pro (a flagship) in Chrome at 1x, 2x and 4x CPU throttling, 2x standing in for a mid-range phone: the frames in view painted within 28.4 ms and all 200 frames within 412 ms (p95) at every rate; a keystroke repainted its frame within 8.9 ms unthrottled, but throttling did not slow the keystroke on this phone, so that budget is shown on the flagship only and stays for X2's manual mid-range run before 1.0. The soft-hyphen fix is linebender/parley#999 (approved, not released), tested on 2026-12-27: E4 pins it with a workspace patch, and no mb-studio-render release relies on soft hyphens until a parley release carries it; left open, a line whose first break is a soft hyphen can pass its box by up to one hyphen's width when the text before it nearly fills the box (in the spike's corpus only in boxes of 17 mm or less, wider with larger type): [record](spikes/s2-text-layout.md). | E4, E10 |
 | S3 | Render WASM size and start-up. Can the inline host be the full module, or does it need a small build (templates and text metrics only)? | Size, cold and warm start time, offline cache behaviour. Done: [record](spikes/s3-wasm-size.md). | E2 |
 | S4 | PDF backend: krilla or pdf-writer. Check font subsetting, spot colours, embedded files (the Studio package), PDF/X readiness and WASM size. | A two-page PDF with text, a gradient, an image, a spot colour and the embedded package, checked in two PDF readers. Done: [record](spikes/s4-pdf-backend.md). | E4 |
 | S5 | PdfCraft and VectorCraft against our PDF, `.ai` and Inkscape fixtures (roadmap step 4) | A fixture report and a pinned revision, or a rejection | E8 |
@@ -2529,6 +2529,103 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   desktop. E4 is still gated by the parley soft-hyphen fix (S2 follow-up 1),
   and the engine-driven text editor is still to size (follow-up 4). Nothing
   changes for users.
+- 2026-12-27 — E5-07: worker adapters run through a page-side stub.
+  `workerAdapter(info, startWorker)` (`formats/worker-adapter.ts`) gives
+  the registry a `runsIn: 'worker'` adapter whose methods run in a format
+  worker of its own, which the host starts, as it starts the data workers;
+  `installFormatWorker` (`formats/format-worker.ts`) serves the adapter
+  there over the engine's worker envelope (`engine/host.ts`). This settles
+  5.2's open point (Appendix C, P10, of the E5 stories): a format worker
+  gets no engine, its adapter takes a `WorkerFormatContext` (the signal and
+  progress), and an adapter that needs the engine runs on the page. The
+  stub starts the worker on the first call, runs one call at a time,
+  forwards progress (only rising) and cancels (the call rejects at once
+  with `engine.cancelled`, and the stub terminates a worker that has not
+  answered within 50 ms, so within 100 ms of the abort), maps every other
+  failure to an `EngineError`, keeps a worker's uncaught error text from
+  the page's error handlers, and terminates the worker after a minute
+  without a call. Result bytes are transferred. ESLint lets only the
+  entries in `formats/workers/` import a format worker's dependency
+  (fflate, for E5-27), and `tests/browser/format-worker.spec.ts` runs the
+  stub with a test worker in Chromium, Firefox and WebKit. No format worker
+  exists yet: E5-27 adds `formats/workers/pptx.ts`, its package export and
+  the PWA's start. Note for E5-27: Chromium's `terminate()` lets a script
+  that never yields run for up to about 2 s more, so the PowerPoint worker
+  checks its signal between slides to stop promptly. Nothing changes for
+  users.
+- 2026-12-27 — E3-03 is done (MakersBrain/mb-studio-sdk#14): the template
+  evaluator moved from `mb_studio_render::v5::template` to the
+  version-neutral `mb_studio_render::template`; v5 re-exports it unchanged
+  (same error texts, plus `TemplateError::code`). With `model`,
+  `materialize` fills a copy of a v6 document with one record, after
+  `resolve_record` has computed its derived columns, and reads the copy
+  count from `quantityField`, which may name a derived column. Paragraph
+  settings follow their paragraphs: a value's extra lines take the settings
+  of the paragraph that holds it, a paragraph that an expression's own line
+  feeds join to the one before loses its settings, and the settings count
+  against the copy's 128 MiB. `fields` and `placeholder_fields` list the
+  fields the expressions read. `fixtures/template/v6-documents.json`
+  records what this repository's TypeScript gives for the corpus template
+  golden, the converted labels (the Sheets templates among them) and the
+  derived and placeholder cases; `scripts/generate_template_v6_fixture.ts`
+  rewrites or checks it from an mb-studio checkout, and
+  `tests/template_v6.rs` holds the Rust functions to it, `template.*` codes
+  included. Thermal output and the existing fixtures are unchanged. Nothing
+  changes for users. Open: the wasm bindings (E3-04); an mb-studio test
+  that reruns its TypeScript on the fixture; the fixture's inline copy of
+  the template golden until E3-46; no lenient `resolve_record` yet, which
+  E3-04 and E3-22 need for `currentResolvedRecord`; the TypeScript batch
+  callers read raw records for the copy count, so E3-22 and E3-23 use the
+  engine's count; and the evaluator, moved unchanged from v5, still
+  disagrees with the TypeScript on unusual inputs, to fix before E3-22
+  makes the engine the only evaluator: Rust accepts signed `number:` and
+  `decimals:` arguments and signed date parts, refuses `number:300`,
+  `date:%d%`, 46-digit numbers and a field name with a leading U+FEFF,
+  unquotes an unterminated `default:"none`, and only `placeholder_fields`
+  trims as JavaScript does.
+- 2026-12-27 — E3-16 is done: `formats/flat-file.ts` reads and writes v6
+  `.mbs.json` files, and nothing calls it until E3-23 opens and saves v6
+  and E5-08 wraps it as the `mbs-json` adapter. `generate:model-types` now
+  also writes `model/generated-defaults.ts`, the schema's defaults and the
+  optional arrays and maps the canonical form leaves out, and
+  `check:model-types` checks it; the generator fails on a schema `default`
+  the table does not hold. Reading then writing gives the bytes of the
+  converter's 18 corpus goldens and four known files; a one-member change
+  of every file, checked against the Studio module, proves each entry of
+  the table. Found: the `fixtures/v6/valid` files are written by hand, not
+  in canonical form (keys in schema order, the defaults it writes left
+  out, and `"values": []` on a `Z` command), so they write the module's
+  document in canonical form, a fixed point, rather than their own bytes,
+  and E3-16's first criterion now says so; the module reads 47 path
+  numbers of `shapes-drawn` one unit in the last place off, so the reader
+  keeps the file's own numbers after `validate` accepts it; as in the Rust
+  types, a radial gradient's `angle` has no default; the writer refuses a
+  string that is not well-formed Unicode, which the module would refuse.
+  The refusals carry `format.*` codes of `flat-file.ts` for E5-08 to move
+  into `format-errors.ts`, and the writer takes resource bytes from blobs
+  until E3-20's store. Nothing changes for users.
+- 2026-12-27 — S2 follow-up 1, the soft hyphen, is recorded
+  ([record](spikes/s2-text-layout.md#soft-hyphen-fix-2026-12-27), evidence
+  at `mb-printer-sdk` branch `spike/s2-soft-hyphen`, commit `ce49ea3`):
+  linebender/parley#999 (approved, not released) counts the hyphen's width
+  when it breaks and draws the hyphen, with U+002D or nothing as the
+  fallback. Over every soft-hyphen frame at 28 to 42 mm, in four alignments
+  and three faces, no line passes its box (the spike's own hyphen, DejaVu
+  Sans: 19,258 of 41,288). Text without soft hyphens lays out the same (same
+  glyphs, bench unchanged), the release WASM grows by 24 bytes gzip, and
+  text dense with soft hyphens lays out about 26 % slower natively. Left
+  open: a line whose first break is a soft hyphen can pass its box by up to
+  one hyphen's width when the text before it nearly fills the box (in the
+  corpus only in boxes of 17 mm or less; wider with larger type); a
+  one-line change, not upstream, removes nearly all of it, and the product
+  owner decides between accepting it, carrying the change and proposing it
+  on #999. E4 depends on `parley = "0.14"` with a workspace
+  `[patch.crates-io]` pin to #999; the packaged crate cannot carry the
+  patch and would break soft-hyphen lines differently from the npm package,
+  so no mb-studio-render release ships text layout to crate users until a
+  parley release carries #999. The canvas draws the engine's hyphen glyph,
+  not always U+2010. With this, the soft-hyphen gate before E4 is met,
+  except for the open case. Nothing changes for users.
 - 2026-12-27 — E3-17: the `.mbs` reader is in
   `packages/studio-editor/src/engine/package/`, exported from `/engine`
   (`openPackage` in eager and lazy mode, the range sources, `PackageError`
