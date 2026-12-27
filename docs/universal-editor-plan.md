@@ -2529,3 +2529,24 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   desktop. E4 is still gated by the parley soft-hyphen fix (S2 follow-up 1),
   and the engine-driven text editor is still to size (follow-up 4). Nothing
   changes for users.
+- 2026-12-27 — E5-25: the import notice of U6. A content adapter declares its
+  copy as `ContentAdapterInfo.notice` (`ImportNoticeCopy`: a summary, what
+  stays editable, what changes, what is left out, whether the file can be
+  placed, and the list each of its notice codes goes in, "Is left out" for a
+  code it does not list). `formats/import-notice.ts`, exported from
+  `/formats`, reads a file through the registry for Home or for the editor
+  (`readImport`), decides with task 3's rule whether the notice shows
+  (`showsImportNotice`: a file opened as a new design, except a Studio file
+  that returns no notice; the editor's choice "How to bring it in" for a
+  file whose adapter opens it above `placed` and places it; any read with
+  notices or below its adapter's fidelity; an image or font placed whole
+  goes in at once), counts each code once (`countImportNotices`) and gives
+  the decision (`importDecision`). `ImportNotice.svelte`, exported from the
+  root, is the dialog, on `Modal`, which gains an optional footer,
+  `describedBy` and a `data-autofocus` control. Before E3 the editor holds v5
+  designs and the page has no `Engine`, so no entry point of the PWA calls
+  the registry yet: the browser test runs Studio Home and the editor in the
+  test host `?test-host=import-notice` with an adapter written for the test,
+  and E5-08, E5-12, E5-15 and E5-26 route the real entry points through
+  `readImport` and the dialog, with each format's copy. No visual baseline
+  was added. Nothing changes for users.
