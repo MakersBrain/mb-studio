@@ -64,6 +64,34 @@ The release build is `apps/pwa/dist`, built by `npm run build`. The tests serve
 it from their own server (`tests/browser/release-server.ts`), so the build has
 its service worker and engine precache.
 
+### Format workers
+
+`tests/browser/format-worker.spec.ts` (story E5-07) runs in the `chromium`,
+`firefox` and `webkit` projects too, and `npm run test:engines` runs it with
+this spec. It starts a test format worker
+(`packages/studio-editor/tests/helpers/format-test-worker.ts`) behind the
+page-side stub of a `runsIn: 'worker'` adapter (`workerAdapter`), as a host
+starts a format worker, and checks in each engine that:
+
+- a file goes to the worker and comes back, with its name and type, and the
+  bytes the worker returns are transferred, not copied;
+- progress arrives in order and only rises;
+- a cancelled call rejects at once with `engine.cancelled`. A worker that
+  watches its signal answers the cancel within 100 ms and serves the next
+  call. The stub terminates a worker that never yields within 100 ms, and the
+  next call starts a new one;
+- a failure in the worker reaches the page as an `EngineError`: the adapter's
+  own as it is, any other as `engine.unknown`, and a worker that throws
+  outside a call is replaced. Its error, which may quote the file, reaches
+  neither a `pageerror` nor the page's `window` error handlers.
+
+Chromium's `terminate()` lets a script that never yields run for up to about
+2 s more before it stops the thread; the spec measures it with a heartbeat on
+a broadcast channel (2,047 to 2,057 ms after the abort in the dev shell's
+Chromium). Nothing of the terminated worker reaches the caller meanwhile, but
+the thread still takes a core, so a format worker checks its signal between
+parts to stop promptly.
+
 The offline test stops the server and sets the browser context offline. In
 WebKit it only stops the server. Playwright's WebKit fails every navigation while
 the context is offline, even one the service worker answers.

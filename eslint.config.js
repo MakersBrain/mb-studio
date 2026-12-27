@@ -125,12 +125,24 @@ const NO_PACKAGE_PATHS = [
 // src/data/workers/ import them, so that no other entry point loads one (E0-17).
 const READERS = ['@duckdb/duckdb-wasm', 'fflate', 'hyparquet', 'hyparquet-compressors', 'sql.js', 'ssf'];
 const READER_FILES = `${SRC}/data/workers/*.{ts,mts,cts,js,mjs,cjs}`;
-const NO_READERS = [
-  {
-    regex: `^${anyOf(READERS)}(?:[/?]|$)`,
-    message: 'Only the worker entries in src/data/workers/ import a data file reader (an optional peer dependency).',
-  },
-];
+// The format workers' dependencies (E5-07): fflate, the zip reader of the PowerPoint worker (E5-27), an optional peer
+// dependency that the XLSX reader shares. Only the format worker entries directly in src/formats/workers/ import them,
+// so that the page and the other entry points load none: a format worker runs behind its page-side stub
+// (formats/worker-adapter.ts). saxes is not one: formats/imports.ts reads SVG with it on the page.
+const FORMAT_WORKER_DEPENDENCIES = ['fflate'];
+const FORMAT_WORKER_FILES = `${SRC}/formats/workers/*.{ts,mts,cts,js,mjs,cjs}`;
+const WORKER_ONLY = [...new Set([...READERS, ...FORMAT_WORKER_DEPENDENCIES])];
+const WORKER_ONLY_MESSAGE =
+  'Only the worker entries in src/data/workers/ import a data file reader, and only those in src/formats/workers/ a ' +
+  "format worker's dependency (optional peer dependencies).";
+// The restriction on the worker-only packages, less those in `allowed`.
+const noWorkerImports = (allowed = []) => {
+  const banned = WORKER_ONLY.filter((name) => !allowed.includes(name));
+  return banned.length ? [{ regex: `^${anyOf(banned)}(?:[/?]|$)`, message: WORKER_ONLY_MESSAGE }] : [];
+};
+const NO_READERS = noWorkerImports();
+// The worker entries of a layer, one folder below it, and the worker-only packages they may import.
+const WORKER_ENTRIES = { data: [READER_FILES, READERS], formats: [FORMAT_WORKER_FILES, FORMAT_WORKER_DEPENDENCIES] };
 const NO_SVELTE = [
   { regex: '^svelte(?:/|$)', message: 'Only ui may import Svelte.' },
   {
@@ -154,9 +166,16 @@ for (const [layer, allowed] of Object.entries(MAY_IMPORT)) {
       ...NO_PACKAGE_PATHS,
     ];
     layerRules.push(restrictImports([`${dir}*.${CODE}`], [...restrictions, ...NO_READERS], options));
-    // The worker entries keep their layer's rules and may import the readers.
-    if (layer === 'data' && depth === 1)
-      layerRules.push(restrictImports([READER_FILES], restrictions, { ...options, ignores: ['**/*.svelte.{ts,js}'] }));
+    // The worker entries keep their layer's rules and may import their own dependencies.
+    if (depth === 1 && Object.hasOwn(WORKER_ENTRIES, layer)) {
+      const [files, dependencies] = WORKER_ENTRIES[layer];
+      layerRules.push(
+        restrictImports([files], [...restrictions, ...noWorkerImports(dependencies)], {
+          ...options,
+          ignores: ['**/*.svelte.{ts,js}'],
+        }),
+      );
+    }
     layerRules.push(
       restrictImports([`${dir}*.svelte`, `${dir}*.svelte.{ts,js}`], [...restrictions, ...NO_READERS], {
         ...options,

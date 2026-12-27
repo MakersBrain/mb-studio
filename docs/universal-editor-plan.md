@@ -2529,6 +2529,60 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   desktop. E4 is still gated by the parley soft-hyphen fix (S2 follow-up 1),
   and the engine-driven text editor is still to size (follow-up 4). Nothing
   changes for users.
+- 2026-12-27 — E5-07: worker adapters run through a page-side stub.
+  `workerAdapter(info, startWorker)` (`formats/worker-adapter.ts`) gives
+  the registry a `runsIn: 'worker'` adapter whose methods run in a format
+  worker of its own, which the host starts, as it starts the data workers;
+  `installFormatWorker` (`formats/format-worker.ts`) serves the adapter
+  there over the engine's worker envelope (`engine/host.ts`). This settles
+  5.2's open point (Appendix C, P10, of the E5 stories): a format worker
+  gets no engine, its adapter takes a `WorkerFormatContext` (the signal and
+  progress), and an adapter that needs the engine runs on the page. The
+  stub starts the worker on the first call, runs one call at a time,
+  forwards progress (only rising) and cancels (the call rejects at once
+  with `engine.cancelled`, and the stub terminates a worker that has not
+  answered within 50 ms, so within 100 ms of the abort), maps every other
+  failure to an `EngineError`, keeps a worker's uncaught error text from
+  the page's error handlers, and terminates the worker after a minute
+  without a call. Result bytes are transferred. ESLint lets only the
+  entries in `formats/workers/` import a format worker's dependency
+  (fflate, for E5-27), and `tests/browser/format-worker.spec.ts` runs the
+  stub with a test worker in Chromium, Firefox and WebKit. No format worker
+  exists yet: E5-27 adds `formats/workers/pptx.ts`, its package export and
+  the PWA's start. Note for E5-27: Chromium's `terminate()` lets a script
+  that never yields run for up to about 2 s more, so the PowerPoint worker
+  checks its signal between slides to stop promptly. Nothing changes for
+  users.
+- 2026-12-27 — E3-03 is done (MakersBrain/mb-studio-sdk#14): the template
+  evaluator moved from `mb_studio_render::v5::template` to the
+  version-neutral `mb_studio_render::template`; v5 re-exports it unchanged
+  (same error texts, plus `TemplateError::code`). With `model`,
+  `materialize` fills a copy of a v6 document with one record, after
+  `resolve_record` has computed its derived columns, and reads the copy
+  count from `quantityField`, which may name a derived column. Paragraph
+  settings follow their paragraphs: a value's extra lines take the settings
+  of the paragraph that holds it, a paragraph that an expression's own line
+  feeds join to the one before loses its settings, and the settings count
+  against the copy's 128 MiB. `fields` and `placeholder_fields` list the
+  fields the expressions read. `fixtures/template/v6-documents.json`
+  records what this repository's TypeScript gives for the corpus template
+  golden, the converted labels (the Sheets templates among them) and the
+  derived and placeholder cases; `scripts/generate_template_v6_fixture.ts`
+  rewrites or checks it from an mb-studio checkout, and
+  `tests/template_v6.rs` holds the Rust functions to it, `template.*` codes
+  included. Thermal output and the existing fixtures are unchanged. Nothing
+  changes for users. Open: the wasm bindings (E3-04); an mb-studio test
+  that reruns its TypeScript on the fixture; the fixture's inline copy of
+  the template golden until E3-46; no lenient `resolve_record` yet, which
+  E3-04 and E3-22 need for `currentResolvedRecord`; the TypeScript batch
+  callers read raw records for the copy count, so E3-22 and E3-23 use the
+  engine's count; and the evaluator, moved unchanged from v5, still
+  disagrees with the TypeScript on unusual inputs, to fix before E3-22
+  makes the engine the only evaluator: Rust accepts signed `number:` and
+  `decimals:` arguments and signed date parts, refuses `number:300`,
+  `date:%d%`, 46-digit numbers and a field name with a leading U+FEFF,
+  unquotes an unterminated `default:"none`, and only `placeholder_fields`
+  trims as JavaScript does.
 - 2026-12-27 — E3-16 is done: `formats/flat-file.ts` reads and writes v6
   `.mbs.json` files, and nothing calls it until E3-23 opens and saves v6
   and E5-08 wraps it as the `mbs-json` adapter. `generate:model-types` now
