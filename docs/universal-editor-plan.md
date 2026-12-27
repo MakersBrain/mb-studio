@@ -2654,27 +2654,40 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   roll forward and do not revert: a build without it shows an empty
   library and its canvas throws on a recovered v5 autosave, though nothing
   stored is lost. Nothing changes for users.
-- 2026-12-27 — E5-25: the import notice of U6. A content adapter declares its
-  copy as `ContentAdapterInfo.notice` (`ImportNoticeCopy`: a summary, what
-  stays editable, what changes, what is left out, whether the file can be
-  placed, and the list each of its notice codes goes in, "Is left out" for a
-  code it does not list). `formats/import-notice.ts`, exported from
-  `/formats`, reads a file through the registry for Home or for the editor
-  (`readImport`), decides with task 3's rule whether the notice shows
-  (`showsImportNotice`: a file opened as a new design, except a Studio file
-  that returns no notice; the editor's choice "How to bring it in" for a
-  file whose adapter opens it above `placed` and places it; any read with
-  notices or below its adapter's fidelity; an image or font placed whole
-  goes in at once), counts each code once (`countImportNotices`) and gives
-  the decision (`importDecision`). `ImportNotice.svelte`, exported from the
-  root, is the dialog, on `Modal`, which gains an optional footer,
-  `describedBy` and a `data-autofocus` control. Before E3 the editor holds v5
-  designs and the page has no `Engine`, so no entry point of the PWA calls
-  the registry yet: the browser test runs Studio Home and the editor in the
-  test host `?test-host=import-notice` with an adapter written for the test,
-  and E5-08, E5-12, E5-15 and E5-26 route the real entry points through
+- 2026-12-27 — E5-25: the import notice of U6. A content adapter declares
+  its copy as `ContentAdapterInfo.notice` (`ImportNoticeCopy`: a summary, a
+  `placeSummary` where placing reads differently, such as an image's "Placed
+  on this page as an image.", what stays editable, what changes, what is
+  left out, whether the file can be placed, and the list each of its notice
+  codes goes in, "Is left out" for a code it does not list).
+  `formats/import-notice.ts`, exported from `/formats`, reads a file through
+  the registry for Home or for the editor (`readImport`), decides with task
+  3's rule whether the notice shows (`showsImportNotice`: a file opened as a
+  new design, except a Studio file that returns no notice; the editor's
+  choice "How to bring it in" for a file whose adapter's fidelity is above
+  `placed` and that opens and places it; any read with notices or below its
+  adapter's fidelity; an image or font placed whole goes in at once), counts
+  each code once (`countImportNotices`) and gives the decision
+  (`importDecision`). In the editor an open read that fails leaves Place
+  alone, and a cancelled call still rejects. `placedWhole` tells a read that
+  arrives `placed` from an adapter that reads more, whose notice says
+  "Placed on this page as one graphic" and hides the copy's lines, from one
+  placed editable (a QR code an SVG holds); E5-16's left-out line for an SVG
+  placed whole ("Scripts and links to other files are never loaded") needs a
+  field of its own. The Assets panel's PDF page (question 3, E5-21) calls
+  `registry.import` and `showsImportNotice` itself, without `readImport`,
+  which reads the `pdf` adapter's `place: false` as open only.
+  `ImportNotice.svelte`, exported from the root, is the dialog, on `Modal`,
+  which gains an optional footer, `describedBy` and a `data-autofocus`
+  control. Before E3 the editor holds v5 designs and the page has no
+  `Engine`, so no entry point of the PWA calls the registry yet: the browser
+  test runs Studio Home and the editor in the test host
+  `?test-host=import-notice` with an adapter written for the test, and
+  E5-08, E5-12, E5-15 and E5-26 route the real entry points through
   `readImport` and the dialog, with each format's copy. E5-07's
   `WorkerAdapterInfo` does not declare `notice`, so E5-27 adds it there for
   the PowerPoint adapter; `workerAdapter` already hands every declared
-  member to the page-side adapter. No visual baseline was added. Nothing
-  changes for users.
+  member to the page-side adapter. No visual baseline was added. Found: the
+  editor's shortcuts acted on keys pressed in any dialog, so Delete on a
+  dialog's button removed the selection behind it; `createEditorKeys` now
+  leaves keys pressed in a modal dialog to it, the one change users see.
