@@ -52,7 +52,11 @@ const GOLDENS = [
   ...sdkFiles('tools/convert-v5/fixtures/expected', /\.mbs\.json$/),
   ...sdkFiles('fixtures/v6/converted', /\.mbs\.json$/),
 ];
-/** The valid v6 fixtures of E1-05, written by hand in schema order, not in the canonical form. */
+/**
+ * The valid v6 fixtures of E1-05, written by hand and not in the canonical form: their keys are in schema order, they
+ * leave out the schema defaults the canonical form writes, and `shape-sampler-sheets.json` writes the empty `values`
+ * of a `Z` command, which it leaves out.
+ */
 const VALID = sdkFiles('fixtures/v6/valid', /\.json$/);
 
 async function read(path: string) {
@@ -136,7 +140,7 @@ describe('reading then writing a flat file (E3-16)', () => {
   it.each(VALID)('writes %s in the canonical form, as the Rust types write it', async (path) => {
     const bytes = sdkFile(path);
     const written = await writeFlatFile(await readFlatFile(bytes, engine));
-    // Not the fixture's bytes, whose keys are in schema order: the module's document in the canonical layout.
+    // Not the fixture's bytes (see VALID): the module's document, defaults filled, in the canonical form.
     expect(text(written)).not.toBe(text(bytes));
     const result = await engine.validate(bytes, { container: 'flat' });
     if (!result.valid) throw new Error(`${path} does not validate`);
