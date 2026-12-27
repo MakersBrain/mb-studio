@@ -60,6 +60,10 @@ window.gapi = { load(name, {callback}) {
 export async function mockDrive(context: BrowserContext) {
   const mock = {
     version: 1,
+    /** The head revision, which moves only with the content. */
+    revision: 1,
+    /** False leaves `headRevisionId` out, as Drive does for a file without binary content. */
+    headRevision: true,
     fileName: 'label.mbs.json',
     data: input,
     source: { name: 'Stock.csv', mimeType: 'text/csv', content: 'SKU,Product\n0018,Mug\n0072,Plate' },
@@ -132,6 +136,7 @@ export async function mockDrive(context: BrowserContext) {
         mock.data = parts[2].split('\r\n--')[0];
       } else mock.data = data;
       mock.version++;
+      mock.revision++;
     }
     return route.fulfill({
       json: {
@@ -139,6 +144,7 @@ export async function mockDrive(context: BrowserContext) {
         mimeType,
         name: id === 'logo' ? (mock.png ? 'logo.png' : 'logo.svg') : mock.fileName,
         version: String(mock.version),
+        ...(mock.headRevision && id !== 'folder' ? { headRevisionId: 'rev-' + mock.revision } : {}),
         capabilities: { canEdit: mock.canEdit, canAddChildren: true },
       },
     });

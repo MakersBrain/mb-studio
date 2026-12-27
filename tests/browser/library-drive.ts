@@ -5,6 +5,12 @@ import { mockDrive, testToken } from './mock-drive.js';
 import type { StorageFile } from '../../apps/pwa/src/integrations/google-drive/storage.js';
 
 const folderType = 'application/vnd.google-apps.folder';
+/** The metadata Drive derives from a file's bytes; a folder has none of it. */
+const content = (data: Buffer, revision: number) => ({
+  size: String(data.length),
+  sha256Checksum: createHash('sha256').update(data).digest('hex'),
+  headRevisionId: 'rev-' + revision,
+});
 export function libraryStore() {
   const files = new Map<string, StorageFile>();
   const contents = new Map<string, Buffer>();
@@ -27,7 +33,7 @@ export function libraryStore() {
       shared: false,
       modifiedTime: new Date().toISOString(),
       capabilities: { canAddChildren: true, canEdit: true, canDownload: true },
-      ...(data ? { size: String(data.length), sha256Checksum: createHash('sha256').update(data).digest('hex') } : {}),
+      ...(data ? content(data, 1) : {}),
     };
     files.set(id, file);
     if (data) contents.set(id, data);
@@ -44,6 +50,8 @@ export function libraryStore() {
     add,
     writes: [] as string[],
     calls: [] as string[],
+    /** The IDs of the files whose content was downloaded, once per download. */
+    downloads: [] as string[],
     unauthorized: new Set<string>(),
     next: () => 'item-' + ++seq,
     lost: false,
@@ -121,7 +129,12 @@ export async function libraryDrive(context: BrowserContext, store = libraryStore
       return route.fulfill({ status: 404 });
     if (method === 'PATCH') {
       store.writes.push(method + ' ' + file.id);
-      Object.assign(file.appProperties!, req.postDataJSON().appProperties);
+      // A media upload replaces the content, a new head revision; any other PATCH changes metadata only.
+      if (param.get('uploadType') === 'media') {
+        const data = req.postDataBuffer()!;
+        store.contents.set(file.id, data);
+        Object.assign(file, content(data, Number(file.headRevisionId!.slice(4)) + 1));
+      } else Object.assign(file.appProperties!, req.postDataJSON().appProperties);
       file.version = String(Number(file.version) + 1);
     }
     if (method === 'DELETE') {
@@ -130,8 +143,10 @@ export async function libraryDrive(context: BrowserContext, store = libraryStore
       store.files.delete(file.id);
       return route.fulfill({ status: 204 });
     }
-    if (param.get('alt') === 'media')
+    if (param.get('alt') === 'media') {
+      store.downloads.push(file.id);
       return route.fulfill({ contentType: file.mimeType, body: store.corrupt ? 'broken' : store.contents.get(id)! });
+    }
     return route.fulfill({ json: file });
   });
   return store;
