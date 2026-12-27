@@ -2462,6 +2462,6 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   bytes; the module reads 47 path numbers of `shapes-drawn` one unit in the
   last place off, so the reader keeps the file's own numbers after
   `validate` accepts it; as in the Rust types, a radial gradient's `angle`
-  has no default. The refusals carry `format.*` codes of the module's own
+  has no default. The refusals carry `format.*` codes of `flat-file.ts`
   for E5-08 to move into `format-errors.ts`, and the writer takes resource
   bytes from blobs until E3-20's store. Nothing changes for users.
