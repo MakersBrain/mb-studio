@@ -2255,6 +2255,47 @@ test('layers can be renamed inline, reordered from the keyboard and duplicated f
   await expect(page.locator('aside .layer-count')).toHaveText('3 layers');
 });
 
+test('the Layer field shows and edits the paint position, counted from 1 at the bottom', async ({ page }) => {
+  await page.goto('/');
+  await drawShape(page, 'Rectangle');
+  await drawShape(page, 'Ellipse');
+  await page
+    .getByRole('navigation', { name: 'Drawing tools' })
+    .getByRole('button', { name: 'QR', exact: true })
+    .click();
+  await expect(page.locator('.element.qr.selected')).toHaveCount(1);
+  // The layer list shows the top first.
+  const rows = page.locator('aside ol > li .name');
+  const layers = async (expected: string[]) => {
+    await openPanel(page, 'Layers');
+    await expect(rows).toHaveText(expected);
+    await openPanel(page, 'Properties');
+  };
+  await layers(['QR', 'Ellipse', 'Rectangle']);
+  // The new code is on top, at position 3 of 3.
+  const layerField = page.getByLabel('Layer', { exact: true });
+  await expect(layerField).toHaveAttribute('title', 'Position in the paint order. 1 is the bottom.');
+  await expect(layerField).toHaveValue('3');
+  await expect(layerField).toHaveAttribute('min', '1');
+  await expect(layerField).toHaveAttribute('max', '3');
+  await layerField.fill('1');
+  await layerField.press('Enter');
+  await expect(layerField).toHaveValue('1');
+  await layers(['Ellipse', 'Rectangle', 'QR']);
+  // A position past the end moves it to the top, and the field shows where it went.
+  await layerField.fill('9');
+  await layerField.press('Enter');
+  await expect(layerField).toHaveValue('3');
+  await layers(['QR', 'Ellipse', 'Rectangle']);
+  await layerField.fill('2');
+  await layerField.press('Enter');
+  await layers(['Ellipse', 'QR', 'Rectangle']);
+  // Positions typed one after another undo in one step.
+  await page.getByRole('button', { name: /^Undo/ }).first().click();
+  await expect(layerField).toHaveValue('3');
+  await layers(['QR', 'Ellipse', 'Rectangle']);
+});
+
 test('the selection bar stays above the canvas and collapses into a More menu when compact', async ({ page }) => {
   await page.goto('/');
   const bar = page.getByRole('toolbar', { name: 'Selection' });
