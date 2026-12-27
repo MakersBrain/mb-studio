@@ -12,15 +12,19 @@ test.use({ serviceWorkers: 'block' });
 const FILE = 'spring-card.mbtest';
 const LONG_FILE = 'spring-market-stall-card-final-version-two-from-the-print-shop.mbtest';
 const MIN_TOUCH_TARGET = 44;
+const PLACED = 'Placed on this page as one graphic. Its contents are not edited one by one.';
 
-/** Home's Open a file and the editor's Place a file pick through the File System Access picker. */
-async function pickReturns(page: Page, name: string) {
+/**
+ * Home's Open a file and the editor's Place a file pick through the File System Access picker. The file's text picks
+ * the test adapter's outcome: `place-editable`, `open-placed` or `open-fails`, otherwise the usual one.
+ */
+async function pickReturns(page: Page, name: string, text = 'test') {
   await page.addInitScript(
-    (picked) =>
+    ([picked, contents]) =>
       Object.defineProperty(window, 'showOpenFilePicker', {
-        value: async () => [{ getFile: async () => new File(['test'], picked) }],
+        value: async () => [{ getFile: async () => new File([contents], picked) }],
       }),
-    name,
+    [name, text] as const,
   );
 }
 
@@ -30,6 +34,14 @@ const lists = (dialog: Locator) => ({
   changes: dialog.getByRole('list', { name: 'Changes' }).getByRole('listitem'),
   leftOut: dialog.getByRole('list', { name: 'Is left out' }).getByRole('listitem'),
 });
+
+/** The badge stays beside the summary line, which wraps beside it rather than below the badge. */
+async function expectBadgeBeside(dialog: Locator, line: string) {
+  const badge = (await dialog.locator('.summary .mb-badge').boundingBox())!;
+  const text = (await dialog.getByText(line).boundingBox())!;
+  expect(badge.x + badge.width).toBeLessThanOrEqual(text.x);
+  expect(badge.y).toBeLessThan(text.y + text.height);
+}
 
 async function openFromHome(page: Page) {
   await page.goto('/?test-host=import-notice');
@@ -118,6 +130,61 @@ test('placing the test file in the editor offers both choices, and Cancel leaves
   await expect(decision(page)).toHaveText('Place: 1 page, placed, 0 notices');
 });
 
+test('a placed read that arrives editable shows the line for placing, with the lists', async ({ page }) => {
+  await pickReturns(page, FILE, 'place-editable');
+  await placeInEditor(page);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveAccessibleName(`Place ${FILE}`);
+  await expect(dialog.getByRole('radio', { name: 'Place on this page' })).toBeChecked();
+  // Not one graphic: the read is editable, so the copy's line for placing and its lists apply.
+  await expect(dialog).toHaveAccessibleDescription(/^Editable\s*Test drawings are placed as shapes you can edit\.$/);
+  await expect(lists(dialog).keeps).toHaveText(['Test shapes and their colours', 'Test pages, one page each']);
+  await expect(lists(dialog).leftOut).toHaveText(['Test comments']);
+
+  // Opening shows the copy's own line.
+  await dialog.getByRole('radio', { name: 'Open as a new design' }).check();
+  await expect(dialog).toHaveAccessibleDescription(/^Editable\s*Test drawings become designs you can edit\.$/);
+  await dialog.getByRole('radio', { name: 'Place on this page' }).check();
+  await dialog.getByRole('button', { name: 'Place', exact: true }).click();
+  await expect(decision(page)).toHaveText('Place: 1 page, editable, 0 notices');
+});
+
+test('an open read that keeps the file whole says it is one graphic, with its notice', async ({ page }) => {
+  await pickReturns(page, FILE, 'open-placed');
+  await openFromHome(page);
+  const dialog = page.getByRole('dialog', { name: `Open ${FILE}` });
+  await expect(dialog).toHaveAccessibleDescription(
+    /^Placed\s*Placed on this page as one graphic\. Its contents are not edited one by one\.$/,
+  );
+  await expectBadgeBeside(dialog, PLACED);
+  // The copy's lines describe the file converted, so only the read's own notice shows.
+  await expect(dialog.getByRole('list')).toHaveCount(1);
+  await expect(lists(dialog).changes).toHaveText([
+    'The test drawing has too many shapes, so it is kept as one graphic.',
+  ]);
+  await dialog.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(decision(page)).toHaveText('Open: Test card, placed, 1 notices');
+});
+
+test('a file that cannot be opened is still placed in the editor, without the choice', async ({ page }) => {
+  await pickReturns(page, FILE, 'open-fails');
+  const placer = await placeInEditor(page);
+  const dialog = page.getByRole('dialog', { name: `Place ${FILE}` });
+  await expect(dialog).toHaveAccessibleDescription(
+    /^Placed\s*Placed on this page as one graphic\. Its contents are not edited one by one\.$/,
+  );
+  await expect(dialog.getByRole('group', { name: 'How to bring it in' })).toHaveCount(0);
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Place', exact: true }).click();
+  await expect(decision(page)).toHaveText('Place: 1 page, placed, 0 notices');
+  await expect(placer).toBeFocused();
+
+  // From Home, where the file can only open, the read's error reaches the caller.
+  await openFromHome(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(decision(page)).toHaveText('The test file cannot be opened as a design.');
+});
+
 /** Visible controls of the notice below the touch target size. Radios are reached through their labels. */
 async function smallTargets(dialog: Locator) {
   return dialog.evaluate((root, min) => {
@@ -196,6 +263,7 @@ for (const device of devices) {
       const placer = await placeInEditor(page);
       const dialog = page.getByRole('dialog');
       await expect(dialog).toHaveAccessibleName(`Place ${LONG_FILE}`);
+      await expectBadgeBeside(dialog, PLACED);
       await expectFits(page, dialog);
       expect(await smallTargets(dialog), 'touch targets').toEqual([]);
 
