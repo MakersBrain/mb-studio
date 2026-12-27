@@ -14,6 +14,7 @@
     countImportNotices,
     importDecision,
     importNoticeCopy,
+    placedWhole,
     type CountedNotice,
     type ImportChoice,
     type ImportDecision,
@@ -49,11 +50,11 @@
   const both = $derived(!!pending?.open && !!pending.place);
   const read = $derived(pending && (choice === 'place' ? pending.place : pending.open));
   const copy = $derived(read && importNoticeCopy(read.adapter));
-  /** Placing a file the editor could also open keeps it whole: the lists that describe opening it do not apply. */
-  const whole = $derived(both && choice === 'place');
+  /** A read that arrives as one graphic although its adapter reads more: the copy's lines describe a converted file. */
+  const whole = $derived(!!read && placedWhole(read));
   const fidelity = $derived(read && 'fidelity' in read.result ? read.result.fidelity : undefined);
   const badge = $derived(fidelity && BADGES[fidelity]);
-  const summary = $derived(whole ? PLACED : copy?.summary);
+  const summary = $derived(whole ? PLACED : choice === 'place' ? (copy?.placeSummary ?? copy?.summary) : copy?.summary);
   const counted = $derived(read ? countImportNotices(read.result.notices, copy) : { changes: [], leftOut: [] });
   const sections = $derived<
     {
@@ -90,14 +91,16 @@
 <Modal
   open={!!pending}
   title={pending ? `${verb} ${pending.name}` : ''}
-  describedBy={`${id}-summary`}
+  describedBy={badge || summary ? `${id}-summary` : undefined}
   onClose={onCancel}
 >
   <div class="notice">
-    <p class="summary" id={`${id}-summary`}>
-      {#if badge}<span class={`mb-badge ${badge.tone}`}>{badge.label}</span>{/if}
-      {#if summary}<span>{summary}</span>{/if}
-    </p>
+    {#if badge || summary}
+      <p class="summary" class:badged={!!badge} id={`${id}-summary`}>
+        {#if badge}<span class={`mb-badge ${badge.tone}`}>{badge.label}</span>{/if}
+        {#if summary}<span>{summary}</span>{/if}
+      </p>
+    {/if}
     {#if both}
       <fieldset class="choice">
         <legend>How to bring it in</legend>
@@ -148,12 +151,15 @@
     color: var(--mble-text);
   }
   .summary {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.6rem;
-    align-items: center;
     margin: 0;
     line-height: 1.45;
+  }
+  /* The badge stays beside the line however long it runs, as in the prototype. */
+  .summary.badged {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.6rem;
+    align-items: center;
   }
   .choice {
     margin: 0;
