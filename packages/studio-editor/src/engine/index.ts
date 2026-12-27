@@ -22,6 +22,11 @@ export * from './batch-jobs.js';
 export * from './engine.js';
 export * from './inline-host.js';
 export * from './materialization.js';
+// The .mbs package reader of story E3-17, which only the engine worker runs.
+export * from './package/errors.js';
+export * from './package/floor.js';
+export * from './package/reader.js';
+export * from './package/source.js';
 export * from './printer-error.js';
 export * from './printer-sdk-adapter.js';
 export * from './resource-retainer.js';
