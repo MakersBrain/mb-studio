@@ -27,6 +27,7 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
       owners: spec.driveId ? undefined : (spec.owners ?? []),
       driveId: spec.driveId,
       trashed: Boolean(spec.trashed),
+      noChecksum: Boolean(spec.noChecksum),
       version: 1,
       modifiedTime: '2026-11-02T10:00:00.000Z',
       revisions: content ? [revision(content)] : [],
@@ -50,7 +51,8 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
       ...(file.driveId ? { driveId: file.driveId } : {}),
       version: String(file.version),
       modifiedTime: file.modifiedTime,
-      ...(top ? { sha256Checksum: sha256(top.content), headRevisionId: top.id, size: String(top.content.length) } : {}),
+      ...(top ? { headRevisionId: top.id, size: String(top.content.length) } : {}),
+      ...(top && !file.noChecksum ? { sha256Checksum: sha256(top.content) } : {}),
     };
   }
 
@@ -92,6 +94,7 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
       if (params.get('alt') === 'media') {
         const count = (media.get(file.id) ?? 0) + 1;
         media.set(file.id, count);
+        mock.beforeMedia?.(file.id, count);
         const response = new Response(head(file).content);
         mock.afterMedia?.(file.id, count);
         return response;
@@ -117,7 +120,8 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
       if (headers['content-type'] !== 'application/json') return error(400, 'badContentType');
       const previous = head(file);
       uploads.push({ id: file.id, previousHead: previous.id, previousHeadKept: previous.keepForever });
-      file.revisions.push(revision(Buffer.from(body)));
+      // A mangled upload stores other bytes than it was sent, as a damaged transfer would.
+      file.revisions.push(revision(mock.mangleUploads ? Buffer.concat([body, Buffer.from(' ')]) : Buffer.from(body)));
       file.version += 1;
       const { id, version, headRevisionId, sha256Checksum, size } = metadata(file);
       return json({ id, version, headRevisionId, sha256Checksum, size });
@@ -130,8 +134,11 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
     calls,
     forbidden,
     uploads,
-    /** Called after each download of a file's content, with the file id and how many times it was downloaded. */
+    /** Called before and after each download of a file's content, with its id and how many times it was downloaded. */
+    beforeMedia: undefined,
     afterMedia: undefined,
+    /** When set, an upload stores other bytes than it was sent. */
+    mangleUploads: false,
     /** When set, `keepForever` requests are answered without keeping anything. */
     refuseKeep: false,
     async fetch(url, init = {}) {
@@ -144,7 +151,10 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
       if (init.redirect !== 'error') throw new Error('mock Drive: a request that follows redirects');
       const key = `${method} ${target.pathname}${target.searchParams.get('alt') === 'media' ? ' media' : ''}`;
       const queued = failures.get(key);
-      if (queued?.length) return Response.json({ error: { code: queued[0] } }, { status: queued.shift() });
+      if (queued?.length) {
+        const { status, reason } = queued.shift();
+        return Response.json({ error: { code: status, errors: reason ? [{ reason }] : [] } }, { status });
+      }
       return respond(
         method,
         target.pathname,
@@ -153,9 +163,15 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
         headers,
       );
     },
-    /** Answers the next requests with `key` (such as `GET /drive/v3/files/<id> media`) with these statuses. */
+    /**
+     * Answers the next requests with `key` (such as `GET /drive/v3/files/<id> media`) with these failures, each a
+     * status or `{ status, reason }`.
+     */
     fail(key, statuses) {
-      failures.set(key, [...statuses]);
+      failures.set(
+        key,
+        statuses.map((item) => (typeof item === 'number' ? { status: item } : item)),
+      );
     },
     file: (id) => state.get(id),
     ids: () => [...state.keys()].sort(),

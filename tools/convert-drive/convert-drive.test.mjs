@@ -3,12 +3,23 @@
 // converter (fake-convert-v5.mjs). No test contacts Google: the tool gets the mock as its transport, and the global
 // fetch throws. Every id, name, owner and token here is invented.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GOLDEN_TIME, refusalReason, sdkCorpus } from './converter.mjs';
 import { convertDrive, publicRecord, readToken, TOKEN_ENV } from './convert-drive.mjs';
 import { sha256 } from './drive.mjs';
@@ -362,6 +373,109 @@ test('an upload that fails after the keep is flagged, names the kept revision, a
   assert.equal(byId(back.list).fakeFileAlpha001.outcome, 'changed-since-update');
 });
 
+test('a run killed between Drive committing an upload and its reply leaves a list that rollback restores from', async (t) => {
+  const files = [
+    { id: 'fakeFileCrash001', name: 'Fake crash one.mbs.json', owners: [OWNER], content: v5({ id: 'one' }) },
+    { id: 'fakeFileCrash002', name: 'Fake crash two.mbs.json', owners: [OWNER], content: v5({ id: 'two' }) },
+  ];
+  const { dir, drive, run, lines } = setup(t, { files });
+  const module = (name) => JSON.stringify(pathToFileURL(join(HERE, name)).href);
+  // The child runs an update whose transport never answers the first upload after the mock commits it; the test
+  // then kills it, as a lost machine or a second Ctrl-C would, so no finally block runs.
+  const child = `
+    import { convertDrive } from ${module('convert-drive.mjs')};
+    import { mockDrive } from ${module('mock-drive.mjs')};
+    import { fakeConvert } from ${module('fake-convert-v5.mjs')};
+    const drive = mockDrive({ token: ${JSON.stringify(TOKEN)}, files: ${JSON.stringify(files)} });
+    const fetch = async (url, init = {}) => {
+      const response = await drive.fetch(url, init);
+      if (init.method === 'PATCH' && new URL(url).pathname.startsWith('/upload/')) {
+        process.stdout.write('COMMITTED\\n');
+        return new Promise(() => {});
+      }
+      return response;
+    };
+    const input = Buffer.from(${JSON.stringify(v5({ id: 'corpus' }))});
+    const corpus = () => [{ name: 'one', input, ...fakeConvert(input, ${JSON.stringify(GOLDEN_TIME)}) }];
+    setInterval(() => {}, 1000);
+    await convertDrive(['run', '--out', 'out', '--converter', 'c', '--all', '--update'], {
+      env: { ${TOKEN_ENV}: ${JSON.stringify(TOKEN)} },
+      base: ${JSON.stringify(dir)},
+      fetch,
+      output: { write: () => {} },
+      now: () => new Date('2027-01-15T09:00:00Z'),
+      sleep: async () => {},
+      sdkRef: ${JSON.stringify(SDK_REF)},
+      sdkDir: ${JSON.stringify(join(dir, 'no-sdk-checkout'))},
+      corpus,
+      converterCommand: [process.execPath, ${JSON.stringify(FAKE_CONVERTER)}],
+    });`;
+  const crashing = spawn(process.execPath, ['--input-type=module', '-e', child], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  crashing.stderr.on('data', (chunk) => (stderr += chunk));
+  await new Promise((resolvePromise, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no upload within 20 s: ${stderr}`)), 20_000);
+    crashing.stdout.on('data', (chunk) => {
+      if (String(chunk).includes('COMMITTED')) {
+        clearTimeout(timer);
+        resolvePromise();
+      }
+    });
+    crashing.on('exit', () => reject(new Error(`the child ended before its upload: ${stderr}`)));
+  });
+  const exited = new Promise((resolvePromise) => crashing.once('exit', (_code, signal) => resolvePromise(signal)));
+  crashing.kill('SIGKILL');
+  assert.equal(await exited, 'SIGKILL');
+
+  const runDirectory = join(
+    dir,
+    'out',
+    readdirSync(join(dir, 'out')).find((name) => name.endsWith('-update')),
+  );
+  const saved = readJson(join(runDirectory, 'list.private.json'));
+  assert.equal(saved.finished, false);
+  const crashed = byId(saved).fakeFileCrash001;
+  assert.equal(crashed.outcome, 'upload-unconfirmed');
+  assert.equal(crashed.updateAttempted, true);
+  assert.ok(crashed.keptRevision);
+  assert.equal(byId(saved).fakeFileCrash002.outcome, 'converted');
+  const record = readJson(join(runDirectory, 'record.public.json'));
+  assert.equal(record.finished, false);
+  assert.equal(record.outcomes['upload-unconfirmed'], 1);
+
+  // Drive kept the upload the child never heard back about.
+  const original = drive.content('fakeFileCrash001');
+  drive.edit('fakeFileCrash001', readFileSync(join(runDirectory, 'converted', 'fakeFileCrash001.mbs.json')));
+  const back = await run('rollback', '--out', 'out', '--from', runDirectory, '--update');
+  assert.deepEqual(
+    back.list.files.map((file) => [file.id, file.outcome]),
+    [['fakeFileCrash001', 'rolled-back']],
+  );
+  assert.deepEqual(drive.content('fakeFileCrash001'), original);
+  assert.ok(lines.some((line) => /did not finish/.test(line)));
+});
+
+test('a file whose content reads back wrong is flagged, and rollback puts the v5 bytes back', async (t) => {
+  const { drive, run, scan } = setup(t);
+  const v5Content = Object.fromEntries(CONVERTIBLE.map((id) => [id, drive.content(id)]));
+  drive.mangleUploads = true;
+  const update = await run(...scan, '--update');
+  assert.equal(update.status, 1);
+  for (const id of CONVERTIBLE) {
+    const file = byId(update.list)[id];
+    assert.equal(file.outcome, 'verify-failed', id);
+    assert.equal(file.readBackSha256, drive.sha256(id));
+    assert.notEqual(file.readBackSha256, file.convertedSha256);
+  }
+  drive.mangleUploads = false;
+  const back = await run('rollback', '--out', 'out', '--from', update.directory, '--update');
+  assert.equal(back.status, 0);
+  for (const id of CONVERTIBLE) {
+    assert.equal(byId(back.list)[id].outcome, 'rolled-back', id);
+    assert.deepEqual(drive.content(id), v5Content[id]);
+  }
+});
+
 test('rollback puts the v5 content back from the backup folder, keeping the ids', async (t) => {
   const { drive, run, scan, writes } = setup(t);
   const v5Content = Object.fromEntries(CONVERTIBLE.map((id) => [id, drive.content(id)]));
@@ -499,6 +613,53 @@ test('the token comes from the environment or a prompt that does not echo, never
   assert.deepEqual(drive.calls, []);
 });
 
+test('the token leaves the environment before any child process, git included, starts', async (t) => {
+  const bin = mkdtempSync(join(tmpdir(), 'convert-drive-bin-'));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  const log = join(bin, 'git.log');
+  writeFileSync(
+    join(bin, 'git'),
+    '#!/bin/sh\n' +
+      'if [ -n "${CONVERT_DRIVE_TOKEN+set}" ]; then echo token >> "$GIT_LOG"; else echo clean >> "$GIT_LOG"; fi\n' +
+      'exec "$REAL_GIT" "$@"\n',
+  );
+  chmodSync(join(bin, 'git'), 0o755);
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const { run, scan, drive } = setup(t, {
+    context: {
+      env: {
+        [TOKEN_ENV]: TOKEN,
+        PATH: `${bin}:${process.env.PATH}`,
+        GIT_LOG: log,
+        REAL_GIT: realGit,
+        ...(process.env.MB_STUDIO_SDK_DIR ? { MB_STUDIO_SDK_DIR: process.env.MB_STUDIO_SDK_DIR } : {}),
+      },
+      // The real corpus, read with git; the stand-in converter does not write its goldens, so the run stops there.
+      corpus: undefined,
+      sdkRef: readFileSync(join(REPOSITORY, '.github/studio-sdk-ref'), 'utf8').trim(),
+      sdkDir: process.env.MB_STUDIO_SDK_DIR ?? resolve(REPOSITORY, '../mb-studio-sdk'),
+    },
+  });
+  // Had the stand-in converter seen the token, it would have exited 3 and the message would say so.
+  await assert.rejects(run(...scan), /not the one at the Studio SDK pin/);
+  const calls = readFileSync(log, 'utf8').trim().split('\n');
+  assert.ok(calls.length >= 3, calls.join(','));
+  assert.deepEqual([...new Set(calls)], ['clean']);
+  assert.deepEqual(drive.calls, []);
+
+  // Run as a command, the tool also takes the token out of its own process's environment.
+  process.env[TOKEN_ENV] = 'fake-process-token';
+  try {
+    await assert.rejects(
+      convertDrive(['run', '--out', 'out', '--converter', 'c', '--all', '--package'], { output: { write() {} } }),
+      /E3-18/,
+    );
+    assert.ok(!(TOKEN_ENV in process.env));
+  } finally {
+    delete process.env[TOKEN_ENV];
+  }
+});
+
 test('--package refuses until the package writer of E3-18 exists', async (t) => {
   const { run, drive } = setup(t);
   await assert.rejects(run('run', '--out', 'out', '--converter', 'c', '--all', '--package'), /E3-18.*needs a package/s);
@@ -522,6 +683,100 @@ test('Drive errors: busy answers are retried, a refusal is recorded and flagged'
   assert.equal(byId(list).fakeFileAlpha001.outcome, 'converted');
   assert.equal(byId(list).fakeFileBravo002.outcome, 'failed');
   assert.match(byId(list).fakeFileBravo002.error, /HTTP 404/);
+});
+
+test('a 403 for the rate limit is retried like a 429, and any other 403 is not', async (t) => {
+  const { drive, run, scan } = setup(t);
+  drive.fail('GET /drive/v3/files/fakeFileAlpha001 media', [
+    { status: 403, reason: 'userRateLimitExceeded' },
+    { status: 403, reason: 'rateLimitExceeded' },
+  ]);
+  drive.fail('GET /drive/v3/files/fakeFileBravo002', [{ status: 403, reason: 'insufficientFilePermissions' }]);
+  const { list } = await run(...scan);
+  assert.equal(byId(list).fakeFileAlpha001.outcome, 'converted');
+  assert.equal(byId(list).fakeFileBravo002.outcome, 'failed');
+  assert.match(byId(list).fakeFileBravo002.error, /HTTP 403, insufficientFilePermissions/);
+  const reads = drive.calls.filter(
+    (call) => call.path === '/drive/v3/files/fakeFileBravo002' && call.params.get('alt') !== 'media',
+  );
+  assert.equal(reads.length, 1);
+});
+
+test('step 3 reads the metadata again when the content does not match its checksum', async (t) => {
+  const files = [
+    { id: 'fakeFileMoving01', name: 'Fake moving.mbs.json', owners: [OWNER], content: v5({ id: 'm' }) },
+    { id: 'fakeFileRacing02', name: 'Fake racing.mbs.json', owners: [OWNER], content: v5({ id: 'r' }) },
+  ];
+  const { drive, run, scan } = setup(t, { files });
+  // Saved between the metadata and the download; the racing file is saved again right after its download.
+  drive.beforeMedia = (id, count) => {
+    if (count === 1) drive.edit(id, v5({ id, elements: [{}] }));
+  };
+  drive.afterMedia = (id, count) => {
+    if (id === 'fakeFileRacing02' && count === 1) drive.edit(id, v5({ id, elements: [{}, {}] }));
+  };
+  const { list, directory } = await run(...scan);
+  const moving = byId(list).fakeFileMoving01;
+  assert.equal(moving.outcome, 'converted');
+  assert.equal(moving.downloaded.headRevisionId, drive.file('fakeFileMoving01').revisions.at(-1).id);
+  assert.equal(moving.downloaded.sha256Checksum, drive.sha256('fakeFileMoving01'));
+  assert.deepEqual(
+    readFileSync(join(directory, 'backup', 'fakeFileMoving01.mbs.json')),
+    drive.content('fakeFileMoving01'),
+  );
+  const reads = drive.calls.filter(
+    (call) => call.path === '/drive/v3/files/fakeFileMoving01' && call.params.get('alt') !== 'media',
+  );
+  assert.equal(reads.length, 2);
+  const racing = byId(list).fakeFileRacing02;
+  assert.equal(racing.outcome, 'not-converted');
+  assert.equal(racing.reason, 'changed while downloading');
+  assert.ok(!existsSync(join(directory, 'backup', 'fakeFileRacing02.mbs.json')));
+});
+
+test('an incomplete search makes the exit status 1', async (t) => {
+  const { run, scan, lines } = setup(t, { drive: { incomplete: true } });
+  const { status, record } = await run(...scan);
+  assert.equal(status, 1);
+  assert.equal(record.searchComplete, false);
+  assert.ok(lines.some((line) => /search was incomplete/.test(line)));
+});
+
+test('--skip records a file as not converted, and never downloads or changes it', async (t) => {
+  const { drive, run, scan } = setup(t);
+  const before = drive.content('fakeFileAlpha001');
+  const { status, list, record, directory } = await run(...scan, '--skip', 'fakeFileAlpha001', '--update');
+  assert.equal(status, 0);
+  assert.equal(byId(list).fakeFileAlpha001.outcome, 'skipped');
+  assert.deepEqual(list.skip, ['fakeFileAlpha001']);
+  assert.equal(record.outcomes.skipped, 1);
+  assert.ok(!drive.calls.some((call) => call.path.includes('fakeFileAlpha001')));
+  assert.ok(!existsSync(join(directory, 'backup', 'fakeFileAlpha001.mbs.json')));
+  assert.deepEqual(drive.content('fakeFileAlpha001'), before);
+  assert.equal(byId(list).fakeFileBravo002.outcome, 'updated');
+});
+
+test('a file Drive gives no checksum for is converted for review but never updated', async (t) => {
+  const files = [
+    {
+      id: 'fakeFileNoSum001',
+      name: 'Fake no sum.mbs.json',
+      owners: [OWNER],
+      content: v5({ id: 'n' }),
+      noChecksum: true,
+    },
+    { id: 'fakeFileWithSum2', name: 'Fake with sum.mbs.json', owners: [OWNER], content: v5({ id: 'w' }) },
+  ];
+  const { drive, run, scan } = setup(t, { files });
+  const before = drive.content('fakeFileNoSum001');
+  const { status, list, record } = await run(...scan, '--update');
+  assert.equal(status, 1);
+  assert.equal(byId(list).fakeFileNoSum001.outcome, 'no-checksum');
+  assert.ok(byId(list).fakeFileNoSum001.convertedSha256);
+  assert.equal(byId(list).fakeFileWithSum2.outcome, 'updated');
+  assert.deepEqual(drive.content('fakeFileNoSum001'), before);
+  assert.ok(!drive.revisions('fakeFileNoSum001').some((item) => item.keepForever));
+  assert.deepEqual(record.outcomes, { 'no-checksum': 1, updated: 1 });
 });
 
 test('refusals map to the runbook reasons, and only document.too_large needs a package', () => {
