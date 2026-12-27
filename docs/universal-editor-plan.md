@@ -2457,3 +2457,21 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   says the `<stem>.model.json` files the script writes are the reference
   E5-27 compares against and that E5-28 deletes the folder. Nothing changes
   for users.
+- 2026-12-27 — E3-01 is done (MakersBrain/mb-studio-sdk#13):
+  `mb_studio_render::project::project_page(document, page, profile,
+  options)`, with features `model` and `v5`, projects one v6 page and output
+  profile onto the v5 document the editor prints today. It writes the print
+  form (`options.thermal`) or the agent and cloud form, names resources by
+  hash, and converts image crops from permille to source pixels (E1
+  question 4). Until E3-02, an element v5 cannot draw is refused with
+  `project.unsupported` and its index; a non-solid page background, a text
+  inset, `justify` and paragraph settings stay refused until E4. The goldens
+  without editor drawings print their `editor` raster, except two whose
+  thermal records gain a `v6` raster under E1 question 4: `image-crop-small`,
+  which v5 refused, prints the quarter of its image, and `images` prints its
+  two crops of the 1,200-pixel image as the converter reports them
+  (`image.crop_output_changes`). Every other record and fixture is unchanged.
+  The E3 stories' shared criterion 1 and E3-01's first criterion now name
+  `images`, and E3-06's first criterion compares the projection with
+  `toSdkDocument` as the renderer reads it, because the review found JSON
+  differences that draw nothing differently. Nothing changes for users.
