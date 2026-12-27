@@ -245,6 +245,43 @@ test('only the data worker entries import a data file reader, an optional peer d
   await assertAllowed('apps/pwa/src/data/probe.ts', valueImport('sql.js/dist/sql-wasm-browser.wasm?url'));
 });
 
+test("only the format worker entries import a format worker's dependency (E5-07)", async () => {
+  // fflate, the PowerPoint worker's zip reader (E5-27), which the XLSX reader shares.
+  const dependencies = ['fflate', 'fflate/esm/browser.js'];
+  const workers = ['probe.ts', 'probe.js', 'probe.mjs', 'probe.mts'].map((name) => `${SRC}/formats/workers/${name}`);
+  const others = [
+    ...LAYER_FILES.map(([, , file]) => file),
+    `${SRC}/formats/index.ts`,
+    `${SRC}/formats/worker-adapter.ts`,
+    `${SRC}/formats/workers/a/probe.ts`,
+    fileAt('ui', 1),
+    `${SRC}/index.ts`,
+    `${SRC}/preferences.ts`,
+    `${SRC}/services.ts`,
+    `${SRC}/probe.ts`,
+  ];
+  for (const file of others) {
+    for (const specifier of dependencies) await assertBlocked(file, valueImport(specifier));
+    await assertBlocked(file, `export const load = () => import('fflate');\n`, 'no-restricted-syntax');
+  }
+  for (const file of workers) {
+    for (const specifier of dependencies) await assertAllowed(file, valueImport(specifier));
+    // A data reader is not a format worker's dependency.
+    for (const reader of ['sql.js', 'ssf', '@duckdb/duckdb-wasm', 'hyparquet'])
+      await assertBlocked(file, valueImport(reader));
+  }
+  // The data workers keep their readers, fflate among them.
+  await assertAllowed(`${SRC}/data/workers/probe.ts`, valueImport('fflate'));
+  // The worker entries keep the formats layer's rules.
+  for (const target of ['ui', 'sources', 'output', 'data'])
+    await assertBlocked(workers[0], valueImport(`../../${target}/x.js`));
+  await assertBlocked(workers[0], valueImport('svelte'));
+  await assertBlocked(workers[0], valueImport('@makersbrain/studio-editor/formats'));
+  for (const target of ['../format-worker.js', '../../engine/x.js', '../../model/x.js', 'saxes'])
+    await assertAllowed(workers[0], valueImport(target));
+  await assertBlocked(`${SRC}/formats/workers/probe.svelte.ts`, valueImport('fflate'));
+});
+
 test('a code file outside the layer folders gets the strictest rules', async () => {
   for (const file of [`${SRC}/probe.ts`, `${SRC}/probe.d.ts`, `${SRC}/workers/probe.ts`, `${SRC}/workers/a/probe.js`]) {
     for (const target of LAYERS) await assertBlocked(file, valueImport(`../${target}/module.js`));
