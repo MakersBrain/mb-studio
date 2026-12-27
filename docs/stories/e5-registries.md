@@ -83,7 +83,7 @@ Appendix C records the difference.
   with records and Review's export button the same way; E3 reads `.mbs`
   packages from Drive with ranged reads, through its lazy package reader
   (spike S7); E3 exposes its zip writing as a small generic module, which
-  E5-13 and E5-15 use for several files in one zip; output bindings are
+  E5-13 to E5-15 use for several files in one zip; output bindings are
   E6a's, and E3 creates none. E3 keeps `tools/pptx-to-label/pptx_to_label.py`
   and its README, removing only the parts that need the v5 editor, so that
   E5-27 can compare against the script and E5-28 deletes the folder.
@@ -242,7 +242,7 @@ What each story needs from E3 and E4, by deliverable:
 - **E6a and E7.** The adapters declare the export contract of E5-06 (an
   options schema in a fixed subset, a label, a one-line description, a
   badge, the output kinds they take settings from and how a profile sets
-  their options), which E7-13's export dialog draws; until E7
+  their options), which E7's export dialog (E7-13a, E7-13b) draws; until E7
   the File menu keeps today's export buttons, each routed through its
   adapter. E5-31 loads the printer module on first use, which E2 left to
   E5 and E6a's stories leave to E5 too; E6a's print targets need nothing
@@ -495,8 +495,8 @@ goes through one place and a host can add an adapter.
   5. `ExportResult` returns a `Blob` instead of a `Uint8Array`, and `open`
      and `import` keep taking a `File`; for `.mbs`, `open` also accepts
      E3's ranged source (see "Engineering choices in these stories").
-  6. The export contract that E7-13's export dialog draws, written here so
-     that the adapters of E5-08, E5-13, E5-14, E5-15 and E5-20 fill it
+  6. The export contract that the dialog of E7-13a and E7-13b draws, written
+     here so that the adapters of E5-08, E5-13, E5-14, E5-15 and E5-20 fill it
      before E7 exists. E1's contract has none of it: `optionsSchema` is
      `unknown` (`format-adapter.ts:206-207`), an export adapter declares no
      fidelity (`fidelity?: never`, `:250-255`), and `Fidelity` describes
@@ -838,8 +838,8 @@ Studio can keep the file I placed instead of converting it.
      bytes, and a JPEG with an EXIF orientation other than 1 into PNG bytes
      drawn upright. This amends E3-01's rule that "the projection reads no
      resource bytes except an image's header for its pixel size" (E3-01
-     task 3, `docs/stories/e3-editor-v6.md` on `docs/e3-stories` at
-     `95d14ea`): for these images it reads and converts the source's bytes.
+     task 3, `docs/stories/e3-editor-v6.md` on `docs/e3-stories`, which
+     records this exception): for these images it reads and converts the source's bytes.
      Each derived PNG lives in the resource store under its own hash
      (E2-35), found from the source's hash, so it is converted and posted
      to the worker once.
@@ -1479,8 +1479,8 @@ go through one adapter, so that every PDF Studio writes has the same options.
   - A thermal label's PDF has today's physical page size; once E6a-04a's
     quantity rule is in `export`, the batch PDF of `tests/batch-pdf.test.ts`
     has the same page count and sizes, quantities included.
-  - Perf: a 100-page PDF exports in under 30 seconds with progress shown
-    (X2), at 4x CPU throttling; a 1,000-record batch (X3's job limit)
+  - Perf: a 100-page PDF exports with progress at 4x CPU throttling (X2's
+    30 seconds is E4's to meet); a 1,000-record batch (X3's job limit)
     exports with rising progress, and cancelling stops it within one chunk.
   - `tests/browser/editor.spec.ts:140` (continuous PNG and PDF exports)
     passes; `:1332` (classic sheet preview and PDF export) is E6a-13's to
