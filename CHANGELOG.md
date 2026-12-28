@@ -27,44 +27,49 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   where the build before printed what the colour names (none for
   `transparent`); a colour's text that reads the same once the shape prints
   the other way, such as `red`, `#333` or `#ABCDEF`, stays as its file wrote
-  it. Ticking Filled again gives a shape back the fill it had, which a
-  duplicate or paste of it keeps, and an older file's unfilled shape the
-  colour or pattern its file held, where it took the tool's colour. The
-  canvas draws a shape as it prints: a rectangle, ellipse or triangle
-  without an outline shows none, an unfilled triangle is no longer solid,
-  outlines show at the width they print at every zoom, a rectangle's and an
-  ellipse's inside its box as both routes print them, where they showed a
-  hairline, a line in its outline's colour, a triangle's outline spans its
-  box, dashed outlines show dashed, and a shape reaches the edges of its
-  box, where it was drawn a pixel inside them; a click in a corner of a
-  triangle's box, outside the triangle, still reaches the shape beneath. An
-  unfilled ellipse the SDK draws itself prints almost none of its outline,
-  an SDK fault being fixed separately; the canvas shows the outline it
-  should print. Choosing a fill colour fills the shape, as in Illustrator,
-  and so does ticking Gradient or Pattern; unticking them leaves a solid
-  fill in the colour the Fill color field showed. Colour fields show a named
-  or `rgb()` colour of an older file in its colour, where they showed black.
-  Corner radii are held in micrometres and inner radii, roundness and
-  randomness in permille, so a typed value keeps at most three decimals. SVG
-  exports write colours as hex with an opacity attribute for their alpha. In
-  the model, a breaking change: `ShapeElement` and `PathElement` replace
-  `strokeWidth`, `strokeColor`, `strokeDash`, `strokeCap`, `strokeJoin`,
-  `filled`, `fillColor`, `fillGradient` and `fillPattern` with `fill?:
-  Paint` and `stroke?: Stroke` (`ShapePaintFields`), a star counts its
-  `points`, `cornerRadius` is in micrometres, `innerRadius`, `rounded` and
-  `randomAmount` in permille, and `PathElement.generator` is v6's
-  `PathGenerator`, in thousandths; the root exports `ColorRef`, `Paint`,
-  `Stroke`, `PathGenerator` and `ShapePaintFields`, and marks
-  `FillGradient`, `FillPattern` and `GradientStop` deprecated. The `/core`
-  exports gain the paint helpers of `core/paint.ts`, the colour readers of
-  `core/colour.ts` (`cssColour`, `hexColour`, `svgPaint`, `colourHex`,
-  `opaqueHex`, `colourAlpha`, with `BLACK`, `WHITE` and `TRANSPARENT`) and
-  `shapeOutline`, which `shapeVertices` and `shapePathData` now take; in the
-  `/engine` exports, `printsAsSvg` and `thermalSvgResource` take the v4 form
-  the v5 writer derives. The v5 files do not change, and every file of the
-  v5 corpus prints as before; a drawing whose gradient offsets, pattern
-  scale or polygon fractions are finer than permille prints them rounded in
-  the preview, print and export, a few dots apart, as a converted file will.
+  it, and one the other way cannot read, such as `garbage`, is written as
+  the black it prints. Ticking Filled again gives a shape back the fill it
+  had, which a duplicate or paste of it keeps, and an older file's unfilled
+  shape the colour or pattern its file held, where it took the tool's
+  colour. The canvas draws a shape as it prints: a rectangle, ellipse or
+  triangle without an outline shows none, an unfilled triangle is no longer
+  solid, outlines show at the width they print at every zoom, a rectangle's
+  and an ellipse's inside its box as both routes print them, where they
+  showed a hairline, a line in its outline's colour, a triangle's outline
+  spans its box, dashed outlines show dashed, and a shape reaches the edges
+  of its box, where it was drawn a pixel inside them; a click in a corner of
+  a triangle's box, outside the triangle, still reaches the shape beneath,
+  and a triangle shows its whole hover mark and keyboard focus ring, where
+  both were cut to the triangle; a line takes clicks a few screen pixels
+  either side of it at every zoom, and moving 500 selected shapes with an
+  arrow key is as quick as before. An unfilled ellipse the SDK draws itself
+  prints almost none of its outline, an SDK fault; the canvas shows the
+  outline it should print. Choosing a fill colour fills the shape, as in
+  Illustrator, and so does ticking Gradient or Pattern; unticking them
+  leaves a solid fill in the colour the Fill color field showed. Colour
+  fields show a named or `rgb()` colour of an older file in its colour,
+  where they showed black. Corner radii are held in micrometres and inner
+  radii, roundness and randomness in permille, so a typed value keeps at
+  most three decimals. SVG exports write colours as hex with an opacity
+  attribute for their alpha. In the model, a breaking change: `ShapeElement`
+  and `PathElement` replace `strokeWidth`, `strokeColor`, `strokeDash`,
+  `strokeCap`, `strokeJoin`, `filled`, `fillColor`, `fillGradient` and
+  `fillPattern` with `fill?: Paint` and `stroke?: Stroke`
+  (`ShapePaintFields`), a star counts its `points`, `cornerRadius` is in
+  micrometres, `innerRadius`, `rounded` and `randomAmount` in permille, and
+  `PathElement.generator` is v6's `PathGenerator`, in thousandths; the root
+  exports `ColorRef`, `Paint`, `Stroke`, `PathGenerator` and
+  `ShapePaintFields`, and marks `FillGradient`, `FillPattern` and
+  `GradientStop` deprecated. The `/core` exports gain the paint helpers of
+  `core/paint.ts`, the colour readers of `core/colour.ts` (`cssColour`,
+  `hexColour`, `svgPaint`, `colourHex`, `opaqueHex`, `colourAlpha`, with
+  `BLACK`, `WHITE` and `TRANSPARENT`) and `shapeOutline`, which
+  `shapeVertices` and `shapePathData` now take; in the `/engine` exports,
+  `printsAsSvg` and `thermalSvgResource` take the v4 form the v5 writer
+  derives. The v5 files do not change, and every file of the v5 corpus
+  prints as before; a drawing whose gradient offsets, pattern scale or
+  polygon fractions are finer than permille prints them rounded in the
+  preview, print and export, a few dots apart, as a converted file will.
 - **The engine exports, plans sheets, imports PDFs and plans prints of v6
   documents** (story E3-05), though nothing calls it yet: E3-21 moves the
   exports, sheets, imports and prints to it. The worker SDK's bridge

@@ -3382,8 +3382,10 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   shape prints that way, or where reading it where the shape now prints, as
   that route reads it, gives the model's colour (`red` or `#333` on a shape
   the SDK drew, once drawn; only the field the paint is read from, so a fill
-  colour under a gradient is not), the model's hex elsewhere, so both routes
-  print what the canvas shows after any edit; `heldStrokeWidth` gives the
+  colour under a gradient is not, and only a text that route parses, not one
+  it falls back on: `garbage` or `rebeccapurple` once drawn, which the
+  converter would report), the model's hex elsewhere, so both routes print
+  what the canvas shows after any edit; `heldStrokeWidth` gives the
   inspector the width the file held. A line or unfilled shape whose outline
   rounds under a micrometre, which v5 refuses, is drawn, a drawing of
   nothing, as `project.rs` hides it (`v5RefusesOutline`), and such a shape
@@ -3444,26 +3446,36 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   every outline shows at its printed width at every zoom (0.2 to 1.0 mm
   within 0.02 mm at 100 and 200%), where a CSS border was rounded to whole
   pixels before the zoom and a millimetre was a pixel; a shape's element has
-  no border, its hover mark drawn over it, and sits on whole pixels, its
-  transform moving it the rest of the way, so the shape reaches the edges of
-  its box, where Chrome drew it a pixel inside them and up to half a pixel
-  more times the zoom; a line is drawn in its outline's colour, a triangle's
-  outline spans its box, and a click in a corner of the box outside the
-  triangle reaches the shape beneath (`triangleClip`, `hitTestElement`);
-  text keeps its border and place, and no visual baseline shows a shape;
-  choosing a fill colour fills the shape, as do Gradient and Pattern; colour
-  fields show an old file's named or `rgb()` colours; SVG exports write hex
-  with an opacity for alpha. Left open: a swatch reference draws black until
-  the model has swatches; the inspector edits only solid strokes, and E3-21
-  meets the projection's limits (mb-studio-sdk `project.rs`: no gradient
-  stroke, a dashed one drawn, alpha dropped from a native shape's colours)
-  when previews go through `renderPage`; `PathElement.sourceText` stays for
-  E3-12 and E3-15; the Pattern scale field keeps its "(mm)" label for a
-  scale in permille of the default size. Found when comparing the canvas
-  with the preview, and left as they were: the SDK's own ellipse prints
-  almost none of its outline (4 dots for a 15 by 9 mm ellipse with a 0.6 mm
-  outline), an mb-studio-sdk fault being fixed separately, and a line whose
-  box has a height prints its box's diagonal when the SDK draws it, a line
-  at mid-height when drawn, and shows at the top of its box on the canvas; a
-  triangle, polygon or star with a gradient shows its first stop's colour on
-  the canvas, as before.
+  no border, its hover mark an outline over its edges (a pseudo-element on
+  each shape doubled the restyle of an arrow press on 500 selected shapes;
+  it takes 153 to 187 ms at 4x CPU throttle, as on main, measured with the
+  review's `many.mbs.json`), and sits on whole pixels, its transform moving
+  it the rest of the way, so the shape reaches the edges of its box, where
+  Chrome drew it a pixel inside them and up to half a pixel more times the
+  zoom (`inspector-sections.spec.ts` finds the edges of two filled
+  rectangles at fractional places within half a pixel of the label's and a
+  pixel of the thermal preview's at 100, 200 and 400%); a line is drawn in
+  its outline's colour, a triangle's outline spans its box, and a click in a
+  corner of the box outside the triangle reaches the shape beneath
+  (`triangleClip`, `hitTestElement`), through a child clipped to the
+  triangle that takes the element's clicks, so its hover mark and focus ring
+  stay whole (X4); a line takes clicks in a strip three screen pixels either
+  side of it at every zoom (`--inverse-zoom`), where its pixel-tall element
+  left 2 to 5; text keeps its border and place, and no visual baseline shows
+  a shape; choosing a fill colour fills the shape, as do Gradient and
+  Pattern; colour fields show an old file's named or `rgb()` colours; SVG
+  exports write hex with an opacity for alpha. Left open: a swatch reference
+  draws black until the model has swatches; the inspector edits only solid
+  strokes, and E3-21 meets the projection's limits (mb-studio-sdk
+  `project.rs`: no gradient stroke, a dashed one drawn, alpha dropped from a
+  native shape's colours) when previews go through `renderPage`;
+  `PathElement.sourceText` stays for E3-12 and E3-15; the Pattern scale
+  field keeps its "(mm)" label for a scale in permille of the default size.
+  Found when comparing the canvas with the preview, and left as they were:
+  the SDK's own ellipse prints almost none of its outline (4 dots for a 15
+  by 9 mm ellipse with a 0.6 mm outline), an mb-studio-sdk fault whose fix
+  waits for the owner, and a line whose box has a height prints its box's
+  diagonal when the SDK draws it, a line at mid-height when drawn, and shows
+  at the top of its box on the canvas, which E3-52 takes; a triangle,
+  polygon or star with a gradient shows its first stop's colour on the
+  canvas, as before.
