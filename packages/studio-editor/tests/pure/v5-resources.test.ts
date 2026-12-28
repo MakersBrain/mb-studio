@@ -71,17 +71,11 @@ describe('resources by hash', () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
     const sha256 = 'c'.repeat(64);
     document.resources = [{ sha256, name: 'logo.png', mediaType: 'image/png', byteLength: 3, dataBase64: 'AAAA' }];
-    const image = (id: string): LabelElement => ({
-      id,
-      name: id,
-      type: 'image',
-      resource: sha256,
-      fit: 'contain',
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      zIndex: 0,
-      visible: true,
-      locked: false,
-    });
+    // An image of the corpus, so that the test names no field but the ones it is about.
+    const corpusImage = open('images').document.elements.find(
+      (element): element is Extract<LabelElement, { type: 'image' }> => element.type === 'image',
+    )!;
+    const image = (id: string): LabelElement => ({ ...structuredClone(corpusImage), id, name: id, resource: sha256 });
     document.elements = [image('a'), image('b')];
     const sdk = toSdkDocument(document, emptyCarry());
     expect(sdk.resources.map(({ id }) => id)).toEqual([`res-${sha256.slice(0, 16)}`]);
