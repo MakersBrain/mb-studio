@@ -3232,6 +3232,67 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   because `downgradeSdkDocument` turns a `strokeWidth` of 0 into 1 and can
   add text-run drawings; checking the size again after the v4 downgrade; and
   tasks 2 and 3.
+- 2026-12-28 — E3-05 is done in mb-studio-sdk for export, sheet plans and
+  print pages, tasks 1, 2 and 4 (MakersBrain/mb-studio-sdk#20, `48c6ede`),
+  merged with E3-06. `exportDocument` writes a v6 document's batch PDF,
+  label-sheet PDF or PNG through an output profile, at the profile's `dpi`
+  or 300, with the v5 backends, and refuses `svg` and `cut` with the new
+  `export.unsupported`. It fills record by record and shares every
+  resource's bytes among its pages, inline ones too, so 1,000 labels of a
+  document with a large image take about 110 MiB, where they stopped the
+  module. `planSheetV6` plans a profile's imposition with the
+  version-neutral `mb_studio_render::impose`, where the v5 sheet planning
+  now lives. `renderMonoPageV6` draws a page as `renderPage` does, as the
+  `MonoPage` the printer module plans; the planning of `planPrint` stays in
+  the worker, as E2-45a put it. The batch and sheet PDFs of the `template`
+  golden with three records equal today's byte for byte; the E2-02 plan
+  records replayed from the converted goldens give the recorded plans, and
+  the 18 records of `images` and `image-crop-small` give the plans of their
+  v6 rasters (`fixtures/engine-print.json`). Nothing changes for users. When
+  mb-studio re-pins, it adds `export.unsupported` to `STUDIO_ERROR_CODES` at
+  index 50, after `print.too_large`. For E3-05's mb-studio half and E3-21:
+  `engine.ts` gains `SheetPlanRequest.dpi?` and `ExportRequest.locale` and
+  `currentDate`; `isSheetPlanForRequest` (`output/sheets/types.ts:106`)
+  compares `layout.id`, which is now `grid` or `explicit`; the temporary
+  label-sheet profile must copy the thermal profile's raster settings; the
+  rounding of `output/sheets/normalize.ts:10-16` moves to the editor and
+  must give the page size's micrometres; batch exports stop at 100 pages, so
+  the editor keeps chunking; a 1,000-label sheet is one synchronous call of
+  about 8 s; and `exportDocument` applies one `copies` to every record, so
+  E3-21 groups records by quantity.
+- 2026-12-28 — E3-05's task 3 is done in mb-studio-sdk
+  (MakersBrain/mb-studio-sdk#21, `e1d7730`). The PDF module exports
+  `importPdf` and `importLaPoste`, which return `ImportedContent` and
+  `ImportedStamp[]` in v6 terms. Each image is a grey PNG encoded in Rust at
+  the import's dpi, with its bytes and SHA-256, ready for `putResource` and
+  the blob store. `importPdf` gives each page one stretched image element
+  over the whole page, with id `pdf-page-<page>`, which the editor re-ids on
+  insert, as for a paste; `importLaPoste` uses dpi 203 when absent. The
+  stamps of the L24A and L16A records decode to the pixels
+  `extractLaPostePdf` cuts on the same platform, and in Node and Chromium to
+  the SHA-256s of `records.json`, which are the pixels the editor's
+  `inspectLaPoste` gives today (checked in review through the editor's own
+  code). The La Poste crop, the PDF normalisation and `GrayRaster` moved to
+  the version-neutral `mb_studio_render::import`, and the v5 functions and
+  results are unchanged. The limits are the old pair's, plus 25 megapixels
+  per page for `importPdf`. A page over 100 m is `pdf.too_large` with
+  `details.page`; a listed page that is 0, a duplicate or past the end is
+  `request.invalid_json` with `details.item`. No error code is added. Only
+  the selected pages are rendered, so a non-A4 page outside the selection
+  no longer fails a La Poste import. The PDF module grows by 146 KB raw and
+  59.3 KB brotli. Nothing changes for users. Open for the mb-studio half:
+  add `importPdf` and `importLaPoste` to `PDF_EXPORTS` in
+  `packages/studio-editor/tests/engine-errors.test.ts`, or the re-pin breaks
+  that test; wire `engine.ts` to the two exports and drop `grayPng`; re-id
+  the elements on insert; keep the slot document's title and size; show
+  "The selected pages contain no occupied postage marks." for
+  `laposte.no_stamps`; and `importLaPoste` refuses duplicate or
+  out-of-range `pages` with `request.invalid_json`, where `inspectLaPoste`
+  filtered them silently. Found in review and older than E3: a 3 to 6 KB PDF
+  whose content or image inflates to gigabytes makes the PDF module trap at
+  about 2 GB, and a JPEG whose header claims 65,535 by 65,535 pixels traps
+  it in 19 ms. The editor's worker restarts, but a phone may close the tab
+  first. X6 is not met for PDFs; this is now story E3-51.
 - 2026-12-28 — E3-20 is done: the open design holds no resource bytes. A
   `Resource` in the model is the hash, name, media type, byte length and
   origin; `ResourceFile` adds `dataBase64` where a file, an import or the
@@ -3308,3 +3369,4 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   reads the blob store (`blobStoreResources`); the Sheets dialog still does
   not listen to `onBlocked`, and nothing opens the older tab's draft that a
   blocked tab did not open.
+||||||| 49abda9
