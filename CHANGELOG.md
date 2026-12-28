@@ -6,6 +6,17 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **An empty label that fits its content is as long as its margins.**
+  Switching an empty continuous label to fit its content made it as short as
+  allowed: 0.1 mm while no printer is selected, which the canvas showed as
+  "Cut at 0.10 mm", or 1 mm on most printers. It is now as long as its
+  leading and trailing margins together, 4 mm with the default 2 mm margins,
+  and never shorter than the printer's minimum, so a QL printer keeps
+  25.4 mm. The preview, the canvas, print, export, batches and the Google
+  Sheets preview give the same length. The Media dialog now shows its notes
+  as well as its warnings: that an empty label is as long as its margins,
+  and, while no printer is selected, that the length was checked against
+  generic export limits.
 - **Shapes and paths hold v6's paints** (story E3-11): a `fill` paint and a
   `stroke`, colours as `#RRGGBB` or `#RRGGBBAA`, as a file prints them. A
   filled rectangle, ellipse or triangle with no outline colour of its own no

@@ -3658,3 +3658,13 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   WebKit session wait too, and those whose opens wait on the blob clean-up's
   Web Lock are not told; and a later message overwrites the status bar's
   notice, which shows again only when the stall ends and another starts.
+- 2026-12-28 — An owner decision, taken by an agent on the product owner's
+  behalf: an empty fit-content label is as long as its margins. Its natural
+  length is its leading and trailing margins together, rounded to the
+  micrometre, as a label with content is its content plus the trailing
+  margin, where it was the minimum length (0.1 mm with no printer selected,
+  1 mm on most printers); the minimum and maximum still hold, so a QL
+  printer keeps 25.4 mm and margins of 0 keep the minimum
+  (`continuous-media.ts`). Every output shares the resolver, and the Media
+  dialog shows its information notices. This closes the "Cut at 0.10 mm"
+  item that PR 135 left open.
