@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Drive calls of the runbook's steps 1 to 3, 6 and 7 (docs/v6-schema/README.md, "The team's Drive files"), and no
 // others. The client can list, read metadata, download a file or a revision, mark a revision `keepForever` and upload
-// new content to an existing file. It has no call that creates, copies, trashes or deletes a file, and a read-only
-// client (the dry run) refuses the two writes before anything is sent.
-import { createHash } from 'node:crypto';
+// new content to an existing file, with a new name and media type for `--package` (story E3-18). It has no call that
+// creates, copies, trashes or deletes a file, and a read-only client (the dry run) refuses the writes before anything
+// is sent.
+import { createHash, randomBytes } from 'node:crypto';
 
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -58,7 +59,9 @@ export function driveClient({ fetch, token, writable = false, sleep = (ms) => ne
   async function call(label, url, { method = 'GET', body, type, timeout = 60_000 } = {}) {
     const allowed =
       method === 'GET' ||
-      (method === 'PATCH' && url.startsWith(UPLOAD + '/') && url.includes('uploadType=media')) ||
+      (method === 'PATCH' &&
+        url.startsWith(UPLOAD + '/') &&
+        ['media', 'multipart'].includes(new URL(url).searchParams.get('uploadType'))) ||
       (method === 'PATCH' && url.startsWith(API + '/') && /^[^?]+\/revisions\/[^/?]+\?/.test(url));
     if (!allowed) throw new Error(`${label}: convert-drive never creates, copies or deletes a Drive file.`);
     if (method !== 'GET' && !writable) throw new Error(`${label}: Drive writes are disabled in a dry run.`);
@@ -191,5 +194,32 @@ export function driveClient({ fetch, token, writable = false, sleep = (ms) => ne
         })}`,
         { method: 'PATCH', type: 'application/json', body: content, timeout: 600_000 },
       ),
+    /**
+     * `--package` (story E3-18): new content for the same file, with a new name and media type, in one request
+     * (`uploadType=multipart`), so the file keeps its id, folder, sharing and properties: the `.mbs` package and
+     * its media type in step 6, and the v5 content, name and type again in step 7.
+     */
+    uploadAs: (id, content, { name, mimeType }) => {
+      let boundary;
+      do boundary = `convert-drive-${randomBytes(16).toString('hex')}`;
+      while (Buffer.from(content).includes(boundary));
+      const body = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n` +
+            `${JSON.stringify({ name, mimeType })}\r\n--${boundary}\r\ncontent-type: ${mimeType}\r\n\r\n`,
+        ),
+        Buffer.from(content),
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+      return json(
+        'Upload content and name',
+        `${UPLOAD}/${driveId(id)}?${query({
+          uploadType: 'multipart',
+          supportsAllDrives: 'true',
+          fields: 'id,name,mimeType,version,headRevisionId,sha256Checksum,size',
+        })}`,
+        { method: 'PATCH', type: `multipart/related; boundary=${boundary}`, body, timeout: 600_000 },
+      );
+    },
   };
 }

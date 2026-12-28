@@ -31,8 +31,10 @@ type Layer = keyof typeof MAY_IMPORT;
 // module's errors of E2-36, with the adapter's wrapping of the printer module's errors of E2-37
 // (`engine/printer-calls.ts`). The engine contract of E1-09 (`engine/engine.ts`) is exported from `/engine` since
 // E2-40, and the format adapter contract of E1-10 (`formats/format-adapter.ts`) from `/formats` since E5-06. The
-// `.mbs` reader of E3-17 exports its reader, sources, errors and browser floor from `/engine`, and keeps its CRC-32,
-// inflate, JSON and zip helpers to itself.
+// `.mbs` reader of E3-17 exports its reader, sources, errors and browser floor from `/engine`, and keeps its inflate,
+// JSON and zip helpers to itself; the writer of E3-18 exports its writer from `/engine`, and keeps to the package the
+// generic zip module it is built on (`engine/zip/`, with the CRC-32), which E5's formats import by path, and the
+// canonical form of E3-16, which moved to `model/canonical.ts` so that the engine can write it.
 const INTERNAL = [
   'output/cloud-print/schema.ts',
   'sources/asset-catalog/schema.ts',
@@ -40,6 +42,7 @@ const INTERNAL = [
   // The defaults generated beside the v6 types, and the flat file reader and writer of E3-16 that use them: unused
   // until E3-23 opens and saves v6 files, and E5-08 wraps them as the `mbs-json` adapter.
   'model/generated-defaults.ts',
+  'model/canonical.ts',
   'formats/flat-file.ts',
   // The frozen reader of what a build before E3-07 stored, which only `storedDocuments` (formats/files.ts) uses.
   'formats/stored-model.ts',
@@ -49,7 +52,8 @@ const INTERNAL = [
   'engine/resource-store.ts',
   'engine/studio-errors.ts',
   'engine/printer-calls.ts',
-  'engine/package/crc32.ts',
+  'engine/zip/archive.ts',
+  'engine/zip/crc32.ts',
   'engine/package/inflate.ts',
   'engine/package/json.ts',
   'engine/package/zip.ts',
