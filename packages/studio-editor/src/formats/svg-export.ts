@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   DEFAULT_QR_QUIET_ZONE,
+  effectiveOpacity,
   isEffectivelyVisible,
   type LabelDocument,
   type LabelElement,
@@ -79,7 +80,7 @@ function renderElement(
   drawText?: (element: TextElement, box: Bounds) => string,
 ): string {
   const { x, y, width, height } = elementRootBounds(document, element);
-  const transform = `transform="rotate(${n(fromMillidegrees(element.transform.rotation))} ${n(x + width / 2)} ${n(y + height / 2)})" opacity="${n(opacity(element))}"`;
+  const transform = `transform="rotate(${n(fromMillidegrees(element.transform.rotation))} ${n(x + width / 2)} ${n(y + height / 2)})" opacity="${n(opacity(document, element))}"`;
   const stroke = isPainted(element) ? strokeAttributes(element.stroke) : '';
   const fill = isPainted(element) && element.fill ? fillAttributes(element, element.fill) : 'fill="none"';
   const shape = (content: string, extra = '') => `<g ${transform} ${extra}>${content}</g>`;
@@ -134,7 +135,7 @@ function renderElement(
       ? document.elements.find((item) => item.id === element.path!.element && item.type === 'path')
       : undefined;
     if (textPath?.type === 'path') {
-      return `<text ${preserveSpaces} opacity="${n(opacity(element))}" ${storyAttributes(document, story)}><textPath href="#mb-text-path-${escapeXml(textPath.id)}" startOffset="${n(Math.max(0, Math.min(100, (element.path?.offset ?? 0) / 10)))}%">${runSpans(document, story, storyRuns(story))}</textPath></text>`;
+      return `<text ${preserveSpaces} opacity="${n(opacity(document, element))}" ${storyAttributes(document, story)}><textPath href="#mb-text-path-${escapeXml(textPath.id)}" startOffset="${n(Math.max(0, Math.min(100, (element.path?.offset ?? 0) / 10)))}%">${runSpans(document, story, storyRuns(story))}</textPath></text>`;
     }
     if (drawText) return `<g ${transform}>${drawText(element, { x, y, width, height })}</g>`;
     const align = storyAlign(story);
@@ -260,8 +261,11 @@ function templateAttribute(source: LabelElement | undefined): string {
 function dashArray(dash: 'solid' | 'dashed' | 'dotted' | undefined): string {
   return dash === 'dashed' ? '3 2' : dash === 'dotted' ? '0.6 1.4' : 'none';
 }
-/** The element's opacity as a fraction from 0 to 1; the model holds permille (story E3-10). */
-const opacity = (element: LabelElement) => Math.max(0, Math.min(1, fromPermille(element.opacity ?? 1000)));
+/**
+ * The element's opacity as a fraction from 0 to 1, its own times its groups' as the print multiplies them (story E4-49,
+ * `effectiveOpacity`); the model holds permille (story E3-10).
+ */
+const opacity = (document: LabelDocument, element: LabelElement) => fromPermille(effectiveOpacity(document, element));
 function gradientId(element: LabelElement): string {
   return `mb-gradient-${element.id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
 }
