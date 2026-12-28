@@ -21,6 +21,7 @@ import type { SheetDiagnostic } from '../src/engine/sdk-types.js';
 import { STUDIO_ERROR_CODES, StudioSdkError, studioError, withStudioErrors } from '../src/engine/studio-errors.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';
+import { withElements } from './helpers/text.js';
 
 /**
  * Story E2-36: every export of the Studio module rejects with the safe wire error of the architecture review plan,
@@ -261,7 +262,7 @@ describe('through the engine worker (E2-36)', () => {
 
   it("throws a materialization's error with the editor's own message", async () => {
     const document: LabelDocument = defaultDocument();
-    document.elements = [
+    withElements(document, [
       {
         id: 'text',
         name: 'text',
@@ -277,7 +278,7 @@ describe('through the engine worker (E2-36)', () => {
         verticalAlign: 'top',
         overflow: 'clip',
       },
-    ];
+    ]);
     const error = await failure(sdk.materializeRecord(document, { [MARKER]: MARKER }));
     expect(error).toBeInstanceOf(DocumentMaterializationError);
     expect(error).toMatchObject({

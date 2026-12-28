@@ -246,7 +246,10 @@ describe('asset chooser insertion', () => {
     const { dataBase64: _face, ...faceMetadata } = face;
     expect(editor.document.resources).toEqual([faceMetadata]);
     const text = editor.document.elements.find((element) => element.id === first.added);
-    expect(text).toMatchObject({ type: 'text', text: 'Lato', fontFamily: 'Lato', fontResourceId: font.id });
+    expect(text).toMatchObject({ type: 'text', story: first.added });
+    expect(editor.document.stories).toEqual([
+      expect.objectContaining({ id: first.added, text: 'Lato', defaults: expect.objectContaining({ font: font.id }) }),
+    ]);
     editor.select([first.added!]);
     const again = applyFontContent(editor, { kind: 'font', family: 'Lato', resources: [face] });
     expect(again.applied).toBe(1);

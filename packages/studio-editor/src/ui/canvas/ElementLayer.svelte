@@ -18,6 +18,8 @@
   import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible, parentGroup } from '../../model/model.js';
   import { fromMicrometres, fromMillidegrees, fromPermille } from '../../model/units.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
+  import { fontFace } from '../../core/text/faces.js';
+  import { resolveRun } from '../../core/text/text-runs.js';
   import type { EditorStore } from '../store.svelte.js';
   import {
     fillColour,
@@ -35,7 +37,7 @@
     triangleClip,
   } from './element-style.js';
   import type { CanvasInteractions } from './interaction.svelte.js';
-  import { createTextFit, RUNS_BODY, runStyle, textBoxStyle } from './text-fit.js';
+  import { createTextFit, RUNS_BODY, runStyle, textBoxStyle, textView } from './text-fit.js';
   interface Props {
     editor: EditorStore;
     /** The document as drawn: the drag preview while elements move, the editor's document otherwise. */
@@ -224,19 +226,20 @@
         ondblclick={(event) => activateElement(event, element)}
         aria-label={element.name}
       >
-        {#if element.type === 'text' && !textPathFor(displayDocument, element)}<span
-            style={textBoxStyle(element)}
-            style:visibility={editingText === element.id ? 'hidden' : undefined}
+        {#if element.type === 'text' && !textPathFor(displayDocument, element)}{@const view = textView(
+            displayDocument,
+            element,
+          )}<span style={textBoxStyle(view)} style:visibility={editingText === element.id ? 'hidden' : undefined}
             ><span
               class="text-body"
-              style={textStyle(element, fontGeneration) + (element.runs?.length ? RUNS_BODY : '')}
-              >{#if element.runs?.length}{@const runs = displayRuns(element)}{@const fit = runsFit(
-                  element,
+              style={textStyle(view, fontGeneration) + (view.story.runs?.length ? RUNS_BODY : '')}
+              >{#if view.story.runs?.length}{@const runs = displayRuns(view)}{@const fit = runsFit(
+                  view,
                   runs,
                   fontGeneration,
-                )}{#each runs as run, index (index)}<span class="text-run" style={runStyle(element, run, fit)}
+                )}{#each runs as run, index (index)}<span class="text-run" style={runStyle(view, run, fit)}
                     >{run.text}</span
-                  >{/each}{:else}{merged(element.text)}{/if}</span
+                  >{/each}{:else}{merged(view.story.text)}{/if}</span
             ></span
           >
         {:else if element.type === 'barcode'}<span class="placeholder" style:color={element.color}
@@ -359,17 +362,20 @@
           />{/if}{/if}{/each}</defs
   >
   {#each sortedElements as pathOwner (pathOwner.id)}{#if pathOwner.type === 'text' && isEffectivelyVisible(displayDocument, pathOwner)}{@const path =
-        textPathFor(displayDocument, pathOwner)}{#if path}<text
-          font-family={fontStack(pathOwner.fontFamily)}
-          font-size={pathOwner.fontSize}
-          font-weight={pathOwner.fontWeight}
-          letter-spacing={pathOwner.letterSpacing ?? 0}
-          fill={pathOwner.color ?? 'black'}
-          font-style={pathOwner.fontStyle ?? 'normal'}
-          text-decoration={pathOwner.underline ? 'underline' : undefined}
+        textPathFor(displayDocument, pathOwner)}{#if path}{@const story = textView(
+          displayDocument,
+          pathOwner,
+        ).story}{@const style = resolveRun(story, {})}{@const face = fontFace(displayDocument.fonts, style.font)}<text
+          font-family={fontStack(face.family)}
+          font-size={fromMicrometres(style.size)}
+          font-weight={face.weight}
+          letter-spacing={fromMicrometres(style.letterSpacing)}
+          fill={style.color === undefined ? 'black' : colourHex(style.color)}
+          font-style={style.italic ? 'italic' : 'normal'}
+          text-decoration={style.underline ? 'underline' : undefined}
           opacity={fromPermille(pathOwner.opacity ?? 1000)}
-          ><textPath href={`#canvas-text-path-${path.id}`} startOffset={`${pathOwner.textPathOffset ?? 0}%`}
-            >{merged(pathOwner.text)}</textPath
+          ><textPath href={`#canvas-text-path-${path.id}`} startOffset={`${(pathOwner.path?.offset ?? 0) / 10}%`}
+            >{merged(story.text)}</textPath
           ></text
         >{/if}{/if}{/each}
 </svg>

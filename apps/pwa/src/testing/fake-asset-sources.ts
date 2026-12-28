@@ -16,6 +16,7 @@ import {
   type MemoryAssetEntry,
   type ResourceFile,
 } from '@makersbrain/studio-editor';
+import { newText } from '@makersbrain/studio-editor/core';
 import { transformFromMm } from '@makersbrain/studio-editor/model';
 
 const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((v) => v.toString(16).padStart(2, '0')).join('');
@@ -75,23 +76,20 @@ function template(source: string, id: string, title: string, width: number, heig
     printableBounds: { x: 0, y: 0, width, height },
     safeArea: { x: 0, y: 0, width, height },
   };
-  document.elements = [
+  const heading = newText(
+    document.fonts,
     {
       id: uuid(),
-      type: 'text',
       name: 'Heading',
-      text: title,
-      fontFamily: 'sans-serif',
-      fontSize: 4,
-      fontWeight: 700,
-      horizontalAlign: 'left',
-      verticalAlign: 'top',
-      overflow: 'word-wrap',
       transform: transformFromMm({ x: 3, y: 3, width: width - 6, height: 7, rotation: 0 }),
       visible: true,
       locked: false,
     },
-  ];
+    { text: title, weight: 700 },
+  );
+  document.elements = [heading.frame];
+  document.stories = [heading.story];
+  document.fonts = [...document.fonts, ...heading.fonts];
   return {
     item: { key: assetKey(source, '', id), kind: 'template', title, detail: `${width} × ${height} mm`, offline: true },
     content: { kind: 'template', document },

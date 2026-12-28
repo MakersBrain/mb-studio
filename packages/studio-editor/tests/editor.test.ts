@@ -129,6 +129,8 @@ describe('editor commands and history', () => {
         'utf8',
       ),
     ) as LabelDocument;
+    // The v5 file stands in for a document; its text is not frames with stories (story E3-12), so it has none.
+    raw.stories = [];
     const target = raw.elements[0].id;
     raw.elements[1].locked = true;
     const history = new DocumentHistory(raw);

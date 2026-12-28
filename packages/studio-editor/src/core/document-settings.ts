@@ -1,61 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Element settings read from untrusted saved values (dither, gradient and pattern fills), and the font resources a
- * text element prints with. Pure functions of the document; engine/editor-metadata.ts re-exports them.
+ * Element settings read from untrusted saved values (dither, gradient and pattern fills). Pure functions;
+ * engine/editor-metadata.ts re-exports them. The fonts text prints with are `core/text/stories.ts`'s since story E3-12,
+ * and the match the v5 writer makes `core/v5-text.ts`'s.
  */
-import type { DitherSettings, FillGradient, FillPattern, Font, TextElement, TextRun } from '../model/model.js';
-
-/**
- * The fonts a text element is matched against: a document's, or those of a file's editor state. Matching reads only
- * the id and the face. A font id names a document font (story E3-13); text that matches none prints in the SDK's
- * built-in 8x8 face, the font `BITMAP_FONT` (`model/model.ts`).
- */
-export interface FontFaces {
-  fonts: readonly Pick<Font, 'id' | 'family' | 'weight' | 'style'>[];
-}
+import type { DitherSettings, FillGradient, FillPattern } from '../model/model.js';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-/** Every font a text element prints with, by id: its own and its runs'. */
-export function textFontIds(document: FontFaces, element: TextElement): string[] {
-  const ids = [textFontId(document, element), ...(element.runs ?? []).map((run) => runFontId(document, element, run))];
-  return [...new Set(ids.filter((id): id is string => !!id))];
-}
-/** The font a run prints with, by id, by the same match as its element's. */
-export function runFontId(document: FontFaces, element: TextElement, run: TextRun) {
-  if (run.fontFamily === undefined) {
-    // Same family and weight; a run that changes only italic takes the face of its own style.
-    const style = run.fontStyle ?? element.fontStyle ?? 'normal';
-    const own = textFontId(document, element);
-    if (style === (document.fonts.find((font) => font.id === own)?.style ?? element.fontStyle ?? 'normal')) return own;
-    return (
-      document.fonts.find(
-        (font) => font.family === element.fontFamily && font.weight === element.fontWeight && font.style === style,
-      )?.id ?? own
-    );
-  }
-  return textFontId(document, {
-    ...element,
-    fontFamily: run.fontFamily,
-    fontWeight: run.fontWeight ?? 400,
-    fontResourceId: run.fontResourceId,
-    fontStyle: run.fontStyle ?? element.fontStyle,
-  });
-}
-/** The font a text element prints with, by id; the same implicit font match for template pruning and SDK output. */
-export function textFontId(document: FontFaces, element: TextElement) {
-  return (
-    element.fontResourceId ??
-    document.fonts.find(
-      (font) =>
-        font.family === element.fontFamily &&
-        font.weight === element.fontWeight &&
-        font.style === (element.fontStyle ?? 'normal'),
-    )?.id ??
-    document.fonts.find((font) => font.family === element.fontFamily && font.weight === element.fontWeight)?.id
-  );
 }
 
 export function ditherSetting(value: unknown): DitherSettings | undefined {

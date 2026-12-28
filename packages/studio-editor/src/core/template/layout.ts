@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ditherSetting, textFontIds } from '../document-settings.js';
+import { ditherSetting } from '../document-settings.js';
+import { storyFontIds } from '../text/stories.js';
 import {
+  storyOf,
   uuid,
   type Id,
   type LabelDocument,
@@ -8,6 +10,7 @@ import {
   type LabelElement,
   type Paint,
   type PathElement,
+  type Story,
   type Stroke,
   type TemplateData,
 } from '../../model/model.js';
@@ -110,8 +113,9 @@ function emptyTemplate({ fields, fieldLabels, quantityField, derived }: Template
 }
 
 /**
- * The fonts (by id) and resources (by SHA-256) the elements of `document` use: the artwork of images and SVGs, the faces
- * of text, its runs included, and the font a path was outlined from, with each used font's file.
+ * The fonts (by id) and resources (by SHA-256) the elements of `document` use: the artwork of images and SVGs, the
+ * fonts the stories of text frames need (`storyFontIds`), and the font a path was outlined from, with each used font's
+ * file.
  */
 export function usedFaces(document: LabelDocument): { fonts: Set<Id>; resources: Set<string> } {
   const used = new Set<Id>();
@@ -119,22 +123,24 @@ export function usedFaces(document: LabelDocument): { fonts: Set<Id>; resources:
   for (const element of document.elements) {
     if (element.type === 'image' || element.type === 'svg') usedResources.add(element.resource);
     if (element.type === 'path' && element.sourceFontResourceId) used.add(element.sourceFontResourceId);
-    // A face is a font's id, or the SHA-256 of a resource no font is (`core/v5-resources.ts`).
-    if (element.type === 'text')
-      for (const id of textFontIds(document, element)) {
-        used.add(id);
-        usedResources.add(id);
-      }
+    const story = element.type === 'text' ? storyOf(document, element) : undefined;
+    if (story) for (const id of storyFontIds(document.fonts, story)) used.add(id);
   }
   for (const font of document.fonts)
     if (used.has(font.id) && 'resource' in font.source) usedResources.add(font.source.resource);
   return { fonts: used, resources: usedResources };
 }
 
-/** Templates include only artwork and faces still referenced by the layout, including hidden layers. */
+/** A story's own fields, without imported extras, as the editor makes them. */
+function layoutStory(story: Story): Story {
+  return structuredClone(pick(story, 'id', 'defaults', 'text', 'runs', 'paragraphs'));
+}
+
+/** Templates include only the stories, artwork and faces still referenced by the layout, including hidden layers. */
 export function emptyLayout(document: LabelDocument): LabelDocument {
   const { fonts: used, resources: usedResources } = usedFaces(document);
   const fonts = document.fonts.filter(({ id }) => used.has(id));
+  const shown = new Set(document.elements.flatMap((element) => (element.type === 'text' ? [element.story] : [])));
   // The SDK regenerates editor state and per-image settings from the elements.
   // Only the global dither hint needs to survive from imported extensions.
   const { extensions, template } = document;
@@ -143,6 +149,7 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
     ...pick(document, 'version', 'title', 'media', 'coordinateSystem', 'createdAt', 'modifiedAt'),
     id: uuid(),
     elements: document.elements.map(layoutElement),
+    stories: document.stories.filter((story) => shown.has(story.id)).map(layoutStory),
     resources: document.resources
       .filter(({ sha256 }) => usedResources.has(sha256))
       .map((resource) => pick(resource, 'sha256', 'name', 'mediaType', 'byteLength')),
@@ -164,8 +171,9 @@ export function emptyLayoutCarry(layout: LabelDocument, carry: V5Carry): V5Carry
   const named = new Set<string>(written.fonts.map((font) => font.id));
   for (const element of layout.elements) {
     if (element.type === 'image' || element.type === 'svg') named.add(written.idOf(element));
-    if (element.type === 'text')
-      for (const face of textFontIds(layout, element)) named.add(written.faceOf(element.id, face));
+    // A font of the file's resources that text names is written under its own id (story E3-12).
+    const story = element.type === 'text' ? storyOf(layout, element) : undefined;
+    if (story) for (const id of storyFontIds(layout.fonts, story)) named.add(id);
   }
   return {
     document: structuredClone(carry.document),

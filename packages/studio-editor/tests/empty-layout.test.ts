@@ -12,6 +12,7 @@ import {
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { adoptResource } from '../src/core/resource-data.js';
+import { FontTable } from '../src/core/text/faces.js';
 
 /** Embeds a font `id` in `document`, with a file of its own. */
 function addFont(document: LabelDocument, id: string): Font {
@@ -78,7 +79,7 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
   });
   const reopened = parseDocument(encoded);
   expect(reopened.resources.map((item) => item.sha256)).toEqual(['kept']);
-  expect(reopened.elements[0]).toMatchObject({ text: 'Hello {{name}}' });
+  expect(reopened.stories[0]).toMatchObject({ text: 'Hello {{name}}' });
   expect(reopened.template).toMatchObject({
     fields: ['name', 'copies'],
     fieldLabels: { name: 'Customer name' },
@@ -93,12 +94,19 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
   const doc = fromSdkDocument(fixture);
   const text = doc.elements[0];
   if (text.type !== 'text') throw new Error('Expected text fixture');
-  text.fontResourceId = 'explicit';
   doc.resources = [];
   doc.fonts = [];
   for (const id of ['explicit', 'implicit', 'outline', 'unused']) addFont(doc, id);
+  // Text in the family `implicit` without its file, which prints in the embedded face of that family (story E3-12).
+  const implicit = new FontTable(doc.fonts).builtin('implicit', 400);
+  doc.fonts.push(implicit);
+  const story = doc.stories[0];
+  doc.stories = [
+    { ...story, defaults: { ...story.defaults, font: 'explicit' } },
+    { ...story, id: 'hidden', defaults: { ...story.defaults, font: implicit.id } },
+  ];
   doc.elements.push(
-    { ...text, id: 'hidden', visible: false, fontFamily: 'implicit', fontResourceId: undefined },
+    { ...text, id: 'hidden', story: 'hidden', visible: false },
     {
       type: 'path',
       id: 'vector',
@@ -123,6 +131,7 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
   expect(await serializeDocument(source, emptyCarry())).toContain('private-path-cache');
   const layout = emptyLayout(source);
   expect(await serializeDocument(layout, emptyCarry())).not.toContain('private-');
+  // Reopened, the hidden text names the font its v5 field names, as before E3-12: no font of the built-in face is left.
   expect(layout.fonts.map((item) => item.id)).toEqual(['explicit', 'implicit', 'outline']);
   expect(layout.resources.map((item) => item.sha256)).toEqual(['sha-explicit', 'sha-implicit', 'sha-outline']);
   const encoded = JSON.parse(await serializeDocument(layout, emptyCarry()));

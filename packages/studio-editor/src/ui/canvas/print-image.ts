@@ -8,13 +8,14 @@
  * page's faces, so the ones the text uses travel inside it.
  */
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
-import { elementRuns, resolveRun } from '../../core/text/text-runs.js';
+import { resolveRun, storyRuns } from '../../core/text/text-runs.js';
+import { fontFace as faceOf } from '../../core/text/faces.js';
 import { exportSvg } from '../../formats/svg-export.js';
-import type { Bounds, FaceResource, LabelDocument, TextElement } from '../../model/model.js';
+import { storyOf, type Bounds, type FaceResource, type LabelDocument, type TextElement } from '../../model/model.js';
 import { fontFiles } from '../../core/resources.js';
 import { resourceTexts } from '../../core/resource-data.js';
 import { ownTexts } from '../../engine/sdk-document.js';
-import { createTextFit, RUNS_BODY, runStyle, textBoxStyle } from './text-fit.js';
+import { createTextFit, RUNS_BODY, runStyle, textBoxStyle, textView } from './text-fit.js';
 
 /** What print shops ask for at the final size. */
 const PRINT_DPI = 300;
@@ -77,24 +78,25 @@ export async function printImageSvg(source: LabelDocument, fit: TextFit): Promis
     await exportSvg(page, {
       bleed: source.media.bleedMm,
       css: fonts.map((font) => fontFace(font, ownTexts(font) || texts.get(font.sha256))).join(''),
-      text: (element, box) => textMarkup(element, box, fit),
+      text: (element, box) => textMarkup(source, element, box, fit),
     }),
   );
 }
 
-function textMarkup(element: TextElement, box: Bounds, fit: TextFit): string {
+function textMarkup(source: LabelDocument, element: TextElement, box: Bounds, fit: TextFit): string {
   const width = box.width * pxPerMm;
   const height = box.height * pxPerMm;
-  const styled = !!element.runs?.length;
-  const runs = elementRuns(element);
-  const scale = styled ? fit.runsFit(element, runs) : 1;
+  const view = textView(source, element);
+  const styled = !!view.story.runs?.length;
+  const runs = storyRuns(view.story);
+  const scale = styled ? fit.runsFit(view, runs) : 1;
   const content = styled
-    ? runs.map((run) => `<span style="${escape(runStyle(element, run, scale))}">${escape(run.text)}</span>`).join('')
-    : escape(element.text);
+    ? runs.map((run) => `<span style="${escape(runStyle(view, run, scale))}">${escape(run.text)}</span>`).join('')
+    : escape(view.story.text);
   // The canvas insets text by its element's 1 px border, which decides where lines break.
   const outer = `box-sizing:border-box;width:${width}px;height:${height}px;padding:1px`;
-  const inner = `box-sizing:border-box;width:100%;height:100%;${textBoxStyle(element)}`;
-  const body = `width:100%;min-width:0;color:black;${fit.textStyle(element)}${styled ? RUNS_BODY : ''}`;
+  const inner = `box-sizing:border-box;width:100%;height:100%;${textBoxStyle(view)}`;
+  const body = `width:100%;min-width:0;color:black;${fit.textStyle(view)}${styled ? RUNS_BODY : ''}`;
   return (
     `<g transform="translate(${box.x} ${box.y}) scale(${1 / pxPerMm})">` +
     `<foreignObject width="${width}" height="${height}" style="overflow:visible">` +
@@ -105,13 +107,13 @@ function textMarkup(element: TextElement, box: Bounds, fit: TextFit): string {
 
 /** The embedded faces of the families the text names, so an unused face does not weigh the image down. */
 function usedFonts(source: LabelDocument): FaceResource[] {
-  const families = new Set(
-    source.elements.flatMap((element) =>
-      element.type === 'text'
-        ? [element.fontFamily, ...elementRuns(element).map((run) => resolveRun(element, run).fontFamily)]
-        : [],
-    ),
-  );
+  const families = new Set<string>();
+  for (const element of source.elements) {
+    const story = element.type === 'text' ? storyOf(source, element) : undefined;
+    if (story)
+      for (const run of [{}, ...storyRuns(story)])
+        families.add(faceOf(source.fonts, resolveRun(story, run).font).family);
+  }
   return fontFiles(source).filter((font) => families.has(font.family));
 }
 /** The face of `font`, whose bytes are `dataBase64`; none where they are missing. */

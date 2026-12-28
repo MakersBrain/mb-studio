@@ -57,7 +57,7 @@ describe('data selection', () => {
     const draft = prepareDraft(layout, template, quantity, []);
     expect(layout.template!.records).toEqual([]);
     expect(draft.document.id).not.toBe(layout.id);
-    expect(materializeRecord(draft.document, 1).elements).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
+    expect(materializeRecord(draft.document, 1).stories).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
     expect(parseDocument(await serializeDocument(draft.document, emptyCarry())).template).toMatchObject({
       quantityField: 'Copies',
       records: template.records,

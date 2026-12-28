@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Turns what an asset source loads into an edit: a placed graphic, an applied font or an opened template. */
-import { patchElement } from '../core/commands.js';
+import { editStory, patchElement, setStoryText } from '../core/commands.js';
+import { boxStyle } from '../core/text/text-runs.js';
 import { adoptDocument, adoptTexts, resourceBytes } from '../core/resource-data.js';
 import { fromSdkDocument } from '../engine/sdk-document.js';
 import type { V5Carry } from '../core/v5-carry.js';
@@ -116,17 +117,15 @@ export function applyFontContent(editor: EditorPort, content: Extract<AssetConte
     embedded.find((face) => face.weight === 400 && face.style === 'normal') ??
     embedded.find((face) => face.style === 'normal') ??
     embedded[0];
-  const apply = (id: string) =>
-    editor.execute(
-      patchElement(id, { fontResourceId: regular.id, fontFamily: regular.family, fontWeight: regular.weight }),
-    );
+  const apply = (id: string) => editor.execute(editStory(id, (story) => boxStyle(story, { font: regular.id })));
   const texts = editor.selectedElements.filter((element) => element.type === 'text');
   if (texts.length) {
     for (const text of texts) apply(text.id);
     return { applied: texts.length, family: regular.family };
   }
   const added = insertElement(editor, 'text', { size: { width: 40, height: 9 } });
-  editor.execute(patchElement(added.id, { text: content.family, name: content.family }));
+  editor.execute(patchElement(added.id, { name: content.family }));
+  editor.execute(setStoryText(added.id, content.family));
   apply(added.id);
   return { applied: 0, family: regular.family, added: added.id };
 }

@@ -187,8 +187,9 @@ export function pathDCommands(commands: PathCommand[]): string {
 }
 /** The path a text element is set along, when it names one that exists. */
 export function textPathFor(document: LabelDocument, element: LabelElement): PathElement | undefined {
-  if (element.type !== 'text' || !element.textPathId) return undefined;
-  const path = document.elements.find((item) => item.id === element.textPathId);
+  if (element.type !== 'text' || !element.path) return undefined;
+  const target = element.path.element;
+  const path = document.elements.find((item) => item.id === target);
   return path?.type === 'path' ? path : undefined;
 }
 /** The path's data in label millimetres, for the text-on-path layer that spans the whole label. */

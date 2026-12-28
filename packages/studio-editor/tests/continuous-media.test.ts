@@ -19,6 +19,7 @@ import {
   type DocumentMeasurement,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { withElements } from './helpers/text.js';
 
 const measurement = (bottom: number, top = 3): DocumentMeasurement => ({
   layoutVersion: 'test-layout-v1',
@@ -228,7 +229,7 @@ describe('continuous settings serialization', () => {
   it('resolves from the current record while preserving template authoring data for JSON', async () => {
     const source = continuous();
     source.template = { fields: ['name'], records: [{ name: 'short' }, { name: 'long' }], currentRecord: 1 };
-    source.elements = [
+    withElements(source, [
       {
         id: 'text',
         name: '{{name}}',
@@ -244,7 +245,7 @@ describe('continuous settings serialization', () => {
         visible: true,
         locked: false,
       },
-    ];
+    ]);
     let measuredText = '';
     const prepared = await prepareDocumentForOutput(
       source,
@@ -252,15 +253,13 @@ describe('continuous settings serialization', () => {
         materializer: {
           materializeRecord: async (document, record) => {
             const copy = structuredClone(document);
-            const text = copy.elements[0];
-            if (text?.type === 'text') text.text = record.name;
+            copy.stories[0].text = record.name;
             return copy;
           },
         },
         measurer: {
           measure: async (document) => {
-            const text = document.elements[0];
-            measuredText = text?.type === 'text' ? text.text : '';
+            measuredText = document.stories[0]?.text ?? '';
             return measurement(25);
           },
         },
@@ -268,7 +267,7 @@ describe('continuous settings serialization', () => {
       { preserveTemplateSource: true },
     );
     expect(measuredText).toBe('long');
-    expect(prepared.document.elements[0]).toMatchObject({ text: '{{name}}' });
+    expect(prepared.document.stories[0]).toMatchObject({ text: '{{name}}' });
     expect(prepared.document.template?.records).toHaveLength(2);
     expect(prepared.document.media.height).toBe(28);
     await expect(serializeDocument(prepared.document, emptyCarry())).resolves.toBeTypeOf('string');

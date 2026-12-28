@@ -18,9 +18,10 @@ import {
   type Point,
   type ResourceFile,
   type ResourceOrigin,
+  type TextContent,
   type V5Carry,
 } from '@makersbrain/studio-editor';
-import { fontOf, resourceBytes, resourceData, resourceOf } from '@makersbrain/studio-editor/core';
+import { fontOf, newText, resourceBytes, resourceData, resourceOf } from '@makersbrain/studio-editor/core';
 import { fromMicrometres, transformFromMm } from '@makersbrain/studio-editor/model';
 import { DriveError } from './google.js';
 import { invalid, type StorageFile } from './storage.js';
@@ -269,6 +270,8 @@ export async function placeAsset(
     };
   };
   let element: LabelElement | undefined;
+  /** A text frame's story and the fonts it names (story E3-12). */
+  let content: TextContent | undefined;
   let command;
   const origin = asset.origin ? { origin: asset.origin } : {};
   if (asset.font) {
@@ -277,19 +280,11 @@ export async function placeAsset(
   } else {
     if (asset.link) {
       const value = asset.link.url;
-      if (asText)
-        element = {
-          ...base('text', 4),
-          type: 'text',
-          text: value,
-          fontFamily: 'sans-serif',
-          fontWeight: 400,
-          fontSize: 3,
-          horizontalAlign: 'left',
-          verticalAlign: 'middle',
-          overflow: 'shrink-to-fit',
-        };
-      else {
+      if (asText) {
+        const text = newText(doc.fonts, base('text', 4), { text: value, size: 3000 });
+        element = { ...text.frame, verticalAlign: 'middle', overflow: 'shrink-to-fit' };
+        content = { stories: [text.story], fonts: text.fonts };
+      } else {
         const qr = base('qr-code', 1);
         if (encodeQr(value, 'M').size + 8 > (fromMicrometres(qr.transform.width) * media.dpi) / 25.4)
           throw new DriveError(tr('QR code is too dense for this label.', 'Code QR trop dense pour cette étiquette.'));
@@ -311,7 +306,7 @@ export async function placeAsset(
             dither: { algorithm: role === 'photos' ? 'floyd-steinberg' : 'bayer', threshold: 128 },
           };
     }
-    const insert = addElement(element);
+    const insert = addElement(element, content);
     const include = resource && addResource(resource);
     command = {
       label: 'Insert Drive asset',

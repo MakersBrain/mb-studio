@@ -1,28 +1,37 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   /**
-   * In-place editing of a text element with styled runs. The draft (text plus runs) is the source
+   * In-place editing of a text frame's story with styled runs. The draft (the story) is the source
    * of truth: typing goes to the browser and is read back by comparing texts, so styles stay on
    * the characters that kept them; line breaks, copy and paste are handled here so the browser
    * never adds its own markup, and copied characters keep their styles. The selection is published on the editor so the Inspector can style it.
+   * The draft may name fonts of the built-in face the document does not have yet (`FontTable`); the commit adds them.
    */
   import { onDestroy, onMount, untrack } from 'svelte';
-  import type { TextElement, TextRun } from '../../model/model.js';
+  import type { Font, Story, TextElement } from '../../model/model.js';
+  import { fromMicrometres } from '../../model/units.js';
   import type { EditorStore } from '../store.svelte.js';
+  import { colourHex } from '../../core/colour.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
   import { textRuns } from '../../engine/editor-metadata.js';
+  import { FontTable, fontFace } from '../../core/text/faces.js';
+  import { clipboardRuns, pastedRuns } from '../../core/text/stories.js';
   import {
-    CHARACTER_FIELDS,
     MIXED,
-    boxStylePatch,
-    elementRuns,
+    boxStyle,
+    common,
     faceToggle,
     insertRuns,
     rangeStyle,
+    rangeStyles,
     replaceRange,
     resolveRun,
     sliceRuns,
+    storyAlign,
+    storyLineHeight,
+    storyRuns,
     styleRange,
+    withRuns,
     withText,
     type CharacterChange,
     type CharacterStyle,
@@ -32,6 +41,7 @@
   let {
     editor,
     element,
+    story,
     rect,
     scale,
     oncommit,
@@ -39,39 +49,42 @@
   }: {
     editor: EditorStore;
     element: TextElement;
+    /** The frame's story in the document. */
+    story: Story;
     rect: { left: number; top: number; width: number; height: number };
     /** Screen pixels per millimetre. */
     scale: number;
-    /** Receives the draft whenever it should reach the document. */
-    oncommit: (draft: TextElement) => void;
+    /** Receives the draft whenever it should reach the document, and the fonts it names that the document may lack. */
+    oncommit: (draft: Story, fonts: readonly Font[]) => void;
     onclose: () => void;
   } = $props();
 
   let host: HTMLDivElement | undefined = $state();
-  let draft: TextElement = untrack(() => structuredClone($state.snapshot(element)) as TextElement);
+  let draft: Story = untrack(() => structuredClone($state.snapshot(story)) as Story);
+  /** The fonts the draft may name: the document's as they are now, and those it adds. */
+  const table = new FontTable(() => editor.document.fonts);
   let selection = { start: 0, end: draft.text.length };
   let composing = false;
   /** Escape leaves without keeping what was typed since the last commit. */
   let discarding = false;
 
-  /** What the editor owns of the element, to tell its own commits from outside changes. */
-  const owned = (item: TextElement) =>
-    JSON.stringify([item.text, item.runs ?? null, ...CHARACTER_FIELDS.map((field) => item[field] ?? null)]);
-  /** The element as this editor last saw it in the document. */
+  /** What the editor owns of the story, to tell its own commits from outside changes. */
+  const owned = (item: Story) => JSON.stringify([item.text, item.runs ?? null, item.defaults]);
+  /** The story as this editor last saw it in the document. */
   let base = owned(draft);
   function commit() {
     if (discarding) return;
     base = owned(draft);
-    oncommit(draft);
+    oncommit(draft, table.added);
   }
   // A change from elsewhere while editing (the Inspector's Text field, undo) replaces the draft,
   // so a later commit cannot put the old text back.
   $effect(() => {
-    const current = owned(element);
+    const current = owned(story);
     if (current === base) return;
     untrack(() => {
       base = current;
-      draft = structuredClone($state.snapshot(element)) as TextElement;
+      draft = structuredClone($state.snapshot(story)) as Story;
       const length = draft.text.length;
       const { start, end } = selection;
       render();
@@ -92,18 +105,19 @@
   });
 
   const wraps = $derived(element.overflow === 'word-wrap' || element.overflow === 'auto-height');
-  const align = $derived(element.horizontalAlign);
-  const lineHeight = $derived(element.lineHeight ?? 1.2);
+  const align = $derived(storyAlign(story));
+  const lineHeight = $derived(storyLineHeight(story));
 
   function css(style: ResolvedStyle): string {
+    const face = fontFace(table.fonts, style.font);
     return [
-      `font-family:${fontStack(style.fontFamily)}`,
-      `font-weight:${style.fontWeight}`,
-      `font-size:${style.fontSize * scale}px`,
-      `letter-spacing:${style.letterSpacing * scale}px`,
-      `font-style:${style.fontStyle}`,
+      `font-family:${fontStack(face.family)}`,
+      `font-weight:${face.weight}`,
+      `font-size:${fromMicrometres(style.size) * scale}px`,
+      `letter-spacing:${fromMicrometres(style.letterSpacing) * scale}px`,
+      `font-style:${style.italic ? 'italic' : 'normal'}`,
       `text-decoration:${style.underline ? 'underline' : 'none'}`,
-      `color:${style.color ?? 'black'}`,
+      `color:${style.color === undefined ? 'black' : colourHex(style.color)}`,
     ].join(';');
   }
 
@@ -114,7 +128,7 @@
   function render() {
     if (!host) return;
     const nodes: Node[] = [];
-    for (const run of elementRuns(draft)) {
+    for (const run of storyRuns(draft)) {
       if (!run.text) continue;
       const span = document.createElement('span');
       span.dataset.run = '';
@@ -134,7 +148,7 @@
   /** Whether the content still has exactly one span per run, holding the run's text. */
   function matchesDraft(): boolean {
     if (!host) return false;
-    const runs = elementRuns(draft).filter((run) => run.text);
+    const runs = storyRuns(draft).filter((run) => run.text);
     const spans = [...host.childNodes].filter((node) => !(node instanceof HTMLElement && 'end' in node.dataset));
     return (
       spans.length === runs.length &&
@@ -207,10 +221,10 @@
     selection = { start, end };
   }
   function publish() {
-    editor.textEdit = { id: draft.id, element: draft, start: selection.start, end: selection.end, apply };
+    editor.textEdit = { id: element.id, story: draft, table, start: selection.start, end: selection.end, apply };
   }
-  function replace(next: Pick<TextElement, 'text' | 'runs'>, caret: number) {
-    draft = { ...draft, text: next.text, runs: next.runs };
+  function replace(next: Pick<Story, 'text' | 'runs'>, caret: number) {
+    draft = withRuns(draft, next.text, next.runs);
     render();
     setSelection(caret, caret);
     publish();
@@ -229,24 +243,20 @@
       // A range keeps explicit values so "not italic" stays not italic in an italic box.
       const explicit = (style: CharacterStyle): CharacterStyle => ({
         ...style,
-        ...('fontStyle' in style && style.fontStyle === undefined ? { fontStyle: 'normal' as const } : {}),
+        ...('italic' in style && style.italic === undefined ? { italic: false } : {}),
         ...('underline' in style && style.underline === undefined ? { underline: false } : {}),
       });
-      draft = {
-        ...draft,
-        runs: styleRange(
-          draft,
-          start,
-          end,
-          typeof change === 'function' ? (run) => explicit(change(run)) : explicit(change),
-        ),
-      };
+      draft = withRuns(
+        draft,
+        draft.text,
+        styleRange(draft, start, end, typeof change === 'function' ? (run) => explicit(change(run)) : explicit(change)),
+      );
     } else if (typeof change === 'function' && draft.runs?.length)
       // Worked out per run: every run changes only what the change is about.
-      draft = { ...draft, runs: styleRange(draft, 0, draft.text.length, change) };
+      draft = withRuns(draft, draft.text, styleRange(draft, 0, draft.text.length, change));
     else {
       const style = typeof change === 'function' ? change(resolveRun(draft, {})) : change;
-      draft = { ...draft, ...boxStylePatch(draft, style) } as TextElement;
+      draft = boxStyle(draft, style);
     }
     render();
     setSelection(start, end);
@@ -257,9 +267,11 @@
     selection = readSelection() ?? selection;
     const current = rangeStyle(draft, selection.start, selection.end);
     if (kind === 'underline') return apply({ underline: current.underline !== true ? true : undefined });
-    const on =
-      kind === 'bold' ? !(current.fontWeight !== MIXED && current.fontWeight >= 600) : current.fontStyle !== 'italic';
-    apply(faceToggle(kind, on, editor.document.fonts));
+    const weight = common(
+      rangeStyles(draft, selection.start, selection.end).map((style) => fontFace(table.fonts, style.font).weight),
+    );
+    const on = kind === 'bold' ? !(weight !== MIXED && weight >= 600) : current.italic !== true;
+    apply(faceToggle(kind, on, table));
   }
 
   function beforeInput(event: InputEvent) {
@@ -285,7 +297,7 @@
     if (end <= start || !event.clipboardData) return;
     event.preventDefault();
     const text = draft.text.slice(start, end);
-    const payload = JSON.stringify({ text, runs: sliceRuns(draft, start, end) });
+    const payload = JSON.stringify({ text, runs: clipboardRuns(sliceRuns(draft, start, end), table.fonts) });
     event.clipboardData.setData('text/plain', text);
     event.clipboardData.setData(RUNS_TYPE, payload);
     const html = document.createElement('span');
@@ -295,7 +307,7 @@
     if (cut) replace(replaceRange(draft, start, end, ''), start);
   }
   /** Runs copied from a text box, when the clipboard's plain text is still what was copied. */
-  function copiedRuns(data: DataTransfer): TextRun[] | undefined {
+  function copiedRuns(data: DataTransfer): ReturnType<typeof pastedRuns> | undefined {
     const text = data.getData('text/plain').replace(/\r\n?/g, '\n');
     let payload = data.getData(RUNS_TYPE);
     if (!payload) {
@@ -308,10 +320,7 @@
       const runs = textRuns(value.runs);
       if (!runs || runs.map((run) => run.text).join('') !== text) return undefined;
       // A face this label does not have is matched again by family and weight.
-      const fonts = new Set(editor.document.fonts.map((font) => font.id));
-      return runs.map(({ fontResourceId, ...run }) =>
-        fontResourceId && fonts.has(fontResourceId) ? { ...run, fontResourceId } : run,
-      );
+      return pastedRuns(runs, table);
     } catch {
       return undefined;
     }
@@ -330,7 +339,8 @@
     const text = contentText();
     if (text !== draft.text) {
       const caret = readSelection()?.end ?? text.length;
-      draft = { ...draft, ...withText(draft, text, caret) };
+      const next = withText(draft, text, caret);
+      draft = withRuns(draft, next.text, next.runs);
       if (!matchesDraft()) {
         render();
         setSelection(caret, caret);
@@ -371,7 +381,7 @@
   });
   onDestroy(() => {
     document.removeEventListener('selectionchange', selectionChange);
-    if (editor.textEdit?.id === draft.id) editor.textEdit = undefined;
+    if (editor.textEdit?.id === element.id) editor.textEdit = undefined;
   });
 </script>
 

@@ -35,5 +35,7 @@ export * from './template/layout.js';
 export * from './template/materialize.js';
 export * from './template/placeholders.js';
 export * from './text/opentype.js';
+export * from './text/faces.js';
+export * from './text/stories.js';
 export * from './text/text-outline.js';
 export * from './text/text-runs.js';

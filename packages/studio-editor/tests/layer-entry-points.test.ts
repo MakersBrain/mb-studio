@@ -71,6 +71,9 @@ const INTERNAL = [
   // The paints of story E3-11 in the v4 form the writer derives and the readers read: internal to them, deleted with
   // the carry in E3-25.
   'core/v5-paint.ts',
+  // The text of story E3-12 in the v4 form the writer derives and the readers read: internal to them, deleted with
+  // the carry in E3-25.
+  'core/v5-text.ts',
 ];
 type Exports = Record<string, unknown>;
 
