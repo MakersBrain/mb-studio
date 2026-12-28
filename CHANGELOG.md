@@ -30,6 +30,39 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   import could fail there until the app had used it online again. The
   files the app starts with, which the service worker stores when it
   installs, were not affected.
+- **The engine renders, measures and materializes v6 documents** (story
+  E3-04), though nothing calls it yet: E3-21 moves the previews, batches
+  and prints to it. In the `/engine` exports, a breaking change:
+  `PageMedia` names its lengths `widthUm` and `heightUm`, as both modules'
+  pages do, instead of `width` and `height`; `RgbaImage` requires
+  `kind: 'rgba'` and the page's `media`, so it is the `rgba` form of a
+  `PrinterPage`; and `Engine.materialize` returns `MaterializedRecord`s,
+  each document with its record's `copies`, instead of documents. The
+  `Engine` contract gains two methods of the inline host,
+  `fields(document)`, the fields a v6 document's expressions read and its
+  derived columns (`DocumentFields`, `DerivedColumn`), and
+  `resolveRecord(document, record, options)`, the record with its derived
+  columns computed (`ResolveOptions`, with `lenient`), which the engine
+  worker also answers, for a page without an inline host
+  (`WorkerInlineMethod`). `RenderOptions` gains `locale` and
+  `currentDate`. `InlineHost` gains `fields` and `resolveRecord`; the
+  worker SDK's bridge (`StudioValidator`) gains `renderPage`, `measureV6`,
+  `materialize`, `planZoneBatchV6`, `materializeZoneBatchV6`, `fields` and
+  `resolveRecord`, each rejecting only with an `EngineError`; and
+  `StudioSdkWasm` lists the module's v6 functions. The worker sends the
+  module each document's bytes cut at one byte over 16 MiB, keeps sending
+  in the call the resources its store refused, and gives a call that fills
+  records the browser's language (else `en`) and today's date where it
+  names none, as the v5 adapter does. The worker's resource store gains
+  the package reader's sink, which puts a package's resources into the
+  module's store page by page. With the Studio SDK pinned past its E3-04
+  merge (mb-studio-sdk#17) and the fix after it (#18),
+  `STUDIO_ERROR_CODES` gains `render.qr_too_small`, `EngineErrorDetails`
+  gains `dots`, and `engineErrorMessage` (new) shows the error's message
+  with `{dots}` filled in, as a `StudioSdkError`'s message now does. For
+  users, the pin brings the SDK's fix to the v5 renderer: text far larger
+  than its page, about 3 m or more, gives `render.too_large`, and the
+  preview shows that error, where it crashed the Studio module.
 - **Resources are keyed by their SHA-256, and fonts name their source**
   (story E3-13, W6 and W7). In the model, `Resource` loses `id`, `mimeType`
   and `data` and has `sha256`, `name`, `mediaType`, `byteLength`, `origin`

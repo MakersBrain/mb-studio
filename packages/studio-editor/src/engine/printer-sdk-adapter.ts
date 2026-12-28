@@ -32,7 +32,17 @@ import { defaultDocument, uuid, type LabelDocument, type Resource } from '../mod
 import { transformFromMm } from '../model/units.js';
 import { refusesBatch } from './batch-jobs.js';
 import { boundDocument } from './document-methods.js';
-import { isEngineError, type Engine, type ValidateOptions, type ValidationResult } from './engine.js';
+import {
+  isEngineError,
+  type DataRecord,
+  type DocumentFields,
+  type Engine,
+  type EngineCall,
+  type ResolveOptions,
+  type RgbaImage,
+  type ValidateOptions,
+  type ValidationResult,
+} from './engine.js';
 import { cancelledError, isTrap, unknownError } from './host.js';
 import {
   DocumentMaterializationError,
@@ -45,6 +55,7 @@ import {
 import { printerCall } from './printer-calls.js';
 import { fromSdkDocument, toSdkDocument, toThermalDocument } from './sdk-document.js';
 import { withStudioErrors } from './studio-errors.js';
+import { createV6Methods } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
 import {
   adaptSdkProtocolPlan,
@@ -98,6 +109,19 @@ export interface StudioSdkWasm {
   planSheet: (planInputJson: string, layoutJson: string, optionsJson: string) => string;
   buildSheetPdf: (documentsJson: string, layoutJson: string, optionsJson: string) => Uint8Array;
   renderMonoPage: (input: string) => SdkMonoPage;
+  /**
+   * The v6 functions of story E3-04 (`v6-methods.ts`): each takes a v6 document as the UTF-8 bytes of its JSON, cut to
+   * one byte over 16 MiB (`boundDocument`), and its other arguments as JSON text. `renderPage` returns the module's
+   * `RgbaPage`, an `RgbaImage`; the others JSON text of `MeasureResult`, `MaterializedRecord[]`, `ZoneBatchPlan`,
+   * `StudioDocument[]`, `DocumentFields` and the resolved record.
+   */
+  renderPage: (document: Uint8Array, page: string, optionsJson: string) => RgbaImage;
+  measure: (document: Uint8Array, optionsJson: string) => string;
+  materialize: (document: Uint8Array, requestJson: string) => string;
+  planZoneBatchV6: (document: Uint8Array, requestJson: string) => string;
+  materializeZoneBatchV6: (document: Uint8Array, requestJson: string) => string;
+  fields: (document: Uint8Array) => string;
+  resolveRecord: (document: Uint8Array, recordJson: string, optionsJson: string) => string;
 }
 
 /**
@@ -304,7 +328,8 @@ export type PrintMethods = Pick<BrowserSdk, 'plan' | 'planBatch' | 'planPrint'>;
  * rethrows it. No call site uses it before E3.
  *
  * Provisional: `StudioValidator` and `validateV6` are a bridge on the v5 method table, and E3 replaces them with the
- * `Engine` object, whose `validate` this is.
+ * `Engine` object, whose `validate` this is. The bridge keeps its name while it carries the other v6 methods too
+ * (stories E2-47 and E3-04).
  */
 export interface StudioValidator {
   validateV6: Engine['validate'];
@@ -314,6 +339,28 @@ export interface StudioValidator {
    * Through the worker it also drops what the worker and the page hold of each hash it frees.
    */
   retainResources: Engine['retainResources'];
+  /**
+   * The v6 `Engine` methods of story E3-04 on the same bridge (`v6-methods.ts`), named as the `Engine` names them
+   * except where a v5 method has the name: `measureV6`, `planZoneBatchV6` and `materializeZoneBatchV6`. Each rejects
+   * only with an `EngineError`, as `validateV6` does. A call that fills records without `currentDate` gets today's date
+   * in the host's time zone. No call site uses them before E3-21.
+   */
+  renderPage: Engine['renderPage'];
+  measureV6: Engine['measure'];
+  materialize: Engine['materialize'];
+  planZoneBatchV6: Engine['planZoneBatch'];
+  materializeZoneBatchV6: Engine['materializeZoneBatch'];
+  /**
+   * `Engine.fields` and `Engine.resolveRecord` in the worker, asynchronously, for a page without an inline host (story
+   * E3-04). `resolveRecord` takes `currentDate` from its options alone, as on the inline host.
+   */
+  fields: (document: Parameters<Engine['fields']>[0], call?: EngineCall) => Promise<DocumentFields>;
+  resolveRecord: (
+    document: Parameters<Engine['resolveRecord']>[0],
+    record: DataRecord,
+    options?: ResolveOptions,
+    call?: EngineCall,
+  ) => Promise<DataRecord>;
 }
 /**
  * The members of `BrowserSdk` that the Studio module alone serves, with the page render of a print and the v6
@@ -535,6 +582,8 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       // The module's own wire error, as `validateV6` throws it.
       module.retainResources(JSON.stringify(keep));
     },
+    // The module's own wire errors, as `validateV6` throws them.
+    ...createV6Methods(module),
     async render(document, _options, call) {
       throwIfCancelled(call);
       onCall?.('render');

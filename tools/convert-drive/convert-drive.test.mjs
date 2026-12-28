@@ -4,6 +4,7 @@
 // as its transport, and the global fetch throws. Every id, name, owner and token here is invented.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -20,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 import { GOLDEN_TIME, refusalReason, sdkCorpus } from './converter.mjs';
 import { convertDrive, publicRecord, readToken, TOKEN_ENV } from './convert-drive.mjs';
 import { sha256 } from './drive.mjs';
@@ -678,7 +680,7 @@ test('--package stops before reading Drive when the converter has no --allow-ove
   });
   await assert.rejects(
     run(...scan, '--package', '--update'),
-    /--package needs the converter option --allow-over-flat-limit \(mb-studio-sdk, story E3-18\).*pin 0123456789abcdef.*Re-pin past it.*"needs a package"/s,
+    /--package needs the converter option --allow-over-flat-limit \(mb-studio-sdk, story E3-18\).*older than that change.*pin 0123456789abcdef.*"needs a package"/s,
   );
   assert.deepEqual(drive.calls, []);
   assert.ok(lines.some((line) => /corpus files/.test(line)));
@@ -942,37 +944,109 @@ test('the converter check reads the corpus and its goldens at the Studio SDK pin
   }
 });
 
-// With CONVERT_V5 naming a convert-v5 built from the pin, the same flow runs the real converter and its real check.
+// With CONVERT_V5, or MB_CONVERT_V5 as CI sets it for `npm test`, naming a convert-v5 built from the pin, the same flow
+// runs the real converter and its real check.
+const CONVERT_V5 = process.env.CONVERT_V5 || process.env.MB_CONVERT_V5;
+test('with the real converter, an update converts the corpus in place', { skip: !CONVERT_V5 }, async (t) => {
+  const sdkDir = process.env.MB_STUDIO_SDK_DIR ?? resolve(REPOSITORY, '../mb-studio-sdk');
+  const sdkRef = readFileSync(join(REPOSITORY, '.github/studio-sdk-ref'), 'utf8').trim();
+  const corpus = sdkCorpus({ sdkDir, sdkRef });
+  const pick = (name) => corpus.find((file) => file.name === name);
+  const files = ['atelier-products', 'example-label', 'product-label', 'template'].map((name, index) => ({
+    id: `fakeFileCorpus0${index}`,
+    name: `Fake ${name}.mbs.json`,
+    owners: [OWNER],
+    content: pick(name).input,
+  }));
+  const { drive, run, scan } = setup(t, {
+    files,
+    context: { sdkRef, sdkDir, corpus: () => corpus, converterCommand: [resolve(CONVERT_V5)] },
+  });
+  const { status, list, record } = await run(...scan, '--update');
+  assert.equal(status, 0);
+  assert.equal(record.converterChecked, 18);
+  for (const file of list.files) assert.equal(file.outcome, 'updated', file.id);
+  // A file with editor state converts to its golden whatever the time.
+  assert.deepEqual(drive.content('fakeFileCorpus00'), pick('atelier-products').document);
+  const codes = files.flatMap((_, index) =>
+    JSON.parse(pick(['atelier-products', 'example-label', 'product-label', 'template'][index]).report).notices.map(
+      (notice) => notice.code,
+    ),
+  );
+  assert.equal(record.notices['font.bitmap'], codes.filter((code) => code === 'font.bitmap').length);
+  assert.ok(record.notices['font.bitmap'] >= 7);
+});
+
+/** A PNG of `width` by `height` grey pixels of random bytes, which deflate cannot shrink. */
+function noisePng(width, height) {
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, 'latin1'), data])));
+    return Buffer.concat([length, Buffer.from(type, 'latin1'), data, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8);
+  const rows = randomBytes((width + 1) * height);
+  for (let row = 0; row < height; row++) rows[row * (width + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows, { level: 0 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// With the converter at the pin, which has --allow-over-flat-limit since E3-18's SDK change, the option check passes
+// and a real file over the flat limit becomes a package.
 test(
-  'with the real converter, an update converts the corpus in place',
-  { skip: !process.env.CONVERT_V5 },
+  'with the real converter, --package writes a file over the flat limit as a package',
+  { skip: !CONVERT_V5 },
   async (t) => {
     const sdkDir = process.env.MB_STUDIO_SDK_DIR ?? resolve(REPOSITORY, '../mb-studio-sdk');
     const sdkRef = readFileSync(join(REPOSITORY, '.github/studio-sdk-ref'), 'utf8').trim();
     const corpus = sdkCorpus({ sdkDir, sdkRef });
-    const pick = (name) => corpus.find((file) => file.name === name);
-    const files = ['atelier-products', 'example-label', 'product-label', 'template'].map((name, index) => ({
-      id: `fakeFileCorpus0${index}`,
-      name: `Fake ${name}.mbs.json`,
-      owners: [OWNER],
-      content: pick(name).input,
-    }));
+    // The corpus file of images with four images more, each 4 MB of noise: 21 MB of base64, over the 16 MiB of a flat
+    // file, and each under the v5 SDK's 8 MiB a resource.
+    const images = JSON.parse(corpus.find((file) => file.name === 'images').input.toString('utf8'));
+    for (let index = 0; index < 4; index++) {
+      const png = noisePng(2000, 2000);
+      images.resources.push({
+        id: `res-noise-${index}`,
+        mediaType: 'image/png',
+        sha256: sha256(png),
+        dataBase64: png.toString('base64'),
+      });
+      images.elements.push({
+        ...images.elements[0],
+        id: `noise-${index}`,
+        zOrder: images.elements.length,
+        resource: `res-noise-${index}`,
+        constraints: null,
+      });
+    }
+    const content = Buffer.from(JSON.stringify(images));
+    assert.ok(content.length > 16 * 1024 * 1024);
     const { drive, run, scan } = setup(t, {
-      files,
-      context: { sdkRef, sdkDir, corpus: () => corpus, converterCommand: [resolve(process.env.CONVERT_V5)] },
+      files: [{ id: 'fakeFileNoise001', name: 'Fake noise.mbs.json', owners: [OWNER], content }],
+      context: { sdkRef, sdkDir, corpus: () => corpus, converterCommand: [resolve(CONVERT_V5)] },
     });
-    const { status, list, record } = await run(...scan, '--update');
+    const flat = await run(...scan);
+    assert.equal(byId(flat.list).fakeFileNoise001.reason, 'needs a package');
+    const { status, list, record, directory } = await run(...scan, '--package', '--update');
     assert.equal(status, 0);
     assert.equal(record.converterChecked, 18);
-    for (const file of list.files) assert.equal(file.outcome, 'updated', file.id);
-    // A file with editor state converts to its golden whatever the time.
-    assert.deepEqual(drive.content('fakeFileCorpus00'), pick('atelier-products').document);
-    const codes = files.flatMap((_, index) =>
-      JSON.parse(pick(['atelier-products', 'example-label', 'product-label', 'template'][index]).report).notices.map(
-        (notice) => notice.code,
-      ),
-    );
-    assert.equal(record.notices['font.bitmap'], codes.filter((code) => code === 'font.bitmap').length);
-    assert.ok(record.notices['font.bitmap'] >= 7);
+    assert.equal(record.packaged, 1);
+    const noise = byId(list).fakeFileNoise001;
+    assert.equal(noise.outcome, 'updated');
+    assert.equal(noise.packaged, true);
+    const pkg = readFileSync(join(directory, 'converted', 'fakeFileNoise001.mbs'));
+    assert.equal(pkg.subarray(30, 38).toString('latin1'), 'mimetype');
+    assert.deepEqual(drive.content('fakeFileNoise001'), pkg);
+    assert.equal(drive.file('fakeFileNoise001').name, 'Fake noise.mbs');
+    assert.equal(drive.file('fakeFileNoise001').mimeType, PACKAGE_TYPE);
   },
 );

@@ -22,9 +22,13 @@
  * and "Selected La Poste slot is no longer available." (`printer-sdk-adapter.ts`). Through `serveHost` every one of
  * them would become `engine.unknown`, so the worker of E2-28 (`worker-sdk.ts`) sends a `StudioSdkError` as its
  * `EngineError` and maps each other error to an `EngineError` that names its kind and carries its message; its page
- * proxy throws the same kind again with that message. `validateV6` (story E2-40) is typed as `Engine.validate`, and
- * `retainResources` (story E2-47) as `Engine.retainResources`; each rejects with the `EngineError` itself, on the page
- * as in the worker.
+ * proxy throws the same kind again with that message. `validateV6` (story E2-40) is typed as `Engine.validate`,
+ * `retainResources` (story E2-47) as `Engine.retainResources`, and the v6 methods of story E3-04 as the `Engine`'s
+ * (`v6-methods.ts`); each rejects with the `EngineError` itself, on the page as in the worker.
+ *
+ * The v6 methods of story E3-04 take the document as an object, as the v5 methods do, so that its resources cross to
+ * the worker's store once (`resource-store.ts`); the worker sends the module the bytes of its JSON, cut by
+ * `boundDocument` where they are longer than 16 MiB, before they enter the module's memory.
  */
 import type { PrintPlanner, StudioMethods } from './printer-sdk-adapter.js';
 import type { SdkCall } from './sdk-types.js';
@@ -35,7 +39,9 @@ type WorkerMethods = StudioMethods & PrintPlanner;
 /**
  * The methods that take a document, a file or pages and run in the worker: the `BrowserSdk` methods of the Studio
  * module in the order the type lists them, then the print's (story E2-45a), then the v6 `Engine.validate`
- * (`validateV6`, story E2-40) and `Engine.retainResources` (story E2-47), which E3 moves to the `Engine`.
+ * (`validateV6`, story E2-40), `Engine.retainResources` (story E2-47) and the v6 methods of story E3-04 (`renderPage`,
+ * `measureV6`, `materialize`, `planZoneBatchV6`, `materializeZoneBatchV6`, and `fields` and `resolveRecord` for a page
+ * without an inline host), which E3 moves to the `Engine`.
  */
 export const DOCUMENT_METHODS = [
   'validateCanonical',
@@ -58,6 +64,13 @@ export const DOCUMENT_METHODS = [
   'dropPrint',
   'validateV6',
   'retainResources',
+  'renderPage',
+  'measureV6',
+  'materialize',
+  'planZoneBatchV6',
+  'materializeZoneBatchV6',
+  'fields',
+  'resolveRecord',
 ] as const satisfies readonly (keyof WorkerMethods)[];
 export type DocumentMethod = (typeof DOCUMENT_METHODS)[number];
 
@@ -75,6 +88,13 @@ export const CALL_PARAMETERS = {
   planPrintPart: 5,
   validateV6: 2,
   retainResources: 1,
+  renderPage: 3,
+  measureV6: 2,
+  materialize: 2,
+  planZoneBatchV6: 2,
+  materializeZoneBatchV6: 2,
+  fields: 1,
+  resolveRecord: 3,
 } as const satisfies Partial<Record<DocumentMethod, number>>;
 
 /** The most bytes a v6 document may have: `MAX_DOCUMENT_BYTES` of `mb_studio_render::model` (16 MiB). */
@@ -83,7 +103,8 @@ export const MAX_DOCUMENT_BYTES = 16 * 1024 * 1024;
 /**
  * The bytes of a document `validateV6` is given, cut to one byte over `MAX_DOCUMENT_BYTES` where they are longer: the
  * module refuses them with the same `document.too_large` result, and the rest is never copied into the worker or the
- * module's memory, which never shrinks (story E2-40). `copy` gives a copy of the first bytes, as the page posts to the
+ * module's memory, which never shrinks (story E2-40). The v6 methods of story E3-04 cut the bytes of their document's
+ * JSON the same way, in the worker, and the module refuses them with `request.too_large`. `copy` gives a copy of the first bytes, as the page posts to the
  * worker, since the structured clone of a view copies its whole buffer; without it, a view of them, as the adapter
  * passes to the module, whose binding copies the view's bytes alone.
  */

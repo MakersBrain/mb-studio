@@ -71,17 +71,18 @@ function run(command, args, env) {
 
 /**
  * Throws unless the converter has `--allow-over-flat-limit`, which `--package` needs, by its `--help`. The converter
- * at the pin before mb-studio-sdk's change for E3-18 does not have it: then `--package` stops before anything is read
- * from Drive, and the tool without it records such files as "needs a package".
+ * has it since mb-studio-sdk's change for E3-18, which the pin holds since E3-04; one built from an older commit does
+ * not: then `--package` stops before anything is read from Drive, and the tool without it records such files as
+ * "needs a package".
  */
 export async function checkPackageOption({ command, env, sdkRef }) {
   const { status, stdout, stderr } = await run(command, ['--help'], env);
   if (status === 0 && `${stdout}\n${stderr}`.includes(OVER_FLAT_LIMIT)) return;
   throw new Error(
     `--package needs the converter option ${OVER_FLAT_LIMIT} (mb-studio-sdk, story E3-18), which this converter ` +
-      `does not have: the Studio SDK pin ${sdkRef} is older than that change. Re-pin past it (npm run sdk:pin), ` +
-      'build convert-v5 from the new pin, and run again. Without --package, a file the converter refuses as ' +
-      'document.too_large is recorded as "needs a package" and stays unchanged.',
+      `does not have: it was built from a commit older than that change. Build convert-v5 from the Studio SDK ` +
+      `pin ${sdkRef}, and run again. Without --package, a file the converter refuses as document.too_large is ` +
+      'recorded as "needs a package" and stays unchanged.',
   );
 }
 
