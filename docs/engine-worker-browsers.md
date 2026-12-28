@@ -56,8 +56,13 @@ In every engine the spec checks that:
   `worker-sdk.ts` maps it;
 - the worker loads the PDF module (story E2-38) on the first PDF import and not
   before, and the page itself requests none of it;
+- each PDF call runs in a worker of its own, nested in the engine worker and
+  terminated once the call is answered (story E3-51): a PDF that exhausts the
+  PDF module's 512 MiB is refused with "The PDF is larger than the label engine
+  imports." without stopping the engine worker, the next import reads its PDF,
+  and a cancelled import terminates its worker;
 - the release build still renders after one online start, with its server
-  stopped;
+  stopped, and imports a PDF after one online import;
 - the release build runs its engine under the Content-Security-Policy below.
 
 The release build is `apps/pwa/dist`, built by `npm run build`. The tests serve
@@ -163,8 +168,8 @@ script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'
 - `'wasm-unsafe-eval'`: the engine worker compiles the Studio module, and the
   page compiles the printer module. Without this keyword the worker fails to
   start, and the test checks that it does.
-- `worker-src 'self'`: the engine worker and the data readers' workers are
-  scripts of the build.
+- `worker-src 'self'`: the engine worker, the worker it starts for each PDF
+  call (story E3-51) and the data readers' workers are scripts of the build.
 
 The server sends the policy with every response, the worker script included,
 because a worker follows the policy delivered with its own script.

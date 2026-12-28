@@ -6,6 +6,42 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A PDF that would take the PDF reader past its bounds is refused, and
+  the editor keeps working** (story E3-51, with the Studio SDK pinned at
+  8270e78). Each PDF and La Poste import runs in a worker of its own,
+  which the engine worker starts for the call and terminates once it is
+  answered, with an instance of the PDF module of its own: the SDK's
+  importer (`createPdfImporter` of `@makersbrain/studio-sdk/pdf`), started
+  on `@makersbrain/studio-sdk/pdf/worker`, which the build bundles as a
+  worker chunk of a few kilobytes that the service worker precaches with
+  the engine; the module itself is still cached on the first import. The
+  module is linked with a memory maximum of 512 MiB, and the importer
+  refuses a call that has not answered after 32 s. A PDF that needs more
+  memory is refused with `pdf.too_large` and `details.limit` `"memory"`,
+  one past the time limit with `"time"`, and any other trap of the module
+  is `pdf.invalid`; the editor shows "The PDF is larger than the label
+  engine imports." where the engine worker restarted before, and the next
+  import reads its PDF. A cancelled v6 import (`Engine.importPdf`,
+  `importLaPoste`) terminates its worker. In the `/engine` exports, a
+  breaking change: the functions of `PdfSdkWasm` return promises and take
+  an optional `PdfCallOptions` (`signal`), as the importer's do;
+  `EngineErrorDetails.limit` takes `"memory"` and `"time"`, which
+  `isEngineError` accepts; and `withStudioErrors` turns a rejection into a
+  `StudioSdkError` as it does a throw. For users: such a PDF shows its
+  message instead of restarting the label engine, and a 600 dpi A4 scan
+  with a page-sized transparency mask is refused at 300 dpi
+  (docs/user-guide.md).
+- **Unfilled ellipses print the outline the canvas shows.** With the Studio
+  SDK pinned at its ellipse fix (mb-studio-sdk#24), the native renderer
+  draws an ellipse's outline as a stroke of the ellipse inset by half its
+  width, where it printed almost none of it: a 15 by 9 mm ellipse with a
+  0.6 mm outline prints 1,464 dots at 203 dpi where it printed 4. This
+  deliberately changes the thermal output of every label with an unfilled
+  ellipse, or a filled one with an outline colour; a filled ellipse
+  without one prints the same bytes. The printer SDK is pinned at
+  mb-printer-sdk#59 (13fe0f7), which records the round label's new page
+  in `page-plans.json`. For users: such ellipses print their outline.
+
 - **The page and the output profile** (story E3-14). In the model, a
   breaking change: `LabelDocument.media` and `elements` become `pages`,
   one `LabelPage` (v6's page with the editor's elements: its size, bleed,
