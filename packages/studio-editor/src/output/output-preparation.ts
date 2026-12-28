@@ -12,6 +12,7 @@ import {
 } from './continuous-media.js';
 import { resolveRecord } from '../core/template/derived.js';
 import type { DocumentMaterializer } from '../engine/materialization.js';
+import { outputDocument } from '../engine/sdk-document.js';
 import type { LabelDocument } from '../model/model.js';
 
 export interface OutputPreparationServices {
@@ -47,11 +48,17 @@ interface CachedMeasurement {
 }
 const measurementCaches = new WeakMap<DocumentMeasurer, Map<string, CachedMeasurement>>();
 
+/**
+ * The document an export, a print or a preview renders, its record materialized and its continuous length resolved.
+ * Rejects with `ResourceDataMissingError` while it uses a resource whose bytes the browser could not read back, and
+ * leaves out such resources nothing uses (`outputDocument`, story E3-20).
+ */
 export async function prepareDocumentForOutput(
-  source: LabelDocument,
+  input: LabelDocument,
   services: OutputPreparationServices = {},
   options: PrepareDocumentOptions = {},
 ): Promise<PreparedDocumentOutput> {
+  const source = outputDocument(input);
   const selected = selectedRecord(source, options);
   let document = source;
   let materialized = false;

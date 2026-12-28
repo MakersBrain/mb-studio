@@ -217,6 +217,30 @@ export async function documentTexts(document: LabelDocument, data = pageResource
   return text;
 }
 
+/**
+ * `document` as an output or a preview takes it (story E3-20): every export, print and thermal preview starts from it,
+ * so that each refuses alike a design whose bytes the browser could not read back. Rejects with
+ * `ResourceDataMissingError` while the document uses a resource that carries no bytes itself and that the index
+ * (`data`) lacks; leaves out such a resource where nothing uses it any more, as once its image is deleted, with the
+ * font faces made from it, as the writers leave them out (`documentTexts`). Reads no bytes: it asks the index only
+ * whether it holds each hash.
+ */
+export function outputDocument<T extends LabelDocument>(document: T, data = pageResourceData): T {
+  const missing = new Set(
+    document.resources
+      .filter((resource) => !ownTexts(resource) && !data.has(resource.sha256))
+      .map((resource) => resource.sha256),
+  );
+  if (!missing.size) return document;
+  const used = usedFaces(document).resources;
+  for (const sha256 of missing) if (used.has(sha256)) throw new ResourceDataMissingError();
+  return {
+    ...document,
+    resources: document.resources.filter((resource) => !missing.has(resource.sha256)),
+    fonts: document.fonts.filter((font) => !('resource' in font.source) || !missing.has(font.source.resource)),
+  };
+}
+
 const version5ElementFields = [
   'color',
   'fillColor',
