@@ -260,4 +260,45 @@ describe('documents stored before E3-07', () => {
     });
     expect(resources(toSdkDocument(read.document, read.carry))).toEqual(resources(upgraded));
   });
+
+  it('read with the code names of E3-08 and the resources of E3-13 in one entry', () => {
+    // A QR code with its v4 names (E3-08) beside two images that name the same bytes by two ids (E3-13).
+    const sha = 'f'.repeat(64);
+    const base = { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 }, visible: true, locked: false };
+    const stored = {
+      ...defaultDocument('2026-12-28T00:00:00Z'),
+      resources: [
+        { id: 'r1', name: 'a.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
+        { id: 'r2', name: 'b.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
+      ],
+      fonts: [],
+      elements: [
+        { ...base, id: 'a', name: 'a', type: 'image', resourceId: 'r1', fit: 'contain', zIndex: 0 },
+        { ...base, id: 'qr', name: 'QR', type: 'qr', value: '{{link}}', errorCorrection: 'M', quietZone: 1, zIndex: 1 },
+        { ...base, id: 'b', name: 'b', type: 'image', resourceId: 'r2', fit: 'contain', zIndex: 2 },
+      ],
+    };
+    const read = storedDocuments.decode(stored);
+    const upgraded = read.upgraded as ReturnType<typeof toSdkDocument>;
+    expect(upgraded.resources.map(({ id }) => id)).toEqual(['r1', 'r2']);
+    expect(upgraded.elements.map(({ type, resource, data }) => [type, resource ?? data])).toEqual([
+      ['image', 'r1'],
+      ['qr-code', '{{link}}'],
+      ['image', 'r2'],
+    ]);
+    expect(read.document.resources.map(({ sha256 }) => sha256)).toEqual([sha]);
+    expect(read.document.elements.map((element) => ('resource' in element ? element.resource : element.type))).toEqual([
+      sha,
+      'qr-code',
+      sha,
+    ]);
+    // Saved with its carry, it writes the resources, ids and code it was converted to; the reader fills the elements'
+    // other fields with their defaults, as for any entry.
+    const written = (sdk: ReturnType<typeof toSdkDocument>) => ({
+      resources: sdk.resources,
+      elements: sdk.elements.map(({ id, type, resource, data }) => ({ id, type, resource, data })),
+      names: (sdk.extensions['makersbrain.editor:state'] as { resourceNames: unknown }).resourceNames,
+    });
+    expect(written(toSdkDocument(read.document, read.carry))).toEqual(written(upgraded));
+  });
 });
