@@ -83,9 +83,10 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   page now tries a Blob once, even when two of its databases write at the
   same moment before the browser has answered.
 - **The editor says when the browser's storage stops responding.** A
-  transaction that WebKit never ends, as above, holds up every later save
-  and read of its stores until the page is reloaded, and nothing in the
-  page can end it or go around it. After 15 seconds the status bar and the
+  transaction that WebKit never ends, as above, which at times is a page's
+  first try of a Blob, holds up every later save and read of its stores
+  until the page is reloaded, and nothing in the page can end it or go
+  around it. After 15 seconds the status bar and the
   Library now ask to export the design to keep the latest changes, then to
   reload the page, and the browser asks before the tab closes or reloads
   meanwhile. Nothing is retried, so the waiting saves land in their order

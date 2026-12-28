@@ -198,9 +198,10 @@ export class EditorDatabase {
   /**
    * Calls `listener` with true while a transaction of any `EditorDatabase` of this page has run longer than its time
    * limit (`EditorDatabaseOptions.stallMs`) without ending, and with false once every such one has ended; at once with
-   * true if one has not now. WebKit at times never ends a transaction that tries a Blob after a refusal (see
-   * `blobsRefused`): every later transaction over its stores then waits behind it, from any connection, a new one too,
-   * until the page is reloaded, and neither `abort()` nor closing the connection ends it, nor one waiting behind it.
+   * true if one has not now. WebKit at times never ends a transaction that tries a Blob it refuses, most often a try
+   * after a refusal (see `blobsRefused`) but at times a page's first: every later transaction over its stores then
+   * waits behind it, from any connection, a new one too, until the page is reloaded, and neither `abort()` nor closing
+   * the connection ends it, nor one waiting behind it.
    * Nothing is retried, which could not land and would pile up writes behind it: the write waits, in its order, and the
    * user is told, to keep the design in a file before reloading the page (`storageStalledNotice`). Returns the
    * function that stops the calls.
