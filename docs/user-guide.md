@@ -42,6 +42,12 @@ local-service pairing cannot be completed offline. PDF import, as an asset or
 a La Poste sheet, loads its PDF reader (about 1.5 MB) on first use: import one
 PDF while online, and later imports work offline.
 
+The PDF reader reads each PDF on its own, within 512 MiB of memory and 32
+seconds. A PDF that needs more, such as a damaged or hostile file, is refused
+with "The PDF is larger than the label engine imports." The editor keeps
+working, and the next PDF imports as before. A 600 dpi A4 scan with a
+transparency mask can be refused too; scan at 300 dpi instead.
+
 ## Open a Studio document from Google Drive
 
 On an [enabled deployment](../DEPLOYMENT.md#open-with-makersbrain-studio-in-drive),

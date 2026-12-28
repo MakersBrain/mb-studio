@@ -117,18 +117,26 @@ export function studioError(error: unknown): unknown {
 }
 
 /**
- * The Studio module with each function throwing `studioError` of what it threw. Other members are left as they are.
+ * The Studio module with each function throwing `studioError` of what it threw, and a function that returns a promise
+ * (the PDF module's importer, story E3-51) rejecting with `studioError` of what it rejected with. Other members are left
+ * as they are.
  */
 export function withStudioErrors<T extends object>(module: T): T {
   const entries = Object.entries(module).map(([name, value]) => [
     name,
     typeof value === 'function'
       ? (...args: unknown[]) => {
+          let result: unknown;
           try {
-            return (value as (...input: unknown[]) => unknown)(...args);
+            result = (value as (...input: unknown[]) => unknown)(...args);
           } catch (error) {
             throw studioError(error);
           }
+          return result instanceof Promise
+            ? result.catch((error: unknown) => {
+                throw studioError(error);
+              })
+            : result;
         }
       : value,
   ]);

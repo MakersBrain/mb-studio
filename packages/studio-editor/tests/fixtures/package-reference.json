@@ -1,5 +1,5 @@
 {
-  "sdk": "e1d77307585ed66e93a02e4ecadf021b9414269e",
+  "sdk": "8270e78fc882ecccb09e182d4d6f7e32b7fbc67c",
   "sha256": "c14e8e31b16145a1a7c53d41ea6eb169d274bfb8464f5d5e27d9a144cbf608c6",
   "outcomes": {
     "built-document-size-over": "entry_too_large 1",

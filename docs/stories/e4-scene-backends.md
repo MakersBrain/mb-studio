@@ -773,6 +773,10 @@ instead of after seconds.
      scene draws.
   5. `TextMetrics.overflows` is true when a line is dropped or the story
      was shrunk.
+  6. For the editor's shrink-to-fit fallback (E4-40's record): a layout at
+     a scale the caller gives, one layout, so that a keystroke in a frame
+     that wraps lays out at the frame's current scale and the search runs
+     when typing pauses.
 - **Acceptance criteria:**
   - Each overflow mode and vertical alignment has a scene fixture.
   - Shrink-to-fit of a 5,000-word story into an A6 frame takes under 50 ms
@@ -910,6 +914,13 @@ canvas and the print use one layout.
      is `resource.missing`.
   5. Update `docs/engine-api.md` (`:66`, `:747-818`) and its "Open for E2
      and E4" section (`:960`).
+  6. An option of the request adds the editor's table (E4-40's record): per
+     line its UTF-16 range, its box's top and height, baseline, x, width
+     and paragraph; per cluster, in visual order, its UTF-16 range, line, x,
+     advance and flags (right-to-left, whitespace, word start, end of a
+     soft-wrapped line, ligature continuation); and the number of layouts.
+     With the fork's soft hyphen fix (E4-01) the hyphen's width belongs to
+     the soft hyphen's cluster. E4-41 builds the editor's helpers on it.
 - **Acceptance criteria:**
   - Each error has its case in `fixtures/engine-errors.json`, and a
     request for every golden's text frames returns the lines E4-10's
@@ -2005,11 +2016,14 @@ the real layout.
 - **Repository:** mb-studio-sdk, then mb-studio.
 - **Serves:** A, B.
 - **Tasks:**
-  1. Engine: a synchronous call (or a `measureText` option, as E4-40
-     decides) returning each line's cluster boundaries with their x and
-     direction, and helpers for a point to an offset, word and paragraph
-     boundaries, and caret and selection rectangles, from parley's
-     cursor and selection model.
+  1. Engine: E4-14's table, for the edited paragraph, as a `measureText`
+     option (E4-40's record). Editor: helpers in TypeScript on that table,
+     not from parley's cursor and selection model, so that a pointer move
+     makes no engine call: a point to an offset, caret and selection
+     rectangles (the caret's affinity at a soft wrap), cluster, word and
+     paragraph boundaries, and Home, End, Up and Down by the engine's
+     lines. Right-to-left text carries a direction bit only, no level and
+     no affinity at a change of direction, which decision 11 allows.
   2. Editor: draw the caret (blinking unless the system asks for reduced
      motion) and the selection on the engine-drawn frame; click, drag,
      double-click (word), triple-click (paragraph) and Shift-click.
@@ -2047,7 +2061,9 @@ jumping, so that what I edit is what prints.
   5. The engine editor replaces the DOM editor per browser, behind one switch
      each: only where E4-40's record says go, E4-48's composition passes and
      E4-44's screen reader check passes (decision 1). Elsewhere the DOM editor
-     stays, with the line jump.
+     stays, with the line jump. The switch also chooses the proxy, EditContext
+     or the textarea, so that it can force the textarea where a device row
+     fails with EditContext (E4-40's record).
 - **Acceptance criteria:**
   - No line moves when editing starts or ends, in the 120 wrapping frames
     S2 used.
@@ -2071,7 +2087,9 @@ text field.
 - **Tasks:**
   1. Touch: a long press selects a word; handles of at least 44 px (X4)
      drag the selection; the system's copy and paste menu works through
-     the proxy.
+     the proxy, or, where the owner's phone shows it does not, Studio draws
+     its own Cut, Copy and Paste menu beside the handles, on the Clipboard
+     API (E4-40's record).
   2. Clipboard: copy, cut and paste plain text, and runs with their
      styles inside Studio, as `RichTextEditor.svelte` does today.
   3. Keyboard: arrows, Home and End, word moves with the platform's
@@ -2080,7 +2098,8 @@ text field.
   - Each action has a browser test; touch is tested with Playwright's
     touch emulation and once on the owner's phone (manual).
 - **Test level:** browser, manual.
-- **Size:** M.
+- **Size:** L, with Studio's own menu (E4-40's record); M if the owner's
+  phone shows the system's menu, with Paste, working through the proxy.
 - **Depends on:** E4-42.
 - **English copy:** none.
 
@@ -2096,6 +2115,17 @@ read to me, so that the new editor is as accessible as the old one.
      text and the selection, so screen readers read and follow them; a
      style change is announced. Its name replaces the `contenteditable`'s
      `aria-label="Edit text"` (`RichTextEditor.svelte:383`).
+     With EditContext (E4-40's record) the proxy is a transparent layer over
+     the drawing, holding a visually hidden copy of the text with the DOM
+     selection in it, since Chromium gives a screen reader the DOM text under
+     an EditContext's element, not its text. That copy is a cost on each key:
+     with its DOM selection set at once, a forced layout of 4.0 ms a key at 4x
+     in S2's frame and 17.6 ms in a story of 5,287 characters; set after the
+     frame has painted, 0.3 and 3.9 ms. So the proxy sets the copy's selection
+     after the frame and holds only the edited paragraph. If TalkBack's or
+     VoiceOver's touch exploration needs it, the copy's lines are laid over
+     the drawn ones, as the EditContext specification asks of a canvas
+     editor.
   2. Check with Orca on Linux and, as an owner step, VoiceOver and
      TalkBack; axe runs in the browser test.
   3. This is a gate (decision 1): on each browser, the engine editor replaces
@@ -2107,7 +2137,8 @@ read to me, so that the new editor is as accessible as the old one.
   - E4-42's switch is on only for the browsers whose check is recorded as
     passed.
 - **Test level:** browser, manual.
-- **Size:** M.
+- **Size:** M; L if TalkBack's or VoiceOver's touch exploration needs the
+  copy's lines laid over the drawn ones (E4-40's record).
 - **Depends on:** E4-42.
 - **English copy:** the text box's name: "Text: {frame name}", or "Text"
   when the frame has no name.
@@ -2317,8 +2348,8 @@ it prints, so that what I see matches the print.
 | E4-40 | Spike: text input on an engine-drawn canvas | mb-studio | M | none (device rows: the owner) |
 | E4-41 | Place the caret and selection from the engine | mb-studio-sdk, mb-studio | L | E4-37, E4-40, E4-36 (decision 1's gates) |
 | E4-42 | Type through the input proxy | mb-studio | L | E4-41 |
-| E4-43 | Select by touch, copy and paste, and move by keyboard | mb-studio | M | E4-42 |
-| E4-44 | Read the engine-drawn editor with a screen reader | mb-studio | M | E4-42 |
+| E4-43 | Select by touch, copy and paste, and move by keyboard | mb-studio | L (M if the system's menu works, E4-40) | E4-42 |
+| E4-44 | Read the engine-drawn editor with a screen reader | mb-studio | M (L if touch exploration needs the copy over the drawn lines, E4-40) | E4-42 |
 | E4-45 | Record X2 for E4 | mb-studio | M | E4-28, E4-37 (E4-42, E4-48 unless moved to 1.1) |
 | E4-46 | Update the guides and the docs | mb-studio, mb-studio-sdk, mb-printer-sdk | M | the user-facing stories |
 | E4-47 | Give the SDK's PDF checks their tools | mb-studio-sdk (CI) | S | none |
@@ -2328,21 +2359,21 @@ it prints, so that what I see matches the print.
 | Size | Stories | Count |
 | --- | --- | --- |
 | S | E4-01, E4-02, E4-03, E4-33, E4-34, E4-36, E4-39, E4-47, E4-49 | 9 |
-| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-43, E4-44, E4-45, E4-46 | 27 |
-| L | E4-04, E4-09, E4-17, E4-18, E4-19, E4-20, E4-22, E4-23, E4-28, E4-37, E4-41, E4-42, E4-48 | 13 |
+| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-44, E4-45, E4-46 | 26 |
+| L | E4-04, E4-09, E4-17, E4-18, E4-19, E4-20, E4-22, E4-23, E4-28, E4-37, E4-41, E4-42, E4-43, E4-48 | 14 |
 
-That is 49 stories, about 62 to 102 developer days, counted as in E0 to E3 (S
+That is 49 stories, about 63 to 103 developer days, counted as in E0 to E3 (S
 as one day, M as one to two, L as two to three). E4-19 became L with decision
-7's limits. The engine-driven editor (E4-40 to E4-44 and E4-48: 3 M and 3 L)
-is 9 to 15 of them, built as decision 1 accepts it and gated by E4-36 and
-E4-40; if a gate or its time box moves it to 1.1, E4 is 43 stories and about
-53 to 87 days. E4-36 is an owner story, and E4-02, E4-40, E4-43, E4-44, E4-45
-and E4-48 have owner steps. Twelve stories change more than one of the four
-repositories and need linked issues (shared criterion 7): E4-19, E4-22, E4-24,
-E4-25, E4-27, E4-28, E4-30, E4-34, E4-35, E4-39 and E4-41 change mb-studio-sdk
-and then mb-studio, and E4-46 changes all three; E4-20 is mb-printer-sdk's
-alone and E4-21 takes it into mb-studio. No story changes mb-printer-cli
-(Appendix D, P1).
+7's limits, and E4-43 with E4-40's record. The engine-driven editor (E4-40 to
+E4-44 and E4-48: 2 M and 4 L) is 10 to 16 of them, built as decision 1 accepts
+it and gated by E4-36 and E4-40; if a gate or its time box moves it to 1.1, E4
+is 43 stories and about 53 to 87 days. E4-36 is an owner story, and E4-02,
+E4-40, E4-43, E4-44, E4-45 and E4-48 have owner steps. Twelve stories change
+more than one of the four repositories and need linked issues (shared
+criterion 7): E4-19, E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35,
+E4-39 and E4-41 change mb-studio-sdk and then mb-studio, and E4-46 changes all
+three; E4-20 is mb-printer-sdk's alone and E4-21 takes it into mb-studio. No
+story changes mb-printer-cli (Appendix D, P1).
 
 The chains below follow each story's own dependencies, counting E4-25's SDK
 half for E4-28. The longest chain that needs nothing from E3 is E4-01, E4-09,

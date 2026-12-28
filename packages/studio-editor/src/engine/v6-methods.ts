@@ -20,7 +20,8 @@
  *
  * The methods reject (the synchronous ones throw) only with an `EngineError`: the module's own wire error, or
  * `engine.unknown` for anything else it throws; a trap is rethrown as it is, as `validateV6` and the inline host rethrow
- * it, for the worker to count. A cancelled call rejects with `engine.cancelled` before it runs.
+ * it, for the worker to count. A cancelled call rejects with `engine.cancelled` before it runs, and an import also while
+ * it runs (story E3-51).
  */
 import type { OutputProfile, StudioDocument } from '../model/generated.js';
 import { boundDocument } from './document-methods.js';
@@ -40,7 +41,7 @@ import {
 } from './engine.js';
 import { cancelledError, isTrap, unknownError } from './host.js';
 import type { ZoneBatchPlan } from './materialization.js';
-import type { PdfSdkWasm, SdkMonoPage, StudioSdkWasm, StudioValidator } from './printer-sdk-adapter.js';
+import type { PdfCallOptions, PdfSdkWasm, SdkMonoPage, StudioSdkWasm, StudioValidator } from './printer-sdk-adapter.js';
 import type { SheetPlan } from './sdk-types.js';
 
 /** The functions of the Studio module that the v6 methods call. */
@@ -94,8 +95,28 @@ function engineCall<T>(run: () => T): T {
   try {
     return run();
   } catch (error) {
-    if (isTrap(error) || isEngineError(error)) throw error;
-    throw unknownError();
+    throw engineCallError(error);
+  }
+}
+
+/** The error a v6 method throws for what a module function threw: an `EngineError` or a trap as it is. */
+function engineCallError(error: unknown): unknown {
+  return isTrap(error) || isEngineError(error) ? error : unknownError();
+}
+
+/**
+ * What the PDF module's importer resolves with (story E3-51), or the error it rejected with as `engineCall` gives it:
+ * its wire error, `pdf.too_large` with `details.limit` `memory` or `time` among them; `engine.cancelled` once `call`'s
+ * signal fired, which the importer passes to the call to terminate its worker; and `engine.unknown` for anything else,
+ * such as the `Error` of a worker that could not start.
+ */
+async function pdfCall<T>(call: EngineCall | undefined, run: (options: PdfCallOptions) => Promise<T>): Promise<T> {
+  const signal = call?.signal;
+  try {
+    return await run(signal ? { signal } : {});
+  } catch (error) {
+    if (signal?.aborted) throw cancelledError();
+    throw engineCallError(error);
   }
 }
 
@@ -252,10 +273,13 @@ export function jobRequest(options: JobOptions): string {
  * `1970-01-01`, are never reached through the worker. `resolveRecord` keeps those defaults, as the TypeScript
  * `resolveRecord` does.
  *
- * The imports run in the PDF module, which `loadPdf` gives, loaded on the first import (story E2-38). Each PDF is cut
- * to one byte over 16 MiB (`boundDocument`), the input limit of both imports, so the module refuses a larger one with
- * `request.too_large` without the rest entering its memory. Without `loadPdf`, or where it fails with anything but an
- * `EngineError`, an import rejects with `engine.unknown`.
+ * The imports run in the PDF module, which `loadPdf` gives, loaded on the first import (story E2-38), through its
+ * importer, which runs each call in a worker and an instance of its own (story E3-51) and is given the call's signal, so
+ * a cancelled import terminates its worker. Each PDF is cut to one byte over 16 MiB (`boundDocument`), the input limit
+ * of both imports, so the importer refuses a larger one with `request.too_large` without copying the rest. A PDF that
+ * exhausts the module's memory rejects with `pdf.too_large`, `details.limit` `memory`, and one past its time limit with
+ * `time`. Without `loadPdf`, or where it fails with anything but an `EngineError`, an import rejects with
+ * `engine.unknown`.
  */
 export function createV6Methods(module: StudioV6Module, loadPdf?: () => Promise<PdfV6Module>): V6Methods {
   const started = (call: EngineCall | undefined) => {
@@ -326,12 +350,16 @@ export function createV6Methods(module: StudioV6Module, loadPdf?: () => Promise<
     async importPdf(bytes, options, call) {
       started(call);
       const functions = await pdf();
-      return engineCall(() => functions.importPdf(boundDocument(bytes, false), JSON.stringify(options)));
+      return pdfCall(call, (callOptions) =>
+        functions.importPdf(boundDocument(bytes, false), JSON.stringify(options), callOptions),
+      );
     },
     async importLaPoste(bytes, options, call) {
       started(call);
       const functions = await pdf();
-      return engineCall(() => functions.importLaPoste(boundDocument(bytes, false), JSON.stringify(options)));
+      return pdfCall(call, (callOptions) =>
+        functions.importLaPoste(boundDocument(bytes, false), JSON.stringify(options), callOptions),
+      );
     },
     async projectForPrint(document, profile, request, call) {
       started(call);
