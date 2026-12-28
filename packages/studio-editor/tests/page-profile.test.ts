@@ -19,8 +19,13 @@ import {
   type ImageElement,
   type LabelDocument,
 } from '../src/index.js';
+import { continuousSettings } from '../src/core/continuous.js';
+import type { PageSetup } from '../src/core/page-setup.js';
 import { printRaster } from '../src/core/raster.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { shownPaperColour } from '../src/core/v5-media.js';
+import { resolveContinuousDocument } from '../src/output/continuous-media.js';
+import type { EditorStore } from '../src/ui/store.svelte.js';
 import { transformFromMm } from '../src/model/units.js';
 import { setPage } from './helpers/page.js';
 
@@ -242,3 +247,184 @@ describe('Show cut line (story E3-14)', () => {
     expect(editor.canUndo).toBe(false);
   });
 });
+
+/**
+ * The Media & zones dialog, the printer panels and undo, through the editor as the app runs them (story E3-14, its
+ * review): what the carry holds beside the page and its profile follows undo and redo, a value the dialog gives is
+ * the label's own, and the file and the print come out as the editor made them before E3-14.
+ */
+describe('the page setup, undo and the carry (story E3-14)', () => {
+  type File = { extensions: Record<string, Record<string, unknown>> };
+  /** `document` saved as a v5 file, its editor state changed by `edit`, and opened in the editor. */
+  function open(document: LabelDocument, edit: (state: Record<string, unknown>) => void = () => {}) {
+    const file = JSON.parse(JSON.stringify(toSdkDocument(document, emptyCarry()))) as File;
+    edit(file.extensions['makersbrain.editor:state']);
+    const carry = emptyCarry();
+    return createEditorStore(fromSdkDocument(file, carry), carry);
+  }
+  // As MediaPanel.svelte and App.svelte change the page.
+  const media = (editor: EditorStore, setup: PageSetup) => editor.execute(updatePageSetup(setup, editor.carry));
+  const roll = (editor: EditorStore, patch: Partial<ReturnType<typeof continuousSettings>>) =>
+    media(editor, {
+      continuous: { ...continuousSettings(editor.document), ...patch },
+      ...(patch.fixedLengthMm === undefined ? {} : { height: patch.fixedLengthMm }),
+    });
+  const printer = (editor: EditorStore, width: number, height: number) =>
+    media(editor, { width, height, shape: 'continuous', rollDefaults: true });
+  const saved = async (editor: EditorStore) => await serializeDocument(editor.document, editor.carry);
+  const savedState = async (editor: EditorStore) =>
+    (JSON.parse(await saved(editor)) as File).extensions['makersbrain.editor:state'] as EditorState;
+  const length = (editor: EditorStore) => resolveContinuousDocument(editor.document).resolvedLengthMm;
+  const rectangle = () => setPage(defaultDocument('2026-12-28T00:00:00Z'), { width: 56, height: 40 });
+  /** A continuous file without roll settings of its own, as Home and the printer panels make one. */
+  const bareRoll = () =>
+    open(setPage(defaultDocument('2026-12-28T00:00:00Z'), { shape: 'continuous' }), (state) => {
+      delete state.continuousSettings;
+    });
+
+  it('restores on undo the roll settings a label holds, so the label prints as long as it did', async () => {
+    const plain = open(rectangle());
+    const held = open(rectangle(), (state) => {
+      state.continuousSettings = { ...defaultContinuousSettingsAt(33), leadingMarginMm: 1.5 };
+    });
+    for (const [editor, expected] of [
+      [plain, 50],
+      [held, 33],
+    ] as const) {
+      const unedited = await saved(editor);
+      media(editor, { shape: 'continuous' });
+      media(editor, { shape: 'rectangle' });
+      editor.undo();
+      editor.undo();
+      expect(await saved(editor)).toBe(unedited);
+      media(editor, { height: 50 });
+      media(editor, { shape: 'continuous' });
+      expect(length(editor)).toBe(expected);
+    }
+  });
+
+  it('writes the file it opened with after undoing a continuous label made a rectangle', async () => {
+    for (const editor of [bareRoll(), open(rectangle())]) {
+      const unedited = await saved(editor);
+      if (pageShape(editor.document) !== 'continuous') media(editor, { shape: 'continuous' });
+      media(editor, { shape: 'rectangle' });
+      while (editor.canUndo) editor.undo();
+      expect(await saved(editor)).toBe(unedited);
+      // Redone, the rectangle holds the roll settings again, as the editor's media did.
+      while (editor.canRedo) editor.redo();
+      expect(pageShape(editor.document)).toBe('rectangle');
+    }
+  });
+
+  it('gives back on undo a paper colour the page holds as hex, as the file wrote it', async () => {
+    for (const colour of ['tomato', 'rgb(250, 248, 240)']) {
+      const editor = open(rectangle(), (state) => {
+        state.mediaLayout = { ...(state.mediaLayout as object), paperColor: colour };
+      });
+      const unedited = await saved(editor);
+      media(editor, { paperColor: '#ff0000' });
+      expect((await savedState(editor)).mediaLayout?.paperColor).toBe('#ff0000');
+      editor.undo();
+      expect(shownPaperColour(editor.document, editor.carry)).toBe(colour);
+      expect(await saved(editor)).toBe(unedited);
+      editor.redo();
+      expect((await savedState(editor)).mediaLayout?.paperColor).toBe('#ff0000');
+    }
+  });
+
+  it("makes the roll settings the dialog gives the label's own, so they no longer follow its height", async () => {
+    // Cut length 45, as long as the page it sets, then a rectangle 30 mm high made continuous again: 45 mm.
+    const cut = bareRoll();
+    roll(cut, { fixedLengthMm: 45 });
+    expect((await savedState(cut)).continuousSettings).toEqual(defaultContinuousSettingsAt(45));
+    media(cut, { shape: 'rectangle' });
+    media(cut, { height: 30 });
+    media(cut, { shape: 'continuous' });
+    expect(length(cut)).toBe(45);
+    // A leading margin changed and changed back is the label's own, and a printer's roll keeps it.
+    const margin = bareRoll();
+    roll(margin, { leadingMarginMm: 3 });
+    roll(margin, { leadingMarginMm: 2 });
+    printer(margin, 62, 29);
+    expect(length(margin)).toBe(30);
+    expect((await savedState(margin)).continuousSettings).toEqual(defaultContinuousSettingsAt(30));
+    // Cut length 45 then a printer's 62 x 29 roll: 45 mm.
+    const thenPrinter = bareRoll();
+    roll(thenPrinter, { fixedLengthMm: 45 });
+    printer(thenPrinter, 62, 29);
+    expect(length(thenPrinter)).toBe(45);
+    // A continuous stock in the dialog writes the defaults for its height as the label's own.
+    const stock = bareRoll();
+    media(stock, { width: 62, height: 40, shape: 'continuous' });
+    expect((await savedState(stock)).continuousSettings).toEqual(defaultContinuousSettingsAt(40));
+    // The printer panels' roll still follows the page.
+    const follows = bareRoll();
+    printer(follows, 62, 29);
+    expect(length(follows)).toBe(29);
+    expect((await savedState(follows)).continuousSettings).toBeUndefined();
+  });
+
+  it('writes a value typed finer than a micrometre as typed, and keeps the exact form of the fields left alone', async () => {
+    const bleed = open(rectangle(), (state) => {
+      state.mediaLayout = { ...(state.mediaLayout as object), bleedMm: 1.23456 };
+    });
+    media(bleed, { bleedMm: 1.2345678 });
+    expect((await savedState(bleed)).mediaLayout?.bleedMm).toBe(1.2345678);
+    media(bleed, { bleedMm: 1.5 });
+    expect((await savedState(bleed)).mediaLayout?.bleedMm).toBe(1.5);
+    bleed.undo();
+    expect((await savedState(bleed)).mediaLayout?.bleedMm).toBe(1.2345678);
+    const settings = open(setPage(defaultDocument('2026-12-28T00:00:00Z'), { shape: 'continuous' }), (state) => {
+      state.continuousSettings = { ...defaultContinuousSettingsAt(40.0006), leadingMarginMm: 2.0004 };
+    });
+    roll(settings, { trailingMarginMm: 0 });
+    expect((await savedState(settings)).continuousSettings).toEqual({
+      ...defaultContinuousSettingsAt(40.0006),
+      leadingMarginMm: 2.0004,
+      trailingMarginMm: 0,
+    });
+    roll(settings, { leadingMarginMm: 2.5 });
+    expect((await savedState(settings)).continuousSettings).toMatchObject({
+      fixedLengthMm: 40.0006,
+      leadingMarginMm: 2.5,
+    });
+    // A resized safe area keeps the insets the file held.
+    const area = open(rectangle(), (state) => {
+      state.mediaLayout = { safeArea: { x: 3.0004, y: 2.9996, width: 53.9992, height: 34.0001 } };
+    });
+    media(area, { width: 70 });
+    expect((await savedState(area)).mediaLayout?.safeArea).toEqual({
+      x: 3.0004,
+      y: 2.9996,
+      width: 70 - (56 - 53.9992),
+      height: 34.0001,
+    });
+  });
+
+  it('writes the preferred lengths after the batch length, as the dialog added them', async () => {
+    const editor = bareRoll();
+    roll(editor, { preferredMinimumLengthMm: 10, preferredMaximumLengthMm: 200 });
+    expect(Object.keys((await savedState(editor)).continuousSettings ?? {})).toEqual([
+      'version',
+      'lengthMode',
+      'fixedLengthMm',
+      'leadingMarginMm',
+      'trailingMarginMm',
+      'batchLengthMode',
+      'preferredMinimumLengthMm',
+      'preferredMaximumLengthMm',
+    ]);
+  });
+});
+
+/** The roll settings the editor gives a label `height` millimetres high. */
+function defaultContinuousSettingsAt(height: number) {
+  return {
+    version: 1,
+    lengthMode: 'fixed',
+    fixedLengthMm: height,
+    leadingMarginMm: 2,
+    trailingMarginMm: 2,
+    batchLengthMode: 'per-record',
+  };
+}

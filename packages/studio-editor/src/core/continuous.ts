@@ -93,7 +93,8 @@ export function continuousMediaFromSettings(settings: ContinuousMediaSettingsV1)
 /**
  * The profile's roll settings in millimetres, as the editor state holds them and the Media & zones dialog shows them.
  * A margin the profile leaves out is v6's default, 0: the editor writes both (`continuousMediaFromSettings`), so only a
- * v6 file can leave one out (E3-23). A fixed length left out is 0, which only fit content can have.
+ * v6 file can leave one out (E3-23). A fixed length left out is 0, which only fit content can have. The keys come in
+ * the order the editor wrote them before E3-14, the preferred lengths after the batch length, as the dialog added them.
  */
 export function continuousSettingsFromMedia(media: ContinuousMedia): ContinuousMediaSettingsV1 {
   return {
@@ -102,9 +103,9 @@ export function continuousSettingsFromMedia(media: ContinuousMedia): ContinuousM
     fixedLengthMm: fromMicrometres(media.fixedLength ?? 0),
     leadingMarginMm: fromMicrometres(media.leadingMargin ?? 0),
     trailingMarginMm: fromMicrometres(media.trailingMargin ?? 0),
+    batchLengthMode: media.batchLength ?? 'per-record',
     ...(media.minLength !== undefined ? { preferredMinimumLengthMm: fromMicrometres(media.minLength) } : {}),
     ...(media.maxLength !== undefined ? { preferredMaximumLengthMm: fromMicrometres(media.maxLength) } : {}),
-    batchLengthMode: media.batchLength ?? 'per-record',
   };
 }
 
