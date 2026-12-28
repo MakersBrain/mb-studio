@@ -416,7 +416,10 @@ interface ModuleMissing {
   sha256: string | undefined;
 }
 
-/** The `sha256` of the resource whose data `field` (a JSON pointer) names in one of the JSON texts of `args`. */
+/**
+ * The `sha256` of the resource whose data `field` (a JSON pointer) names in one of the JSON texts of `args`, or in the
+ * UTF-8 bytes of one, as the v6 functions take their document (story E3-04).
+ */
 function sha256Named(args: unknown[], field: string | undefined): string | undefined {
   const steps = field
     ?.split('/')
@@ -424,10 +427,11 @@ function sha256Named(args: unknown[], field: string | undefined): string | undef
     .map((step) => step.replaceAll('~1', '/').replaceAll('~0', '~'));
   if (!steps) return undefined;
   for (const arg of args) {
-    if (typeof arg !== 'string') continue;
     let value: unknown;
     try {
-      value = JSON.parse(arg);
+      if (typeof arg === 'string') value = JSON.parse(arg);
+      else if (arg instanceof Uint8Array) value = JSON.parse(new TextDecoder().decode(arg));
+      else continue;
     } catch {
       continue;
     }
@@ -740,10 +744,21 @@ interface Connection {
 const SHARED_BYTES = new Set<DocumentMethod>(['inspectLaPoste', 'laPosteSlotDocument']);
 
 /**
- * The methods typed as the v6 `Engine`'s (story E2-40): they reject with the `EngineError` the worker answers with, as
- * `engine.ts` types them, and with `engine.cancelled` for a cancelled call, rather than with the v5 adapter's errors.
+ * The methods typed as the v6 `Engine`'s (stories E2-40, E2-47 and E3-04): they reject with the `EngineError` the
+ * worker answers with, as `engine.ts` types them, and with `engine.cancelled` for a cancelled call, rather than with
+ * the v5 adapter's errors.
  */
-const ENGINE_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>(['validateV6', 'retainResources']);
+const ENGINE_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>([
+  'validateV6',
+  'retainResources',
+  'renderPage',
+  'measureV6',
+  'materialize',
+  'planZoneBatchV6',
+  'materializeZoneBatchV6',
+  'fields',
+  'resolveRecord',
+]);
 
 /** The page's counter of each call `onCall` reports, by method. */
 const COUNTED: Partial<Record<DocumentMethod, PrinterSdkCall>> = {

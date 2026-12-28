@@ -5,8 +5,10 @@
  * and the error of a worker that stopped (`crashedError`).
  *
  * - `Engine` is the Studio module (`mb-studio-wasm`, `@makersbrain/studio-sdk`). It runs in two hosts with one
- *   module: inline on the page for the small synchronous calls (`evaluate`, `measureText`) and in a worker for
- *   everything else. The editor holds one `Engine` and never sees the hosts; the methods are routed by `HostOf`.
+ *   module: inline on the page for the small synchronous calls (`evaluate`, `measureText`, `fields`,
+ *   `resolveRecord`) and in a worker for everything else; the worker also answers `fields` and `resolveRecord`, for a
+ *   page without an inline host. The editor holds one `Engine` and never sees the hosts; the methods are routed by
+ *   `HostOf`.
  * - `PrinterClient` is the printer module (`mb-printer-wasm`, `@makersbrain/printer-sdk`). It runs in both hosts
  *   (story E2-45a): `plan` and `prepare`, which take pages, in the engine worker beside the Studio module
  *   (`PrinterWorkerMethod`), and every other method on the page (`PrinterPageMethod`), because `execute` drives the
@@ -27,7 +29,9 @@
  * method here. `@makersbrain/studio-editor/engine` exports the file since story E2-40, as the contract E3 builds on;
  * it is a target that only parts of the editor fulfil yet. The envelope is implemented (`host.ts`), `Engine.evaluate`
  * runs on the inline host (`inline-host.ts`, E2-39) and `Engine.validate` in the engine worker, as `validateV6` of the
- * worker SDK (`worker-sdk.ts`, E2-40); no object implements `Engine` or `PrinterClient` as a whole yet, and the
+ * worker SDK (`worker-sdk.ts`, E2-40); since story E3-04 so do `fields` and `resolveRecord` on the inline host, and
+ * `renderPage`, `measure`, `materialize`, `planZoneBatch` and `materializeZoneBatch` in the worker, on the same
+ * bridge (`StudioValidator`); no object implements `Engine` or `PrinterClient` as a whole yet, and the
  * printer adapter keeps today's `PrinterSdk` shape (see `PrinterClient`). Besides the model and core types, the file
  * reuses the printer, plan and sheet types of `sdk-types.ts` and `materialization.ts`, which hold no document.
  * `EvaluationContext` comes from `core/template/context.ts`, apart from the TypeScript evaluator
@@ -283,13 +287,26 @@ export interface RenderOptions {
   profile: Id;
   /** The record whose fields fill the page: an index into `data.records`, or a row the document does not store. */
   record?: number | DataRecord;
+  /** As `MaterializeRequest.locale`: the locale that fills `record`, `en` when absent (story E3-04). */
+  locale?: string;
+  /**
+   * As `MaterializeRequest.currentDate`: the `{{@date}}` value that fills `record`, `YYYY-MM-DD`. The engine worker
+   * passes today's date when it is absent (story E3-04).
+   */
+  currentDate?: string;
 }
-/** A rendered page: sRGB, straight alpha, rows top to bottom, 4 bytes per pixel, no padding (as `ImageData`). */
+/**
+ * A rendered page: sRGB, straight alpha, rows top to bottom, 4 bytes per pixel, no padding (as `ImageData`). It keeps
+ * the media it was rendered for (story E3-04, as E2-08 asked: "E3 keeps the media on the page"), so it is also the
+ * `rgba` form of a `PrinterPage`. Black and white and opaque until E4 draws colour.
+ */
 export interface RgbaImage {
+  kind: 'rgba';
   width: number;
   height: number;
   dpi: number;
   pixels: Uint8Array;
+  media: PageMedia;
 }
 
 /** What `export` writes: pdf, svg, png or a cut file, with its pages, records and copies (plan 3.3). */
@@ -311,10 +328,25 @@ export interface ExportRequest {
 
 export interface MaterializeRequest {
   records: RecordSelection;
-  /** BCP 47 locale of the date and number formats. Absent: the document's default. */
+  /**
+   * BCP 47 locale of the date and number formats. Absent: `en`, as for `EvaluationContext.locale`; a v6 document names
+   * no locale of its own.
+   */
   locale?: string;
-  /** ISO date that `{{date}}` expressions read. Absent: today in the host's time zone. */
+  /**
+   * ISO date that `{{@date}}` expressions read. Absent: today in the host's time zone, which the engine worker passes
+   * (story E3-04); the module itself takes `1970-01-01`.
+   */
   currentDate?: string;
+}
+/**
+ * One record of `materialize` (story E3-04): the document filled with it, and the record's copy count, which a print
+ * or export takes from here. `copies` is the record's value of the document's `data.quantityField`, a whole number
+ * from 0 to 100, or `invalid` for any other value (today's `reviewQuantities`); absent without a `quantityField`.
+ */
+export interface MaterializedRecord {
+  document: StudioDocument;
+  copies?: number | 'invalid';
 }
 /** A zone batch: how many records fill which zones of which pages (`planZoneBatch`). */
 export interface ZoneBatchRequest {
@@ -379,6 +411,31 @@ export interface LaPosteStamp {
   image: ImportedResource;
 }
 
+/** A derived column of `data.derived`: its name and its `{{field}}` expression. */
+export type DerivedColumn = NonNullable<Data['derived']>[number];
+/**
+ * What `fields` returns (story E3-04, over E3-03's `template::fields`): the fields the document's text, barcode and QR
+ * code expressions read, in first-seen order (`placeholders`, today's `documentFields`), and the data columns a
+ * mapping needs with the derived columns those expressions need, in the document's order (`inputs` and `derived`,
+ * today's `documentInputs`).
+ */
+export interface DocumentFields {
+  placeholders: string[];
+  inputs: string[];
+  derived: DerivedColumn[];
+}
+/**
+ * The options of `resolveRecord` (story E3-04): the locale and date of `EvaluationContext`, `en` and `1970-01-01`
+ * when absent, and `lenient`, for the canvas, which must always show something: a derived column that does not
+ * evaluate then takes the text of its error after the warning sign U+26A0 and a space, and the columns after it are
+ * still computed.
+ */
+export interface ResolveOptions {
+  locale?: string;
+  currentDate?: string;
+  lenient?: boolean;
+}
+
 /** Progress of a long call, such as a 100-page export (X2 wants it shown). */
 export interface EngineProgress {
   done: number;
@@ -428,6 +485,18 @@ export interface Engine {
    * and the record's values, not the document (story E2-41).
    */
   measureText(request: TextFrameRequest): TextMetrics;
+  /**
+   * The fields the document's expressions read and its derived columns (story E3-04, for E3-22): what the TypeScript
+   * `documentFields` and `documentInputs` give. The worker host answers it too, asynchronously, for a page without an
+   * inline host (`WorkerInlineMethod`).
+   */
+  fields(document: StudioDocument): DocumentFields;
+  /**
+   * `record` with the document's derived columns computed in order (story E3-04, for E3-22), as the TypeScript
+   * `resolveRecord` computes them; without `lenient`, the `template.*` error of the first column that does not
+   * evaluate, with the field of its expression (`/data/derived/1/expression`). The worker host answers it too.
+   */
+  resolveRecord(document: StudioDocument, record: DataRecord, options?: ResolveOptions): DataRecord;
 
   // Worker host: asynchronous, heavy.
   /** Validates document bytes: limits, schema, model types and rules (`mb_studio_render::model::validate`). */
@@ -436,8 +505,8 @@ export interface Engine {
   measure(document: StudioDocument, options: MeasureOptions, call?: EngineCall): Promise<MeasureResult>;
   renderPage(document: StudioDocument, page: Id, options: RenderOptions, call?: EngineCall): Promise<RgbaImage>;
   export(document: StudioDocument, request: ExportRequest, call?: EngineCall): Promise<Uint8Array>;
-  /** One document per record, with every field resolved. */
-  materialize(document: StudioDocument, request: MaterializeRequest, call?: EngineCall): Promise<StudioDocument[]>;
+  /** One document per record, with every field resolved, and the record's copies (story E3-04). */
+  materialize(document: StudioDocument, request: MaterializeRequest, call?: EngineCall): Promise<MaterializedRecord[]>;
   planZoneBatch(document: StudioDocument, request: ZoneBatchRequest, call?: EngineCall): Promise<ZoneBatchPlan>;
   /** One document per batch page, its zones filled with consecutive records. */
   materializeZoneBatch(
@@ -472,7 +541,12 @@ export type PrintSource =
 /** Where the engine's module runs. */
 export type EngineHost = 'inline' | 'worker';
 /** The methods the inline host runs, synchronously. */
-export type InlineMethod = 'evaluate' | 'measureText';
+export type InlineMethod = 'evaluate' | 'measureText' | 'fields' | 'resolveRecord';
+/**
+ * The inline methods the worker host also answers, asynchronously, for a page without an inline host (story E3-04):
+ * their arguments cross as they are, and the call options stay on the page.
+ */
+export type WorkerInlineMethod = 'fields' | 'resolveRecord';
 /**
  * The methods the worker host runs: every other method. `putResource` also fills the inline store, and
  * `retainResources` empties both stores alike.
@@ -493,8 +567,8 @@ export type HostOf<M extends InlineMethod | WorkerMethod> = M extends InlineMeth
  * the model's.
  */
 export interface PageMedia {
-  width: Um;
-  height: Um;
+  widthUm: Um;
+  heightUm: Um;
   continuous: boolean;
 }
 /**
@@ -502,7 +576,7 @@ export interface PageMedia {
  * rendered for, no document.
  */
 export type PrinterPage = { media: PageMedia } & (
-  | ({ kind: 'rgba' } & RgbaImage)
+  | RgbaImage
   /** One byte per dot, 0 black to 255 white. */
   | { kind: 'grey'; width: number; height: number; dpi: number; pixels: Uint8Array }
   /** One bit per dot, 1 for a printed dot, most significant bit first, each row padded to whole bytes. */
@@ -712,9 +786,14 @@ export type HostWorkerToPage<T extends MethodTable, Info extends BuildInfo = Bui
 export type HostMessage<T extends MethodTable, Info extends BuildInfo = BuildInfo> =
   HostPageToWorker<T> | HostWorkerToPage<T, Info>;
 
-/** The engine's instance of the envelope: the worker methods with their arguments and awaited results. */
+/**
+ * The engine's instance of the envelope: the worker methods with their arguments and awaited results, and the inline
+ * methods the worker also answers (`WorkerInlineMethod`).
+ */
 export type EngineMethods = {
   [M in WorkerMethod]: { args: EngineArgs<M>; result: Awaited<ReturnType<Engine[M]>> };
+} & {
+  [M in WorkerInlineMethod]: { args: Parameters<Engine[M]>; result: ReturnType<Engine[M]> };
 };
 /** Page to worker: call a worker method. The sender transfers the buffer of every `Uint8Array` argument. */
 export type EngineRequest = HostRequest<EngineMethods>;

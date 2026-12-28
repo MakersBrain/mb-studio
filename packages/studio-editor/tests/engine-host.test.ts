@@ -22,6 +22,7 @@ import {
   type MethodTable,
   type ValidateOptions,
   type ValidationResult,
+  type WorkerInlineMethod,
   type WorkerMethod,
 } from '../src/engine/engine.js';
 import {
@@ -451,7 +452,9 @@ describe('engine host types', () => {
   };
 
   it('carries only structured-clone data in every request and result of both tables', () => {
-    expectTypeOf<CloneTable<EngineMethods>>().toEqualTypeOf<{ [M in WorkerMethod]: [true, true] }>();
+    expectTypeOf<CloneTable<EngineMethods>>().toEqualTypeOf<{
+      [M in WorkerMethod | WorkerInlineMethod]: [true, true];
+    }>();
     expectTypeOf<CloneTable<DocumentMethods>>().toEqualTypeOf<{ [M in DocumentMethod]: [true, true] }>();
     expectTypeOf<IsStructuredClone<LabelDocument>>().toEqualTypeOf<true>();
     expectTypeOf<IsStructuredClone<HostMessage<EngineMethods>>>().toEqualTypeOf<true>();
@@ -488,12 +491,31 @@ describe('engine host types', () => {
       | 'planBatch'
       | 'planPrint'
     >();
-    // The v6 validation (E2-40) is the worker's too, typed as `Engine.validate`, and so are a print's render and plan and
-    // the retain (E2-47), typed as `Engine.retainResources`.
+    // The v6 validation (E2-40) is the worker's too, typed as `Engine.validate`, and so are a print's render and plan,
+    // the retain (E2-47), typed as `Engine.retainResources`, and the v6 methods of E3-04, typed as the `Engine`'s.
     expectTypeOf<Exclude<DocumentMethod, Methods<BrowserSdk>>>().toEqualTypeOf<
-      'planPages' | 'renderPrintPart' | 'planPrintPart' | 'dropPrint' | 'validateV6' | 'retainResources'
+      | 'planPages'
+      | 'renderPrintPart'
+      | 'planPrintPart'
+      | 'dropPrint'
+      | 'validateV6'
+      | 'retainResources'
+      | 'renderPage'
+      | 'measureV6'
+      | 'materialize'
+      | 'planZoneBatchV6'
+      | 'materializeZoneBatchV6'
+      | 'fields'
+      | 'resolveRecord'
     >();
     expectTypeOf<DocumentMethods['retainResources']>().toEqualTypeOf<EngineMethods['retainResources']>();
+    expectTypeOf<DocumentMethods['renderPage']>().toEqualTypeOf<EngineMethods['renderPage']>();
+    expectTypeOf<DocumentMethods['measureV6']>().toEqualTypeOf<EngineMethods['measure']>();
+    expectTypeOf<DocumentMethods['materialize']>().toEqualTypeOf<EngineMethods['materialize']>();
+    expectTypeOf<DocumentMethods['planZoneBatchV6']>().toEqualTypeOf<EngineMethods['planZoneBatch']>();
+    expectTypeOf<DocumentMethods['materializeZoneBatchV6']>().toEqualTypeOf<EngineMethods['materializeZoneBatch']>();
+    expectTypeOf<DocumentMethods['fields']>().toEqualTypeOf<EngineMethods['fields']>();
+    expectTypeOf<DocumentMethods['resolveRecord']>().toEqualTypeOf<EngineMethods['resolveRecord']>();
     expectTypeOf<DocumentMethods['validateV6']>().toEqualTypeOf<{
       args: [json: Uint8Array, options: ValidateOptions];
       result: ValidationResult;
@@ -527,7 +549,18 @@ describe('engine host types', () => {
   it('finds the SdkCall where CALL_PARAMETERS says, and leaves it out of the arguments that cross (E2-30)', () => {
     type Calls = typeof CALL_PARAMETERS;
     expectTypeOf<{ [M in keyof Calls]: DocumentParameters<M>[Calls[M]] }>().toEqualTypeOf<{
-      [M in keyof Calls]: M extends 'validateV6' | 'retainResources' ? EngineCall | undefined : SdkCall | undefined;
+      [M in keyof Calls]: M extends
+        | 'validateV6'
+        | 'retainResources'
+        | 'renderPage'
+        | 'measureV6'
+        | 'materialize'
+        | 'planZoneBatchV6'
+        | 'materializeZoneBatchV6'
+        | 'fields'
+        | 'resolveRecord'
+        ? EngineCall | undefined
+        : SdkCall | undefined;
     }>();
     expectTypeOf<{ -readonly [M in keyof Calls]: DocumentMethods[M]['args']['length'] }>().toEqualTypeOf<{
       render: 1 | 2;
@@ -539,6 +572,13 @@ describe('engine host types', () => {
       planPrintPart: 5;
       validateV6: 2;
       retainResources: 1;
+      renderPage: 3;
+      measureV6: 2;
+      materialize: 2;
+      planZoneBatchV6: 2;
+      materializeZoneBatchV6: 2;
+      fields: 1;
+      resolveRecord: 2 | 3;
     }>();
     expectTypeOf<DocumentMethods['render']['args']>().toEqualTypeOf<
       [document: LabelDocument, options?: { exactThermal?: boolean; record?: number }]
