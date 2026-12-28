@@ -81,7 +81,8 @@ export function drawingLineBox(transform: Transform, strokeWidth: Micrometres): 
  * raster into its box; an outline no wider than one such pixel, 0.2646 mm, it draws as a faint hairline, which a box
  * that thin loses, so a 0.1 to 0.25 mm dashed or capped line printed nothing. Such an outline's drawing declares 8
  * times its size (768 dpi, finer than a 300 dpi printer's dots twice over), or the smallest whole number of times
- * above that which makes the outline wider than a pixel, and prints every row of its box, where the SDK places it. A
+ * above that which makes the outline wider than a pixel, and prints whole rows where the SDK places its box, as it
+ * places a solid line of that width: at most a dot from the outline, since the SDK rounds a box's centre to a dot. A
  * wider outline keeps its size (1), so its print does not change.
  */
 export function drawingScale(strokeWidth: Micrometres): number {
