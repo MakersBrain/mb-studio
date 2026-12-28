@@ -9,6 +9,7 @@
   import {
     EditorDatabase,
     missingBytesNotice,
+    storageStalledNotice,
     type RecentItem,
     type StoredDocument,
   } from '../../persistence/database.js';
@@ -22,9 +23,18 @@
   let documents: StoredDocument[] = $state.raw([]);
   let recent: RecentItem[] = $state.raw([]);
   let status = $state('');
+  /** Set once the list is read: until then it is not known to be empty, as while the browser's storage is stalled. */
+  let listed = $state(false);
   onMount(refresh);
+  onMount(() =>
+    EditorDatabase.onStalled((stalled) => {
+      if (stalled) status = storageStalledNotice;
+      else if (status === storageStalledNotice) status = '';
+    }),
+  );
   async function refresh() {
     documents = await database.listDocuments();
+    listed = true;
     recent = await database.listRecent();
   }
   async function save() {
@@ -97,7 +107,7 @@
             ).toLocaleString()}</small
           >{#if recent.some((item) => item.kind === 'document' && item.id === document.id)}<span>recent</span>{/if}
         </li>{/each}
-    </ul>{:else}<p>
+    </ul>{:else if listed}<p>
       No explicitly saved browser documents yet.{persistData ? ' Autosave recovery remains active.' : ''}
     </p>{/if}
 </Panel>

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EditorDatabase,
   JobJournal,
+  createAutosaver,
   ResourceDataMissingError,
   addResource,
   createEditorStore,
@@ -22,6 +23,7 @@ import {
   type PersistedJob,
   type ResourceFile,
   type StoredDocumentCodec,
+  type StoreName,
 } from '../src/index.js';
 import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
 import type { ResourceTexts } from '../src/core/v5-resources.js';
@@ -1249,6 +1251,104 @@ describe('the database upgrade to version 2 (story E3-19)', () => {
     newer.close();
     // This build cannot open version 3: each call fails, and stores nothing.
     await expect(database.getPreferences()).rejects.toMatchObject({ name: 'VersionError' });
+  });
+});
+
+describe('a transaction that does not end', () => {
+  /**
+   * Holds a write transaction over `store` open until the returned function is called, as WebKit at times never ends
+   * one: every later transaction over `store`, of any connection, waits behind it.
+   */
+  async function hold(store: StoreName) {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('makersbrain-studio');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction(store, 'readwrite');
+    let holding = true;
+    const keep = () => {
+      const request = transaction.objectStore(store).get('held');
+      request.onsuccess = () => holding && keep();
+    };
+    keep();
+    const ended = new Promise((done) => (transaction.oncomplete = done));
+    return async () => {
+      holding = false;
+      await ended;
+      db.close();
+    };
+  }
+
+  it('says that the storage stopped responding, keeps the writes waiting in their order, and retries none', async () => {
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    const data = new ResourceData();
+    const database = new EditorDatabase(storedDocuments, { resources: data, locks: null, stallMs: 50 });
+    await database.getPreferences();
+    const document = design('Waiting', [await resource('waiting.png', someBytes(63, 4096))], [], data);
+    const put = IDBObjectStore.prototype.put;
+    const written: string[] = [];
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (this.name === 'autosaves') written.push((args[0] as { document: { name: string } }).document.name);
+      return put.apply(this, args);
+    });
+    const release = await hold('autosaves');
+    const errors: unknown[] = [];
+    const saved: string[] = [];
+    const autosaver = createAutosaver(
+      database,
+      0,
+      (error) => errors.push(error),
+      0,
+      (draft) => saved.push(draft.title),
+      data,
+    );
+    try {
+      autosaver(document, emptyCarry());
+      await vi.waitFor(() => expect(changes).toEqual([true]));
+      // A listener that comes now is told at once.
+      const late: boolean[] = [];
+      EditorDatabase.onStalled((stalled) => late.push(stalled))();
+      expect(late).toEqual([true]);
+      // The next draft waits behind the first, which is neither failed nor written again.
+      autosaver({ ...document, title: 'Waiting longer' }, emptyCarry());
+      await new Promise((done) => setTimeout(done, 150));
+      expect(written).toEqual(['Waiting']);
+      expect(saved).toEqual([]);
+      expect(errors).toEqual([]);
+      await release();
+      await autosaver.flush();
+      expect(changes).toEqual([true, false]);
+      expect(written).toEqual(['Waiting', 'Waiting longer']);
+      expect(saved).toEqual(['Waiting', 'Waiting longer']);
+      expect(errors).toEqual([]);
+      const stored = await database.get<{ document: { name: string } }>('autosaves', document.id);
+      expect(stored?.document.name).toBe('Waiting longer');
+    } finally {
+      spy.mockRestore();
+      stop();
+    }
+  });
+
+  it('says nothing of a transaction that ends within its time limit', async () => {
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    try {
+      const { data } = tab();
+      const database = new EditorDatabase(storedDocuments, { resources: data, locks: null, stallMs: 1000 });
+      await database.saveDocument(
+        design('Quick', [await resource('quick.png', someBytes(64))], [], data),
+        emptyCarry(),
+      );
+      expect(await database.listDocuments()).toHaveLength(1);
+      expect(changes).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 });
 
