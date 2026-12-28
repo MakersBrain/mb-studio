@@ -3,6 +3,7 @@
 import { patchElement } from '../core/commands.js';
 import { fromSdkDocument } from '../engine/sdk-document.js';
 import type { V5Carry } from '../core/v5-carry.js';
+import { conflictingHashes, type V5Resource } from '../core/v5-resources.js';
 import { createAssetPlacement } from './asset-placement.js';
 import { insertElement, insertPlacement } from '../core/insert.js';
 import {
@@ -129,6 +130,7 @@ export function applyFontContent(editor: EditorPort, content: Extract<AssetConte
 const isLabelDocument = (value: unknown): value is LabelDocument =>
   !!value &&
   typeof value === 'object' &&
+  (value as { version?: unknown }).version !== 5 &&
   'media' in value &&
   Array.isArray((value as LabelDocument).elements) &&
   Array.isArray((value as LabelDocument).resources);
@@ -136,15 +138,23 @@ const isLabelDocument = (value: unknown): value is LabelDocument =>
 /**
  * A template as an independent document: a fresh id, so saving never overwrites the template itself. A v5 file, as
  * text or JSON, is read into `carry` (story E3-07); a document already read keeps the carry it was read with, which
- * the caller passes as `carry`. The copy keeps the element ids, so the carry applies to it.
+ * the caller passes as `carry`. The copy keeps the element ids, so the carry applies to it. A v5 file in which two ids
+ * declare one SHA-256 over different data is refused (`conflictingHashes`): no validator has read it.
  */
 export function templateDocument(value: unknown, title?: string, carry?: V5Carry): LabelDocument {
+  const read = (file: unknown) => {
+    const resources = (file as { resources?: unknown } | null)?.resources;
+    const conflict = Array.isArray(resources) ? conflictingHashes(resources as V5Resource[]) : undefined;
+    if (conflict)
+      throw new Error(`Template resources ${conflict[0]} and ${conflict[1]} declare one SHA-256 over different data`);
+    return fromSdkDocument(file, carry);
+  };
   const parsed =
     typeof value === 'string'
-      ? fromSdkDocument(JSON.parse(value) as unknown, carry)
+      ? read(JSON.parse(value) as unknown)
       : isLabelDocument(value)
         ? structuredClone(value)
-        : fromSdkDocument(value, carry);
+        : read(value);
   const now = new Date().toISOString();
   return { ...parsed, id: uuid(), title: title ?? parsed.title, createdAt: now, modifiedAt: now };
 }

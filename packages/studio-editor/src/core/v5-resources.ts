@@ -56,6 +56,23 @@ export function resourceHashes(resources: readonly Pick<V5Resource, 'id' | 'sha2
 }
 
 /**
+ * The first two ids of `resources` that declare one SHA-256 over different data, which the model, keeping one resource
+ * per SHA-256, would read as one: the second id would be saved with the first one's bytes. Undefined when there are
+ * none. A file the Studio module validates cannot have them, as it checks each resource's hash.
+ */
+export function conflictingHashes(
+  resources: readonly Pick<V5Resource, 'id' | 'sha256' | 'dataBase64'>[],
+): [Id, Id] | undefined {
+  const first = new Map<string, Pick<V5Resource, 'id' | 'dataBase64'>>();
+  for (const resource of resources) {
+    const seen = first.get(resource.sha256);
+    if (!seen) first.set(resource.sha256, resource);
+    else if (seen.dataBase64 !== resource.dataBase64) return [seen.id, resource.id];
+  }
+  return undefined;
+}
+
+/**
  * The SHA-256 an image or SVG names, read from the v5 id `id` through `hashes`; `carry` receives the id. An id no
  * resource has stays as it is, so that a reference that resolved nothing still resolves nothing, and is written back.
  */
