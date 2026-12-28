@@ -4,9 +4,9 @@
  * is wide, turned with the box about its centre: the canvas draws it there, its endpoint handles and clicks are there,
  * and the drawing the v5 writer makes of a dashed or capped line strokes it there. The SDK draws a line itself along
  * the diagonal of its box instead, from the top-left corner to the bottom-right one, which is the same segment only
- * when the box has no height. So a line's box has no height wherever the editor makes or reads one, and the v5 writer
- * writes a line the SDK draws itself with a box of no height (`flatLineBox`), whatever the model's box: both routes then
- * print the segment the canvas shows.
+ * when the box has no height. So a line's box has no height wherever the editor makes one or reads one the SDK drew,
+ * and the v5 writer writes every line, once edited, with a box of no height (`flatLineBox`), whatever the model's box:
+ * the SDK and the drawing then both print the segment the canvas shows (`core/v5-line.ts`).
  *
  * v5 and v6 refuse a box 0 high (`umPositive`), so a box of no height is 1 or 2 micrometres high, whichever keeps its
  * centre on the centre of the box it replaces: a box's centre lies on whole micrometres or halfway between them,

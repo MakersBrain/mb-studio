@@ -30,6 +30,7 @@ import { documentTexts, toThermalDocument } from '../../packages/studio-editor/s
 import { ResourceData } from '../../packages/studio-editor/src/core/resource-data.js';
 import { decodeEditorMetadata } from '../../packages/studio-editor/src/engine/editor-metadata.js';
 import { emptyCarry, type V5Carry } from '../../packages/studio-editor/src/core/v5-carry.js';
+import { writtenLineBox } from '../../packages/studio-editor/src/core/v5-line.js';
 import { continuousSettings, isResolvedLabelDocument } from '../../packages/studio-editor/src/core/continuous.js';
 import { resolveContinuousDocument } from '../../packages/studio-editor/src/output/continuous-media.js';
 import type { DocumentMeasurement } from '../../packages/studio-editor/src/engine/sdk-types.js';
@@ -183,17 +184,17 @@ function valueDifferences(a: unknown, b: unknown, path = ''): string[] {
 }
 /**
  * The elements' own boxes as the measurement of a fit-content label, as the corpus was resolved with: in millimetres,
- * as the model held them when the corpus was written (story E3-10 holds micrometres). A line the SDK draws itself is
- * measured by the box the file holds, which the carry keeps while the model holds the line as its diagonal (story
- * E3-52, `lineBox`): the files are measured unedited.
+ * as the model held them when the corpus was written (story E3-10 holds micrometres). A line is measured by the box
+ * the writer writes it in (`writtenLineBox`, story E3-52), the file's while it is unedited, as every route measures it.
  */
-function boxMeasurement(document: LabelDocument, carry: V5Carry): DocumentMeasurement {
+function boxMeasurement(document: LabelDocument): DocumentMeasurement {
   return {
     layoutVersion: 'corpus-element-boxes',
     elements: document.elements
       .filter((element) => element.type !== 'group')
       .map((element) => {
-        const box = carry.elements[element.id]?.lineBox?.exact ?? element.transform;
+        const box =
+          element.type === 'line' ? writtenLineBox(element, document.lineBoxes?.[element.id]) : element.transform;
         return {
           instanceId: element.id,
           sourceElementId: element.id,
@@ -216,7 +217,7 @@ function save(document: LabelDocument, carry: V5Carry, data: ResourceData): Prom
     document.media.shape === 'continuous' &&
     continuousSettings(document).lengthMode === 'fit-content' &&
     !isResolvedLabelDocument(document)
-      ? resolveContinuousDocument(document, boxMeasurement(document, carry)).document
+      ? resolveContinuousDocument(document, boxMeasurement(document)).document
       : document;
   return serializeDocument(ready, carry, data);
 }

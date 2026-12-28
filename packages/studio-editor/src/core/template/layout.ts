@@ -149,6 +149,8 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
     fonts: fonts.map((font) => structuredClone(pick(font, 'id', 'family', 'weight', 'style', 'source'))),
     ...(template && { template: emptyTemplate(template) }),
     ...(dither && { extensions: { 'makersbrain.render:dither': dither } }),
+    // The boxes of the file's lines, which keep the layout's unedited lines where they printed (story E3-52).
+    ...(document.lineBoxes && { lineBoxes: structuredClone(document.lineBoxes) }),
   };
 }
 

@@ -14,8 +14,8 @@
 import { emptyCarry, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import { readResourceReference, readResources, resourceHashes, type V5Resource } from '../core/v5-resources.js';
 import { fromV4Painted, v4PrintsAsSvg, type V4Painted } from '../core/v5-paint.js';
-import { readNativeLine } from '../core/v5-line.js';
-import type { LabelDocument, LabelElement, ResourceOrigin } from '../model/model.js';
+import { readLine, withLineBoxes } from '../core/v5-line.js';
+import type { LabelDocument, LabelElement, LineBox, ResourceOrigin } from '../model/model.js';
 
 /** An element as it was stored: the fields some story moved. The others are today's, until a story moves them. */
 interface StoredElement {
@@ -232,13 +232,14 @@ function paints(element: unknown, carry: V5Carry): unknown {
 
 /**
  * Step 7, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
- * line it printed, in a box of no height about the same centre (`readNativeLine`, `core/v5-line.ts`). The carry keeps
- * the box the writer of the time wrote (`lineBox`), in micrometres and millidegrees as step 5 gave it, so the writer
- * writes it as it was stored. `stored` is the element step 6 read, to tell whether the writer drew it.
+ * line it printed, in a box of no height about the same centre (`readLine`, `core/v5-line.ts`). `boxes` gets the box
+ * the writer of the time wrote for each line whose box had a height, drawn or not, in micrometres and millidegrees as
+ * step 5 gave it, so the writer writes it as it was stored while the line is unedited. `stored` is the element step 6
+ * read, to tell whether the writer drew it.
  */
-function lines(stored: unknown, element: unknown, carry: V5Carry): unknown {
-  if (!isElement(stored) || stored.type !== 'line' || v4PrintsAsSvg(stored as unknown as V4Painted)) return element;
-  return readNativeLine(element as LabelElement, carry);
+function lines(stored: unknown, element: unknown, boxes: Record<string, LineBox>): unknown {
+  if (!isElement(stored) || stored.type !== 'line') return element;
+  return readLine(element as LabelElement, v4PrintsAsSvg(stored as unknown as V4Painted), boxes);
 }
 
 /**
@@ -258,12 +259,16 @@ export function readStoredEntry(value: object): {
   keyOrder(stored.elements, carry);
   const elements = paintOrder(stored.elements).map(codeNames);
   const read = resourcesByHash(stored, elements, carry, data);
+  const boxes: Record<string, LineBox> = {};
   return {
-    document: {
-      ...stored,
-      ...read,
-      elements: read.elements.map((element) => lines(element, paints(units(element, carry), carry), carry)),
-    } as LabelDocument,
+    document: withLineBoxes(
+      {
+        ...stored,
+        ...read,
+        elements: read.elements.map((element) => lines(element, paints(units(element, carry), carry), boxes)),
+      } as LabelDocument,
+      boxes,
+    ),
     carry,
     data,
   };

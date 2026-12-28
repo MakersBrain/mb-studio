@@ -46,7 +46,8 @@ describe('local persistence', () => {
         id: 'rule',
         name: 'Rule',
         type: 'line',
-        transform: transformFromMm({ x: 1, y: 15, width: 30, height: 0.3, rotation: 0 }),
+        // The editor saves a line with a box of no height (story E3-52).
+        transform: transformFromMm({ x: 1, y: 15.149, width: 30, height: 0.002, rotation: 0 }),
         stroke: { paint: { type: 'solid', color: '#ff0000' }, width: 300, cap: 'round' },
       },
       {

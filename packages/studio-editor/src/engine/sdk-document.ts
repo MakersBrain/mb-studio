@@ -6,6 +6,7 @@ import {
   type DitherSettings,
   type LabelDocument,
   type LabelElement,
+  type LineBox,
   type TextElement,
   type TextRun,
   type Transform,
@@ -41,7 +42,7 @@ import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
 import { normalizeRuns } from '../core/text/text-runs.js';
 import type { V5Carry } from '../core/v5-carry.js';
-import { nativeLineBox, readNativeLine } from '../core/v5-line.js';
+import { drawnLineBox, readLine, writtenLines } from '../core/v5-line.js';
 import { drawingLineBox } from '../core/geometry/line-geometry.js';
 import {
   readResourceReference,
@@ -346,8 +347,10 @@ function editorRuns(value: unknown, fonts: readonly Face[]): TextRun[] | undefin
   });
 }
 
-function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, data: ResourceTexts): SdkDocument {
-  assertV4Document(document);
+function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, data: ResourceTexts): SdkDocument {
+  assertV4Document(input);
+  // Each line in the box its file gave it while it is as it was read, otherwise in a box of no height (story E3-52).
+  const document = writtenLines(input);
   // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
   const written = writeResources(document, carry, data);
   const units = new Map(document.elements.map((element) => [element.id, v4Units(element, carry.elements[element.id])]));
@@ -357,24 +360,18 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
       .filter(isPainted)
       .map((element) => [element.id, toV4Painted(element, carry.elements[element.id])]),
   );
-  // The box each line is written in (story E3-52): a line the SDK draws itself in a box of no height, or the file's box
-  // while the carry keeps it; a drawn line whose box has no height in a box as tall as its stroke.
-  const lineBoxes = new Map<string, Transform>();
+  // The drawing of a drawn line is cut to its element's box: a line whose box has no height is drawn in a box as tall
+  // as its stroke, about the same centre, while the editor state keeps the line's own (story E3-52).
+  const drawingBoxes = new Map<string, Transform>();
   for (const element of document.elements)
-    if (element.type === 'line')
-      lineBoxes.set(
-        element.id,
-        printsAsSvg(painted.get(element.id)!)
-          ? drawingLineBox(element.transform, element.stroke?.width ?? 0)
-          : nativeLineBox(element, carry.elements[element.id]),
-      );
+    if (element.type === 'line' && printsAsSvg(painted.get(element.id)!)) {
+      const box = drawingLineBox(element.transform, element.stroke?.width ?? 0);
+      if (box.height !== element.transform.height) drawingBoxes.set(element.id, box);
+    }
   const generatedResources = [...painted.values()].filter(printsAsSvg).map((element) => {
     const { transform, opacity } = units.get(element.id)!;
-    const line = lineBoxes.get(element.id);
-    const box =
-      line && line.height !== element.transform.height
-        ? { width: fromMicrometres(line.width), height: fromMicrometres(line.height) }
-        : transform;
+    const line = drawingBoxes.get(element.id);
+    const box = line ? { width: fromMicrometres(line.width), height: fromMicrometres(line.height) } : transform;
     return thermalSvgResource(element, { width: box.width, height: box.height, opacity: opacity ?? 1 });
   });
   const allResources: V5Resource[] = [...written.resources, ...generatedResources];
@@ -393,7 +390,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
   const imageRendering = mergeImageRendering(document.extensions?.['makersbrain.render:images'], images);
   const elements = document.elements.map((element) => {
     const base = common(element, document, units.get(element.id)!.opacity);
-    const line = lineBoxes.get(element.id);
+    const line = drawingBoxes.get(element.id);
     if (line)
       base.transform = {
         x: line.x,
@@ -668,6 +665,8 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
   const redrawn = new Set<string>();
   /** The lines the SDK printed itself, read as the diagonal of their box once they are read whole (story E3-52). */
   const nativeLines = new Set<string>();
+  /** The file's box of each line whose box the writer would not write for the line the model reads (story E3-52). */
+  const lineBoxes: Record<string, LineBox> = {};
   const elements = v5PaintOrder(sdk.elements).map((raw) => {
     const saved = restoreElementMetadata(complete, {
       id: String(raw.id),
@@ -686,6 +685,9 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
       // The fallback is a v4 element: its paint order and group come from the list and the groups, as for the others,
       // and its transform from the file's; its opacity, a fraction, stays when the editor state holds none.
       const { zIndex: _zIndex, groupId: _groupId, ...element } = { ...saved.fallback, ...base };
+      // A drawn line the editor state holds with no height is drawn in a box as tall as its stroke (story E3-52).
+      if (element.type === 'line')
+        element.transform = drawnLineBox(base.transform, toMicrometres(saved.fallback.transform.height));
       if (carry) carry.elements[base.id] = { ...carry.elements[base.id], fallbackKeys: Object.keys(saved.fallback) };
       return withV6Paint(element as unknown as V4Painted, true, carry);
     }
@@ -793,9 +795,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
     carry,
     data,
   );
-  read.elements = read.elements.map((element) =>
-    nativeLines.has(element.id) ? readNativeLine(element, carry) : element,
-  );
+  read.elements = read.elements.map((element) => readLine(element, !nativeLines.has(element.id), lineBoxes));
   const zones = sdk.media.zones?.map((zone) => ({
     id: zone.id,
     name: zone.id,
@@ -852,6 +852,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
     ...read,
     ...(template ? { template } : {}),
     ...(Object.keys(extensions).length ? { extensions } : {}),
+    ...(Object.keys(lineBoxes).length ? { lineBoxes } : {}),
     createdAt: complete.createdAt,
     modifiedAt: complete.modifiedAt,
   };

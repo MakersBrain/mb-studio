@@ -374,8 +374,21 @@ export interface LabelDocument {
   fonts: Font[];
   template?: TemplateData;
   extensions?: Record<string, unknown>;
+  /**
+   * The box a v5 file gave each line read with one other than the line's own, by element id (story E3-52,
+   * `core/v5-line.ts`): the v5 writer writes it while the line is as it was read. It belongs to the file, not the
+   * design, as the v5 carry does, but travels in the document so that every route the document takes, the engine
+   * worker's and its materialized records included, prints an unedited line as the file did. Deleted with the carry in
+   * E3-25.
+   */
+  lineBoxes?: Record<Id, LineBox>;
   createdAt: string;
   modifiedAt: string;
+}
+/** A line's box in its v5 file, `box`, and the line as the model read it, its id left out, `line` (story E3-52). */
+export interface LineBox {
+  line: Omit<ShapeElement, 'id'>;
+  box: Transform;
 }
 
 export const uuid = (): Id =>

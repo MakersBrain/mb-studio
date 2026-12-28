@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   checkFiles,
   checkStoredEntries,
@@ -15,6 +16,9 @@ import { documentTexts, toThermalDocument } from '../../src/engine/sdk-document.
 import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { isPainted } from '../../src/core/v5-paint.js';
 import * as studioNode from '@makersbrain/studio-sdk/node';
+import * as printerNode from '@makersbrain/printer-sdk/node';
+import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
+import { prepareDocumentForOutput } from '../../src/output/output-preparation.js';
 
 /**
  * `npm run check:v5-corpus` in the form story E3-07 gives it: today's editor must open, save and print every corpus
@@ -121,11 +125,12 @@ describe('entries stored before E3-07', () => {
  * module prints from either input.
  *
  * Since story E3-52 the model holds a line the SDK drew along its box's diagonal as that diagonal, in a box of no
- * height (`core/v5-line.ts`), and the carry keeps the file's box: the module gets the model's box, which prints the
- * same place with other dots, the `v6` raster of the converter's thermal record for the file.
+ * height (`core/v5-line.ts`), and the document keeps the file's box (`lineBoxes`), which the module gets as the saved
+ * file does: an unedited file prints the same either way. Once its lines are edited, such a file prints the `v6`
+ * raster of the converter's thermal record for it.
  */
 describe('the thermal input the printer module receives', () => {
-  it('differs from the one the corpus check compares only in the editor state, orientation, resource ids, paint the module prints the same and the box of a line the SDK drew along its diagonal', async () => {
+  it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', async () => {
     // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
     // by hash, as the module reads them.
     const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>) => {
@@ -216,35 +221,25 @@ describe('the thermal input the printer module receives', () => {
       const data = await documentTexts(document);
       const checked = toThermalDocument(document, carry, data);
       const received = toThermalDocument(document, moduleCarry(), data);
-      // The module gets the model's box of each line the SDK drew along its box's diagonal, the saved file the file's.
-      const read = structuredClone(checked);
-      for (const line of document.elements.filter((element) => carry.elements[element.id]?.lineBox)) {
-        const inDocument = (value: typeof checked) => value.elements.find((element) => element.id === line.id)!;
-        const { x, y, width, height, rotation } = line.transform;
-        expect(inDocument(received).transform, name).toEqual({ x, y, width, height, rotationMillidegrees: rotation });
-        const file = carry.elements[line.id].lineBox!.exact;
-        expect(inDocument(checked).transform, name).toEqual({
-          ...file,
-          rotation: undefined,
-          rotationMillidegrees: file.rotation,
-        });
-        inDocument(read).transform = structuredClone(inDocument(received).transform);
-      }
       if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
       expect(JSON.stringify(received), name).not.toContain('carry-sentinel');
       const painted = new Set(document.elements.filter(isPainted).map((element) => element.id));
       drawn = new Map([...drawingsOf(checked, painted), ...drawingsOf(received, painted)]);
-      expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(read));
+      expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(checked));
       const printedPage = page(received);
+      expect(printedPage, name).toEqual(page(checked));
+      // Without the file's boxes, as once every line is edited, a line prints as the converted file prints it.
       const record = JSON.parse(committedFile(`tools/convert-v5/fixtures/expected/${name}.thermal.json`)) as {
         v6?: Record<string, unknown> & { reason: string };
       };
       if (record.v6?.reason.startsWith('E3-52: ')) {
+        const { lineBoxes: _boxes, ...edited } = document;
         const { reason: _reason, dither: _dither, ...v6 } = record.v6;
-        expect(raster(received), name).toEqual(v6);
-        expect(printedPage, name).not.toEqual(page(checked));
+        const editedPage = toThermalDocument(edited, moduleCarry(), data);
+        expect(raster(editedPage), name).toEqual(v6);
+        expect(page(editedPage), name).not.toEqual(printedPage);
         lines += 1;
-      } else expect(printedPage, name).toEqual(page(checked));
+      }
       // Every file that draws a shape or path is compared by its raster.
       if ('refused' in printedPage) expect(drawn.size, name).toBe(0);
     }
@@ -265,11 +260,30 @@ describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
       for (const line of document.elements.filter((element) => element.type === 'line')) {
         const converted = golden.pages[0].elements.find((element) => element.id === line.id);
         expect(converted?.transform, `${name} ${line.id}`).toEqual(line.transform);
-        if (carry.elements[line.id]?.lineBox) native += 1;
+        const entry = document.lineBoxes?.[line.id];
+        expect(entry, `${name} ${line.id}`).toBeDefined();
+        if (!isDeepStrictEqual(entry!.box, line.transform)) native += 1;
         lines += 1;
       }
     }
-    // colours, common (two), elements and media-continuous-fit; and the four drawn lines of shapes-drawn.
+    // colours, common (two), elements and media-continuous-fit; and the four drawn lines of shapes-drawn, whose boxes
+    // the document keeps as they are, since an edit writes them with no height.
     expect([native, lines]).toEqual([5, 9]);
+  });
+});
+
+describe('a fit-content label with a line the SDK drew along its box’s diagonal (story E3-52)', () => {
+  it('keeps its length unedited where the module measures it, for the preview, the print and the exports', async () => {
+    const text = committed.files.get('media-continuous-fit.mbs.json')!;
+    const document = parseDocument(text, emptyCarry());
+    expect(Object.keys(document.lineBoxes ?? {})).toHaveLength(1);
+    const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
+    const length = async (value: typeof document) =>
+      (await prepareDocumentForOutput(value, { measurer: sdk })).resolvedLengthMm;
+    // The length the editor before E3-52 measured, and its Export JSON wrote.
+    expect(await length(document)).toBe(23.146);
+    // Once the line is edited, the label is measured with the line the model holds: 0.125 mm longer.
+    const { lineBoxes: _boxes, ...edited } = document;
+    expect(await length(edited)).toBe(23.271);
   });
 });

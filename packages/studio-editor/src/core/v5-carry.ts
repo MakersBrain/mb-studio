@@ -11,7 +11,7 @@
  *   here, with a unit test: E3-09 the key order of the thermal fallbacks, which held `zIndex` and `groupId`; E3-10 the
  *   exact opacity and transform, E3-11 the exact colours; E3-13 the resource ids (`resources`, and each image's and
  *   SVG's `resource`); E3-14 the media's orientation and Show cut line; E3-15 the constraint kinds `inside-media` and
- *   `min-size`; E3-52 the box of a line the SDK draws itself (`lineBox`).
+ *   `min-size`.
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
  *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
  *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
@@ -24,7 +24,7 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { Id, LabelDocument, LabelElement, Paint, ResourceOrigin, Transform } from '../model/model.js';
+import type { Id, LabelDocument, Paint, ResourceOrigin, Transform } from '../model/model.js';
 import type { TransformMm } from '../model/units.js';
 
 /**
@@ -88,12 +88,6 @@ export interface V5ElementCarry {
    * the model names by its SHA-256 (`core/v5-resources.ts`).
    */
   face?: ExactForm<string, Id>;
-  /**
-   * The box of a line the SDK drew itself as the file held it (story E3-52, `core/v5-line.ts`), with the line the model
-   * read, all but its id, in a box of no height along that box's diagonal, which is where it prints. The writer writes
-   * the file's box while the line is still `value` and the SDK still draws it.
-   */
-  lineBox?: ExactForm<Omit<LabelElement, 'id'>, Transform>;
   /**
    * The fill the inspector's Filled box removed from the shape this session (story E3-11), which ticking the box gives
    * back (`heldFill`, `core/v5-paint.ts`). Not from the file and never written: it is kept here because an entry
@@ -172,10 +166,8 @@ export const emptyCarry = (): V5Carry => ({ document: {}, resources: [], element
  * them: 3 and 10 dots for the two such shapes of a review's test file. The adapter and the engine worker take no
  * carry, and E3-25 deletes it, after which every route prints the model.
  *
- * A line the SDK draws itself whose box has a height prints the box's diagonal; the model holds it as that diagonal,
- * in a box of no height (story E3-52, `core/v5-line.ts`). The module draws that box turned, as the converted file will
- * print, while the file the editor saves keeps the box it held until the line is edited: the same place, other dots.
- * Four files of the v5 corpus have such lines, and print them so in the module.
+ * The box a file gave a line is not kept here but in the document (`LabelDocument.lineBoxes`, story E3-52,
+ * `core/v5-line.ts`), so that the module, too, prints an unedited line where the file did.
  */
 export const moduleCarry = (): V5Carry => emptyCarry();
 

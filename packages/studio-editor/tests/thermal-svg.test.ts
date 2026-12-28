@@ -201,7 +201,11 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
         ],
       },
     }),
-    shape('dashed', 'line', { stroke: { paint: { type: 'solid', color: '#ff0000' }, width: 400, dash: 'dashed' } }),
+    shape('dashed', 'line', {
+      // The editor writes a line with a box of no height (story E3-52).
+      transform: transformFromMm({ x: 2, y: 5.999, width: 20, height: 0.002, rotation: 0 }),
+      stroke: { paint: { type: 'solid', color: '#ff0000' }, width: 400, dash: 'dashed' },
+    }),
   ] as typeof document.elements;
 
   const sdk = toSdkDocument(document, emptyCarry());

@@ -1,50 +1,76 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * The box of a line the SDK draws itself, between the model and v5 (story E3-52). Deleted with the carry in E3-25.
+ * A line's box between the model and v5 (story E3-52). Deleted with the carry in E3-25.
  *
  * A v5 file's line whose box has a height prints the box's diagonal when the SDK draws it, while the editor reads a
  * line as the segment across the middle of its box (`core/geometry/line-geometry.ts`). So the model holds such a line
  * as the line it prints, the diagonal, in a box of no height about the same centre (`diagonalLine`), as the converter
- * does (`tools/convert-v5`, mb-studio-sdk). The carry keeps the file's own box (`lineBox`, `core/v5-carry.ts`), with
- * the line the model read, so the writer writes the file's box while the line is as it was read: an unedited file
- * saves and prints byte for byte. Once the line is edited in any way, the writer writes the model's box, of no height,
- * which the SDK and the drawing print alike (`flatLineBox`, `drawingLineBox`).
+ * does (`tools/convert-v5`, mb-studio-sdk). A line the v5 writer drew, being dashed, dotted or capped, already prints
+ * the segment across the middle of its box, and the model holds its box as the file does.
  *
- * The adapter's calls into the Studio module take no carry (`moduleCarry`), so the preview, the direct print and the
- * exports draw such a line as the model holds it from the start: turned rather than along the box's diagonal, which
- * covers the same place with other dots, as the converted file will print. After any edit of the line, every route
- * prints it so.
+ * The document keeps the file's box of each such line with the line as the model read it (`LabelDocument.lineBoxes`),
+ * and the v5 writer writes that box while the line is as it was read, on every route: the save, the preview, the
+ * print, the exports and the measurement of a fit-content label, which the engine worker runs on the document alone.
+ * So an unedited file saves and prints byte for byte. Once a line is edited in any way, its name and paint included,
+ * the writer writes it with a box of no height through the middle of the box the model holds (`flatLineBox`), drawn
+ * lines included: a line the SDK draws then prints the segment the canvas shows, and a drawn line prints where it
+ * did. The drawing of a drawn line is cut to its element's box, so that box is as tall as the stroke, about the same
+ * centre (`drawingLineBox`), while the editor state's line has no height; the reader reads such a line back as it was
+ * written (`drawnLineBox`).
  */
-import type { LabelElement, Transform } from '../model/model.js';
-import type { V5Carry, V5ElementCarry } from './v5-carry.js';
+import type { Id, LabelDocument, LabelElement, LineBox, Transform } from '../model/model.js';
+import type { Micrometres } from '../model/units.js';
 import { exactValue } from './v5-carry.js';
-import { diagonalLine, flatLineBox } from './geometry/line-geometry.js';
+import { diagonalLine, flatLineBox, hasNoHeight } from './geometry/line-geometry.js';
 
-/** The line as the carry compares it: all of it but its id, which duplicate and paste change. */
-const compared = ({ id: _id, ...line }: LabelElement): Omit<LabelElement, 'id'> => line;
+/** The line as its box's entry compares it: all of it but its id, which duplicate and paste change. */
+const compared = ({ id: _id, ...line }: LabelElement): LineBox['line'] => line as LineBox['line'];
 
 /**
- * A line the SDK printed itself, as the model holds it: the diagonal of its box, in a box of no height. When `carry`
- * is given and the box had a height, its entry keeps the file's box (`lineBox`). Any other element is returned as it
- * is. `element` is the line as the reader gives it to the model, so the carry compares the line the model holds.
+ * A line as the model holds it, read from a v5 file whose box for it is `element.transform`: a line the SDK printed
+ * itself (`drawn` false) as the diagonal of its box, in a box of no height; a drawn line as it is. When the line's box
+ * in the file is not the one the writer would write for the model's line, `boxes` gets the file's box under its id.
+ * Any other element is returned as it is. `element` is the line as the reader gives it to the model, so the entry
+ * compares the line the model holds.
  */
-export function readNativeLine<T extends LabelElement>(element: T, carry: V5Carry | undefined): T {
-  if (element.type !== 'line') return element;
-  const transform = diagonalLine(element.transform);
-  if (transform === element.transform) return element;
-  const line = { ...element, transform };
-  if (carry)
-    carry.elements[element.id] = {
-      ...carry.elements[element.id],
-      lineBox: { value: structuredClone(compared(line)), exact: structuredClone(element.transform) },
-    };
+export function readLine<T extends LabelElement>(element: T, drawn: boolean, boxes: Record<Id, LineBox>): T {
+  if (element.type !== 'line' || hasNoHeight(element.transform)) return element;
+  const line = drawn ? element : { ...element, transform: diagonalLine(element.transform) };
+  boxes[element.id] = { line: structuredClone(compared(line)), box: structuredClone(element.transform) };
   return line;
 }
 
+/** `document` with `boxes` as its line boxes, when there are any. */
+export const withLineBoxes = <T extends LabelDocument>(document: T, boxes: Record<Id, LineBox>): T =>
+  Object.keys(boxes).length ? { ...document, lineBoxes: boxes } : document;
+
 /**
- * The box the writer gives a line the SDK draws itself: the file's while the line is as it was read (`lineBox`),
- * otherwise the model's box with no height, whose diagonal is the segment the canvas shows.
+ * The box of a drawn line read from its drawing's box `box`, whose editor state gives the line a box `stateHeight`
+ * micrometres high: the drawing's box with no height (`flatLineBox`, which undoes `drawingLineBox`) when the editor
+ * state's has none, as the writer wrote it, otherwise `box`, as the editors before story E3-52 wrote it.
  */
-export function nativeLineBox(element: LabelElement, entry: V5ElementCarry | undefined): Transform {
-  return exactValue(entry?.lineBox, compared(element), flatLineBox(element.transform));
+export function drawnLineBox(box: Transform, stateHeight: Micrometres): Transform {
+  return hasNoHeight({ height: stateHeight }) ? flatLineBox(box) : box;
+}
+
+/**
+ * The box the v5 writer writes `line` in, `entry` being the line's entry in `LabelDocument.lineBoxes`: the file's while
+ * the line is as it was read, otherwise the model's box with no height, whose middle the line crosses. A drawn line's
+ * drawing is placed in that box made as tall as its stroke (`drawingLineBox`).
+ */
+export function writtenLineBox(line: LabelElement, entry: LineBox | undefined): Transform {
+  return exactValue(entry && { value: entry.line, exact: entry.box }, compared(line), flatLineBox(line.transform));
+}
+
+/** `document` with each line in the box the v5 writer writes it in (`writtenLineBox`). */
+export function writtenLines(document: LabelDocument): LabelDocument {
+  if (!document.elements.some((element) => element.type === 'line')) return document;
+  return {
+    ...document,
+    elements: document.elements.map((element) =>
+      element.type === 'line'
+        ? { ...element, transform: writtenLineBox(element, document.lineBoxes?.[element.id]) }
+        : element,
+    ),
+  };
 }
