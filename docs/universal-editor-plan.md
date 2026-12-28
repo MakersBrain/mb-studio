@@ -3745,3 +3745,20 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   PDF export (E4-28, 14 to 22 days down its chain) among them, need nothing
   from E3; E4-21, E4-22, E4-25's worker half, the canvas's engine lines
   (E4-37) and the stories after them wait for it.
+- 2026-12-28 — An owner decision, taken by an agent on the product owner's
+  behalf: an empty fit-content label is as long as its margins. Its natural
+  length is its leading and trailing margins together, rounded to the
+  micrometre, as a label with content is its content plus the trailing
+  margin, where it was the minimum length (0.1 mm with no printer selected,
+  1 mm on most printers); the minimum and maximum still hold, so a QL
+  printer keeps 25.4 mm and margins of 0 keep the minimum
+  (`continuous-media.ts`), and margins longer than the maximum are refused
+  as such. Every output shares the resolver, a Match longest batch with an
+  empty record is as long as its margins at least, and the Media dialog says
+  why an empty label is as long as it is, as a status. This closes the
+  "Cut at 0.10 mm" item that PR 135 left open. Left open: the Google Sheets
+  preview resolves with generic limits, which predates this change, so on a
+  QL printer it shows an empty row 4 mm long where print makes it 25.4 mm;
+  and v6 defaults both margins to 0, where the editor defaults them to 2 mm,
+  so once E3-14 moves the settings into the output profile an empty label
+  without margins keeps the minimum.
