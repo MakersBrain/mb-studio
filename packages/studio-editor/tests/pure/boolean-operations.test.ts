@@ -55,7 +55,7 @@ describe('boolean shape operations', () => {
         id: 'b',
         name: 'b',
         type: 'path',
-        transform: { x: 2, y: 2, width: 3, height: 3, rotation: 0 },
+        transform: { x: 2_000, y: 2_000, width: 3_000, height: 3_000, rotation: 0 },
         visible: true,
         locked: false,
         commands: [

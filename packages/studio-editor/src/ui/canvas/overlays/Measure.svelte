@@ -7,6 +7,7 @@
   import { CANVAS_PX_PER_MM } from '../../../core/geometry/canvas-geometry.js';
   import { elementRootBounds } from '../../../core/geometry/zones.js';
   import type { LabelDocument } from '../../../model/model.js';
+  import { fromMillidegrees } from '../../../model/units.js';
   import type { EditorStore } from '../../store.svelte.js';
   interface Props {
     editor: EditorStore;
@@ -24,7 +25,7 @@
       .filter((item) => editor.selection.has(item.id))
       .map((item) => {
         const box = elementRootBounds(displayDocument, item);
-        const turn = ((item.transform.rotation ?? 0) * Math.PI) / 180;
+        const turn = (fromMillidegrees(item.transform.rotation ?? 0) * Math.PI) / 180;
         if (!turn) return box;
         const cos = Math.abs(Math.cos(turn));
         const sin = Math.abs(Math.sin(turn));

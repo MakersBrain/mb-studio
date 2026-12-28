@@ -18,6 +18,14 @@ import {
   parentGroup,
   uuid,
 } from '../model/model.js';
+import {
+  fromMicrometres,
+  fromMillidegrees,
+  toMicrometres,
+  transformFromMm,
+  transformInMm,
+  type TransformMm,
+} from '../model/units.js';
 import type { Font, Resource } from '../model/model.js';
 import { fontHash } from './resources.js';
 import { elementRootBounds, elementRootOffset } from './geometry/zones.js';
@@ -57,6 +65,9 @@ export interface CreatedElementCommand extends Command {
  * be replaced wholesale by the commands that change them, so undo entries do
  * not duplicate embedded images and fonts. Returns the original document when
  * nothing changed so history can skip the command.
+ *
+ * Transforms are whole micrometres and millidegrees (story E3-10); a command computes in millimetres and degrees, the
+ * units of its arguments, and rounds each value it writes once (`transformFromMm`, `moveBy`).
  */
 export const changed = (document: LabelDocument, mutate: (copy: LabelDocument) => void): LabelDocument => {
   const copy: LabelDocument = {
@@ -102,8 +113,19 @@ function fitGroupsToChildren(document: LabelDocument): void {
     const right = Math.max(...bounds.map((item) => item.x + item.width));
     const bottom = Math.max(...bounds.map((item) => item.y + item.height));
     const offset = elementRootOffset(document, group);
-    group.transform = { ...group.transform, x: x - offset.x, y: y - offset.y, width: right - x, height: bottom - y };
+    group.transform = {
+      ...group.transform,
+      x: toMicrometres(x - offset.x),
+      y: toMicrometres(y - offset.y),
+      width: toMicrometres(right - x),
+      height: toMicrometres(bottom - y),
+    };
   }
+}
+/** Moves the transform by `delta`, in millimetres, rounding the new place once. */
+function moveBy(transform: Transform, delta: Point): void {
+  transform.x = toMicrometres(fromMicrometres(transform.x) + delta.x);
+  transform.y = toMicrometres(fromMicrometres(transform.y) + delta.y);
 }
 const elementById = (doc: LabelDocument, id: Id): LabelElement => {
   const item = indexDocument(doc).byId.get(id);
@@ -232,17 +254,12 @@ export const joinLineElements = (ids: Iterable<Id>): Command => {
         const first = lines[0];
         const segments = lines.map((line) => {
           const root = elementRootBounds(copy, line);
-          const radians = (line.transform.rotation * Math.PI) / 180;
+          const { width, rotation } = transformInMm(line.transform);
+          const radians = (rotation * Math.PI) / 180;
           const center = { x: root.x + root.width / 2, y: root.y + root.height / 2 };
           return [
-            {
-              x: center.x - (Math.cos(radians) * line.transform.width) / 2,
-              y: center.y - (Math.sin(radians) * line.transform.width) / 2,
-            },
-            {
-              x: center.x + (Math.cos(radians) * line.transform.width) / 2,
-              y: center.y + (Math.sin(radians) * line.transform.width) / 2,
-            },
+            { x: center.x - (Math.cos(radians) * width) / 2, y: center.y - (Math.sin(radians) * width) / 2 },
+            { x: center.x + (Math.cos(radians) * width) / 2, y: center.y + (Math.sin(radians) * width) / 2 },
           ] as [Point, Point];
         });
         const ordered: [Point, Point][] = [segments.shift()!];
@@ -280,7 +297,13 @@ export const joinLineElements = (ids: Iterable<Id>): Command => {
         const path = {
           ...first,
           type: 'path' as const,
-          transform: { x, y, width: Math.max(0.1, right - x), height: Math.max(0.1, bottom - y), rotation: 0 },
+          transform: transformFromMm({
+            x,
+            y,
+            width: Math.max(0.1, right - x),
+            height: Math.max(0.1, bottom - y),
+            rotation: 0,
+          }),
           commands: ordered.flatMap((segment, index) => [
             { kind: index === 0 ? ('M' as const) : ('L' as const), values: normalized(segment[0]) },
             { kind: 'L' as const, values: normalized(segment[1]) },
@@ -308,17 +331,17 @@ export const joinPathElements = (ids: Iterable<Id>): Command => {
         );
         if (paths.length < 2 || paths.some((path) => path.transform.rotation !== paths[0].transform.rotation)) return;
         const first = paths[0];
-        const rotation = first.transform.rotation;
-        const radians = (rotation * Math.PI) / 180;
+        const radians = (fromMillidegrees(first.transform.rotation) * Math.PI) / 180;
         const worldPoint = (path: Extract<LabelElement, { type: 'path' }>, x: number, y: number): Point => {
-          const local = { x: x * path.transform.width, y: y * path.transform.height };
-          const center = { x: path.transform.width / 2, y: path.transform.height / 2 };
+          const box = transformInMm(path.transform);
+          const local = { x: x * box.width, y: y * box.height };
+          const center = { x: box.width / 2, y: box.height / 2 };
           const rotated = {
             x: center.x + Math.cos(radians) * (local.x - center.x) - Math.sin(radians) * (local.y - center.y),
             y: center.y + Math.sin(radians) * (local.x - center.x) + Math.cos(radians) * (local.y - center.y),
           };
           const offset = elementRootOffset(copy, path);
-          return { x: path.transform.x + offset.x + rotated.x, y: path.transform.y + offset.y + rotated.y };
+          return { x: box.x + offset.x + rotated.x, y: box.y + offset.y + rotated.y };
         };
         const parts = paths.map((path) =>
           path.commands.map((command) => {
@@ -373,14 +396,13 @@ export const joinPathElements = (ids: Iterable<Id>): Command => {
           commands.push(...transformed);
         });
         first.commands = commands;
-        first.transform = {
-          ...first.transform,
+        first.transform = transformFromMm({
           x: left - elementRootOffset(copy, first).x,
           y: top - elementRootOffset(copy, first).y,
           width,
           height,
           rotation: 0,
-        };
+        });
         dropElements(copy, new Set(selected.filter((id) => id !== first.id)));
       }),
   };
@@ -414,6 +436,7 @@ export const pathOperation = (
       const element = elementById(copy, id);
       if (element.type !== 'path') throw new Error('Path operations require a path element.');
       if (isEffectivelyLocked(copy, element)) return;
+      const box = transformInMm(element.transform);
       const result =
         operation.kind === 'reverse'
           ? { commands: reversePath(element.commands) }
@@ -430,20 +453,15 @@ export const pathOperation = (
                     : operation.kind === 'corner' || operation.kind === 'smooth' || operation.kind === 'symmetric'
                       ? { commands: setPathNodeKind(element.commands, operation.commandIndex, operation.kind) }
                       : operation.kind === 'simplify'
-                        ? simplifyPath(
-                            element.commands,
-                            element.transform.width,
-                            element.transform.height,
-                            operation.toleranceMm,
-                          )
+                        ? simplifyPath(element.commands, box.width, box.height, operation.toleranceMm)
                         : offsetPath(
                             element.commands,
-                            element.transform,
+                            box,
                             (operation.kind === 'inset' ? -1 : 1) *
                               ('distanceMm' in operation ? operation.distanceMm : 0),
                           );
       element.commands = result.commands;
-      if (result.bounds) element.transform = { ...element.transform, ...result.bounds };
+      if (result.bounds) element.transform = transformFromMm({ ...box, ...result.bounds });
     }),
 });
 export const insertPathNode = (id: Id, afterCommandIndex: number, point: Point): Command => ({
@@ -511,13 +529,13 @@ export const movePathNodes = (
     changed(doc, (copy) => {
       const element = elementById(copy, id);
       if (element.type !== 'path' || isEffectivelyLocked(copy, element)) return;
+      const box = transformInMm(element.transform);
       for (const node of nodes) {
         const command = element.commands[node.commandIndex];
         if (!command || command.kind === 'Z') continue;
-        command.values[node.valueOffset] =
-          (command.values[node.valueOffset] ?? 0) + delta.x / Math.max(0.1, element.transform.width);
+        command.values[node.valueOffset] = (command.values[node.valueOffset] ?? 0) + delta.x / Math.max(0.1, box.width);
         command.values[node.valueOffset + 1] =
-          (command.values[node.valueOffset + 1] ?? 0) + delta.y / Math.max(0.1, element.transform.height);
+          (command.values[node.valueOffset + 1] ?? 0) + delta.y / Math.max(0.1, box.height);
       }
       const rebased = rebasePathCommands(element.commands, element.transform);
       element.commands = rebased.commands;
@@ -614,9 +632,10 @@ export const convertGeneratedPath = (id: Id): Command => ({
       if (element.type === 'path' && element.generator && !isEffectivelyLocked(copy, element)) delete element.generator;
     }),
 });
+/** Replaces the transform of each element of `ids`; `transform` reads and returns it in millimetres and degrees. */
 export const transformElements = (
   ids: Iterable<Id>,
-  transform: (current: Transform) => Transform,
+  transform: (current: TransformMm) => TransformMm,
   operation = 'transform',
 ): Command => {
   const selected = new Set(ids);
@@ -628,7 +647,7 @@ export const transformElements = (
       changed(doc, (copy) =>
         copy.elements.forEach((element) => {
           if (selected.has(element.id) && !isEffectivelyLocked(copy, element))
-            element.transform = transform(structuredClone(element.transform));
+            element.transform = transformFromMm(transform(transformInMm(element.transform)));
         }),
       ),
   };
@@ -650,10 +669,7 @@ export const moveElements = (ids: Iterable<Id>, delta: Point): Command => {
         };
         selected.forEach(include);
         copy.elements.forEach((element) => {
-          if (moving.has(element.id) && !isEffectivelyLocked(copy, element)) {
-            element.transform.x += delta.x;
-            element.transform.y += delta.y;
-          }
+          if (moving.has(element.id) && !isEffectivelyLocked(copy, element)) moveBy(element.transform, delta);
         });
       }),
   };
@@ -679,9 +695,7 @@ export const resizeElements = (ids: Iterable<Id>, bounds: Bounds): Command => {
         const roots = topLevelSelection(copy, selected);
         const items = roots.map((id) => elementById(copy, id)).filter((item) => !isEffectivelyLocked(copy, item));
         if (!items.length) return;
-        const source = elementBounds(
-          items.map((item) => ({ ...item, transform: { ...item.transform, ...elementRootBounds(copy, item) } })),
-        );
+        const source = unionBounds(items.map((item) => elementRootBounds(copy, item)));
         const scaleX = bounds.width / Math.max(0.1, source.width);
         const scaleY = bounds.height / Math.max(0.1, source.height);
         const resizing = descendantIds(
@@ -690,12 +704,13 @@ export const resizeElements = (ids: Iterable<Id>, bounds: Bounds): Command => {
         );
         copy.elements.forEach((element) => {
           if (!resizing.has(element.id) || isEffectivelyLocked(copy, element)) return;
-          const transform = element.transform;
+          const transform = transformInMm(element.transform);
           const offset = elementRootOffset(copy, element);
           transform.x = bounds.x + (transform.x + offset.x - source.x) * scaleX - offset.x;
           transform.y = bounds.y + (transform.y + offset.y - source.y) * scaleY - offset.y;
           transform.width = Math.max(0.1, transform.width * scaleX);
           transform.height = Math.max(0.1, transform.height * scaleY);
+          element.transform = transformFromMm(transform);
         });
       }),
   };
@@ -719,9 +734,11 @@ export const rotateSelection = (ids: Iterable<Id>, center: Point, degrees: numbe
             y: center.y + Math.sin(radians) * (itemCenter.x - center.x) + Math.cos(radians) * (itemCenter.y - center.y),
           };
           const offset = elementRootOffset(copy, element);
-          element.transform.x = rotated.x - element.transform.width / 2 - offset.x;
-          element.transform.y = rotated.y - element.transform.height / 2 - offset.y;
-          element.transform.rotation = (((element.transform.rotation + degrees) % 360) + 360) % 360;
+          const transform = transformInMm(element.transform);
+          transform.x = rotated.x - transform.width / 2 - offset.x;
+          transform.y = rotated.y - transform.height / 2 - offset.y;
+          transform.rotation = (((transform.rotation + degrees) % 360) + 360) % 360;
+          element.transform = transformFromMm(transform);
         });
       }),
   };
@@ -764,8 +781,7 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
           duplicate.id = replacements.get(item.id)!;
           copied.set(duplicate.id, item.id);
           duplicate.name = `${item.name} copy`;
-          duplicate.transform.x += offset.x;
-          duplicate.transform.y += offset.y;
+          moveBy(duplicate.transform, offset);
           if (duplicate.type === 'group') duplicate.children = duplicate.children.map((id) => replacements.get(id)!);
           const root = rootOf(item.id);
           const tree = trees.get(root);
@@ -811,18 +827,20 @@ export const alignElements = (ids: Iterable<Id>, alignment: Alignment): Command 
       changed(doc, (copy) => {
         const items = copy.elements.filter((item) => selected.has(item.id) && !isEffectivelyLocked(copy, item));
         if (items.length < 2) return;
-        const left = Math.min(...items.map((item) => item.transform.x));
-        const right = Math.max(...items.map((item) => item.transform.x + item.transform.width));
-        const top = Math.min(...items.map((item) => item.transform.y));
-        const bottom = Math.max(...items.map((item) => item.transform.y + item.transform.height));
-        items.forEach((item) => {
-          const t = item.transform;
+        const boxes = items.map((item) => transformInMm(item.transform));
+        const left = Math.min(...boxes.map((box) => box.x));
+        const right = Math.max(...boxes.map((box) => box.x + box.width));
+        const top = Math.min(...boxes.map((box) => box.y));
+        const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+        items.forEach((item, index) => {
+          const t = boxes[index];
           if (alignment === 'left') t.x = left;
           if (alignment === 'right') t.x = right - t.width;
           if (alignment === 'center-x') t.x = (left + right - t.width) / 2;
           if (alignment === 'top') t.y = top;
           if (alignment === 'bottom') t.y = bottom - t.height;
           if (alignment === 'center-y') t.y = (top + bottom - t.height) / 2;
+          item.transform = transformFromMm(t);
         });
       }),
   };
@@ -848,8 +866,7 @@ export const alignElementsToBounds = (ids: Iterable<Id>, alignment: Alignment, b
           const moving = descendantIds(copy, [id]);
           copy.elements.forEach((element) => {
             if (!moving.has(element.id) || isEffectivelyLocked(copy, element)) return;
-            element.transform.x += delta.x;
-            element.transform.y += delta.y;
+            moveBy(element.transform, delta);
           });
         }
       }),
@@ -865,8 +882,10 @@ export const distributeElements = (ids: Iterable<Id>, axis: 'horizontal' | 'vert
           .filter((item) => selected.has(item.id) && !isEffectivelyLocked(copy, item))
           .sort((a, b) => (axis === 'horizontal' ? a.transform.x - b.transform.x : a.transform.y - b.transform.y));
         if (items.length < 3) return;
-        const position = (item: LabelElement) => (axis === 'horizontal' ? item.transform.x : item.transform.y);
-        const extent = (item: LabelElement) => (axis === 'horizontal' ? item.transform.width : item.transform.height);
+        const boxes = new Map(items.map((item) => [item, transformInMm(item.transform)]));
+        const position = (item: LabelElement) => (axis === 'horizontal' ? boxes.get(item)!.x : boxes.get(item)!.y);
+        const extent = (item: LabelElement) =>
+          axis === 'horizontal' ? boxes.get(item)!.width : boxes.get(item)!.height;
         const space =
           (position(items.at(-1)!) +
             extent(items.at(-1)!) -
@@ -875,8 +894,8 @@ export const distributeElements = (ids: Iterable<Id>, axis: 'horizontal' | 'vert
           (items.length - 1);
         let cursor = position(items[0]) + extent(items[0]) + space;
         for (const item of items.slice(1, -1)) {
-          if (axis === 'horizontal') item.transform.x = cursor;
-          else item.transform.y = cursor;
+          if (axis === 'horizontal') item.transform.x = toMicrometres(cursor);
+          else item.transform.y = toMicrometres(cursor);
           cursor += extent(item) + space;
         }
       }),
@@ -948,7 +967,7 @@ export const groupElements = (ids: Iterable<Id>): CreatedElementCommand => {
           type: 'group',
           name: 'Group',
           children: [...selected],
-          transform: { x, y, width: right - x, height: bottom - y, rotation: 0 },
+          transform: transformFromMm({ x, y, width: right - x, height: bottom - y, rotation: 0 }),
           visible: true,
           locked: false,
         };
@@ -980,8 +999,8 @@ function restoreRootPlacements(document: LabelDocument, placements: Map<Id, Poin
     const previous = placements.get(element.id);
     if (!previous) continue;
     const offset = elementRootOffset(document, element);
-    element.transform.x = previous.x - offset.x;
-    element.transform.y = previous.y - offset.y;
+    element.transform.x = toMicrometres(previous.x - offset.x);
+    element.transform.y = toMicrometres(previous.y - offset.y);
   }
 }
 /** Adds an empty group on top of the paint order, so elements can be dropped into it from the layer list. */
@@ -1097,11 +1116,12 @@ function descendantIds(document: LabelDocument, ids: Iterable<Id>): Set<Id> {
   return result;
 }
 
-function elementBounds(items: LabelElement[]): Bounds {
-  const x = Math.min(...items.map((item) => item.transform.x));
-  const y = Math.min(...items.map((item) => item.transform.y));
-  const right = Math.max(...items.map((item) => item.transform.x + item.transform.width));
-  const bottom = Math.max(...items.map((item) => item.transform.y + item.transform.height));
+/** The box around `boxes`, in their unit. */
+function unionBounds(boxes: Bounds[]): Bounds {
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x, y, width: right - x, height: bottom - y };
 }
 /**

@@ -25,6 +25,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseDocument, serializeDocument, storedDocuments } from '../../packages/studio-editor/src/formats/files.js';
 import type { StoredDocumentCodec } from '../../packages/studio-editor/src/persistence/database.js';
 import { documentsEqual, type LabelDocument } from '../../packages/studio-editor/src/model/model.js';
+import { fromMicrometres } from '../../packages/studio-editor/src/model/units.js';
 import { toThermalDocument } from '../../packages/studio-editor/src/engine/sdk-document.js';
 import { decodeEditorMetadata } from '../../packages/studio-editor/src/engine/editor-metadata.js';
 import { emptyCarry, type V5Carry } from '../../packages/studio-editor/src/core/v5-carry.js';
@@ -173,7 +174,10 @@ function valueDifferences(a: unknown, b: unknown, path = ''): string[] {
     valueDifferences(left[key], right[key], at(key)),
   );
 }
-/** The elements' own boxes as the measurement of a fit-content label, as the corpus was resolved with. */
+/**
+ * The elements' own boxes as the measurement of a fit-content label, as the corpus was resolved with: in millimetres,
+ * as the model held them when the corpus was written (story E3-10 holds micrometres).
+ */
 function boxMeasurement(document: LabelDocument): DocumentMeasurement {
   return {
     layoutVersion: 'corpus-element-boxes',
@@ -183,10 +187,10 @@ function boxMeasurement(document: LabelDocument): DocumentMeasurement {
         instanceId: element.id,
         sourceElementId: element.id,
         bounds: {
-          x: element.transform.x,
-          y: element.transform.y,
-          width: element.transform.width,
-          height: element.transform.height,
+          x: fromMicrometres(element.transform.x),
+          y: fromMicrometres(element.transform.y),
+          width: fromMicrometres(element.transform.width),
+          height: fromMicrometres(element.transform.height),
         },
       })),
   };

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Bounds, PathCommand, Point } from '../../model/model.js';
 import type { LabelElement } from '../../model/model.js';
+import { transformInMm } from '../../model/units.js';
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 // Preserve the Canvas scale constant used by pointer calculations and rendering.
@@ -186,7 +187,7 @@ export function smoothFreehandPoints<T extends Point & { pressure?: number }>(po
 
 /** Hit-tests artwork in the element's unrotated local millimetre coordinates. */
 export function hitTestElement(element: LabelElement, point: Point, toleranceMm: number): boolean {
-  const t = element.transform;
+  const t = transformInMm(element.transform);
   const dx = point.x - (t.x + t.width / 2);
   const dy = point.y - (t.y + t.height / 2);
   const angle = (t.rotation * Math.PI) / 180;

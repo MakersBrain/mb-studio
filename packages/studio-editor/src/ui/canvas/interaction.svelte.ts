@@ -30,6 +30,7 @@ import {
   type ResizeHandle,
 } from '../../core/geometry/canvas-geometry.js';
 import type { Bounds, LabelDocument, LabelElement, PathCommand, Point } from '../../model/model.js';
+import { fromMillidegrees, toMicrometres, toMillidegrees, transformInMm } from '../../model/units.js';
 import type { EditorStore } from '../store.svelte.js';
 
 export type CanvasPointer = Pick<
@@ -250,7 +251,7 @@ export function createCanvasInteractions(options: {
       const media = { width: options.editor.document.media.width, height: options.displayHeight };
       const point = screenToLabel(options.viewportPoint(event), options.editor.view, media);
       const offset = elementRootOffset(options.editor.document, drag.element);
-      const line = drag.element.transform;
+      const line = transformInMm(drag.element.transform);
       const radians = (line.rotation * Math.PI) / 180;
       const center = { x: line.x + offset.x + line.width / 2, y: line.y + offset.y + line.height / 2 };
       const start = {
@@ -273,12 +274,13 @@ export function createCanvasInteractions(options: {
           const target = copy.elements.find((item) => item.id === drag.element.id);
           if (!target || target.type !== 'line') return copy;
           const targetOffset = elementRootOffset(copy, target);
+          // Millimetres and degrees, rounded once into the model's micrometres and millidegrees (story E3-10).
           target.transform = {
             ...target.transform,
-            x: nextCenter.x - width / 2 - targetOffset.x,
-            y: nextCenter.y - target.transform.height / 2 - targetOffset.y,
-            width,
-            rotation: angle,
+            x: toMicrometres(nextCenter.x - width / 2 - targetOffset.x),
+            y: toMicrometres(nextCenter.y - transformInMm(target.transform).height / 2 - targetOffset.y),
+            width: toMicrometres(width),
+            rotation: toMillidegrees(angle),
           };
           return copy;
         },
@@ -601,7 +603,7 @@ export function createCanvasInteractions(options: {
           const root = elementRootBounds(options.editor.document, element!);
           return { x: root.x + root.width / 2, y: root.y + root.height / 2 };
         })();
-      const initialRotation = startRotation ?? element?.transform.rotation ?? 0;
+      const initialRotation = startRotation ?? (element ? fromMillidegrees(element.transform.rotation) : 0);
       interaction = {
         kind: 'rotate',
         at: { x: event.clientX, y: event.clientY },

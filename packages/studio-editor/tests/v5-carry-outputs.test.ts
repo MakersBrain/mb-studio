@@ -46,7 +46,7 @@ function marked(): { document: LabelDocument; carry: V5Carry } {
       type: 'rectangle',
       visible: true,
       locked: false,
-      transform: { x: 2, y: 2, width: 20, height: 10, rotation: 0 },
+      transform: { x: 2_000, y: 2_000, width: 20_000, height: 10_000, rotation: 0 },
       filled: true,
       fillColor: '#000000',
       strokeColor: '#000000',

@@ -8,7 +8,14 @@ describe('mb-printer-sdk document compatibility', () => {
     const fixture = fixtureJson as unknown as SdkDocument;
     const editor = fromSdkDocument(fixture);
     expect(editor.media).toMatchObject({ width: 63.5, height: 33.9, unit: 'mm' });
-    expect(editor.elements[0].transform).toMatchObject({ x: 1.25, y: 2.5, width: 30, height: 8, rotation: 15 });
+    // The model holds v5's micrometres and millidegrees as they are (story E3-10).
+    expect(editor.elements[0].transform).toMatchObject({
+      x: 1_250,
+      y: 2_500,
+      width: 30_000,
+      height: 8_000,
+      rotation: 15_000,
+    });
     const encoded = toSdkDocument(editor, emptyCarry());
     expect(encoded.media).toEqual(fixture.media);
     expect(encoded.elements[0].transform).toEqual(fixture.elements[0].transform);
@@ -31,7 +38,7 @@ describe('image rendering metadata', () => {
         fit: 'contain',
         invert: true,
         dither: { algorithm: 'atkinson', threshold: 128 },
-        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        transform: { x: 0, y: 0, width: 20_000, height: 20_000, rotation: 0 },
         visible: true,
         locked: false,
       },
@@ -123,7 +130,7 @@ it('carries a QR quiet zone only when it is set', () => {
   const editor = defaultDocument();
   const base = {
     name: 'QR',
-    transform: { x: 1, y: 1, width: 10, height: 10, rotation: 0 },
+    transform: { x: 1_000, y: 1_000, width: 10_000, height: 10_000, rotation: 0 },
     visible: true,
     locked: false,
   };
@@ -141,7 +148,7 @@ it('carries a QR quiet zone only when it is set', () => {
 
 it('restores child visibility and locks independently of their parent group', () => {
   const document = defaultDocument();
-  const base = { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } };
+  const base = { transform: { x: 0, y: 0, width: 10_000, height: 10_000, rotation: 0 } };
   document.elements = [
     { ...base, id: 'group', name: 'Group', type: 'group', children: ['child'], visible: false, locked: true },
     {

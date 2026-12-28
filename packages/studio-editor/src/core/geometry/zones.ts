@@ -9,6 +9,7 @@ import {
   type Point,
   type Zone,
 } from '../../model/model.js';
+import { fromMicrometres } from '../../model/units.js';
 import { materializeRecord } from '../template/materialize.js';
 export const elementZone = (element: LabelElement) =>
   String(element.constraints?.find((item) => item.kind === 'zone')?.value ?? '');
@@ -25,13 +26,14 @@ export function elementRootOffset(document: LabelDocument, element: LabelElement
   const zone = id ? indexDocument(document).zonesById.get(id) : undefined;
   return { x: zone?.x ?? 0, y: zone?.y ?? 0 };
 }
+/** The element's box on the label, in millimetres: its transform, held in micrometres, moved by its zone's origin. */
 export function elementRootBounds(document: LabelDocument, element: LabelElement): Bounds {
   const offset = elementRootOffset(document, element);
   return {
-    x: element.transform.x + offset.x,
-    y: element.transform.y + offset.y,
-    width: element.transform.width,
-    height: element.transform.height,
+    x: fromMicrometres(element.transform.x) + offset.x,
+    y: fromMicrometres(element.transform.y) + offset.y,
+    width: fromMicrometres(element.transform.width),
+    height: fromMicrometres(element.transform.height),
   };
 }
 export function assignToZone(element: LabelElement, zoneId: string): LabelElement {

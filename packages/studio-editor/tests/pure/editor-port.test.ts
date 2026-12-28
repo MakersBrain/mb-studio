@@ -4,6 +4,7 @@ import type { EditorPort } from '../../src/core/editor-port.js';
 import { defaultToolDefaults, insertElement } from '../../src/core/insert.js';
 import { executeSelectionRequest } from '../../src/core/selection-operations.js';
 import { defaultDocument, type Id } from '../../src/model/model.js';
+import { toMicrometres } from '../../src/model/units.js';
 
 /** An editor without Svelte: plain fields, a Set for the selection and commands applied in place. */
 function plainEditor(): EditorPort {
@@ -39,10 +40,11 @@ describe('EditorPort', () => {
     expect(editor.document.elements).toEqual([added]);
     expect(editor.selectedElements).toEqual([added]);
     expect(added).toMatchObject({ type: 'rectangle', strokeWidth: 0.3, filled: false, fillColor: '#000000' });
-    expect(added.transform.x).toBeCloseTo((width - 12) / 2, 2);
-    expect(added.transform.y).toBeCloseTo((height - 12) / 2, 2);
+    // Micrometres (story E3-10): the centre in millimetres, rounded once.
+    expect(added.transform.x).toBe(toMicrometres((width - 12) / 2));
+    expect(added.transform.y).toBe(toMicrometres((height - 12) / 2));
     const next = insertElement(editor, 'rectangle');
-    expect(next.transform.x).toBeCloseTo(added.transform.x + editor.view.gridSize, 2);
+    expect(next.transform.x).toBe(added.transform.x + toMicrometres(editor.view.gridSize));
     expect(editor.selectedElements).toEqual([next]);
   });
 

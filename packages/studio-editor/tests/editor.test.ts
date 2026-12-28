@@ -35,11 +35,12 @@ import {
 } from '../src/index.js';
 import { setPathSegmentKind } from '../src/core/geometry/path-operations.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { transformFromMm } from '../src/model/units.js';
 const shape = (id: string, x: number): LabelElement => ({
   id,
   name: id,
   type: 'rectangle',
-  transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
+  transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
   strokeWidth: 0.2,
@@ -65,9 +66,9 @@ it('rebases edited path bounds without clamping horizontal geometry', () => {
       { kind: 'M', values: [0.2, 0.5] },
       { kind: 'L', values: [1.5, 0.5] },
     ],
-    { x: 10, y: 5, width: 10, height: 5, rotation: 0 },
+    transformFromMm({ x: 10, y: 5, width: 10, height: 5, rotation: 0 }),
   );
-  expect(rebased.transform).toMatchObject({ x: 12, width: 13, height: 0.1 });
+  expect(rebased.transform).toMatchObject({ x: 12_000, width: 13_000, height: 100 });
   expect(rebased.commands).toEqual([
     { kind: 'M', values: [0, 0.5] },
     { kind: 'L', values: [1, 0.5] },
@@ -79,7 +80,7 @@ it('joins compatible path elements into one editable path', () => {
     id,
     name: id,
     type: 'path',
-    transform: { x, y: 1, width: 2, height: 2, rotation: 0 },
+    transform: transformFromMm({ x, y: 1, width: 2, height: 2, rotation: 0 }),
     visible: true,
     locked: false,
     strokeWidth: 0.2,
@@ -103,9 +104,9 @@ describe('editor commands and history', () => {
     const history = new DocumentHistory(original);
     history.execute(addElement(shape('a', 2)));
     history.execute(moveElements(['a'], { x: 3, y: 4 }));
-    expect(history.document.elements[0].transform.x).toBe(5);
-    expect(history.undo().document.elements[0].transform.x).toBe(2);
-    expect(history.redo().document.elements[0].transform.x).toBe(5);
+    expect(history.document.elements[0].transform.x).toBe(5000);
+    expect(history.undo().document.elements[0].transform.x).toBe(2000);
+    expect(history.redo().document.elements[0].transform.x).toBe(5000);
     expect(original.elements).toHaveLength(0);
   });
   it('does not record no-op commands and coalesces consecutive moves', () => {
@@ -119,8 +120,8 @@ describe('editor commands and history', () => {
     history.replace(document);
     history.execute(moveElements(['a'], { x: 1, y: 0 }));
     history.execute(moveElements(['a'], { x: 2, y: 0 }));
-    expect(history.document.elements[0].transform.x).toBe(5);
-    expect(history.undo().document.elements[0].transform.x).toBe(2);
+    expect(history.document.elements[0].transform.x).toBe(5000);
+    expect(history.undo().document.elements[0].transform.x).toBe(2000);
   });
   it('returns the same document for no-op commands and shares resources across undo entries', async () => {
     const raw = JSON.parse(
@@ -159,7 +160,7 @@ describe('editor commands and history', () => {
     doc.elements = [shape('a', 0), shape('b', 10), shape('c', 30)];
     doc = alignElements(['a', 'b', 'c'], 'top').apply(doc);
     doc = distributeElements(['a', 'b', 'c'], 'horizontal').apply(doc);
-    expect(doc.elements[1].transform.x).toBe(15);
+    expect(doc.elements[1].transform.x).toBe(15_000);
     doc = groupElements(['a', 'b']).apply(doc);
     const group = doc.elements.find((item) => item.type === 'group');
     expect(group && group.type === 'group' && group.children).toEqual(['a', 'b']);
@@ -173,7 +174,7 @@ describe('editor commands and history', () => {
         id: 'path',
         name: 'path',
         type: 'path',
-        transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+        transform: transformFromMm({ x: 5, y: 5, width: 10, height: 10, rotation: 0 }),
         visible: true,
         locked: false,
         filled: true,
@@ -191,9 +192,9 @@ describe('editor commands and history', () => {
     const simplified = pathOperation('path', { kind: 'simplify', toleranceMm: 0.1 }).apply(doc);
     expect(simplified.elements[0].type === 'path' && simplified.elements[0].commands).toHaveLength(5);
     const offset = pathOperation('path', { kind: 'offset', distanceMm: 1 }).apply(simplified);
-    expect(offset.elements[0]).toMatchObject({ transform: { x: 4, y: 4, width: 12, height: 12 } });
+    expect(offset.elements[0]).toMatchObject({ transform: { x: 4000, y: 4000, width: 12_000, height: 12_000 } });
     const inset = pathOperation('path', { kind: 'inset', distanceMm: 1 }).apply(offset);
-    expect(inset.elements[0]).toMatchObject({ transform: { x: 5, y: 5, width: 10, height: 10 } });
+    expect(inset.elements[0]).toMatchObject({ transform: { x: 5000, y: 5000, width: 10_000, height: 10_000 } });
   });
   it('reverses path direction without changing its bounds', () => {
     const document = defaultDocument();
@@ -202,7 +203,7 @@ describe('editor commands and history', () => {
         id: 'path',
         name: 'path',
         type: 'path',
-        transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
         filled: true,
@@ -216,7 +217,7 @@ describe('editor commands and history', () => {
       },
     ];
     const result = pathOperation('path', { kind: 'reverse' }).apply(document);
-    expect(result.elements[0]).toMatchObject({ transform: { x: 1, y: 2, width: 10, height: 8 } });
+    expect(result.elements[0]).toMatchObject({ transform: { x: 1000, y: 2000, width: 10_000, height: 8000 } });
     expect(result.elements[0].type === 'path' && result.elements[0].commands).toEqual([
       { kind: 'M', values: [1, 0] },
       { kind: 'C', values: [1, 1, 0.5, 1, 0.5, 0] },
@@ -231,7 +232,7 @@ describe('editor commands and history', () => {
         id: 'path',
         name: 'path',
         type: 'path',
-        transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
         filled: true,
@@ -260,7 +261,7 @@ describe('editor commands and history', () => {
         id: 'path',
         name: 'path',
         type: 'path',
-        transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
         filled: true,
@@ -291,7 +292,7 @@ describe('editor commands and history', () => {
         id: 'path',
         name: 'path',
         type: 'path',
-        transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
         filled: true,
@@ -327,9 +328,9 @@ describe('editor commands and history', () => {
     doc = groupElements(['a', 'b']).apply(doc);
     const group = doc.elements.find((item) => item.type === 'group')!;
     doc = moveElements([group.id], { x: 2, y: -1 }).apply(doc);
-    expect(doc.elements.find((item) => item.id === 'a')?.transform).toMatchObject({ x: 2, y: 0 });
-    expect(doc.elements.find((item) => item.id === 'b')?.transform).toMatchObject({ x: 12, y: 0 });
-    expect(doc.elements.find((item) => item.id === group.id)?.transform).toMatchObject({ x: 2, y: 0 });
+    expect(doc.elements.find((item) => item.id === 'a')?.transform).toMatchObject({ x: 2000, y: 0 });
+    expect(doc.elements.find((item) => item.id === 'b')?.transform).toMatchObject({ x: 12_000, y: 0 });
+    expect(doc.elements.find((item) => item.id === group.id)?.transform).toMatchObject({ x: 2000, y: 0 });
   });
   it('resizes and aligns a selected group with all of its children', () => {
     let doc = defaultDocument();
@@ -337,18 +338,26 @@ describe('editor commands and history', () => {
     doc = groupElements(['a', 'b']).apply(doc);
     const group = doc.elements.find((item) => item.type === 'group')!;
     doc = resizeElements([group.id], { x: 0, y: 1, width: 30, height: 10 }).apply(doc);
-    expect(doc.elements.find((item) => item.id === 'a')?.transform).toMatchObject({ x: 0, width: 10, height: 10 });
-    expect(doc.elements.find((item) => item.id === 'b')?.transform).toMatchObject({ x: 20, width: 10, height: 10 });
+    expect(doc.elements.find((item) => item.id === 'a')?.transform).toMatchObject({
+      x: 0,
+      width: 10_000,
+      height: 10_000,
+    });
+    expect(doc.elements.find((item) => item.id === 'b')?.transform).toMatchObject({
+      x: 20_000,
+      width: 10_000,
+      height: 10_000,
+    });
     doc = alignElementsToBounds([group.id], 'right', { x: 0, y: 0, width: 50, height: 30 }).apply(doc);
-    expect(doc.elements.find((item) => item.id === group.id)?.transform.x).toBe(20);
-    expect(doc.elements.find((item) => item.id === 'a')?.transform.x).toBe(20);
-    expect(doc.elements.find((item) => item.id === 'b')?.transform.x).toBe(40);
+    expect(doc.elements.find((item) => item.id === group.id)?.transform.x).toBe(20_000);
+    expect(doc.elements.find((item) => item.id === 'a')?.transform.x).toBe(20_000);
+    expect(doc.elements.find((item) => item.id === 'b')?.transform.x).toBe(40_000);
   });
   it('asks the printer to preserve the aspect ratio of artwork the canvas letterboxes', () => {
     const doc = defaultDocument();
     doc.resources = [{ sha256: 'art', name: 'art.svg', mediaType: 'image/svg+xml', byteLength: 0, dataBase64: '' }];
     const base = {
-      transform: { x: 1, y: 1, width: 20, height: 10, rotation: 0 },
+      transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
       visible: true,
       locked: false,
     };
@@ -380,18 +389,18 @@ describe('editor commands and history', () => {
     const group = doc.elements.find((item) => item.id === created.createdId)!;
     expect(group).toMatchObject({ type: 'group', name: 'Header', children: [], transform: { width: 0, height: 0 } });
     doc = moveToGroup(['a', 'b'], group.id).apply(doc);
-    expect(doc.elements.find((item) => item.id === 'a')).toMatchObject({ transform: { x: 0, y: 1 } });
+    expect(doc.elements.find((item) => item.id === 'a')).toMatchObject({ transform: { x: 0, y: 1000 } });
     expect(parentGroup(doc, 'a')?.id).toBe(group.id);
     expect(doc.elements.find((item) => item.id === group.id)).toMatchObject({
       children: ['a', 'b'],
-      transform: { x: 0, y: 1, width: 15, height: 5 },
+      transform: { x: 0, y: 1000, width: 15_000, height: 5000 },
     });
     expect(() => assertGroupInvariants(doc)).not.toThrow();
     doc = moveToGroup(['a'], undefined).apply(doc);
     expect(parentGroup(doc, 'a')).toBeUndefined();
     expect(doc.elements.find((item) => item.id === group.id)).toMatchObject({
       children: ['b'],
-      transform: { x: 10, width: 5 },
+      transform: { x: 10_000, width: 5000 },
     });
     expect(() => moveToGroup([group.id], group.id).apply(doc)).toThrow(/itself/);
     const inner = createGroup();
@@ -407,17 +416,17 @@ describe('editor commands and history', () => {
     doc = moveElements(['b'], { x: 20, y: 9 }).apply(doc);
     expect(doc.elements.find((item) => item.id === command.createdId)?.transform).toMatchObject({
       x: 0,
-      y: 1,
-      width: 35,
-      height: 14,
+      y: 1000,
+      width: 35_000,
+      height: 14_000,
     });
     doc = resizeElements(['a'], { x: 0, y: 1, width: 2, height: 2 }).apply(doc);
     doc = removeElements(['b']).apply(doc);
     expect(doc.elements.find((item) => item.id === command.createdId)?.transform).toMatchObject({
       x: 0,
-      y: 1,
-      width: 2,
-      height: 2,
+      y: 1000,
+      width: 2000,
+      height: 2000,
     });
   });
   it('inherits lock and visibility from enclosing groups', () => {
@@ -427,7 +436,7 @@ describe('editor commands and history', () => {
     doc = command.apply(doc);
     doc = setLocked([command.createdId], true).apply(doc);
     doc = moveElements(['a'], { x: 5, y: 5 }).apply(doc);
-    expect(doc.elements.find((item) => item.id === 'a')?.transform).toMatchObject({ x: 0, y: 1 });
+    expect(doc.elements.find((item) => item.id === 'a')?.transform).toMatchObject({ x: 0, y: 1000 });
     doc = setLocked([command.createdId], false).apply(doc);
     doc = setVisibility([command.createdId], false).apply(doc);
     const canonical = toSdkDocument(doc, emptyCarry());
@@ -456,9 +465,9 @@ describe('editor commands and history', () => {
     doc = alignElementsToBounds(['a'], 'left', zone).apply(doc);
     expect(doc.elements[0].transform.x).toBe(0);
     doc = alignElementsToBounds(['a'], 'bottom', zone).apply(doc);
-    expect(doc.elements[0].transform.y).toBe(10);
+    expect(doc.elements[0].transform.y).toBe(10_000);
     doc = resizeElements(['a'], { x: 20, y: 5, width: 10, height: 8 }).apply(doc);
-    expect(doc.elements[0].transform).toMatchObject({ x: 0, y: 0, width: 10, height: 8 });
+    expect(doc.elements[0].transform).toMatchObject({ x: 0, y: 0, width: 10_000, height: 8000 });
   });
   it('calculates group bounds from zone-local children in root coordinates', () => {
     let doc = defaultDocument();
@@ -471,10 +480,10 @@ describe('editor commands and history', () => {
     const command = groupElements(['a', 'b']);
     doc = command.apply(doc);
     expect(doc.elements.find((item) => item.id === command.createdId)?.transform).toMatchObject({
-      x: 21,
-      y: 6,
-      width: 13,
-      height: 5,
+      x: 21_000,
+      y: 6000,
+      width: 13_000,
+      height: 5000,
     });
   });
   it('aligns a group of zone-local children inside that zone', () => {
@@ -489,9 +498,9 @@ describe('editor commands and history', () => {
     const command = groupElements(['a', 'b']);
     doc = command.apply(doc);
     doc = alignElementsToBounds([command.createdId], 'right', zone).apply(doc);
-    expect(doc.elements.find((item) => item.id === command.createdId)?.transform.x).toBe(27);
-    expect(doc.elements.find((item) => item.id === 'a')?.transform.x).toBe(7);
-    expect(doc.elements.find((item) => item.id === 'b')?.transform.x).toBe(15);
+    expect(doc.elements.find((item) => item.id === command.createdId)?.transform.x).toBe(27_000);
+    expect(doc.elements.find((item) => item.id === 'a')?.transform.x).toBe(7000);
+    expect(doc.elements.find((item) => item.id === 'b')?.transform.x).toBe(15_000);
   });
   it('ungroups surviving children when their group is deleted', () => {
     let doc = defaultDocument();

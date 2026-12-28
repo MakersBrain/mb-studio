@@ -3,6 +3,7 @@ import type { LabelElement, PathCommand, PathElement, ShapeElement } from '../mo
 import type { V5Resource } from '../core/v5-resources.js';
 import { shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js';
 import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
+import { fromMicrometres, fromPermille } from '../model/units.js';
 
 export type ThermalElement = ShapeElement | PathElement;
 
@@ -23,8 +24,20 @@ export function printsAsSvg(element: LabelElement): element is ThermalElement {
   );
 }
 
-export function thermalSvgResource(element: ThermalElement): V5Resource {
-  const { width, height } = element.transform;
+/**
+ * The drawing the SDK prints for `element`. `box` is its size in millimetres and its opacity as a fraction, by default
+ * the element's own; the v5 writer passes the v4 units of its carry (`v4Units`, story E3-10), so a size or opacity the
+ * model rounded draws as it was read.
+ */
+export function thermalSvgResource(
+  element: ThermalElement,
+  box: { width: number; height: number; opacity: number } = {
+    width: fromMicrometres(element.transform.width),
+    height: fromMicrometres(element.transform.height),
+    opacity: fromPermille(element.opacity ?? 1000),
+  },
+): V5Resource {
+  const { width, height } = box;
   const fill = element.filled
     ? element.fillPattern
       ? `url(#pattern-${element.id})`
@@ -34,7 +47,7 @@ export function thermalSvgResource(element: ThermalElement): V5Resource {
     : 'none';
   const stroke = escapeXml(element.strokeColor ?? 'black');
   const strokeWidth = Math.max(0, element.strokeWidth);
-  const style = `fill="${fill}" stroke="${stroke}" stroke-width="${n(strokeWidth)}" stroke-dasharray="${dash(element.strokeDash)}" stroke-linecap="${element.strokeCap ?? 'butt'}" stroke-linejoin="${element.strokeJoin ?? 'miter'}" opacity="${n(Math.max(0, Math.min(1, element.opacity ?? 1)))}"`;
+  const style = `fill="${fill}" stroke="${stroke}" stroke-width="${n(strokeWidth)}" stroke-dasharray="${dash(element.strokeDash)}" stroke-linecap="${element.strokeCap ?? 'butt'}" stroke-linejoin="${element.strokeJoin ?? 'miter'}" opacity="${n(Math.max(0, Math.min(1, box.opacity)))}"`;
   const faceFills =
     element.type === 'path' && element.generator?.kind === 'box3d' ? element.generator.faceFills : undefined;
   // Native SDK shapes keep their outline inside the box; so do these.
@@ -59,7 +72,7 @@ export function thermalSvgResource(element: ThermalElement): V5Resource {
                 : `<path d="${pathData(element.commands, width, height)}" fill-rule="${element.fillRule ?? 'nonzero'}" ${style}/>`
               : (element.rounded ?? 0) > 0
                 ? `<path d="${shapePathData(element, width, height)}" ${style}/>`
-                : `<polygon points="${polygonPoints(element as ShapeElement & { type: 'polygon' | 'star' })}" ${style}/>`;
+                : `<polygon points="${polygonPoints(element as ShapeElement & { type: 'polygon' | 'star' }, width, height)}" ${style}/>`;
   const gradient =
     element.fillGradient && element.fillGradient.stops.length >= 2
       ? element.fillGradient.type === 'radial'
@@ -84,9 +97,9 @@ export function svgResource(element: LabelElement, svg: string): V5Resource {
   };
 }
 
-function polygonPoints(element: ShapeElement & { type: 'polygon' | 'star' }): string {
+function polygonPoints(element: ShapeElement & { type: 'polygon' | 'star' }, width: number, height: number): string {
   return shapeVertices(element)
-    .map(([x, y]) => `${n(x * element.transform.width)},${n(y * element.transform.height)}`)
+    .map(([x, y]) => `${n(x * width)},${n(y * height)}`)
     .join(' ');
 }
 

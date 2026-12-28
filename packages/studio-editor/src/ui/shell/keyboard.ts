@@ -8,6 +8,7 @@ import { toolForKey, type InsertType } from '../../core/insert.js';
 import { executeSelectionRequest } from '../../core/selection-operations.js';
 import { ZOOM_STEP } from '../../core/view.js';
 import { isEffectivelyLocked, type Id, type LabelElement } from '../../model/model.js';
+import { fromMillidegrees } from '../../model/units.js';
 import type { ViewState } from '../store.svelte.js';
 
 /** The parts of the editor the shortcuts read and drive. `EditorStore` implements it; a test can pass a plain object. */
@@ -65,7 +66,7 @@ export function rotateSelection(editor: KeyboardEditor, delta: number) {
   executeSelectionRequest(editor, {
     kind: 'rotate',
     ids: [only.id],
-    degrees: (((only.transform.rotation + delta) % 360) + 360) % 360,
+    degrees: (((fromMillidegrees(only.transform.rotation) + delta) % 360) + 360) % 360,
   });
 }
 
