@@ -13,7 +13,9 @@
 //   node run.mjs ax                                     what a screen reader is given: CDP Accessibility.getFullAXTree
 //                                                       for each proxy and today's contenteditable; results/ax-chromium.json
 // Env: E40_PORT (4197), CHROMIUM_PATH (a Chromium with EditContext), E40_TAG (suffix of the bench file), E40_PROXIES
-// and E40_FRAMES (the bench's proxies and frames), E40_PLAYWRIGHT_CORE (below), E40_CDP and E40_BASE (bench-cdp).
+// and E40_FRAMES (the bench's proxies and frames), E40_ORDER=paired (each bench run goes through every proxy in turn),
+// E40_INPUT=compose (words typed as composition updates), E40_PLAYWRIGHT_CORE (below), E40_CDP and E40_BASE
+// (bench-cdp).
 // "Synthetic" marks results that come from CDP input commands or scripted DOM events, not a real keyboard or IME.
 import { createRequire } from 'node:module';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -118,16 +120,21 @@ async function checks(browserName) {
       ? [
           { proxy: 'editcontext', query: { proxy: 'editcontext' } },
           { proxy: 'editcontext-a11y', query: { proxy: 'editcontext', host: 'separate', mirror: '1' } },
+          {
+            proxy: 'editcontext-a11y-late',
+            query: { proxy: 'editcontext', host: 'separate', mirror: '1', copy: 'late' },
+          },
           { proxy: 'textarea', query: { proxy: 'textarea' } },
         ]
       : [{ proxy: 'textarea', query: { proxy: 'textarea' } }];
   try {
     for (const { proxy, query: proxyQuery } of variants) {
-      const add = (check, pass, detail = {}, synthetic = false) => {
-        out.results.push({ proxy, check, pass: !!pass, synthetic, ...detail });
-        console.log(
-          `${browserName} ${proxy.padEnd(11)} ${pass ? 'pass' : 'FAIL'} ${synthetic ? '(synthetic) ' : ''}${check}`,
-        );
+      // kind: 'check' (behaviour), 'setup' (the proxy the page chose) or 'record' (events kept for the record,
+      // always true, not a check).
+      const add = (check, pass, detail = {}, synthetic = false, kind = 'check') => {
+        out.results.push({ proxy, check, kind, pass: !!pass, synthetic, ...detail });
+        const verdict = kind === 'record' ? 'note' : pass ? 'pass' : 'FAIL';
+        console.log(`${browserName} ${proxy.padEnd(11)} ${verdict} ${synthetic ? '(synthetic) ' : ''}${check}`);
       };
       const fresh = async (query = {}) => open(browser, { frame: 'body', ...proxyQuery, ...query });
       // Typing, Backspace, Delete, word delete.
@@ -136,7 +143,7 @@ async function checks(browserName) {
         const t0 = (await state(page)).text;
         await focusEnd(page);
         const info = await page.evaluate(() => window.e40.state().proxy);
-        add('proxy in use', info === proxyQuery.proxy, { inUse: info });
+        add('proxy in use', info === proxyQuery.proxy, { inUse: info }, false, 'setup');
         await page.keyboard.type('Hello');
         let s = await state(page);
         add('type', s.text === `${t0}Hello` && s.selStart === s.text.length, { tail: s.text.slice(-8) });
@@ -158,8 +165,41 @@ async function checks(browserName) {
         await page.keyboard.press('ControlOrMeta+Backspace');
         s = await state(page);
         add('Ctrl+Backspace deletes the word', s.text === t0, { tail: s.text.slice(-8) });
+        await page.keyboard.type(' xyz');
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ControlOrMeta+Delete');
+        s = await state(page);
+        add('Ctrl+Delete deletes the word after the caret', s.text === `${t0} ` && s.selStart === s.text.length, {
+          tail: s.text.slice(-8),
+          sel: s.selStart,
+        });
+        await page.keyboard.press('Backspace');
         if (proxyQuery.mirror) {
           await page.keyboard.type('ab');
+          // After the next frame (copy=late sets the DOM selection then), the copy holds the text and the caret.
+          const typed = await page.evaluate(
+            () =>
+              new Promise((resolve) =>
+                requestAnimationFrame(() =>
+                  setTimeout(() => {
+                    const sel = getSelection();
+                    const m = document.querySelector('.sr-only');
+                    resolve({
+                      same: m.textContent === window.e40.state().text,
+                      inMirror: m.contains(sel.anchorNode),
+                      anchor: sel.anchorOffset,
+                      focus: sel.focusOffset,
+                      length: m.textContent.length,
+                    });
+                  }, 0),
+                ),
+              ),
+          );
+          add(
+            'the hidden copy holds the text and the caret after typing',
+            typed.same && typed.inMirror && typed.anchor === typed.length && typed.focus === typed.length,
+            { typed },
+          );
           await page.keyboard.press('Shift+ArrowLeft');
           const dom = await page.evaluate(() => {
             const sel = getSelection();
@@ -184,7 +224,7 @@ async function checks(browserName) {
           await page.keyboard.press('Backspace');
           await page.keyboard.press('Backspace');
         }
-        add('events seen (typing)', true, { events: await lastEvents(page, 24) });
+        add('events seen (typing)', true, { events: await lastEvents(page, 24) }, false, 'record');
         await context.close();
       }
       // Undo and redo: one step per typing burst, Enter its own step.
@@ -210,7 +250,7 @@ async function checks(browserName) {
         await page.keyboard.press('ControlOrMeta+y');
         s = await state(page);
         add('Ctrl+Y redoes', s.text === `${t0}abc def\n`, { tail: JSON.stringify(s.text.slice(-12)) });
-        add('events seen (undo)', true, { events: await lastEvents(page, 16) });
+        add('events seen (undo)', true, { events: await lastEvents(page, 16) }, false, 'record');
         await context.close();
       }
       // Dead keys.
@@ -330,7 +370,7 @@ async function checks(browserName) {
         await page.keyboard.press('ControlOrMeta+z');
         s = await state(page);
         add('one undo removes the committed composition', s.text === t0, { tail: s.text.slice(-6) }, true);
-        add('events seen (composition)', true, { events: await lastEvents(page, 24) }, true);
+        add('events seen (composition)', true, { events: await lastEvents(page, 24) }, true, 'record');
         // Gboard composes each Latin word, then commits it; the space comes after.
         for (const w of ['h', 'he', 'hel', 'hell', 'hello'])
           await cdp.send('Input.imeSetComposition', { text: w, selectionStart: w.length, selectionEnd: w.length });
@@ -517,6 +557,15 @@ async function checks(browserName) {
   } finally {
     await browser.close();
   }
+  const by = (k) => out.results.filter((r) => r.kind === k);
+  out.summary = {
+    checks: by('check').length,
+    passed: by('check').filter((r) => r.pass).length,
+    synthetic: by('check').filter((r) => r.synthetic).length,
+    setup: by('setup').length,
+    records: by('record').length,
+  };
+  console.log(`${browserName}: ${JSON.stringify(out.summary)}`);
   writeFileSync(`${results}/checks-${browserName}.json`, `${JSON.stringify(out, null, 1)}\n`);
   return out;
 }
@@ -530,7 +579,7 @@ const nearestRank = (a, p) => {
 };
 const median = (a) => nearestRank(a, 0.5);
 const round = (x) => Math.round(x * 100) / 100;
-const METRICS = ['cost', 'raw', 'dispatch', 'work', 'layout', 'draw', 'overlay', 'paint'];
+const METRICS = ['cost', 'raw', 'dispatch', 'work', 'layout', 'draw', 'overlay', 'extra', 'paint', 'late'];
 const SEQUENCE = [
   ...[...'Added words typed at the end of the text '].map((c) => (c === ' ' ? 'Space' : c)),
   ...Array(8).fill('Backspace'),
@@ -540,7 +589,15 @@ const SEQUENCE = [
  * text and the DOM selection in it, what Chromium needs for screen readers (results/ax-chromium.json). */
 const PROXY_QUERY = {
   'editcontext-a11y': { proxy: 'editcontext', host: 'separate', mirror: '1' },
+  // The same, with the copy edited by replaceData on the changed range instead of having its whole text replaced.
+  'editcontext-a11y-data': { proxy: 'editcontext', host: 'separate', mirror: '1', copy: 'data' },
+  // And its DOM selection set after the paint (the time it takes is the metric `late`, not part of the cost).
+  'editcontext-a11y-late': { proxy: 'editcontext', host: 'separate', mirror: '1', copy: 'late' },
 };
+/** E40_INPUT=compose: each letter is a composition update of the word so far (CDP Input.imeSetComposition), and a
+ * space commits the word with it (Input.insertText), as Gboard sends Latin words; Backspace stays a key. There is no
+ * key event, so such a sample has no dispatch share and no raw time. Chromium only (CDP). */
+const COMPOSE = process.env.E40_INPUT === 'compose';
 
 async function benchRun(browser, browserName, { proxy, frame, fit, rate }) {
   const { context, page, close } = await open(browser, { frame, fit, ...(PROXY_QUERY[proxy] ?? { proxy }) });
@@ -553,9 +610,20 @@ async function benchRun(browser, browserName, { proxy, frame, fit, rate }) {
   await page.evaluate(() => window.e40.startTiming());
   let n = 0;
   let missed = 0;
+  let word = '';
   for (let round = 0; round < 2; round++) {
     for (const k of SEQUENCE) {
-      await page.keyboard.press(k);
+      if (COMPOSE && cdp && k.length === 1) {
+        word += k;
+        await cdp.send('Input.imeSetComposition', {
+          text: word,
+          selectionStart: word.length,
+          selectionEnd: word.length,
+        });
+      } else if (COMPOSE && cdp && k === 'Space' && word) {
+        await cdp.send('Input.insertText', { text: `${word} ` });
+        word = '';
+      } else await page.keyboard.press(k);
       n++;
       if (!(await page.evaluate((m) => window.e40.waitSamples(m, 3000), n))) missed++;
     }
@@ -611,6 +679,13 @@ function aggregate(runs) {
       p95Max: round(Math.max(...p)),
     };
   }
+  // The p95 of every key of every run together, beside the median of the per-run p95s.
+  row.cost.pooledP95 = round(
+    nearestRank(
+      runs.flatMap((r) => r.cost),
+      0.95,
+    ),
+  );
   return row;
 }
 
@@ -636,8 +711,37 @@ async function bench(browserName, runs, rates, proxies, remote) {
     date: new Date().toISOString(),
     cpus: remote ? 'remote device' : (await import('node:os')).cpus()[0].model,
     runsPerConfig: runs,
+    input: COMPOSE ? 'compose' : 'keys',
     configs: [],
   };
+  const report = (rate, proxy, used, c, rs) => {
+    const agg = aggregate(rs);
+    out.configs.push({ rate, proxy, proxyInUse: used, ...c, aggregate: agg, runs: rs });
+    const f = (m) => `${agg[m].median}/${agg[m].p95} [${agg[m].p95Min}-${agg[m].p95Max}]`;
+    console.log(
+      `x${rate} ${used.padEnd(16)} ${(c.frame + (c.frame === 'body-shrink' ? `:${c.fit}` : '')).padEnd(20)} cost ${f('cost')} pooled ${agg.cost.pooledP95} | raw ${f('raw')} | dispatch ${f('dispatch')} work ${f('work')} layout ${f('layout')} draw ${f('draw')} paint ${f('paint')} | layouts<=${Math.max(...rs.map((r) => r.maxLayouts))} missed ${rs.reduce((a, r) => a + r.missed, 0)}${rs[0].search ? ` | pause search ${rs.map((r) => r.search?.ms).join(',')} ms` : ''} | load ${rs[0].loadBefore} -> ${rs[rs.length - 1].loadAfter}`,
+    );
+  };
+  // E40_ORDER=paired: each run goes through every proxy in turn, so that a change of load falls on all alike.
+  if (process.env.E40_ORDER === 'paired') {
+    out.order = 'paired';
+    try {
+      for (const rate of rates) {
+        for (const c of CONFIGS) {
+          const rs = new Map(proxies.map((p) => [p, []]));
+          for (let i = 0; i < runs; i++)
+            for (const proxy of proxies)
+              rs.get(proxy).push(await benchRun(browser, browserName, { proxy, rate, ...c }));
+          for (const proxy of proxies) report(rate, proxy, proxy, c, rs.get(proxy));
+        }
+      }
+    } finally {
+      await browser.close().catch(() => {});
+    }
+    const tag = process.env.E40_TAG ? `-${process.env.E40_TAG}` : '';
+    writeFileSync(`${results}/bench-${browserName}${tag}.json`, `${JSON.stringify(out)}\n`);
+    return;
+  }
   try {
     for (const rate of rates) {
       const seen = new Set();
@@ -646,17 +750,12 @@ async function bench(browserName, runs, rates, proxies, remote) {
           const rs = [await benchRun(browser, browserName, { proxy, rate, ...c })];
           // `auto` on a browser without EditContext is the textarea: measure each proxy once.
           // The proxy in use: EditContext with its copy, EditContext, or the textarea it falls back to.
-          const used = proxy === 'editcontext-a11y' && rs[0].proxy === 'editcontext' ? proxy : rs[0].proxy;
+          const used = PROXY_QUERY[proxy] && rs[0].proxy === 'editcontext' ? proxy : rs[0].proxy;
           const key = `${used}/${c.frame}/${c.fit}`;
           if (seen.has(key)) continue;
           seen.add(key);
           for (let i = 1; i < runs; i++) rs.push(await benchRun(browser, browserName, { proxy, rate, ...c }));
-          const agg = aggregate(rs);
-          out.configs.push({ rate, proxy, proxyInUse: used, ...c, aggregate: agg, runs: rs });
-          const f = (m) => `${agg[m].median}/${agg[m].p95} [${agg[m].p95Min}-${agg[m].p95Max}]`;
-          console.log(
-            `x${rate} ${used.padEnd(16)} ${(c.frame + (c.frame === 'body-shrink' ? `:${c.fit}` : '')).padEnd(20)} cost ${f('cost')} | raw ${f('raw')} | dispatch ${f('dispatch')} work ${f('work')} layout ${f('layout')} draw ${f('draw')} paint ${f('paint')} | layouts<=${Math.max(...rs.map((r) => r.maxLayouts))} missed ${rs.reduce((a, r) => a + r.missed, 0)}${rs[0].search ? ` | pause search ${rs.map((r) => r.search?.ms).join(',')} ms` : ''} | load ${rs[0].loadBefore} -> ${rs[rs.length - 1].loadAfter}`,
-          );
+          report(rate, proxy, used, c, rs);
         }
       }
     }
@@ -852,7 +951,9 @@ try {
     }
   } else if (mode === 'bench') {
     const [runs = '5', ...rates] = rest;
-    const proxies = (process.env.E40_PROXIES ?? 'editcontext,editcontext-a11y,textarea').split(',');
+    const proxies = (
+      process.env.E40_PROXIES ?? 'editcontext,editcontext-a11y,editcontext-a11y-data,editcontext-a11y-late,textarea'
+    ).split(',');
     await bench('chromium', Number(runs), rates.length ? rates.map(Number) : [1, 4, 6], proxies);
   } else if (mode === 'bench-other') {
     const [runs = '3', ...names] = rest;
@@ -865,8 +966,9 @@ try {
       cdp: process.env.E40_CDP ?? 'http://127.0.0.1:9222',
       base: process.env.E40_BASE ?? `http://localhost:${port}/web/index.html`,
     };
-    // EditContext as the product would use it (on its layer, with the hidden copy) where Chrome has it, then the textarea.
-    const proxies = (process.env.E40_PROXIES ?? 'editcontext-a11y,textarea').split(',');
+    // EditContext as the record has the product use it (on its layer, with the hidden copy, its DOM selection set
+    // after the paint) where Chrome has it, the same with the selection set at once, then the textarea.
+    const proxies = (process.env.E40_PROXIES ?? 'editcontext-a11y-late,editcontext-a11y,textarea').split(',');
     await bench('phone', Number(runs), rates.length ? rates.map(Number) : [1], proxies, remote);
   } else if (mode === 'edit-cost') {
     await editCost(rest.length ? rest.map(Number) : [1, 4]);
