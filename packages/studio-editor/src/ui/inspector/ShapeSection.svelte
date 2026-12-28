@@ -4,13 +4,15 @@
   radius and path data.
 -->
 <script module lang="ts">
+  import { SvelteMap } from 'svelte/reactivity';
   import type { Paint as RemovedFill } from '../../model/model.js';
   /**
    * The fill each shape lost when its Filled box was unticked, by element id, for the session (story E3-11). Ticking
    * the box again gives it back, as a fill switched off and on comes back in Figma and Affinity, where the build before
-   * kept the colour in the element; a shape that lost none is filled with the tool's colour.
+   * kept the colour in the element; a shape that lost none is filled with the tool's colour. The Fill color field
+   * shows it, so it is reactive.
    */
-  const removedFills = new Map<string, RemovedFill>();
+  const removedFills = new SvelteMap<string, RemovedFill>();
 </script>
 
 <script lang="ts">
