@@ -991,6 +991,171 @@ test('a PDF import that could not fetch the PDF module fails alone, and the next
   }
 });
 
+/** A file of the Studio SDK checkout the app is built from (`.github/studio-sdk-ref` in CI). */
+const studioSdkFile = (path: string) => readFile(new URL(`../../../mb-studio-sdk/${path}`, import.meta.url));
+/** What the PDF module's importer refuses a PDF that exhausts the module's memory with (story E3-51). */
+const PDF_TOO_LARGE = 'The PDF is larger than the label engine imports.';
+
+test('a PDF that exhausts the PDF module shows its message, costs a worker of its own, and the next import reads its PDF (E3-51)', async ({
+  page,
+}) => {
+  test.slow();
+  // A PDF of 8 KB whose content inflates to 3 GiB: the module aborts at its 512 MiB in the call's worker.
+  const bomb = {
+    name: 'bomb.pdf',
+    mimeType: 'application/pdf',
+    buffer: await studioSdkFile('fixtures/pdf-bombs/content-3gib.pdf'),
+  };
+  const sheet = {
+    name: 'sheet.pdf',
+    mimeType: 'application/pdf',
+    buffer: await studioSdkFile('fixtures/pdf-import/vector-a4.pdf'),
+  };
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const engineWorkers = () => page.evaluate(() => window.__mbPerf!.workers);
+  const started = await engineWorkers();
+  // The asset import shows the code's message...
+  await openPanel(page, 'Assets');
+  await page.locator('input[type=file][accept*="application/pdf"]').first().setInputFiles(bomb);
+  await expect(page.getByRole('status').filter({ hasText: 'PDF is larger' })).toHaveText(PDF_TOO_LARGE, {
+    timeout: 20000,
+  });
+  // ...and so does the La Poste panel, whose next import, in the same engine worker, reads its sheet.
+  await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('tablist', { name: 'Output' }).getByRole('tab', { name: 'La Poste sheets' }).click();
+  const laposte = page.getByRole('tabpanel', { name: 'La Poste sheets' });
+  const status = laposte.locator('p[aria-live="polite"]');
+  await laposte.locator('input[type=file]').setInputFiles(bomb);
+  await expect(status).toHaveText(PDF_TOO_LARGE, { timeout: 20000 });
+  await laposte.locator('input[type=file]').setInputFiles([]);
+  await laposte.locator('input[type=file]').setInputFiles(sheet);
+  await expect(status).toHaveText(/^Found [1-9]\d* occupied stamps\.$/, { timeout: 20000 });
+  // No engine worker stopped: the editor's served the three imports.
+  expect(await engineWorkers()).toBe(started);
+  // The v6 import gives the refusal's details, and the next import its pages.
+  const v6 = await page.evaluate(
+    async ([bombBytes, sheetBytes]) => {
+      const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
+      const sdk = await loadPrinterSdk();
+      const refused = await sdk.importPdf(new Uint8Array(bombBytes), { dpi: 300 }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      const pages = (await sdk.importPdf(new Uint8Array(sheetBytes), { dpi: 72, pages: [1] })).pages.length;
+      return { refused, pages };
+    },
+    [[...bomb.buffer], [...sheet.buffer]],
+  );
+  expect(v6).toEqual({
+    refused: { version: 1, code: 'pdf.too_large', message: PDF_TOO_LARGE, details: { limit: 'memory' } },
+    pages: 1,
+  });
+  // Each import ran in a worker of its own, terminated once it was answered.
+  expect(await page.evaluate(() => window.__mbPerf!.pdfWorkers)).toEqual(
+    Array.from({ length: 5 }, () => ['start', 'terminate']).flat(),
+  );
+});
+
+test('a PDF import cancelled while it runs terminates its worker, and the next import runs (E3-51)', async ({
+  page,
+}) => {
+  const sheet = [...(await studioSdkFile('fixtures/pdf-import/vector-a4.pdf'))];
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const result = await page.evaluate(async (bytes) => {
+    const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
+    const sdk = await loadPrinterSdk();
+    const perf = window.__mbPerf!;
+    const options = { dpi: 72, pages: [1] };
+    const until = async (done: () => boolean) => {
+      const started = performance.now();
+      while (!done() && performance.now() - started < 10_000) await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    // The first import loads the module, so that the next starts its worker at once.
+    await sdk.importPdf(new Uint8Array(bytes), options);
+    perf.pdfWorkers.length = 0;
+    const workers = perf.workers;
+    // The held call never reaches its worker: without the cancel, it would wait for the importer's 32 s.
+    perf.holdNext('importPdf');
+    const controller = new AbortController();
+    const pending = sdk.importPdf(new Uint8Array(bytes), options, { signal: controller.signal }).then(
+      () => 'resolved',
+      (error: { code?: string }) => error.code,
+    );
+    await until(() => perf.pdfWorkers.includes('start'));
+    const running = [...perf.pdfWorkers];
+    controller.abort();
+    const outcome = await pending;
+    await until(() => perf.pdfWorkers.includes('terminate'));
+    const cancelled = [...perf.pdfWorkers];
+    const pages = (await sdk.importPdf(new Uint8Array(bytes), options)).pages.length;
+    return { running, outcome, cancelled, pages, all: [...perf.pdfWorkers], restarted: perf.workers - workers };
+  }, sheet);
+  expect(result).toEqual({
+    running: ['start'],
+    outcome: 'engine.cancelled',
+    cancelled: ['start', 'terminate'],
+    pages: 1,
+    all: ['start', 'terminate', 'start', 'terminate'],
+    restarted: 0,
+  });
+});
+
+test('a PDF import works offline once one import ran online, from the module and the worker the service worker keeps (E3-51)', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  // The engine worker starts the worker of each PDF call from the release build's chunk, which the service worker
+  // precaches; it caches the module on the first import (question 11 of the E2 stories).
+  test.slow();
+  const sheet = {
+    name: 'sheet.pdf',
+    mimeType: 'application/pdf',
+    buffer: await studioSdkFile('fixtures/pdf-import/vector-a4.pdf'),
+  };
+  const release = await serveRelease();
+  const laPoste = async () => {
+    await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Review', exact: true }).click();
+    await page.getByRole('tablist', { name: 'Output' }).getByRole('tab', { name: 'La Poste sheets' }).click();
+    const panel = page.getByRole('tabpanel', { name: 'La Poste sheets' });
+    await panel.locator('input[type=file]').setInputFiles(sheet);
+    await expect(panel.locator('p[aria-live="polite"]')).toHaveText(/^Found [1-9]\d* occupied stamps\.$/, {
+      timeout: 20000,
+    });
+  };
+  try {
+    await page.addInitScript(recordEngineMessages);
+    await openEditor(page);
+    await page.goto(release.url);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => engineStarts(page), { timeout: 20000 }).toHaveLength(1);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await laPoste();
+    const cached = await page.evaluate(async () => {
+      const keys = await Promise.all((await caches.keys()).map(async (key) => (await caches.open(key)).keys()));
+      return keys.flat().map((request) => new URL(request.url).pathname);
+    });
+    expect(cached.some((path) => /\/assets\/pdf_worker-[\w-]+\.js$/.test(path))).toBe(true);
+    expect(cached.some((path) => /\/assets\/mb_studio_pdf_bg-[\w-]+\.wasm$/.test(path))).toBe(true);
+    // Offline: the server stops (WebKit fails any navigation while the context is set offline, as above).
+    await release.stop();
+    if (browserName !== 'webkit') await context.setOffline(true);
+    const failed: string[] = [];
+    page.on('requestfailed', (request) => failed.push(request.url()));
+    await page.reload();
+    await expect
+      .poll(async () => (await engineStarts(page)).map(({ type }) => type), { timeout: 20000 })
+      .toEqual(['ready']);
+    await laPoste();
+    expect(failed).toEqual([]);
+  } finally {
+    await context.setOffline(false);
+    await release.close();
+  }
+});
+
 test('the engine runs under a strict Content-Security-Policy, which it would break without wasm-unsafe-eval', async ({
   page,
   withholdModule,

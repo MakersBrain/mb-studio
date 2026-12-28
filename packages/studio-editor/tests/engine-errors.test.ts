@@ -2,10 +2,12 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as pdfNode from '@makersbrain/studio-sdk/pdf/node';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { pdfWorkerFile, pdfWrapper } from './helpers/pdf-wrapper.js';
 import { crashedError, engineErrorMessage, isEngineError, type EngineError } from '../src/engine/engine.js';
 import { cancelledError, unknownError } from '../src/engine/host.js';
 import { DocumentMaterializationError, structuredMaterializationError } from '../src/engine/materialization.js';
@@ -31,7 +33,10 @@ import { withElements } from './helpers/text.js';
  * (in CI, the checkout at `.github/studio-sdk-ref`): each code with its message, and per case a request to an export,
  * with the marker `e2-36-marker` wherever a value of the request could reach a message, and the wire error it gets.
  * Each runs through the Node build, through the adapter, and some through the engine worker as the app runs it. The
- * cases of `normalizePdf` and `extractLaPostePdf` run in the PDF module (story E2-38), which throws the same errors.
+ * cases of `normalizePdf` and `extractLaPostePdf` run in the PDF module (story E2-38), which throws the same errors,
+ * and through its wrapper (`@makersbrain/studio-sdk/pdf`, story E3-51), whose importer runs each call in a worker of its
+ * own and rejects with them; the engine worker runs the PDF calls through an importer, as the app does. A PDF of
+ * `fixtures/pdf-bombs` that exhausts the module is refused there with `pdf.too_large` and `details.limit` `memory`.
  */
 
 interface ErrorCase {
@@ -53,6 +58,7 @@ const MARKER = 'e2-36-marker';
 const require = createRequire(import.meta.url);
 /** The checkout the Studio SDK package is linked from: its Node bindings are `crates/<crate>/pkg/node/<lib>.cjs`. */
 const studioSdkRoot = join(dirname(realpathSync(require.resolve('@makersbrain/studio-sdk/node'))), '../../../..');
+const sdkBytes = (path: string) => new Uint8Array(readFileSync(join(studioSdkRoot, path)));
 const fixture = JSON.parse(readFileSync(join(studioSdkRoot, 'fixtures/engine-errors.json'), 'utf8')) as ErrorFixture;
 const messages = new Map(fixture.codes.map(({ code, message }) => [code, message]));
 /**
@@ -139,6 +145,36 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
     expect([...codes].sort()).toEqual([...STUDIO_ERROR_CODES].sort());
   });
 
+  it('accepts the limits of a refused PDF import in the details: memory and time (E3-51)', () => {
+    const refused = { version: 1, code: 'pdf.too_large', message: messages.get('pdf.too_large')! } as const;
+    for (const limit of ['memory', 'time', 'request', 'document'])
+      expect(isEngineError({ ...refused, details: { limit } }), limit).toBe(true);
+    expect(isEngineError({ ...refused, details: { limit: 'disk' } })).toBe(false);
+    expect(isEngineError({ ...refused, details: { limit: 1 } })).toBe(false);
+  });
+
+  it('rejects every PDF case from the wrapper, in a worker of its own, as the module throws it (E3-51)', async () => {
+    const cases = shipped.filter((test) => PDF_EXPORTS.includes(test.export));
+    expect(cases.length).toBeGreaterThan(0);
+    const wrapper = pdfWrapper as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const adapted = withStudioErrors(wrapper);
+    for (const test of cases) {
+      const args = readForms(test.args) as unknown[];
+      const error = await wrapper[test.export](...args).then(
+        () => new Error('The call succeeded.'),
+        (rejected: unknown) => rejected,
+      );
+      expect(error, test.name).toEqual(test.error);
+      // The adapter's wrapper of a module turns a rejection into the StudioSdkError the editor shows.
+      const shown = await adapted[test.export](...(readForms(test.args) as unknown[])).catch(
+        (rejected: unknown) => rejected,
+      );
+      expect(shown, test.name).toBeInstanceOf(StudioSdkError);
+      expect(String(shown), test.name).toBe(engineErrorMessage(test.error));
+      expect((shown as StudioSdkError).toEngineError(), test.name).toEqual(test.error);
+    }
+  }, 60_000);
+
   it("throws each from the adapter as a StudioSdkError that reads as the code's message", () => {
     const adapted = { studio: withStudioErrors(studio), pdf: withStudioErrors(pdf) };
     for (const test of shipped) {
@@ -209,7 +245,26 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
 describe('through the engine worker (E2-36)', () => {
   const events: SheetDiagnostic[] = [];
   const { port1, port2 } = new MessageChannel();
-  const dispatcher = serveEngine(async () => ({ studio, loadPdf: async () => pdf }), port2);
+  /**
+   * The workers the engine worker's PDF importer started (story E3-51), each with the promise of its exit. While `hold`
+   * is true, a call never reaches its worker, which then waits until the call is cancelled or terminated.
+   */
+  const started: { exited: Promise<number> }[] = [];
+  let hold = false;
+  const importer = pdfWrapper.createPdfImporter({
+    startWorker: () => {
+      const worker = new Worker(pdfWorkerFile);
+      started.push({ exited: new Promise((resolve) => worker.once('exit', resolve)) });
+      if (!hold) return worker;
+      return {
+        postMessage: () => undefined,
+        terminate: () => worker.terminate(),
+        on: (event: 'message' | 'messageerror' | 'error' | 'exit', listener: (...args: unknown[]) => void) =>
+          worker.on(event, listener),
+      };
+    },
+  });
+  const dispatcher = serveEngine(async () => ({ studio, loadPdf: async () => importer }), port2);
   const sdk = createWorkerSdk(
     port1,
     {
@@ -243,6 +298,50 @@ describe('through the engine worker (E2-36)', () => {
     expectStudioError(await failure(sdk.inspectLaPoste(notPdf, 'L24A')), 'pdf.invalid');
     const pdf = await sdk.exportPdf([defaultDocument()]);
     expectStudioError(await failure(sdk.inspectLaPoste(pdf, MARKER as never)), 'laposte.unknown_format');
+  });
+
+  it('refuses a PDF that exhausts the PDF module with pdf.too_large, in its own worker, and imports the next (E3-51)', async () => {
+    const vector = sdkBytes('fixtures/pdf-import/vector-a4.pdf');
+    const before = started.length;
+    // One aborts the module at its 512 MiB, the other asks for more than it can address (a capacity overflow).
+    for (const name of ['content-3gib.pdf', 'jpeg-65535.pdf']) {
+      const bomb = sdkBytes(`fixtures/pdf-bombs/${name}`);
+      const refused = await failure(sdk.importPdf(bomb, { dpi: 300 }));
+      expect(isEngineError(refused), name).toBe(true);
+      expect(refused, name).toEqual({
+        version: 1,
+        code: 'pdf.too_large',
+        message: messages.get('pdf.too_large'),
+        details: { limit: 'memory' },
+      });
+      // The asset import and the La Poste panel show the code's message: "The PDF is larger than the label engine
+      // imports."
+      expectStudioError(await failure(sdk.importFirstPdfPage(bomb, 300)), 'pdf.too_large');
+      expectStudioError(await failure(sdk.inspectLaPoste(bomb, 'L24A')), 'pdf.too_large');
+      // The engine worker did not stop: the next imports read their PDF.
+      expect((await sdk.importPdf(vector, { dpi: 72, pages: [1] })).pages).toHaveLength(1);
+      expect((await sdk.inspectLaPoste(vector, 'L24A')).length).toBeGreaterThan(0);
+    }
+    expect(await sdk.validate(defaultDocument())).toEqual({ valid: true, errors: [] });
+    // A worker for each call, each stopped once its call was answered.
+    expect(started.length - before).toBe(10);
+    await Promise.all(started.map(({ exited }) => exited));
+  }, 60_000);
+
+  it('stops the worker of an import that is cancelled while it runs, and imports the next (E3-51)', async () => {
+    const vector = sdkBytes('fixtures/pdf-import/vector-a4.pdf');
+    const before = started.length;
+    hold = true;
+    const controller = new AbortController();
+    const cancelled = failure(sdk.importPdf(vector, { dpi: 72, pages: [1] }, { signal: controller.signal }));
+    await vi.waitFor(() => expect(started).toHaveLength(before + 1), { timeout: 10_000 });
+    hold = false;
+    controller.abort();
+    expect(await cancelled).toEqual(cancelledError());
+    // The page's cancel reached the importer in the engine worker, which terminated the call's worker.
+    await started[before].exited;
+    expect((await sdk.importPdf(vector, { dpi: 72, pages: [1] })).pages).toHaveLength(1);
+    expect(started).toHaveLength(before + 2);
   });
 
   it('shows the code of a failed sheet export, with its message, and passes the code to diagnostics', async () => {
