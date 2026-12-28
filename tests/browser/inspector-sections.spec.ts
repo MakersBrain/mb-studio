@@ -44,6 +44,7 @@ for (const shape of ['Rectangle', 'Ellipse', 'Star'] as const) {
  */
 const olderPaints = new URL('../../packages/studio-editor/tests/fixtures/older-paints.mbs.json', import.meta.url);
 
+const bareShapes = new URL('../../packages/studio-editor/tests/fixtures/bare-shapes.mbs.json', import.meta.url);
 async function openFile(page: Page, buffer: Buffer, name: string) {
   await page
     .locator('input[type=file][accept*=".mbs.json"]')
@@ -115,6 +116,51 @@ test('a copy of an unticked shape gets its fill back, and another document opene
   await expect(filled).not.toBeChecked();
   await filled.check();
   await expect(page.getByLabel('Fill color')).toHaveValue('#000000');
+});
+
+test('the canvas draws a shape as it prints, no outline where it has none and no fill inside an unfilled one', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(bareShapes), 'bare-shapes.mbs.json');
+  await page.mouse.move(1, 1);
+  const shapes = [
+    'bare-rectangle',
+    'bare-ellipse',
+    'bare-triangle',
+    'bare-polygon',
+    'bare-line',
+    'outlined-triangle',
+    'outlined-rectangle',
+    'outlined-ellipse',
+  ];
+  const boxes = new Map<string, { x: number; y: number; width: number; height: number }>();
+  for (const id of shapes) {
+    const box = (await page.locator(`.elements button[data-id="${id}"]`).boundingBox())!;
+    // A line's element is 1px high: take the band its outline would cover.
+    boxes.set(id, { x: box.x - 2, y: box.y - 4, width: box.width + 4, height: box.height + 8 });
+  }
+  const centre = (box: { x: number; y: number; width: number; height: number }) => ({
+    x: box.x + box.width / 2 - 3,
+    y: box.y + (box.height * 2) / 3 - 3,
+    width: 6,
+    height: 6,
+  });
+  const drawn = new Map<string, Buffer>();
+  for (const id of shapes) {
+    drawn.set(id, await page.screenshot({ clip: boxes.get(id)! }));
+    drawn.set(`${id} centre`, await page.screenshot({ clip: centre(boxes.get(id)!) }));
+  }
+  await page.addStyleTag({ content: '.elements { visibility: hidden !important; }' });
+  for (const id of shapes) {
+    const under = await page.screenshot({ clip: boxes.get(id)! });
+    // A shape without fill or outline draws nothing; an outlined one draws its outline.
+    if (id.startsWith('bare-')) expect(drawn.get(id)!.equals(under), id).toBe(true);
+    else expect(drawn.get(id)!.equals(under), id).toBe(false);
+    // Inside an unfilled shape the label shows through.
+    expect(drawn.get(`${id} centre`)!.equals(await page.screenshot({ clip: centre(boxes.get(id)!) })), id).toBe(true);
+  }
 });
 
 test('an older file’s filled shape gets an outline as wide as its file held when a stroke colour is chosen', async ({

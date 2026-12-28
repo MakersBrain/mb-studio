@@ -7,7 +7,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { hitTestElement, pathSubpaths } from '../../core/geometry/canvas-geometry.js';
-  import { shapeOutline, shapePathData } from '../../core/geometry/shape-geometry.js';
   import { colourHex } from '../../core/colour.js';
   import { strokeWidthMm } from '../../core/paint.js';
   import { elementRootBounds, elementRootOffset } from '../../core/geometry/zones.js';
@@ -19,7 +18,17 @@
   import { fromMicrometres, fromMillidegrees, fromPermille } from '../../model/units.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
   import type { EditorStore } from '../store.svelte.js';
-  import { fillColour, pathD, pathDCommands, rootPathD, strokeColour, styleFor, textPathFor } from './element-style.js';
+  import {
+    fillColour,
+    pathD,
+    pathDCommands,
+    rootPathD,
+    shapeOutlineD,
+    strokeColour,
+    strokeDashArray,
+    styleFor,
+    textPathFor,
+  } from './element-style.js';
   import type { CanvasInteractions } from './interaction.svelte.js';
   import { createTextFit, RUNS_BODY, runStyle, textBoxStyle } from './text-fit.js';
   interface Props {
@@ -226,11 +235,12 @@
             preserveAspectRatio="none"
             aria-hidden="true"
             ><path
-              d={shapePathData(shapeOutline(element))}
+              d={shapeOutlineD(element)}
               fill={fillColour(element)}
               stroke={strokeColour(element)}
               stroke-width={strokeWidthMm(element) /
                 fromMicrometres(Math.max(element.transform.width, element.transform.height))}
+              stroke-dasharray={strokeDashArray(element)}
               stroke-linecap={element.stroke?.cap ?? 'butt'}
               stroke-linejoin={element.stroke?.join ?? 'miter'}
             /></svg
@@ -271,6 +281,7 @@
               stroke={strokeColour(element)}
               stroke-width={strokeWidthMm(element) /
                 fromMicrometres(Math.max(element.transform.width, element.transform.height))}
+              stroke-dasharray={strokeDashArray(element)}
               stroke-linecap={element.stroke?.cap ?? 'butt'}
               stroke-linejoin={element.stroke?.join ?? 'miter'}
               ondblclick={(event) => onpathdblclick(event, element)}
@@ -419,10 +430,12 @@
     overflow: visible;
     pointer-events: none;
   }
+  /* A line is its outline, centred on the element's 1px box: it has no fill, and nothing shows without an outline. */
   .element span.line-preview {
     height: var(--mb-stroke-width, 1px);
-    margin-top: calc(50% - var(--mb-stroke-width, 1px) / 2);
+    margin-top: calc(0.5px - var(--mb-stroke-width, 1px) / 2);
     border: 0;
+    background: var(--mb-stroke, transparent);
   }
   .path-preview {
     display: block;
@@ -439,23 +452,10 @@
     pointer-events: none;
     z-index: 1;
   }
-  .rectangle,
-  .ellipse,
-  .triangle {
-    border: 1px solid var(--mble-ink);
-  }
-  .rectangle {
-    border-radius: 0;
-  }
+  /* The shape preview inside draws a shape's fill and outline, as it prints: the element itself draws nothing but the
+     dashed hover outline, rounded for an ellipse (story E3-11). */
   .ellipse {
     border-radius: 50%;
-  }
-  .triangle {
-    clip-path: polygon(50% 0, 100% 100%, 0 100%);
-    background: var(--mble-ink);
-  }
-  .line {
-    background: var(--mble-ink);
   }
   .placeholder {
     font-size: var(--mble-text-micro);
