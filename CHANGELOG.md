@@ -6,6 +6,41 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A file the app loads on first use stays available offline.** The
+  service worker now keeps running until its copy of such a file is in the
+  cache: the browser could stop it before, for instance during a long
+  download on a slow connection, such as the DuckDB reader's 36 MB module.
+  The file was then missing offline, so a data reader, a label font or PDF
+  import could fail there until the app had used it online again. The
+  files the app starts with, which the service worker stores when it
+  installs, were not affected.
+- **Resources are keyed by their SHA-256, and fonts name their source**
+  (story E3-13, W6 and W7). In the model, `Resource` loses `id`, `mimeType`
+  and `data` and has `sha256`, `name`, `mediaType`, `byteLength`, `origin`
+  and `dataBase64`; the same bytes inserted twice are one resource with the
+  first insert's name and origin. Images and SVGs name theirs by hash in
+  `resource` instead of `resourceId`. `LabelDocument.fonts` is `Font[]`: an
+  id, a family, weight and style, and a `source` that is
+  `{ resource: <sha256> }` or `{ builtin: 'bitmap-8x8' }`; `BITMAP_FONT`,
+  new in the root exports, is the built-in 8x8 face. `FontFile` is a
+  font's file, a resource with its face, and `FontResource` remains as its
+  deprecated alias. `addFont(font, resource)` takes the font and its
+  resource, `pngResource(png, name)` takes the name, and
+  `embedBundledFont` returns a `Font`. `readStoredAsset`, new in the root
+  exports, reads an entry of the browser's `assets` store in either form;
+  the library rewrites the old ones in the new form. `emptyLayoutCarry`,
+  new in the root exports, is the carry to write an `emptyLayout` with: the
+  resource ids its layout names, without origins. The `/core` exports
+  gain `fontHash`, `resourceByHash`, `fontFile`, `fontFiles`, `fontById`,
+  `fontByHash`, `fontOf`, `resourceOf`, `base64ByteLength` and
+  `shownResources`. In the `/engine` exports,
+  `encodeEditorMetadata(document, resources, written, carry)` takes the
+  file's resources by id and what the v5 writer gives for the editor
+  state's fonts and the faces text names. The v5 files, the thermal input
+  and the browser's stored entries do not change: the v5 resource ids, which
+  v6 drops, go to the carry (`V5Carry.resources`), and a font of the editor
+  state that is unchanged is written as the file wrote it. Nothing changes
+  for users.
 - **The element list is the paint order** (story E3-09, decision W2). The
   model no longer has `zIndex` or `groupId` on `ElementBase`: an element's
   place in `LabelDocument.elements`, bottom first, is its paint order, and a
@@ -77,6 +112,28 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   types; `checkDeflateFloor`; and `PACKAGE_MIMETYPE`, `PACKAGE_LIMITS`,
   `DEFAULT_MERGE_GAP`, `DEFAULT_MERGE_LIMIT`, `DEFAULT_READ_CHUNK` and
   `DEFAULT_TAIL`.
+- **The engine can write Studio packages (`.mbs`)** (story E3-18), though
+  nothing saves one yet: E3-23 adds saving. The writer follows the package
+  contract's writer rules, with no zip library: the document, `meta.json`,
+  the thumbnail when given, then each image and font once, stored, in the
+  order of their SHA-256. The document's text is deflated with the
+  browser's `CompressionStream`, but stored where deflate would make it more
+  than 100 times smaller, which Studio's reader refuses. The package is a
+  `Blob` built from the opened file's own bytes: an image already checked
+  since the file was opened is copied without being read again, and one not
+  checked yet is checked first, so a damaged file is refused with the
+  reader's message instead of being saved. A package too large for Studio
+  to read is refused before any image is read. The `/engine` exports gain
+  `writePackage` with `WritePackageInput` and `WrittenPackage`; the
+  resource sources `PackageResourceSource`, `PackageResourceSources`,
+  `CheckedResourceBytes` and `openedPackageResources`;
+  `packageDocumentJson`, `packageMetaJson`, `PACKAGE_GENERATOR_NAME`,
+  `PACKAGE_WRITE_ERRORS` and `PackageWriteErrorCode`; and `OpenedPackage`
+  gains `blob`, the file the package was opened from, which the writer
+  copies from. The owner's Drive
+  conversion tool gains `--package`, which writes a file over 16 MiB as a
+  package and renames it to `.mbs` in place; it needs a converter newer than
+  the current Studio SDK pin, and says so.
 - **The browser stores documents as their v5 file** (story E3-07). The
   library, the autosaves and Sheets library templates in IndexedDB hold the
   value of the document's `.mbs.json` file instead of the in-memory model.

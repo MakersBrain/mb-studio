@@ -10,6 +10,7 @@
   import { shapePathData } from '../../core/geometry/shape-geometry.js';
   import { elementRootBounds, elementRootOffset } from '../../core/geometry/zones.js';
   import { currentResolvedRecord } from '../../core/template/derived.js';
+  import { fontFiles } from '../../core/resources.js';
   import { screenToLabel } from '../../core/view.js';
   import type { LabelDocument, LabelElement, Resource } from '../../model/model.js';
   import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible, parentGroup } from '../../model/model.js';
@@ -132,13 +133,13 @@
   function movesWithDrag(element: LabelElement): boolean {
     return !!movedIds && elementAncestry(editor.document, element).some((item) => movedIds!.has(item.id));
   }
-  const resourcesById = $derived(new Map(editor.document.resources.map((item) => [item.id, item])));
+  const resourcesByHash = $derived(new Map(editor.document.resources.map((item) => [item.sha256, item])));
   /** Data URLs are built once per resource object; rebuilding a base64 string per render made every element re-render pay for embedded images. */
   const resourceUrls = new WeakMap<Resource, string>();
   function resourceUrl(resource: Resource): string {
     let url = resourceUrls.get(resource);
     if (!url) {
-      url = `data:${resource.mimeType};base64,${resource.data}`;
+      url = `data:${resource.mediaType};base64,${resource.dataBase64}`;
       resourceUrls.set(resource, url);
     }
     return url;
@@ -150,7 +151,7 @@
   const { merged, displayRuns, runsFit, textStyle, registerFonts } = createTextFit({ record: () => currentRecord });
   let fontGeneration = $state(0);
   $effect(() => {
-    const fonts = editor.document.fonts;
+    const fonts = fontFiles(editor.document);
     untrack(() =>
       registerFonts(fonts, () => {
         fontGeneration += 1;
@@ -271,7 +272,7 @@
             /></svg
           >
         {:else if element.type === 'image' || element.type === 'svg'}
-          {@const resource = resourcesById.get(element.resourceId)}
+          {@const resource = resourcesByHash.get(element.resource)}
           {#if resource}<img
               class="asset"
               style={`object-fit:${element.type === 'image' && element.fit === 'stretch' ? 'fill' : element.type === 'image' && element.fit === 'cover' ? 'cover' : 'contain'};filter:${element.type === 'image' && element.invert ? 'invert(1)' : 'none'}`}

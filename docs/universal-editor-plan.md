@@ -2826,6 +2826,144 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   field show and edit the paint position, counted from 1 at the bottom, a
   duplicate appear just above its source, inside its group, and a paste go
   on top.
+- 2026-12-28 — E3-13 is done: the model keeps each resource once, by the
+  SHA-256 of its bytes (`sha256`, `name`, `mediaType`, `byteLength`,
+  `origin`, `dataBase64`, no id), and images and SVGs name it by `resource`;
+  the same bytes inserted twice are one resource with the first insert's
+  name and origin, and each element keeps its own name (W6). A font is
+  `{ id, family, weight, style, source }`, its source a resource's hash or
+  `builtin: bitmap-8x8` (W7), and `addFont(font, resource)` embeds both once
+  by hash. Because the corpus holds two ids for the same bytes (`images`,
+  `resources`, `text`), the carry keeps every resource id of the file, in
+  its order, with its name, media type and origin as exact forms
+  (`V5Carry.resources`, an array, not E3-07's `Record<string, Id>`), and
+  each image and SVG keeps the id it named (`core/v5-resources.ts`); a new
+  resource is written as `res-` and the first 16 hex digits of its hash.
+  A font of the editor state keeps the object the file wrote, without its
+  bytes, and is written as the file wrote it, key order and other
+  programs' keys included, while it and its resource are unchanged. A font
+  resource that text names without a font of the editor state, which only
+  other programs write, stays a resource until E3-12, and text names it by
+  its SHA-256, so text without a face of its own matches only the editor
+  state's fonts by family, weight and style, as before. An entry stored
+  before E3-07 is read by `readStoredEntry` (`formats/stored-model.ts`),
+  whose last step, after E3-09's and E3-08's, reads that model's resources
+  and fonts, which have ids, as `fromSdkDocument` reads the v5 file the
+  editor wrote for them, and `resourceId` as `resource`, into the same
+  carry. The browser's `assets` store
+  reads entries in both forms and stores old ones in the new form
+  (`readStoredAsset`). The image inspector's Resource list leaves out font
+  files (`shownResources`), and a v5 template in which two ids declare one
+  SHA-256 over different data is refused. A template without data is
+  written with `emptyLayoutCarry`, which keeps only the resource ids its
+  layout names and no origin, as `emptyLayout` keeps the resources; a file
+  that lists one id twice over different bytes keeps that id once in such
+  a template, where the build before kept both. The printer module now receives
+  resource ids made from the hash, one per hash (`moduleCarry`), so the
+  same bytes, and the engine worker's resource store shares the model's
+  `dataBase64` in resources that have no id. Left for E3-12: text still
+  names its face by `fontResourceId`, and text without one still stands
+  for the built-in face, so `BITMAP_FONT` is defined but no text names it
+  and no document lists it. For users: inserting the same image twice no
+  longer stores its bytes twice, and such images show in the image
+  inspector's Resource list and the layers' details under the first name;
+  the Sheets review renders a logo ahead only when no other image has the
+  same bytes. The corpus and thermal output are unchanged.
+- 2026-12-28 — E3-18: the `.mbs` writer is
+  `packages/studio-editor/src/engine/package/writer.ts`, exported from
+  `/engine` (`writePackage`, `openedPackageResources`,
+  `packageDocumentJson`, `packageMetaJson`, `PACKAGE_WRITE_ERRORS`), and
+  only the engine worker may import it in `apps/pwa`. It writes P19's order
+  (`mimetype`, the canonical `document.json` without `dataBase64`,
+  `meta.json`, the caller's thumbnail, then each resource once in hash
+  order, stored), deflates the two JSON entries with `CompressionStream`
+  and stores either one when deflate would beat the ratio of 100 or not
+  shrink it. Resources come through an interface E3-19 plugs into,
+  `PackageResourceSources`: lookups asked in order, each giving a `Blob` or
+  bytes (read once, held to the resource's SHA-256 and `byteLength`, CRC-32
+  computed) or `CheckedResourceBytes` (`{ data, crc32 }`, copied unread),
+  then the resource's own `dataBase64`. `openedPackageResources(opened)` is
+  the lookup for the opened file: a stored entry whose `PackageEntry.checked`
+  is set is a slice of `opened.blob`, the `Blob` the reader kept at open
+  (new on `OpenedPackage`, set where the source has a `Blob` of its size),
+  with the central directory's CRC-32; any other entry goes through
+  `readResource` first, so a corrupt one rejects with the reader's
+  `package.crc_mismatch` or `package.resource_hash`. Before any lookup is
+  asked, the writer checks P10 in the reader's order from the bytes in
+  memory and each resource's `byteLength`: the package's size
+  (`document.json` and `meta.json` deflated first with the save's deflater,
+  the thumbnail, each resource at its `byteLength` and every header), the
+  number of entries, the size of `document.json` and of each resource, then
+  the total; a source's bytes are then held to the resource's `byteLength`
+  before they are read, so the package written is the size checked. Every
+  resource is resolved before the `Blob` is built, so a failed save writes
+  nothing; a resource without matching bytes is
+  `format.resource_data_missing` or `format.resource_data_mismatch` (the
+  flat writer's codes, held equal by a test). The zip part is
+  `engine/zip/archive.ts` (`writeZip`, `readZipDirectory`, `readZipEntry`,
+  `zipArchiveSize`, `writesDeflated`, with the CRC-32 moved beside it),
+  internal to the package, for E5-13 to E5-15 to import by path: `writeZip`
+  refuses 65,535 entries or more, as 0xFFFF in the end record marks ZIP64,
+  and `readZipEntry` grows its output as the stream inflates and takes
+  `maxSize` and `maxRatio`, refused before it reads, which E5's readers
+  should pass. E3-16's canonical form moved to
+  `model/canonical.ts`, re-exported by `formats/flat-file.ts`, so the engine
+  can write it. Packages of `label-thermal.json` and `leaflet-a5.json` pass a
+  port of `check_writer_rules` and the eager reader with no notice, and
+  write the same bytes each time. The 10,000 near-identical elements are
+  10,000 paths (16 MB of `document.json`, deflated 126.56 times smaller in
+  Node and 126.54 in Chromium): 10,000 copies of the label's border
+  rectangle deflate almost exactly 100 times smaller in Node and less in
+  Chromium, too close to tell the writer's choice. The browser spec stores
+  `document.json` exactly where the browser's own deflate passes the ratio;
+  Firefox and WebKit run it in CI's engines job only. Reference run: the
+  SDK's `tests/package_folder.rs` (mb-studio-sdk's E3-18 branch, d44c74c)
+  over the six packages the tests and the tool wrote (the label, the label
+  with a thumbnail, the label resaved, the leaflet, the 10,000 paths and a
+  13.6 MB package of `convert-drive --package`) accepted all six with no
+  notice, as did `scripts/package-reference.sh` at the pin; the script now
+  runs the SDK's test when the pin has it. `tools/convert-drive --package`
+  converts a `document.too_large` file again with the converter's
+  `--allow-over-flat-limit`, writes it with this writer (vite-node, without
+  the token), reads it back with Studio's reader and the Studio module, and
+  in the update uploads it and renames the file to `.mbs` with the
+  package's media type in one multipart request; rollback restores content,
+  name and type. The converter at the pin lacks the option, so the tool
+  stops before reading Drive and says to re-pin; with the SDK branch's
+  converter, an update and its rollback ran end to end against the mock
+  Drive. Open once the SDK change is pinned: `npm run sdk:pin`, then
+  `scripts/package-reference.sh` to make `package-reference.json` again,
+  delete the script's own crate, and
+  run `--package` with a converter built from the new pin (the option check
+  then passes; it can stay as a guard); the re-pin comes with E3-04's
+  mb-studio half, not in this story. E3-19 gives its blob store as a
+  `PackageResourceSources`, E3-23 calls the writer in the engine worker with
+  the build's version as `generatorVersion`, E3-29 passes the thumbnail.
+  For E3-23: a `File` changed on disk with the same size and time is read
+  by Chromium with its new bytes and no error, so a slice copied unread can
+  hold bytes the reader never checked and make a package the reader
+  refuses; E3-23 could read back what it wrote. For E3-28: with a source
+  that has no `Blob`, `openedPackageResources` keeps every checked
+  resource's bytes in memory until the `Blob` is built, so E3-28 should ask
+  E3-19's store first. Nothing changes for users.
+- 2026-12-28 — The service worker waits for its cache writes: `fetchAndCache`
+  (`apps/pwa/public/sw.js`) still gives the page the response at once, and
+  passes the write of its copy to the fetch event's `waitUntil`, where it
+  ran unawaited, so the browser could stop the worker before the copy was
+  in the cache. The offline reload test in `editor.spec.ts` failed in CI
+  for the same reason, going offline while the copies of the dev server's
+  modules were still on their way: it, and the Drive library's offline
+  reload, now wait until the worker's cache holds every file it answered
+  the page with (`tests/browser/service-worker-cache.ts`), and
+  `apps/pwa/sw.test.mjs` checks the event lasts until the write ends. In
+  the release build the install step waits for its writes, so the files
+  the app starts with were not affected; the data readers, the label
+  fonts, the PDF module and pages loaded by navigation are cached on first
+  use, and one cut short was missing offline. Users see those files kept
+  offline more reliably. Left open: `scripts/test-pwa-release.mjs` still
+  goes offline right after the readers and the PDF import have loaded,
+  without waiting for the cache, and the app shows no "ready offline"
+  state: its footer says only whether the browser is online.
 - 2026-12-28 — E3-10 is done: the model holds each transform in whole
   micrometres and millidegrees and each opacity in permille, from 0 to
   1,000, as v5 and v6 store them. `model/units.ts`, exported from
@@ -2843,9 +2981,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   rounds as its exact form in the carry (`exact.opacity`); the editor
   state's opacity, the thermal fallback, its drawing and `opacityPermille`
   are written in the old units from `v4Units` (`engine/editor-metadata.ts`).
-  `readStoredEntry` has a fourth step that rounds a stored entry's
-  millimetres, degrees and fractions as the writer of the time did and keeps
-  what it rounds in the carry (`transform`, `exact.opacity`), so
+  `readStoredEntry` has a fifth step, after E3-13's, that rounds a stored
+  entry's millimetres, degrees and fractions as the writer of the time did
+  and keeps what it rounds in the carry (`transform`, `exact.opacity`), so
   `check:v5-corpus` stays byte for byte. What differs: where a command left
   a value between micrometres (a resize, a rotation about the selection's
   centre, a distribute, a path edit), the thermal fallback in the editor

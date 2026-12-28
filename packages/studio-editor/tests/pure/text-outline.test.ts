@@ -1,18 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { FontResource, TextElement } from '../../src/model/model.js';
+import type { OutlineFont } from '../../src/core/text/text-outline.js';
+import type { TextElement } from '../../src/model/model.js';
 
 const base64 = readFileSync('assets/fonts/inter-400.ttf').toString('base64');
-const font: FontResource = {
-  id: 'font',
-  name: 'Inter',
-  mimeType: 'font/ttf',
-  sha256: 'test',
-  data: base64,
-  family: 'Inter',
-  weight: 400,
-  style: 'normal',
-};
+/** A document font with the bytes of its file. */
+const font: OutlineFont = { id: 'font', dataBase64: base64 };
 const text: TextElement = {
   id: 'text',
   name: 'Label',

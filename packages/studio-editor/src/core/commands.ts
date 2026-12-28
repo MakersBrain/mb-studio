@@ -26,6 +26,8 @@ import {
   transformInMm,
   type TransformMm,
 } from '../model/units.js';
+import type { Font, Resource } from '../model/model.js';
+import { fontHash } from './resources.js';
 import { elementRootBounds, elementRootOffset } from './geometry/zones.js';
 import {
   breakPathAt,
@@ -1122,21 +1124,29 @@ function unionBounds(boxes: Bounds[]): Bounds {
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x, y, width: right - x, height: bottom - y };
 }
-// Resource references are ID-based. Two imports may intentionally share bytes
-// while using different IDs, so content-hash deduplication would leave a newly
-// placed element pointing at a resource that was never inserted.
-export const addResource = (resource: LabelDocument['resources'][number]): Command => ({
+/**
+ * Resources are keyed by their SHA-256 (W6, story E3-13): the same bytes inserted twice are one resource, with the name
+ * and origin of the first insert, and each element that shows them keeps its own name.
+ */
+export const addResource = (resource: Resource): Command => ({
   label: 'Import asset',
   apply: (doc) =>
     changed(doc, (copy) => {
-      if (!copy.resources.some((item) => item.id === resource.id))
+      if (!copy.resources.some((item) => item.sha256 === resource.sha256))
         copy.resources = [...copy.resources, structuredClone(resource)];
     }),
 });
-export const addFont = (font: LabelDocument['fonts'][number]): Command => ({
+/**
+ * Embeds `font` with the resource that holds its bytes (`font.source`), both once by hash: a font whose bytes the
+ * document already has as a font is not added, and an element names that font instead, as `addFont` did before E3-13.
+ */
+export const addFont = (font: Font, resource: Resource): Command => ({
   label: 'Import font',
   apply: (doc) =>
     changed(doc, (copy) => {
-      if (!copy.fonts.some((item) => item.sha256 === font.sha256)) copy.fonts = [...copy.fonts, structuredClone(font)];
+      if (copy.fonts.some((item) => fontHash(item) === fontHash(font))) return;
+      if (!copy.resources.some((item) => item.sha256 === resource.sha256))
+        copy.resources = [...copy.resources, structuredClone(resource)];
+      copy.fonts = [...copy.fonts, structuredClone(font)];
     }),
 });

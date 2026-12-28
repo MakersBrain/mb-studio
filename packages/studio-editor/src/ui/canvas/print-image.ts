@@ -10,7 +10,8 @@
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { elementRuns, resolveRun } from '../../core/text/text-runs.js';
 import { exportSvg } from '../../formats/svg-export.js';
-import type { Bounds, FontResource, LabelDocument, TextElement } from '../../model/model.js';
+import type { Bounds, FontFile, LabelDocument, TextElement } from '../../model/model.js';
+import { fontFiles } from '../../core/resources.js';
 import { createTextFit, RUNS_BODY, runStyle, textBoxStyle } from './text-fit.js';
 
 /** What print shops ask for at the final size. */
@@ -41,7 +42,7 @@ export async function exportPrintPng(source: LabelDocument, options: { dpi?: num
     throw new Error(`This page is too large for a PNG at ${dpi} DPI (${width} × ${height} pixels).`);
   // Shared, so each face is registered with the page once however often a design is exported.
   const fit = (sharedFit ??= createTextFit({ record: () => undefined }));
-  await fit.registerFonts(source.fonts, () => {});
+  await fit.registerFonts(fontFiles(source), () => {});
   const image = new Image();
   // A data URL: Chromium refuses to read back a canvas that drew HTML text from a blob URL.
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(printImageSvg(source, fit))}`;
@@ -96,7 +97,7 @@ function textMarkup(element: TextElement, box: Bounds, fit: TextFit): string {
 }
 
 /** The embedded faces of the families the text names, so an unused face does not weigh the image down. */
-function usedFonts(source: LabelDocument): FontResource[] {
+function usedFonts(source: LabelDocument): FontFile[] {
   const families = new Set(
     source.elements.flatMap((element) =>
       element.type === 'text'
@@ -104,11 +105,11 @@ function usedFonts(source: LabelDocument): FontResource[] {
         : [],
     ),
   );
-  return source.fonts.filter((font) => families.has(font.family));
+  return fontFiles(source).filter((font) => families.has(font.family));
 }
-function fontFace(font: FontResource): string {
+function fontFace(font: FontFile): string {
   const family = JSON.stringify(font.family).replace(/</g, '\\3c ').replace(/&/g, '\\26 ');
-  return `@font-face{font-family:${family};font-weight:${font.weight};font-style:${font.style};src:url(data:${font.mimeType};base64,${font.data})}`;
+  return `@font-face{font-family:${family};font-weight:${font.weight};font-style:${font.style};src:url(data:${font.mediaType};base64,${font.dataBase64})}`;
 }
 /** XML text and attribute values. Drops the control characters XML cannot hold, which would void the whole image. */
 function escape(value: string): string {

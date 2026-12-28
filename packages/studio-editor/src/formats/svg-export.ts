@@ -35,7 +35,7 @@ export function exportSvg(
     height: document.media.height + bleed * 2,
   };
   const pageRect = `${bleed ? ` x="${n(page.x)}" y="${n(page.y)}"` : ''} width="${n(page.width)}" height="${n(page.height)}"`;
-  const resources = new Map(document.resources.map((resource) => [resource.id, resource]));
+  const resources = new Map(document.resources.map((resource) => [resource.sha256, resource]));
   const sourceById = new Map((options.templateSource?.elements ?? []).map((element) => [element.id, element]));
   // The list is the paint order (story E3-09).
   const visible = document.elements.filter(
@@ -149,9 +149,9 @@ function renderElement(
     return `<text ${transform} ${preserveSpaces} x="${n(tx)}" y="${n(startY)}" text-anchor="${anchor}" font-family="${escapeXml(element.fontFamily)}" font-size="${n(element.fontSize)}" font-weight="${n(element.fontWeight)}" letter-spacing="${n(element.letterSpacing ?? 0)}"${textDecoration(element)} fill="${escapeXml(element.color ?? 'black')}">${tspans}</text>`;
   }
   if (element.type === 'image' || element.type === 'svg') {
-    const resource = resources.get(element.resourceId);
+    const resource = resources.get(element.resource);
     if (!resource) return '';
-    return `<image ${transform} x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" preserveAspectRatio="${element.type === 'image' && element.fit === 'stretch' ? 'none' : element.type === 'image' && element.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}"${element.type === 'image' && element.invert ? ' style="filter:invert(1)"' : ''} href="data:${resource.mimeType};base64,${resource.data}" xlink:href="data:${resource.mimeType};base64,${resource.data}"/>`;
+    return `<image ${transform} x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" preserveAspectRatio="${element.type === 'image' && element.fit === 'stretch' ? 'none' : element.type === 'image' && element.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}"${element.type === 'image' && element.invert ? ' style="filter:invert(1)"' : ''} href="data:${resource.mediaType};base64,${resource.dataBase64}" xlink:href="data:${resource.mediaType};base64,${resource.dataBase64}"/>`;
   }
   if (element.type === 'qr-code') {
     const matrix = encodeQr(element.data, element.errorCorrection);

@@ -320,13 +320,9 @@ describe('ceramics review', () => {
       { ...text, id: 'ref', text: '0007' },
       { ...text, id: 'custom', text: '€', fontResourceId: 'original' },
     ];
-    doc.resources.push({
-      id: 'dejavu',
-      name: 'DejaVu Sans',
-      mimeType: 'font/ttf',
-      sha256: bundledFace('DejaVu Sans', 400)!.sha256,
-      data: '',
-    });
+    const dejavu = bundledFace('DejaVu Sans', 400)!.sha256;
+    doc.resources.push({ sha256: dejavu, name: 'DejaVu Sans', mediaType: 'font/ttf', byteLength: 0, dataBase64: '' });
+    doc.fonts.push({ id: 'dejavu', family: 'DejaVu Sans', weight: 400, style: 'normal', source: { resource: dejavu } });
     const second = structuredClone(doc);
     second.elements[0] = { ...text, text: 'Théière' };
     const rows = await withThermalFallback([doc, second]);
@@ -334,6 +330,7 @@ describe('ceramics review', () => {
       expect(row.elements[0]).toMatchObject({ fontResourceId: 'dejavu', fontSize: 3 });
       expect(row.elements.slice(1)).toEqual(doc.elements.slice(1));
       expect(row.resources).toHaveLength(1);
+      expect(row.fonts).toHaveLength(1);
     }
     expect(text.fontResourceId).toBeUndefined();
     expect((await withThermalFallback([doc]))[0]).toBe(doc);

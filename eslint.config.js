@@ -188,7 +188,7 @@ for (const [layer, allowed] of Object.entries(MAY_IMPORT)) {
     );
   }
 }
-// apps/pwa imports the package through its entry points, and only the engine worker reads `.mbs` packages.
+// apps/pwa imports the package through its entry points, and only the engine worker reads and writes `.mbs` packages.
 const PWA_RESTRICTIONS = [
   {
     regex: '(?:^|/)(?:packages/studio-editor|node_modules/@makersbrain/studio-editor)/(?:src|dist)(?:/|$)',
@@ -235,14 +235,14 @@ layerRules.push(
   ),
   restrictImports([`${SRC}/index.ts`, `${SRC}/ui/**/*.${CODE}`], [...NO_PACKAGE_PATHS, ...NO_READERS]),
   restrictImports([`apps/pwa/**/*.${CODE}`], PWA_RESTRICTIONS),
-  // The .mbs package reader runs in the engine worker alone (story E3-17).
+  // The .mbs package reader and writer run in the engine worker alone (stories E3-17 and E3-18).
   restrictImports([`apps/pwa/**/*.${CODE}`], PWA_RESTRICTIONS, {
     ignores: [ENGINE_WORKER],
     names: [
       {
         name: '@makersbrain/studio-editor/engine',
-        importNames: ['openPackage', 'checkDeflateFloor'],
-        message: `Only ${ENGINE_WORKER} reads .mbs packages (story E3-17).`,
+        importNames: ['openPackage', 'checkDeflateFloor', 'writePackage', 'openedPackageResources'],
+        message: `Only ${ENGINE_WORKER} reads and writes .mbs packages (stories E3-17 and E3-18).`,
       },
     ],
   }),

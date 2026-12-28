@@ -74,7 +74,7 @@ async function rotatedLabel(sdk: PrinterSdk, source: LabelDocument): Promise<Lab
       id: uuid(),
       name: source.title,
       type: 'image',
-      resourceId: resource.id,
+      resource: resource.sha256,
       fit: 'stretch',
       transform: transformFromMm({ ...bounds, rotation: 0 }),
       visible: true,

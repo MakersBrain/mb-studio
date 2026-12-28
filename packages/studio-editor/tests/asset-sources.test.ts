@@ -29,6 +29,7 @@ import {
   type Resource,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { fontFile } from '../src/core/resources.js';
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>';
 const svgBase64 = btoa(svg);
@@ -222,18 +223,18 @@ describe('browser asset source', () => {
   it('lists saved graphics, private catalogue items and saved designs, all offline', async () => {
     const hash = await svgHash();
     const saved: Resource = {
-      id: 'r1',
-      name: 'Saved logo.svg',
-      mimeType: 'image/svg+xml',
       sha256: 'abc',
-      data: svgBase64,
+      name: 'Saved logo.svg',
+      mediaType: 'image/svg+xml',
+      byteLength: atob(svgBase64).length,
+      dataBase64: svgBase64,
     };
     const font = {
-      id: 'f1',
-      name: 'Face.ttf',
-      mimeType: 'font/ttf',
       sha256: 'fff',
-      data: 'AA==',
+      name: 'Face.ttf',
+      mediaType: 'font/ttf',
+      byteLength: 1,
+      dataBase64: 'AA==',
       family: 'Face',
       weight: 400,
       style: 'normal' as const,
@@ -287,7 +288,7 @@ describe('browser asset source', () => {
     expect(await source.load(templates.items[0])).toMatchObject({ kind: 'template', document: { id: 'doc1' } });
     expect(await source.load(graphics.items[0])).toMatchObject({
       kind: 'graphic',
-      resource: { id: 'r1', origin: { source: 'browser' } },
+      resource: { sha256: 'abc', name: 'Saved logo.svg', origin: { source: 'browser' } },
     });
     expect(library.savedResources[0]).not.toHaveProperty('origin');
 
@@ -303,11 +304,11 @@ describe('browser asset source', () => {
 
   it('pages large lists with an offset cursor', async () => {
     const saved = Array.from({ length: 5 }, (_, index) => ({
-      id: `r${index}`,
-      name: `Logo ${index}`,
-      mimeType: 'image/png',
       sha256: `h${index}`,
-      data: 'AA==',
+      name: `Logo ${index}`,
+      mediaType: 'image/png',
+      byteLength: 1,
+      dataBase64: 'AA==',
     }));
     const { source } = browserFixture({ saved });
     const first = await source.search({ kind: 'graphic', pageSize: 2 });
@@ -351,7 +352,7 @@ describe('catalog and external sources', () => {
       kind: 'font',
       family: 'Inter',
       resources: [
-        { mimeType: 'font/ttf', origin: { key: 'library:default-asset-catalog:font/inter', source: 'library' } },
+        { mediaType: 'font/ttf', origin: { key: 'library:default-asset-catalog:font/inter', source: 'library' } },
       ],
     });
     await source.preview!(graphics.items[0]);
@@ -553,8 +554,9 @@ describe('catalog server settings', () => {
 
 describe('inserted asset origin', () => {
   it('records the key and source in .mbs.json and leaves older files unchanged', async () => {
+    const hash = await svgHash();
     const { source } = browserFixture({
-      saved: [{ id: 'r1', name: 'Logo.svg', mimeType: 'image/svg+xml', sha256: await svgHash(), data: svgBase64 }],
+      saved: [{ sha256: hash, name: 'Logo.svg', mediaType: 'image/svg+xml', byteLength: 1, dataBase64: svgBase64 }],
     });
     const editor = createEditorStore(defaultDocument());
     const plain = serializeDocument(editor.document, emptyCarry());
@@ -573,8 +575,10 @@ describe('inserted asset origin', () => {
     expect(editor.document.resources[0].origin).toEqual({ key: item.key, source: 'browser' });
     const saved = serializeDocument(editor.document, emptyCarry());
     expect(JSON.parse(saved).resources[0].dataBase64).toBe(svgBase64);
+    // A new resource's v5 id comes from its hash (story E3-13).
+    expect(JSON.parse(saved).resources[0].id).toBe(`res-${hash.slice(0, 16)}`);
     expect(JSON.parse(saved).extensions['makersbrain.editor:state'].resourceOrigins).toEqual({
-      r1: { key: item.key, source: 'browser' },
+      [`res-${hash.slice(0, 16)}`]: { key: item.key, source: 'browser' },
     });
     expect(parseDocument(saved).resources[0].origin).toEqual({ key: item.key, source: 'browser' });
     expect(plain).not.toContain('resourceOrigins');
@@ -583,23 +587,26 @@ describe('inserted asset origin', () => {
 
   it('never saves the account part of a key, so shared files do not name the Drive account', () => {
     const origin = { key: 'drive:account-one:file-1', source: 'drive' };
-    const resource = { id: 'r', name: 'R', mimeType: 'image/png', sha256: 'h', data: 'AA==', origin };
-    const font = { ...resource, id: 'f', mimeType: 'font/ttf', family: 'Face', weight: 400, style: 'normal' as const };
-    const document = { ...defaultDocument(), resources: [resource], fonts: [font] };
+    const resource = { sha256: 'h', name: 'R', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==', origin };
+    const face = { ...resource, sha256: 'f', name: 'Face.ttf', mediaType: 'font/ttf' };
+    const font = { id: 'f', family: 'Face', weight: 400, style: 'normal' as const, source: { resource: 'f' } };
+    const document = { ...defaultDocument(), resources: [resource, face], fonts: [font] };
     const text = serializeDocument(document, emptyCarry());
     expect(text).not.toContain('account-one');
     const reopened = parseDocument(text);
     expect(reopened.resources[0].origin).toEqual({ key: 'drive::file-1', source: 'drive' });
-    expect(reopened.fonts[0].origin).toEqual({ key: 'drive::file-1', source: 'drive' });
+    expect(fontFile(reopened, reopened.fonts[0])?.origin).toEqual({ key: 'drive::file-1', source: 'drive' });
     expect(document.resources[0].origin.key).toBe('drive:account-one:file-1');
   });
 
   it('drops malformed origins written by other tools', () => {
     const editor = createEditorStore(defaultDocument());
-    const resource = { id: 'r', name: 'R', mimeType: 'image/png', sha256: 'h', data: 'AA==' };
+    const resource = { sha256: 'h', name: 'R', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' };
     const text = serializeDocument({ ...editor.document, resources: [resource] }, emptyCarry());
     const value = JSON.parse(text);
-    value.extensions['makersbrain.editor:state'].resourceOrigins = { r: { key: 5, source: 'Bad Source' } };
+    value.extensions['makersbrain.editor:state'].resourceOrigins = {
+      [value.resources[0].id]: { key: 5, source: 'Bad Source' },
+    };
     expect(parseDocument(JSON.stringify(value)).resources[0]).not.toHaveProperty('origin');
   });
 

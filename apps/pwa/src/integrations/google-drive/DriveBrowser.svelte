@@ -89,9 +89,9 @@
         tags: [],
         author: '',
         sha256: resource.sha256,
-        mediaType: resource.mimeType,
+        mediaType: resource.mediaType,
         redistributionStatus: 'private-only',
-        dataBase64: resource.data,
+        dataBase64: resource.dataBase64,
       });
       report(tr('Saved in this browser', 'Enregistré dans ce navigateur'));
     });

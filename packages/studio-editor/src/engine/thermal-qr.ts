@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { encodeQr } from '../core/codes/encoders.js';
-import { DEFAULT_QR_QUIET_ZONE, type QrElement, type Resource } from '../model/model.js';
+import { DEFAULT_QR_QUIET_ZONE, type QrElement } from '../model/model.js';
+import type { V5Resource as Resource } from '../core/v5-resources.js';
 import { svgResource } from './thermal-svg.js';
 import { sdkColour } from '../core/colour.js';
 

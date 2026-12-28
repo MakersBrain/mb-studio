@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { LabelDocument, Resource, TemplateData } from '../model/model.js';
-import { portableOrigins, portableResource } from '../core/resources.js';
+import type { FontFile, LabelDocument, Resource, TemplateData } from '../model/model.js';
+import { base64ByteLength, portableOrigins, portableResource, resourceOrigin } from '../core/resources.js';
 import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
 
 const DB_NAME = 'makersbrain-studio';
@@ -187,7 +187,8 @@ export class EditorDatabase {
   saveTemplate(id: string, template: TemplateData) {
     return this.put('templates', id, template);
   }
-  saveAsset(asset: Resource) {
+  /** Keeps a resource, or a font file with its face, under its hash, in the form `readStoredAsset` reads. */
+  saveAsset(asset: Resource | FontFile) {
     return this.put('assets', asset.sha256, portableResource(asset));
   }
   saveJob(job: PersistedJob) {
@@ -209,6 +210,38 @@ export class EditorDatabase {
   getPreferences(): Promise<Preferences | undefined> {
     return this.get<Preferences>('preferences', 'editor');
   }
+}
+/**
+ * A resource the `assets` store holds under its hash (story E3-13), as the model holds a resource, with the face of a
+ * font file; `upgraded` when the entry was stored before E3-13, with an id, `mimeType` and `data`, and is read in the
+ * new form, which the caller may store in its place. Undefined for any other entry, such as a private catalogue asset.
+ */
+export function readStoredAsset(value: unknown): { asset: Resource | FontFile; upgraded: boolean } | undefined {
+  if (!value || typeof value !== 'object' || 'visibility' in value) return undefined;
+  const item = value as Record<string, unknown>;
+  const upgraded = typeof item.mimeType === 'string' && typeof item.data === 'string';
+  const mediaType = upgraded ? item.mimeType : item.mediaType;
+  const dataBase64 = upgraded ? item.data : item.dataBase64;
+  if (typeof item.sha256 !== 'string' || typeof mediaType !== 'string' || typeof dataBase64 !== 'string')
+    return undefined;
+  const origin = resourceOrigin(item.origin);
+  const resource: Resource = {
+    sha256: item.sha256,
+    name: typeof item.name === 'string' ? item.name : item.sha256,
+    mediaType,
+    byteLength: Number.isSafeInteger(item.byteLength) ? Number(item.byteLength) : base64ByteLength(dataBase64),
+    ...(origin ? { origin } : {}),
+    dataBase64,
+  };
+  const face =
+    typeof item.family === 'string'
+      ? {
+          family: item.family,
+          weight: Number.isFinite(item.weight) ? Number(item.weight) : 400,
+          style: item.style === 'italic' ? ('italic' as const) : ('normal' as const),
+        }
+      : undefined;
+  return { asset: face ? { ...resource, ...face } : resource, upgraded };
 }
 const requestResult = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {

@@ -27,11 +27,11 @@ import {
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>';
 const resource = (name = 'logo.svg') => ({
-  id: 'r-' + name,
-  name,
-  mimeType: 'image/svg+xml',
   sha256: 'a'.repeat(64),
-  data: btoa(svg),
+  name,
+  mediaType: 'image/svg+xml',
+  byteLength: svg.length,
+  dataBase64: btoa(svg),
 });
 const entry = (
   source: string,
@@ -218,22 +218,37 @@ describe('asset chooser insertion', () => {
     expect(placed!.transform.width / placed!.transform.height).toBeCloseTo(2);
     expect(placed!.transform.x + placed!.transform.width).toBeLessThanOrEqual(50_000);
     expect(editor.document.resources).toHaveLength(1);
-    // The same resource twice keeps two distinct resources.
-    await insertGraphic(editor, resource());
-    expect(new Set(editor.document.resources.map((item) => item.id)).size).toBe(2);
+  });
+
+  it('stores the same image inserted twice once, with two elements that keep their own names (W6)', async () => {
+    const editor = createEditorStore(defaultDocument());
+    const first = await insertGraphic(editor, resource('logo.svg'));
+    const second = await insertGraphic(editor, resource('logo copy.svg'));
+    expect(editor.document.resources).toEqual([resource('logo.svg')]);
+    expect([first, second].map((element) => element && 'resource' in element && element.resource)).toEqual([
+      'a'.repeat(64),
+      'a'.repeat(64),
+    ]);
+    expect(first?.id).not.toBe(second?.id);
+    expect([first?.name, second?.name]).toEqual(['logo.svg', 'logo copy.svg']);
+    expect(editor.document.elements.map((element) => element.name)).toEqual(['logo.svg', 'logo copy.svg']);
   });
 
   it('applies a font to the selected text, or adds a text box set in it', () => {
     const editor = createEditorStore(defaultDocument());
-    const face = { ...resource('Lato.ttf'), mimeType: 'font/ttf', sha256: 'b'.repeat(64) };
+    const face = { ...resource('Lato.ttf'), mediaType: 'font/ttf', sha256: 'b'.repeat(64) };
     const first = applyFontContent(editor, { kind: 'font', family: 'Lato', resources: [face] });
     expect(first.applied).toBe(0);
+    const [font] = editor.document.fonts;
+    expect(font).toMatchObject({ family: 'Lato', weight: 400, style: 'normal', source: { resource: face.sha256 } });
+    expect(editor.document.resources).toEqual([face]);
     const text = editor.document.elements.find((element) => element.id === first.added);
-    expect(text).toMatchObject({ type: 'text', text: 'Lato', fontFamily: 'Lato', fontResourceId: face.id });
+    expect(text).toMatchObject({ type: 'text', text: 'Lato', fontFamily: 'Lato', fontResourceId: font.id });
     editor.select([first.added!]);
     const again = applyFontContent(editor, { kind: 'font', family: 'Lato', resources: [face] });
     expect(again.applied).toBe(1);
     expect(editor.document.fonts).toHaveLength(1);
+    expect(editor.document.resources).toHaveLength(1);
   });
 
   it('opens a template as an independent copy', () => {

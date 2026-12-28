@@ -47,20 +47,42 @@ export function sdkCorpus({ sdkDir, sdkRef, env }) {
   }));
 }
 
-/** Runs `command` (the converter and its leading arguments) with `args`; resolves with its status and stderr. */
+/**
+ * The converter's option, from mb-studio-sdk's change for story E3-18, that writes a document over the 16 MiB of a
+ * flat `.mbs.json` instead of refusing it with `document.too_large`, for `--package` to write as a package.
+ */
+export const OVER_FLAT_LIMIT = '--allow-over-flat-limit';
+
+/** Runs `command` (the converter and its leading arguments) with `args`; resolves with its status and output. */
 function run(command, args, env) {
   return new Promise((resolve, reject) => {
     execFile(
       command[0],
       [...command.slice(1), ...args],
       { env, maxBuffer: 1 << 24, timeout: 600_000 },
-      (error, _stdout, stderr) => {
+      (error, stdout, stderr) => {
         if (error && typeof error.code !== 'number')
           return reject(new Error(`Cannot run the converter: ${error.message}`));
-        resolve({ status: error ? error.code : 0, stderr: String(stderr) });
+        resolve({ status: error ? error.code : 0, stdout: String(stdout), stderr: String(stderr) });
       },
     );
   });
+}
+
+/**
+ * Throws unless the converter has `--allow-over-flat-limit`, which `--package` needs, by its `--help`. The converter
+ * at the pin before mb-studio-sdk's change for E3-18 does not have it: then `--package` stops before anything is read
+ * from Drive, and the tool without it records such files as "needs a package".
+ */
+export async function checkPackageOption({ command, env, sdkRef }) {
+  const { status, stdout, stderr } = await run(command, ['--help'], env);
+  if (status === 0 && `${stdout}\n${stderr}`.includes(OVER_FLAT_LIMIT)) return;
+  throw new Error(
+    `--package needs the converter option ${OVER_FLAT_LIMIT} (mb-studio-sdk, story E3-18), which this converter ` +
+      `does not have: the Studio SDK pin ${sdkRef} is older than that change. Re-pin past it (npm run sdk:pin), ` +
+      'build convert-v5 from the new pin, and run again. Without --package, a file the converter refuses as ' +
+      'document.too_large is recorded as "needs a package" and stays unchanged.',
+  );
 }
 
 /**
@@ -95,11 +117,14 @@ export async function checkConverter({ command, corpus, workDir, env }) {
   return corpus.length;
 }
 
-/** Converts one downloaded file; on a refusal returns the converter's reason without its `convert-v5: <path>:` prefix. */
-export async function convertFile({ command, input, output, report, convertedAt, env }) {
+/**
+ * Converts one downloaded file, with the converter options `options` after the others; on a refusal returns the
+ * converter's reason without its `convert-v5: <path>:` prefix.
+ */
+export async function convertFile({ command, input, output, report, convertedAt, env, options = [] }) {
   const { status, stderr } = await run(
     command,
-    [input, '-o', output, '--report', report, '--converted-at', convertedAt],
+    [input, '-o', output, '--report', report, '--converted-at', convertedAt, ...options],
     env,
   );
   if (status === 0) return { converted: true };

@@ -26,13 +26,15 @@ describe('mb-printer-sdk document compatibility', () => {
 describe('image rendering metadata', () => {
   it('round-trips non-destructive image inversion and emits the SDK render extension', () => {
     const document = defaultDocument('2026-01-01T00:00:00Z');
-    document.resources = [{ id: 'photo', name: 'photo.png', mimeType: 'image/png', sha256: 'hash', data: 'AA==' }];
+    document.resources = [
+      { sha256: 'hash', name: 'photo.png', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' },
+    ];
     document.elements = [
       {
         id: 'picture',
         name: 'Picture',
         type: 'image',
-        resourceId: 'photo',
+        resource: 'hash',
         fit: 'contain',
         invert: true,
         dither: { algorithm: 'atkinson', threshold: 128 },
@@ -78,11 +80,13 @@ it('preserves external canonical fonts, fields, and render policy without editor
     'makersbrain.render:images': { picture: { invert: true, futureMode: 'preserve-me' } },
     'fixture:source': { producer: 'sdk', revision: 4 },
   };
-  const decoded = fromSdkDocument(fixture);
-  expect(decoded.elements[0]).toMatchObject({ type: 'text', fontResourceId: 'font' });
+  const carry = emptyCarry();
+  const decoded = fromSdkDocument(fixture, carry);
+  // A font resource no font of the editor state is: text names it by its SHA-256 until E3-12 gives it a font (E3-13).
+  expect(decoded.elements[0]).toMatchObject({ type: 'text', fontResourceId: 'hash' });
   expect(decoded.elements[1]).toMatchObject({
     type: 'image',
-    resourceId: 'photo',
+    resource: 'photo-hash',
     invert: true,
     dither: { algorithm: 'bayer', threshold: 117 },
     constraints: [{ kind: 'aspect' }, { kind: 'zone', value: 'right' }],
@@ -93,7 +97,7 @@ it('preserves external canonical fonts, fields, and render policy without editor
   ]);
   expect(decoded.template).toMatchObject({ fields: ['name'], fieldLabels: { name: 'Customer name' }, records: [] });
   expect(decoded.extensions).toEqual(fixture.extensions);
-  const encoded = toSdkDocument(decoded, emptyCarry());
+  const encoded = toSdkDocument(decoded, carry);
   expect(encoded.elements[0].fontResource).toBe('font');
   expect(encoded.fields).toEqual(fixture.fields);
   expect(encoded.media.zones).toEqual(fixture.media.zones);

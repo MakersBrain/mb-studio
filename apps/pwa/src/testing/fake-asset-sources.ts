@@ -23,11 +23,11 @@ const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((v) => v.to
 async function svgResource(name: string, svg: string): Promise<Resource> {
   const bytes = new TextEncoder().encode(svg);
   return {
-    id: uuid(),
-    name,
-    mimeType: 'image/svg+xml',
     sha256: hex(await crypto.subtle.digest('SHA-256', bytes)),
-    data: btoa(svg),
+    name,
+    mediaType: 'image/svg+xml',
+    byteLength: bytes.length,
+    dataBase64: btoa(svg),
   };
 }
 

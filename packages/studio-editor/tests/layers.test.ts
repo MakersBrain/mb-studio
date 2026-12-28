@@ -11,7 +11,7 @@ const base = {
 
 describe('layer labels', () => {
   const document = defaultDocument();
-  document.resources = [{ id: 'r1', name: 'logo.png', mimeType: 'image/png', sha256: '', data: '' }];
+  document.resources = [{ sha256: 'r1', name: 'logo.png', mediaType: 'image/png', byteLength: 0, dataBase64: '' }];
   it('describe text, codes, artwork, groups and shapes without changing the stored name', () => {
     const text: LabelElement = {
       ...base,
@@ -36,7 +36,7 @@ describe('layer labels', () => {
       ).meta,
     ).toBe('https://makersbrain.com');
     expect(
-      layerLabel({ ...base, id: 'i', name: 'Image', type: 'image', resourceId: 'r1', fit: 'contain' }, document).meta,
+      layerLabel({ ...base, id: 'i', name: 'Image', type: 'image', resource: 'r1', fit: 'contain' }, document).meta,
     ).toBe('logo.png');
     expect(layerLabel({ ...base, id: 'g', name: 'Group', type: 'group', children: ['a', 'b'] }, document).meta).toBe(
       '2 items',
