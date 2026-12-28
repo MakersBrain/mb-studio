@@ -2971,12 +2971,15 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   thermal output are unchanged. E3-21 now gives a valid document that v5
   cannot draw yet (justified text, a text inset, a stroke that is not a
   solid paint) a code and copy of its own before previews go through
-  `renderPage`; until then it is `document.invalid`. Left open: the E3-18
-  items (the package reference at the new pin, which changes only its `sdk`
-  line, the script's own reference crate, and `convert-drive --package`)
-  wait for E3-18 to merge; mb-studio-sdk's projection reads a cropped
-  image's empty `dataBase64` as its data, so a cropped image the module lost
-  gives `render.resource` instead of `resource.missing` and is not retried
-  (a one-line SDK fix); E3-22 warms up `fields` and `resolveRecord` in the
-  inline host; E3-23 sends a package's resources inline when the store is
-  full. Nothing changes for users.
+  `renderPage`; until then it is `document.invalid`. With E3-18's pin
+  follow-ups: `package-reference.json` is made again at the pin, where only
+  its `sdk` line changes; `scripts/package-reference.sh` runs the SDK's
+  `tests/package_folder.rs` only, without a crate of its own; and
+  `tools/convert-drive --package` runs with the converter at the pin, which
+  a test checks when `CONVERT_V5` names it (CI does not set it), its option
+  check kept as a guard. Left open: mb-studio-sdk's projection reads a
+  cropped image's empty `dataBase64` as its data, so a cropped image the
+  module lost gives `render.resource` instead of `resource.missing` and is
+  not retried (a one-line SDK fix); E3-22 warms up `fields` and
+  `resolveRecord` in the inline host; E3-23 sends a package's resources
+  inline when the store is full. Nothing changes for users.
