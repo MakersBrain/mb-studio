@@ -1033,10 +1033,16 @@ test('a PDF that exhausts the PDF module shows its message, costs a worker of it
   await expect(status).toHaveText(/^Found [1-9]\d* occupied stamps\.$/, { timeout: 20000 });
   // No engine worker stopped: the editor's served the three imports.
   expect(await engineWorkers()).toBe(started);
-  // The v6 import gives the refusal's details, and the next import its pages.
+  // The v6 import, in the same engine worker, gives the refusal's details, and the next import its pages.
   const v6 = await page.evaluate(
     async ([bombBytes, sheetBytes]) => {
-      const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
+      // The module as the app loaded it (the dev server may add a query to its URL): another URL would load a second
+      // instance, with an engine worker of its own.
+      const url = performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => new URL(name).pathname === '/src/app/printer-sdk.ts')!;
+      const { loadPrinterSdk } = (await import(url)) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
       const sdk = await loadPrinterSdk();
       const refused = await sdk.importPdf(new Uint8Array(bombBytes), { dpi: 300 }).then(
         () => null,
@@ -1051,6 +1057,7 @@ test('a PDF that exhausts the PDF module shows its message, costs a worker of it
     refused: { version: 1, code: 'pdf.too_large', message: PDF_TOO_LARGE, details: { limit: 'memory' } },
     pages: 1,
   });
+  expect(await engineWorkers()).toBe(started);
   // Each import ran in a worker of its own, terminated once it was answered.
   expect(await page.evaluate(() => window.__mbPerf!.pdfWorkers)).toEqual(
     Array.from({ length: 5 }, () => ['start', 'terminate']).flat(),
@@ -1064,19 +1071,28 @@ test('a PDF import cancelled while it runs terminates its worker, and the next i
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   const result = await page.evaluate(async (bytes) => {
-    const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
+    // The module as the app loaded it, whose engine worker `holdNext` reaches: another URL would load a second
+    // instance, with an engine worker of its own, whose call the hold would never hold.
+    const url = performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .find((name) => new URL(name).pathname === '/src/app/printer-sdk.ts')!;
+    const { loadPrinterSdk } = (await import(url)) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
     const sdk = await loadPrinterSdk();
     const perf = window.__mbPerf!;
     const options = { dpi: 72, pages: [1] };
-    const until = async (done: () => boolean) => {
+    const until = async (done: () => boolean, ms = 10_000) => {
       const started = performance.now();
-      while (!done() && performance.now() - started < 10_000) await new Promise((resolve) => setTimeout(resolve, 10));
+      while (!done() && performance.now() - started < ms) await new Promise((resolve) => setTimeout(resolve, 10));
     };
+    const seconds = (count: number) =>
+      new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), count * 1000));
     // The first import loads the module, so that the next starts its worker at once.
     await sdk.importPdf(new Uint8Array(bytes), options);
     perf.pdfWorkers.length = 0;
     const workers = perf.workers;
-    // The held call never reaches its worker: without the cancel, it would wait for the importer's 32 s.
+    // The held call never reaches its worker, which lives until the cancel reaches the importer, else until the
+    // importer's 32 s.
     perf.holdNext('importPdf');
     const controller = new AbortController();
     const pending = sdk.importPdf(new Uint8Array(bytes), options, { signal: controller.signal }).then(
@@ -1085,15 +1101,21 @@ test('a PDF import cancelled while it runs terminates its worker, and the next i
     );
     await until(() => perf.pdfWorkers.includes('start'));
     const running = [...perf.pdfWorkers];
+    // Still waiting while it is held.
+    const held = await Promise.race([pending, seconds(1)]);
     controller.abort();
     const outcome = await pending;
-    await until(() => perf.pdfWorkers.includes('terminate'));
+    // The page rejects the call at once, and the cancel terminates its worker in the engine worker as soon.
+    await until(() => perf.pdfWorkers.includes('terminate'), 2000);
     const cancelled = [...perf.pdfWorkers];
-    const pages = (await sdk.importPdf(new Uint8Array(bytes), options)).pages.length;
-    return { running, outcome, cancelled, pages, all: [...perf.pdfWorkers], restarted: perf.workers - workers };
+    // The next import runs at once, where a held call that the cancel never reached would keep the engine worker busy.
+    const next = sdk.importPdf(new Uint8Array(bytes), options).then(({ pages }) => pages.length);
+    const pages = await Promise.race([next, seconds(5)]);
+    return { running, held, outcome, cancelled, pages, all: [...perf.pdfWorkers], restarted: perf.workers - workers };
   }, sheet);
   expect(result).toEqual({
     running: ['start'],
+    held: 'waiting',
     outcome: 'engine.cancelled',
     cancelled: ['start', 'terminate'],
     pages: 1,
@@ -1108,7 +1130,7 @@ test('a PDF import works offline once one import ran online, from the module and
   browserName,
 }) => {
   // The engine worker starts the worker of each PDF call from the release build's chunk, which the service worker
-  // precaches; it caches the module on the first import (question 11 of the E2 stories).
+  // precaches as it installs; it caches the module on the first import (question 11 of the E2 stories).
   test.slow();
   const sheet = {
     name: 'sheet.pdf',
@@ -1132,13 +1154,19 @@ test('a PDF import works offline once one import ran online, from the module and
     await page.evaluate(() => navigator.serviceWorker.ready);
     await expect.poll(() => engineStarts(page), { timeout: 20000 }).toHaveLength(1);
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    const cached = () =>
+      page.evaluate(async () => {
+        const keys = await Promise.all((await caches.keys()).map(async (key) => (await caches.open(key)).keys()));
+        return keys.flat().map((request) => new URL(request.url).pathname);
+      });
+    const worker = (paths: string[]) => paths.some((path) => /\/assets\/pdf_worker-[\w-]+\.js$/.test(path));
+    const module = (paths: string[]) => paths.some((path) => /\/assets\/mb_studio_pdf_bg-[\w-]+\.wasm$/.test(path));
+    // Installed, before any import: the precache holds the worker chunk, but not the module.
+    const installed = await cached();
+    expect([worker(installed), module(installed)]).toEqual([true, false]);
     await laPoste();
-    const cached = await page.evaluate(async () => {
-      const keys = await Promise.all((await caches.keys()).map(async (key) => (await caches.open(key)).keys()));
-      return keys.flat().map((request) => new URL(request.url).pathname);
-    });
-    expect(cached.some((path) => /\/assets\/pdf_worker-[\w-]+\.js$/.test(path))).toBe(true);
-    expect(cached.some((path) => /\/assets\/mb_studio_pdf_bg-[\w-]+\.wasm$/.test(path))).toBe(true);
+    const imported = await cached();
+    expect([worker(imported), module(imported)]).toEqual([true, true]);
     // Offline: the server stops (WebKit fails any navigation while the context is set offline, as above).
     await release.stop();
     if (browserName !== 'webkit') await context.setOffline(true);
