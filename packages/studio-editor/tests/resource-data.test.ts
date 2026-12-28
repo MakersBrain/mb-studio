@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ResourceData,
@@ -11,6 +14,8 @@ import {
   type ResourceDataChange,
 } from '../src/core/resource-data.js';
 import type { ResourceFile } from '../src/model/model.js';
+import { parseDocument, serializeDocument } from '../src/formats/files.js';
+import { emptyCarry } from '../src/core/v5-carry.js';
 
 /**
  * Story E3-20: the page's index of resource bytes (src/core/resource-data.ts), which every reader asks since the
@@ -98,6 +103,53 @@ describe('the forms of the bytes', () => {
     data.putText(damaged.sha256, damaged.dataBase64, damaged.mediaType);
     expect(await data.check(damaged.sha256)).toBe(true);
     expect(await data.text(damaged.sha256)).toBe(damaged.dataBase64);
+  });
+
+  it("keeps a second file's form of a hash where the first file's bytes fail their check", async () => {
+    // A damaged copy opened first: canonical base64 of other bytes, kept under the hash unchecked.
+    const data = new ResourceData();
+    const image = file(7);
+    data.putText(image.sha256, base64(bytesOf(8)), image.mediaType);
+    expect(data.checked(image.sha256)).toBe(false);
+    // The good file opened after it: its text is weighed against the first, which fails, and comes in checked.
+    data.putText(image.sha256, image.dataBase64, image.mediaType);
+    expect(await data.text(image.sha256)).toBe(image.dataBase64);
+    expect(await data.bytes(image.sha256)).toEqual(bytesOf(7));
+    expect(await data.check(image.sha256)).toBe(true);
+    // The same with text that is not canonical: the good form comes in as it is.
+    const other = file(9);
+    data.putText(other.sha256, `data:image/png;base64,${base64(bytesOf(10))}`, other.mediaType);
+    data.putText(other.sha256, `${other.dataBase64}\n`, other.mediaType);
+    expect(await data.text(other.sha256)).toBe(`${other.dataBase64}\n`);
+    // A good first form stays whatever comes after it, and so does a damaged one that nothing better replaces.
+    const good = file(11);
+    data.putText(good.sha256, good.dataBase64, good.mediaType);
+    data.putText(good.sha256, base64(bytesOf(12)), good.mediaType);
+    expect(await data.text(good.sha256)).toBe(good.dataBase64);
+    expect(await data.check(good.sha256)).toBe(true);
+    const lost = file(13);
+    data.putText(lost.sha256, base64(bytesOf(14)), lost.mediaType);
+    data.putText(lost.sha256, `${base64(bytesOf(15))}\n`, lost.mediaType);
+    expect(await data.text(lost.sha256)).toBe(base64(bytesOf(14)));
+  });
+
+  it('saves a good file with its own bytes after a damaged copy of it was opened in the same page', async () => {
+    const text = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../../../tests/fixtures/product-label.mbs.json'),
+      'utf8',
+    );
+    type Value = { resources: { sha256: string; dataBase64: string }[] };
+    const target = (JSON.parse(text) as Value).resources.find((resource) => resource.dataBase64.length > 64)!;
+    const bytes = Uint8Array.from(Buffer.from(target.dataBase64, 'base64'));
+    bytes[40] ^= 0xff;
+    const damaged = JSON.parse(text) as Value;
+    damaged.resources.find((resource) => resource.sha256 === target.sha256)!.dataBase64 = base64(bytes);
+    const data = new ResourceData();
+    parseDocument(JSON.stringify(damaged), emptyCarry(), data);
+    const carry = emptyCarry();
+    const saved = await serializeDocument(parseDocument(text, carry, data), carry, data);
+    const resource = (JSON.parse(saved) as Value).resources.find((item) => item.sha256 === target.sha256)!;
+    expect(resource.dataBase64).toBe(target.dataBase64);
   });
 
   it('checks bytes against their hash once, however often it is asked', async () => {

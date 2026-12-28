@@ -438,8 +438,9 @@ export class EditorDatabase {
         const used = usedFaces(document).resources;
         for (const { sha256 } of document.resources) {
           if (texts.has(sha256)) continue;
-          const blob = this.#data.blob(sha256);
-          if (!this.#blobsRefused && blob && (await this.#data.check(sha256))) {
+          // Checked first: the index may settle on other bytes for the hash meanwhile (`ResourceData.putText`).
+          const blob = !this.#blobsRefused && (await this.#data.check(sha256)) ? this.#data.blob(sha256) : undefined;
+          if (blob) {
             texts.set(sha256, null);
             stored.set(sha256, blob);
           } else texts.set(sha256, (await this.#data.text(sha256)) ?? (used.has(sha256) ? null : undefined));

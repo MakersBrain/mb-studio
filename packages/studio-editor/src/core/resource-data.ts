@@ -16,9 +16,12 @@
  * Bytes are checked against their hash at most once (`check`), and only checked bytes go to the blob store. The first
  * bytes put under a hash are kept: a checked entry is never replaced, since bytes that hash to a SHA-256 are the only
  * bytes it can name, and an unchecked one only by checked bytes, or by any bytes once its own failed their check, which
- * only a damaged file's do. So one hash has one form in a page: a file that held the same bytes as other base64 text
- * than the design opened before it, which the Studio module reads alike, is written with the first one's text, as
- * story E3-13 writes the second of two such resources of one file.
+ * only a damaged file's do. Other text for an unchecked hash, as a second file holding it gives, has the first form
+ * checked: it stays if its bytes hash to the SHA-256, and the new text, if its bytes do, replaces it otherwise, so a
+ * damaged file opened first does not damage a good one opened after it. `text`, `bytes` and `check` wait for that.
+ * So one hash has one form in a page: a file that held the same bytes as other base64 text than the design opened
+ * before it, which the Studio module reads alike, is written with the first one's text, as story E3-13 writes the
+ * second of two such resources of one file.
  *
  * Where the browser refuses to store a `Blob` in its database (WebKit's ephemeral contexts, story E3-19), there is no
  * blob store to read a design back from: the blobs here, held in memory, are the open design's only copy of its bytes,
@@ -42,6 +45,10 @@ interface Entry {
   /** Whether the bytes hash to the SHA-256 they are kept under; undefined until checked. Text is never checked. */
   checked?: boolean;
   checking?: Promise<boolean>;
+  /** For text, whether its bytes, read leniently, hash to the SHA-256: asked once other text for it comes. */
+  matching?: Promise<boolean>;
+  /** While other text for an unchecked hash is weighed against this entry (`putText`). */
+  settling?: Promise<void>;
   url?: string;
 }
 
@@ -94,9 +101,57 @@ export class ResourceData {
    */
   putText(sha256: string, text: string, mediaType: string): void {
     const entry = this.#entries.get(sha256);
+    if (entry && entry.checked === undefined && entry.text !== text) {
+      this.#weigh(sha256, entry, text, mediaType);
+      return;
+    }
     if (entry && entry.checked !== false) return;
     const bytes = canonicalBytes(text);
     this.#set(sha256, bytes ? { mediaType, blob: new Blob([bytes], { type: mediaType }) } : { mediaType, text });
+  }
+  /**
+   * Other `text` for the unchecked `entry` of `sha256`: the entry stays if its bytes hash to `sha256`, else `text` comes
+   * in if its bytes do; neither does, and the entry stays. Where the page cannot hash, the entry stays.
+   */
+  #weigh(sha256: string, entry: Entry, text: string, mediaType: string) {
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle || !SHA256.test(sha256)) return;
+    const before = entry.settling;
+    const settling: Promise<void> = (async () => {
+      await before;
+      if (this.#entries.get(sha256) !== entry || (await this.#matches(sha256, entry, subtle))) return;
+      const bytes = lenientBytes(text);
+      if (!bytes || (await sha256Hex(bytes, subtle)) !== sha256 || this.#entries.get(sha256) !== entry) return;
+      const canonical = canonicalBytes(text);
+      this.#set(
+        sha256,
+        canonical
+          ? { mediaType, blob: new Blob([canonical], { type: mediaType }), checked: true }
+          : { mediaType, text, matching: Promise.resolve(true) },
+      );
+    })()
+      .catch(() => {})
+      .finally(() => {
+        if (entry.settling === settling) entry.settling = undefined;
+      });
+    entry.settling = settling;
+  }
+  /** Whether the bytes of `entry` hash to `sha256`: its blob checked (`check`), or its text read leniently. */
+  #matches(sha256: string, entry: Entry, subtle: SubtleCrypto): Promise<boolean> {
+    if (entry.blob) return this.#check(sha256, entry);
+    return (entry.matching ??= (async () => {
+      const bytes = lenientBytes(entry.text!);
+      return !!bytes && (await sha256Hex(bytes, subtle)) === sha256;
+    })());
+  }
+  /** The entry of `sha256` once other text for it has been weighed (`putText`). */
+  async #settled(sha256: string): Promise<Entry | undefined> {
+    let entry = this.#entries.get(sha256);
+    while (entry?.settling) {
+      await entry.settling;
+      entry = this.#entries.get(sha256);
+    }
+    return entry;
   }
   #set(sha256: string, next: Entry) {
     const previous = this.#entries.get(sha256);
@@ -122,9 +177,12 @@ export class ResourceData {
    * for a hash the index lacks, and where the page has no `crypto.subtle` (a page served over plain HTTP), whose bytes
    * then stay unchecked.
    */
-  check(sha256: string): Promise<boolean> {
-    const entry = this.#entries.get(sha256);
-    if (!entry?.blob) return Promise.resolve(false);
+  async check(sha256: string): Promise<boolean> {
+    const entry = await this.#settled(sha256);
+    return entry ? this.#check(sha256, entry) : false;
+  }
+  #check(sha256: string, entry: Entry): Promise<boolean> {
+    if (!entry.blob) return Promise.resolve(false);
     if (entry.checked !== undefined) return Promise.resolve(entry.checked);
     const subtle = globalThis.crypto?.subtle;
     if (!subtle || !SHA256.test(sha256)) return Promise.resolve(false);
@@ -136,7 +194,7 @@ export class ResourceData {
   }
   /** The base64 of `sha256` as a file holds it: the text kept, or the canonical base64 of the bytes. */
   async text(sha256: string): Promise<string | undefined> {
-    const entry = this.#entries.get(sha256);
+    const entry = await this.#settled(sha256);
     if (!entry) return undefined;
     if (entry.text !== undefined) return entry.text;
     return base64Of(new Uint8Array(await entry.blob!.arrayBuffer()));
@@ -153,7 +211,7 @@ export class ResourceData {
   }
   /** The bytes of `sha256`: those kept, or those of the text kept, read leniently; undefined where there are none. */
   async bytes(sha256: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
-    const entry = this.#entries.get(sha256);
+    const entry = await this.#settled(sha256);
     if (!entry) return undefined;
     if (entry.blob) return new Uint8Array(await entry.blob.arrayBuffer());
     return lenientBytes(entry.text!);
