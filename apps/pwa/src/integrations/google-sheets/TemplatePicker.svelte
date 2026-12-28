@@ -50,8 +50,11 @@
     busy = true;
     try {
       if (source === 'library') {
-        const stored = library.find(({ document }) => document.id === browserId);
+        // The list reads the designs without checking their bytes (story E3-19): the one chosen is read as stored.
+        const listed = library.find(({ document }) => document.id === browserId);
+        const stored = listed && (await db.getDocument(listed.document.id));
         if (stored) choice = { ref: describeLayout(stored.document), layout: stored.document, carry: stored.carry };
+        else if (listed) error = tr('Browser library unavailable.', 'Bibliothèque indisponible.');
         return;
       }
       browserId = '';

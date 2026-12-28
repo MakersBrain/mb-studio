@@ -199,20 +199,25 @@ export class EditorDatabase {
     return saved;
   }
   /**
-   * The stored documents, newest first, each read with its carry. One that cannot be read, or whose bytes the blob
-   * store lacks, is left out; one stored in the old form is converted and written back.
+   * The stored documents, newest first, each read with its carry, to list them. One that cannot be read, or whose bytes
+   * the blob store lacks, is left out; one stored in the old form is converted and written back. The bytes the blob
+   * store gives back are not checked against their SHA-256 here, which would hash every image of the library each
+   * time a list is shown: open a design with `getDocument`, which checks them.
    */
   async listDocuments(): Promise<StoredDocument[]> {
     const { entries, blobs } = await this.#readEntries('documents', undefined, (value) => this.#detached(value));
     const reads: BlobReads = new Map();
     const read = await Promise.all(
-      entries.map(({ key, value }) => this.#readDocument('documents', key, value, value, blobs, reads)),
+      entries.map(({ key, value }) => this.#readDocument('documents', key, value, value, blobs, reads, false)),
     );
     return read
       .flatMap((item) => (item ? [{ document: item.document, carry: item.carry }] : []))
       .sort((a, b) => b.document.modifiedAt.localeCompare(a.document.modifiedAt));
   }
-  /** The stored document `id`, read as `listDocuments` reads it, or undefined. */
+  /**
+   * The stored document `id`, read as `listDocuments` reads it, or undefined, with the bytes the blob store gives back
+   * checked against their SHA-256 (each blob once per page load, `blobData`): the read that opens a design.
+   */
   async getDocument(id: string): Promise<StoredDocument | undefined> {
     const { entries, blobs } = await this.#readEntries('documents', id, (value) => this.#detached(value));
     if (!entries.length) return undefined;
@@ -230,7 +235,7 @@ export class EditorDatabase {
     const savedAt = new Date().toISOString();
     return this.#storeDocument(this.#codec(), 'autosaves', document, carry, (value) => ({ document: value, savedAt }));
   }
-  /** The newest draft that can be read, read as `listDocuments` reads a document. */
+  /** The newest draft that can be read, read as `getDocument` reads a document. */
   async latestAutosave(): Promise<StoredAutosave | undefined> {
     const { entries, blobs } = await this.#readEntries<{ document: unknown; savedAt: string }>(
       'autosaves',
@@ -400,9 +405,9 @@ export class EditorDatabase {
   }
   /**
    * Reads the stored `value` of the entry `key` of `store` (`entry`, the whole entry), its bytes put back from `blobs`,
-   * each checked against its SHA-256 and made base64 once in `reads`; undefined when it cannot be read or a blob it
-   * names is missing or holds other bytes. An entry stored in the old form is written back from `documents`;
-   * `latestAutosave` writes back its own.
+   * each made base64 once in `reads` and, with `check`, checked against its SHA-256 (`blobData`); undefined when it
+   * cannot be read or a blob it names is missing or holds other bytes. An entry stored in the old form is written back
+   * from `documents`; `latestAutosave` writes back its own.
    */
   async #readDocument(
     store: 'documents' | 'autosaves',
@@ -411,6 +416,7 @@ export class EditorDatabase {
     entry: unknown,
     blobs: ReadonlyMap<string, Blob>,
     reads: BlobReads,
+    check = true,
   ) {
     const codec = this.documents;
     if (!codec) return undefined;
@@ -421,7 +427,7 @@ export class EditorDatabase {
         const blob = blobs.get(sha256);
         if (!blob) return undefined;
         let pending = reads.get(sha256);
-        if (!pending) reads.set(sha256, (pending = blobData(sha256, blob)));
+        if (!pending) reads.set(sha256, (pending = blobData(sha256, blob, check)));
         const bytes = await pending;
         if (!bytes) return undefined;
         data.set(sha256, bytes.dataBase64);

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EditorDatabase,
   JobJournal,
+  createEditorStore,
   defaultDocument,
   parseDocument,
   readStoredAsset,
@@ -122,6 +123,18 @@ const corpusFile = (name: string) => sdkText(`${CORPUS}/${name}`);
 function asRead(document: LabelDocument) {
   const { document: read, carry } = storedDocuments.decode(toSdkDocument(document, emptyCarry()));
   return { document: read, carry };
+}
+/**
+ * Stores `document` as another tab of the same browser would have, with its bytes in the blob store (or `other` bytes
+ * under its image's hash), without this page checking them.
+ */
+async function storeElsewhere(database: EditorDatabase, document: LabelDocument, other?: Uint8Array<ArrayBuffer>) {
+  const value = storedDocuments.detach(toSdkDocument(document, emptyCarry()), dataOf(document.resources));
+  await database.put('documents', document.id, value);
+  for (const item of document.resources) {
+    const bytes = other ?? Uint8Array.from(Buffer.from(item.dataBase64, 'base64'));
+    await database.put('blobs', item.sha256, new Blob([bytes], { type: item.mediaType }));
+  }
 }
 /** The base64 of each resource, by SHA-256, as `attach` takes it. */
 const dataOf = (resources: Resource[]) => new Map(resources.map((item) => [item.sha256, item.dataBase64]));
@@ -255,31 +268,81 @@ describe('the blob store (story E3-19)', () => {
     expect(detachedResources(await database.get('documents', document.id))).toEqual([hash]);
   });
 
-  it('checks the bytes of each blob as it reads them, and leaves out a document whose blob holds other bytes', async () => {
+  it('checks the bytes of a blob when it opens a design, once per page, and leaves out one that holds other bytes', async () => {
     const database = new EditorDatabase(storedDocuments);
     const image = await resource('kept.png', someBytes(11, 4096));
     const document = design('Checked bytes', [image]);
-    await database.saveDocument(document, emptyCarry());
-    // Read back, its bytes were checked: the next save neither checks nor writes them again.
+    // Stored by another tab: this page has not checked these bytes.
+    await storeElsewhere(database, document);
     const digest = vi.spyOn(crypto.subtle, 'digest');
-    const read = (await database.getDocument(document.id))!.document;
-    expect(digest).toHaveBeenCalledOnce();
-    await database.autosave({ ...read, title: 'Edited' }, emptyCarry());
-    expect(digest).toHaveBeenCalledOnce();
-    digest.mockRestore();
-    // Other bytes under its SHA-256, which no write of the editor stores, never reach a document.
-    await database.put('blobs', image.sha256, new Blob([someBytes(12, 4096)], { type: 'image/png' }));
-    expect(await database.getDocument(document.id)).toBeUndefined();
-    expect(await database.listDocuments()).toEqual([]);
-    expect(await database.latestAutosave()).toBeUndefined();
-    expect(detachedResources(await database.get('documents', document.id))).toEqual([image.sha256]);
+    try {
+      const read = (await database.getDocument(document.id))!.document;
+      expect(read).toEqual(asRead(document).document);
+      expect(digest).toHaveBeenCalledOnce();
+      // A second open of the same design, and the next autosave, hash nothing.
+      expect((await database.getDocument(document.id))!.document).toEqual(read);
+      expect(await new EditorDatabase(storedDocuments).getDocument(document.id)).toBeDefined();
+      await database.autosave({ ...read, title: 'Edited' }, emptyCarry());
+      expect(digest).toHaveBeenCalledOnce();
+    } finally {
+      digest.mockRestore();
+    }
+    // Other bytes under a SHA-256 this page has not checked, which no write of the editor stores, never reach a
+    // document it opens.
+    const other = design('Other bytes', [await resource('other.png', someBytes(12, 4096))]);
+    await storeElsewhere(database, other, someBytes(13, 4096));
+    expect(await database.getDocument(other.id)).toBeUndefined();
+    expect(detachedResources(await database.get('documents', other.id))).toEqual([other.resources[0].sha256]);
+  });
+
+  it('keeps the check when the editor opens the design, so its next autosave hashes nothing', async () => {
+    const database = new EditorDatabase(storedDocuments);
+    const document = design('Opened', [await resource('opened.png', someBytes(19, 4096))]);
+    await storeElsewhere(database, document);
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    try {
+      const read = (await database.getDocument(document.id))!;
+      expect(digest).toHaveBeenCalledOnce();
+      // The editor's history keeps a copy of the document, with resources of its own.
+      const editor = createEditorStore(defaultDocument());
+      editor.replace(read.document, read.carry);
+      expect(editor.document.resources[0]).not.toBe(read.document.resources[0]);
+      await database.autosave(editor.document, editor.carry);
+      expect(digest).toHaveBeenCalledOnce();
+      const stored = (await database.get<{ document: unknown }>('autosaves', document.id))!;
+      expect(detachedResources(stored.document)).toEqual([document.resources[0].sha256]);
+    } finally {
+      digest.mockRestore();
+    }
+  });
+
+  it('lists the library without hashing its images, and checks them when a listed design is saved', async () => {
+    const database = new EditorDatabase(storedDocuments);
+    const image = await resource('listed.png', someBytes(16, 4096));
+    const document = design('Listed', [image]);
+    await storeElsewhere(database, document);
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    try {
+      const [listed] = await database.listDocuments();
+      expect(listed.document).toEqual(asRead(document).document);
+      expect(digest).not.toHaveBeenCalled();
+      // A design taken from the list is not marked as checked: saving it checks its bytes.
+      await database.saveDocument({ ...listed.document, title: 'Saved from the list' }, listed.carry);
+      expect(digest).toHaveBeenCalledOnce();
+      // Then this page knows them: listing and opening hash nothing more.
+      await database.listDocuments();
+      await database.getDocument(document.id);
+      expect(digest).toHaveBeenCalledOnce();
+    } finally {
+      digest.mockRestore();
+    }
   });
 
   it('checks again at the next save the bytes it read where it could not check them', async () => {
     const database = new EditorDatabase(storedDocuments);
     const image = await resource('unchecked.png', someBytes(14, 4096));
     const document = design('Read unchecked', [image]);
-    await database.saveDocument(document, emptyCarry());
+    await storeElsewhere(database, document);
     // A page without `crypto.subtle` reads the bytes unchecked.
     vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto), subtle: undefined });
     let read: LabelDocument;

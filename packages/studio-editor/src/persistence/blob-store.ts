@@ -27,6 +27,15 @@ export interface StorableResource {
  */
 const checked = new WeakMap<Resource, { sha256: string; dataBase64: string; storable: boolean }>();
 const SHA256 = /^[0-9a-f]{64}$/;
+/**
+ * The blobs whose bytes this page has checked against their SHA-256, as `<sha256>:<byte length>`, so that each is
+ * hashed at most once per page load. A key of the blob store is only ever put when the store lacks it, and only from
+ * bytes checked against it (`EditorDatabase`'s writes, in this tab and in every other), so the bytes under a key once
+ * checked stay those bytes: a clean-up may delete them, and a later write puts the same bytes again. A blob of the
+ * same hash and length is therefore the blob that was checked.
+ */
+const checkedBlobs = new Set<string>();
+const blobKey = (sha256: string, byteLength: number) => `${sha256}:${byteLength}`;
 
 /**
  * The resources of `resources` whose bytes the blob store may keep, by SHA-256, the first of each hash. A resource not
@@ -47,7 +56,10 @@ export async function storableResources(resources: readonly Resource[]): Promise
     const bytes = SHA256.test(sha256) && globalThis.crypto?.subtle ? canonicalBytes(dataBase64) : undefined;
     const ok = !!bytes && (await sha256Hex(bytes)) === sha256;
     checked.set(resource, { sha256, dataBase64, storable: ok });
-    if (ok) storable.set(sha256, { sha256, mediaType, dataBase64, bytes });
+    if (ok) {
+      storable.set(sha256, { sha256, mediaType, dataBase64, bytes });
+      checkedBlobs.add(blobKey(sha256, bytes.length));
+    }
   }
   return storable;
 }
@@ -61,18 +73,39 @@ export function markStorable(resource: Resource) {
 }
 
 /**
- * The canonical base64 of the bytes of `blob`, which the blob store keeps under `sha256`, and whether they were checked
- * against it; undefined when they are other bytes. Where the page has no `crypto.subtle` they come unchecked, and
- * a document read with them keeps them in its stored entry at its next save, as `storableResources` gives none there.
+ * Gives each resource of `to` the check of the resource at its place in `from` when both hold the same text. The
+ * editor's history keeps its own copy of a document it opens (`EditorStore.replace`), whose resources are new objects:
+ * without this, the first autosave after opening a design would decode and hash each of its images again. Comparing
+ * the texts costs a small part of a check.
+ */
+export function keepChecks(from: readonly Resource[], to: readonly Resource[]) {
+  to.forEach((resource, index) => {
+    const known = from[index] && checked.get(from[index]);
+    if (!known || checked.has(resource) || known.sha256 !== resource.sha256) return;
+    if (known.dataBase64 === resource.dataBase64) checked.set(resource, { ...known, dataBase64: resource.dataBase64 });
+  });
+}
+
+/**
+ * The canonical base64 of the bytes of `blob`, which the blob store keeps under `sha256`, and whether they are checked
+ * against it; undefined when `check` finds other bytes. Bytes this page checked before (`checkedBlobs`) are not hashed
+ * again. Without `check`, as for the library's lists, which only show the designs, and where the page has no
+ * `crypto.subtle`, bytes not checked before come unchecked: a document read with them is not marked, so its next save
+ * checks them, and the designs the editor opens are read with `check`.
  */
 export async function blobData(
   sha256: string,
   blob: Blob,
+  check = true,
 ): Promise<{ dataBase64: string; checked: boolean } | undefined> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
+  const key = blobKey(sha256, bytes.length);
   const subtle = globalThis.crypto?.subtle;
-  if (subtle && (await sha256Hex(bytes)) !== sha256) return undefined;
-  return { dataBase64: base64Of(bytes), checked: !!subtle };
+  if (!checkedBlobs.has(key) && check && subtle) {
+    if ((await sha256Hex(bytes)) !== sha256) return undefined;
+    checkedBlobs.add(key);
+  }
+  return { dataBase64: base64Of(bytes), checked: checkedBlobs.has(key) };
 }
 
 /** The `Blob` the blob store keeps for `resource`, of its media type. */

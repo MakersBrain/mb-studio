@@ -250,6 +250,15 @@
     for (const { document, carry } of documents) carries.set(document, carry);
     return documents.map(({ document }) => document);
   }
+  /**
+   * The library design `listed` names, read as stored now: the list reads the designs without checking their bytes
+   * (story E3-19), and choosing one checks them.
+   */
+  async function storedLayout(listed: LabelDocument) {
+    const stored = await database.getDocument(listed.id);
+    if (!stored) throw new Error(`${listed.title} is no longer in this browser.`);
+    return stored;
+  }
   function changeLayout(doc: LabelDocument) {
     layout = doc;
     mapping = undefined;
@@ -443,9 +452,9 @@
               value={layout === current ? 'current' : layout.id}
               onchange={(e) => {
                 const value = e.currentTarget.value;
-                changeLayout(
-                  value === 'current' ? useCurrent() : (library.find((doc) => doc.id === value) ?? defaultDocument()),
-                );
+                const listed = library.find((doc) => doc.id === value);
+                if (listed) void loadLayout(() => storedLayout(listed));
+                else changeLayout(value === 'current' ? useCurrent() : defaultDocument());
               }}
             >
               <option value="current">Current · {current.title}</option>
