@@ -18,6 +18,9 @@ import {
 } from '../../src/core/geometry/canvas-geometry.js';
 import { shapePathData, shapeVertices } from '../../src/core/geometry/shape-geometry.js';
 import { transformFromMm } from '../../src/model/units.js';
+import { defaultDocument, type ShapeElement } from '../../src/model/model.js';
+import { selectionBounds } from '../../src/core/geometry/zones.js';
+import { resizeElements } from '../../src/core/commands.js';
 
 const base = { id: 'x', name: 'x', visible: true, locked: false } as const;
 
@@ -28,6 +31,34 @@ it('preserves the opposite resize edge and centers aspect-constrained side handl
   expect(resizedBounds(bounds, { x: 2, y: 3 }, true, 'se')).toEqual({ x: 10, y: 20, width: 16, height: 8 });
   expect(resizedBounds(bounds, { x: 2, y: 0 }, true, 'e', true)).toEqual({ x: 8, y: 19, width: 14, height: 7 });
   expect(resizedBounds(bounds, { x: 100, y: 100 }, false, 'nw')).toEqual({ x: 19.9, y: 24.9, width: 0.1, height: 0.1 });
+});
+
+it('resizes a level line with a handle along its length and leaves it on its row (story E3-52)', () => {
+  const rule: ShapeElement = {
+    ...base,
+    id: 'rule',
+    type: 'line',
+    transform: { x: 5000, y: 9999, width: 20000, height: 2, rotation: 0 },
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+  };
+  const document = { ...defaultDocument(), elements: [rule] };
+  // The bounds the selection overlay gives the handles: the line's box, 0.002 mm high, to the last bit of its bottom less
+  // its top.
+  const bounds = selectionBounds(document, ['rule'])!;
+  expect(bounds).toMatchObject({ x: 5, y: 9.999, width: 20 });
+  expect(bounds.height).toBeCloseTo(0.002, 9);
+  for (const handle of ['e', 'se', 'ne'] as const) {
+    const resized = resizedBounds(bounds, { x: 4, y: 0 }, false, handle);
+    expect(resized, handle).toEqual({ ...bounds, width: 24 });
+    const [line] = resizeElements(['rule'], resized).apply(document).elements;
+    expect(line.transform, handle).toEqual({ ...rule.transform, width: 24000 });
+  }
+  const west = resizedBounds(bounds, { x: 4, y: 0 }, false, 'w');
+  expect(resizeElements(['rule'], west).apply(document).elements[0].transform).toEqual({
+    ...rule.transform,
+    x: 9000,
+    width: 16000,
+  });
 });
 
 it('keeps click placement, drag minimum size, and tenth-millimetre rounding', () => {

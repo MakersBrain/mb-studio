@@ -355,8 +355,10 @@ export function resizedBounds(
   const horizontalDelta = east ? delta.x : west ? -delta.x : 0;
   const verticalDelta = south ? delta.y : north ? -delta.y : 0;
   const scale = fromCenter ? 2 : 1;
-  let width = Math.max(0.1, bounds.width + horizontalDelta * scale);
-  let height = Math.max(0.1, bounds.height + verticalDelta * scale);
+  // An axis the handle does not move keeps its size: a level line's box of no height is not raised to 0.1 mm, which
+  // would move the line to the middle of the taller box (story E3-52).
+  let width = horizontalDelta ? Math.max(0.1, bounds.width + horizontalDelta * scale) : bounds.width;
+  let height = verticalDelta ? Math.max(0.1, bounds.height + verticalDelta * scale) : bounds.height;
   if (preserve) {
     const ratio = bounds.width / bounds.height;
     if ((east || west) && (north || south)) {

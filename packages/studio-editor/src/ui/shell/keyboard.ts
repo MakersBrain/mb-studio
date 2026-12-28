@@ -41,7 +41,11 @@ export interface EditorKeysOptions {
 export function groupSelected(editor: KeyboardEditor) {
   executeSelectionRequest(editor, { kind: 'group', ids: editor.selection });
 }
-/** Keyboard resize grows or shrinks the selection's bounding box from its top-left, mirroring the south-east handle. */
+/**
+ * Keyboard resize grows or shrinks the selection's bounding box from its top-left, mirroring the south-east handle. An
+ * axis the key does not change keeps its size, so a level line's box of no height is not raised to 0.1 mm, which would
+ * move the line to the middle of the taller box (story E3-52).
+ */
 export function resizeSelection(editor: KeyboardEditor, dw: number, dh: number) {
   const ids = [...editor.selection].filter((id) => {
     const item = editor.document.elements.find((element) => element.id === id);
@@ -54,8 +58,8 @@ export function resizeSelection(editor: KeyboardEditor, dw: number, dh: number) 
     ids,
     bounds: {
       ...bounds,
-      width: Math.max(0.1, Math.round((bounds.width + dw) * 100) / 100),
-      height: Math.max(0.1, Math.round((bounds.height + dh) * 100) / 100),
+      width: dw ? Math.max(0.1, Math.round((bounds.width + dw) * 100) / 100) : bounds.width,
+      height: dh ? Math.max(0.1, Math.round((bounds.height + dh) * 100) / 100) : bounds.height,
     },
   });
 }

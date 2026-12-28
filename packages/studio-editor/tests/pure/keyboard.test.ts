@@ -358,6 +358,20 @@ describe('editor keys: shortcuts', () => {
     expect(editor.selectedElements[0].transform.width).toBe(100);
   });
 
+  it('resizes a level line along its length with Mod+Arrow and leaves it on its row (story E3-52)', () => {
+    const { editor, keys } = setup();
+    const line = insertElement(editor, 'line');
+    editor.select([line.id]);
+    // A box of no height, which the selection's bounds take as they are: 0.002 mm high.
+    expect(line.transform.height).toBe(2);
+    const { x, y, width } = line.transform;
+    for (let i = 0; i < 10; i++) press(keys, 'ArrowRight', { ctrlKey: true });
+    press(keys, 'ArrowLeft', { ctrlKey: true, shiftKey: true });
+    expect(editor.selectedElements[0].transform).toMatchObject({ x, y, width: width, height: 2 });
+    press(keys, 'ArrowRight', { ctrlKey: true, shiftKey: true });
+    expect(editor.selectedElements[0].transform).toMatchObject({ x, y, width: width + 1000, height: 2 });
+  });
+
   it('rotates one element with [ and ], Shift for 1 degree, and Mod+Alt+Arrow', () => {
     const { editor, keys, a, b } = setup();
     editor.select([a.id]);
