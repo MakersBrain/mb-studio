@@ -2964,40 +2964,50 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   goes offline right after the readers and the PDF import have loaded,
   without waiting for the cache, and the app shows no "ready offline"
   state: its footer says only whether the browser is online.
-- 2026-12-28 — E3-04 is done in mb-studio, with the Studio SDK pinned at its
-  E3-04 merge (`9bf8026`): the engine renders, measures and materializes v6
-  documents, though nothing calls it yet. The worker SDK's bridge
-  (`StudioValidator`, whose name E3-21 retires) serves `renderPage`,
-  `measureV6`, `materialize`, `planZoneBatchV6`, `materializeZoneBatchV6`,
-  `fields` and `resolveRecord` over the module's v6 functions
-  (`engine/v6-methods.ts`); the inline host serves `fields` and
+- 2026-12-28 — E3-04 is done in mb-studio, with the Studio SDK pinned at
+  `9c5a332`, its E3-04 merge (#17) and the fix after it (#18): the engine
+  renders, measures and materializes v6 documents, though nothing calls it
+  yet. The worker SDK's bridge (`StudioValidator`, whose name E3-21 retires)
+  serves `renderPage`, `measureV6`, `materialize`, `planZoneBatchV6`,
+  `materializeZoneBatchV6`, `fields` and `resolveRecord` over the module's
+  v6 functions (`engine/v6-methods.ts`); the inline host serves `fields` and
   `resolveRecord` synchronously. A v6 document crosses to the worker as an
   object, so its resources go to the worker's store once by hash, and the
   worker sends the module its UTF-8 bytes cut at one byte over 16 MiB
   (`request.too_large`); a resource the store refuses (`store_full`) stays
-  inline in the call, and one the module lost is put again and the call
-  retried. Calls that fill records get today's date in the host's time zone
-  where they name none. `materialize` returns each document with its
-  record's `copies`, `RgbaImage` carries `kind` and `media`, `PageMedia`
-  names `widthUm` and `heightUm`, the package reader puts a package's
-  resources into the worker's store page by page, and `render.qr_too_small`
-  shows its `{dots}`. `tests/engine-v6.test.ts` checks the worker's rasters
-  of all 18 converted goldens and its results for every call of the SDK's
-  `fixtures/engine-v6.json`, and `fields`/`resolveRecord`, inline and in the
-  worker, against the TypeScript evaluator; the engine-worker spec does the
-  same in the browser. The thermal records, `check:v5-corpus` and the
+  inline in the call, and one the module lost, cropped images included since
+  #18, is put again and the call retried. Calls that fill records
+  (`renderPage`, `materialize`, `materializeZoneBatchV6`) get the browser's
+  language, else `en`, and today's date in the host's time zone where they
+  name none, as the v5 adapter fills them; `resolveRecord` keeps the
+  TypeScript's defaults, `en` and `1970-01-01`. `materialize` returns each
+  document with its record's `copies`, `RgbaImage` carries `kind` and
+  `media`, `PageMedia` names `widthUm` and `heightUm` (breaking changes in
+  `/engine`), the package reader puts a package's resources into the
+  worker's store page by page, and `render.qr_too_small` shows its `{dots}`.
+  `tests/engine-v6.test.ts` checks the worker's rasters of all 18 converted
+  goldens and its results for every call of the SDK's
+  `fixtures/engine-v6.json`, `fields`/`resolveRecord`, inline and in the
+  worker, against the TypeScript evaluator, and the locale, the date and the
+  16 MiB cut in each method; the engine-worker spec runs the goldens and the
+  evaluator in the browser. The thermal records, `check:v5-corpus` and the
   thermal output are unchanged. E3-21 now gives a valid document that v5
-  cannot draw yet (justified text, a text inset, a stroke that is not a
-  solid paint) a code and copy of its own before previews go through
-  `renderPage`; until then it is `document.invalid`. With E3-18's pin
-  follow-ups: `package-reference.json` is made again at the pin, where only
-  its `sdk` line changes; `scripts/package-reference.sh` runs the SDK's
-  `tests/package_folder.rs` only, without a crate of its own; and
-  `tools/convert-drive --package` runs with the converter at the pin, which
-  a test checks when `CONVERT_V5` names it (CI does not set it), its option
-  check kept as a guard. Left open: mb-studio-sdk's projection reads a
-  cropped image's empty `dataBase64` as its data, so a cropped image the
-  module lost gives `render.resource` instead of `resource.missing` and is
-  not retried (a one-line SDK fix); E3-22 warms up `fields` and
-  `resolveRecord` in the inline host; E3-23 sends a package's resources
-  inline when the store is full. Nothing changes for users.
+  cannot draw yet (for example a stroke or page background that is not a
+  solid paint, a text inset, justified text, or a paragraph whose alignment
+  or line height differs from its story's defaults) a code and copy of its
+  own before previews go through `renderPage`; until then it is
+  `document.invalid`. With E3-18's pin follow-ups: `package-reference.json`
+  is made again at the pin, where only its `sdk` line changes;
+  `scripts/package-reference.sh` runs the SDK's `tests/package_folder.rs`
+  only, without a crate of its own; and `tools/convert-drive --package` runs
+  with the converter at the pin, which a test checks where `CONVERT_V5` or
+  CI's `MB_CONVERT_V5` names it, its option check kept as a guard. Left
+  open: E3-22 warms up `fields` and `resolveRecord` in the inline host, and
+  stops them, through the worker, putting the document's resources into the
+  module's store, as every document that crosses does, though they read
+  none; E3-23 sends a package's resources inline when the store is full, and
+  handles a refused resource that would carry the call's document over 16
+  MiB inline. For users, the pin brings the SDK's fix to the v5 renderer:
+  text far larger than its page, about 3 m or more, gives
+  `render.too_large`, and the preview shows that error, where it crashed the
+  Studio module.
