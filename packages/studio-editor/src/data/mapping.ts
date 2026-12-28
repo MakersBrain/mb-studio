@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { pageSizeMm, activePage, uuid, type LabelData, type LabelDocument } from '../model/model.js';
+import { pageSizeMm, activePage, uuid, withFieldKeys, type LabelData, type LabelDocument } from '../model/model.js';
 import { toMicrometres, transformFromMm } from '../model/units.js';
 import { FontTable } from '../core/text/faces.js';
 import { newText } from '../core/text/stories.js';
 import { emptyLayout } from '../core/template/layout.js';
 import { documentInputs } from '../core/template/placeholders.js';
-import { DERIVED_NAME, withFieldKeys } from '../core/template/derived.js';
+import { DERIVED_NAME } from '../core/template/derived.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import type { DataTable } from './source.js';
 

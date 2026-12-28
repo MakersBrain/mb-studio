@@ -8,10 +8,10 @@
   import { parseCsv } from '../../core/template/csv.js';
   import { evaluateTemplate } from '../../core/template/evaluate.js';
   import { EditorDatabase } from '../../persistence/database.js';
-  import { activePage, type LabelData } from '../../model/model.js';
+  import { activePage, withFieldKeys, type LabelData } from '../../model/model.js';
   import DataSheet from './DataSheet.svelte';
   import { SAMPLE_CSV, documentFields } from '../../core/template/placeholders.js';
-  import { allFieldNames, currentResolvedRecord, withFieldKeys } from '../../core/template/derived.js';
+  import { allFieldNames, currentResolvedRecord } from '../../core/template/derived.js';
   /** `docked` means the host shows the sheet beside the canvas, so the panel only offers to collapse it. */
   let {
     title = 'Data',

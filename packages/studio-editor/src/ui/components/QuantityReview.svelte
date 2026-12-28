@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { pageSizeMm, type LabelData } from '../../model/model.js';
-  import { fieldKeys, fieldLabel } from '../../core/template/derived.js';
+  import { fieldKeys, fieldLabel, pageSizeMm, type LabelData } from '../../model/model.js';
   import type { BatchPage } from '../../output/print/batch-documents.js';
   import type { QuantityReview } from '../../output/print/quantities.js';
   import type { PrinterSdk } from '../../engine/sdk-types.js';

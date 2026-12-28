@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { DerivedField, LabelData } from '../../model/model.js';
+import { fieldKeys, type DerivedField, type LabelData } from '../../model/model.js';
 import type { EvaluationContext } from './context.js';
 import { evaluateTemplate } from './evaluate.js';
 
@@ -15,18 +15,6 @@ export function validateDerivedField(data: LabelData, field: DerivedField, repla
   if (!field.expression.includes('{{')) return 'The formula needs at least one {{field}} expression.';
   return undefined;
 }
-
-/** The keys of the data's own fields, in order (story E3-15: v6's `data.fields` holds each with its label). */
-export const fieldKeys = (data: Pick<LabelData, 'fields'> | undefined): string[] =>
-  data ? data.fields.map((field) => field.key) : [];
-/** The label of the data field `key`, or the key itself when the field has none. */
-export const fieldLabel = (data: Pick<LabelData, 'fields'> | undefined, key: string): string =>
-  data?.fields.find((field) => field.key === key)?.label ?? key;
-/** The data's fields with `keys` as their keys, each keeping its label. */
-export const withFieldKeys = (
-  data: Pick<LabelData, 'fields'> | undefined,
-  keys: readonly string[],
-): LabelData['fields'] => keys.map((key) => data?.fields.find((field) => field.key === key) ?? { key });
 
 /** Every column a record exposes: the data fields, then the derived ones in evaluation order. */
 export function allFieldNames(data: Pick<LabelData, 'fields' | 'derived'> | undefined): string[] {

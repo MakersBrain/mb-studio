@@ -4,8 +4,8 @@
   import { downloadBytes } from '../../formats/browser-files.js';
   import type { EditorStore } from '../store.svelte.js';
   import { updateDocument } from '../../core/commands.js';
-  import type { DerivedField, LabelData } from '../../model/model.js';
-  import { allFieldNames, fieldKeys, resolveRecord, validateDerivedField } from '../../core/template/derived.js';
+  import { fieldKeys, type DerivedField, type LabelData } from '../../model/model.js';
+  import { allFieldNames, resolveRecord, validateDerivedField } from '../../core/template/derived.js';
   /** `onChange` is called after every committed change so the host can persist the template. */
   let { editor, onChange = () => {} }: { editor: EditorStore; onChange?: (template: LabelData) => void } = $props();
   let newField = $state('');

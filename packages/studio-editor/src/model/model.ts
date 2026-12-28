@@ -417,6 +417,17 @@ export type DataField = StudioData['fields'][number];
  * (`previewRecord`). The model always holds the records, empty for a template, and the record shown.
  */
 export type LabelData = Held<StudioData, 'records' | 'previewRecord'>;
+/** The keys of the data's own fields, in order (story E3-15: v6's `data.fields` holds each with its label). */
+export const fieldKeys = (data: Pick<LabelData, 'fields'> | undefined): string[] =>
+  data ? data.fields.map((field) => field.key) : [];
+/** The label of the data field `key`, or the key itself when the field has none. */
+export const fieldLabel = (data: Pick<LabelData, 'fields'> | undefined, key: string): string =>
+  data?.fields.find((field) => field.key === key)?.label ?? key;
+/** The data's fields with `keys` as their keys, each keeping its label. */
+export const withFieldKeys = (
+  data: Pick<LabelData, 'fields'> | undefined,
+  keys: readonly string[],
+): LabelData['fields'] => keys.map((key) => data?.fields.find((field) => field.key === key) ?? { key });
 /**
  * @deprecated The data as the editor held it before story E3-15 gave the model v6's (`LabelData`): field keys, their
  * labels by key, and `currentRecord` for the record shown. The editor state of a v5 file and the browser's `templates`
