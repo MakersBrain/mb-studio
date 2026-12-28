@@ -198,7 +198,7 @@ describe('fonts by source', () => {
     const [pasted] = pasteElements(undefined, target.carry);
     const document = { ...target.document, elements: [...target.document.elements, pasted] };
     expect(document.resources.some(({ mediaType }) => mediaType.startsWith('font/'))).toBe(false);
-    const saved = v5(serializeDocument(document, target.carry)) as ReturnType<typeof v5> & {
+    const saved = JSON.parse(serializeDocument(document, target.carry)) as {
       elements: { id: string; fontResource?: string | null }[];
     };
     expect(saved.elements.find(({ id }) => id === pasted.id)?.fontResource).toBe('font-library');
