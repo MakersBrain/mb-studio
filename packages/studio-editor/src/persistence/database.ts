@@ -79,6 +79,13 @@ function changeBlocked(change: 1 | -1) {
   blockedOpens += change;
   if (blockedOpens > 0 !== was) for (const listener of blockedListeners) listener(blockedOpens > 0);
 }
+/**
+ * The indexes of resource bytes, one per page, whose browser refused to store a `Blob` in the blob store, as some
+ * private windows do: every database of that page then stores documents with their bytes, as before story E3-19. Not
+ * each database for itself: WebKit at times never ends a write that tries a Blob again after refusing one, which then
+ * holds up every later read and write of its stores, the library's list and saves too.
+ */
+const blobsRefused = new WeakSet<ResourceData>();
 /** A document stored in the browser, as `listDocuments` reads it (story E3-07). */
 export type StoredDocument = CarriedDocument;
 /**
@@ -107,11 +114,6 @@ export class EditorDatabase {
   /** The last clean-up of the blob store, and the next one while it waits for it (`collectBlobs`). */
   #collection: Promise<void> = Promise.resolve();
   #nextCollection?: Promise<void>;
-  /**
-   * Set once the browser refuses to store a `Blob` in the blob store, as some private windows do: this instance then
-   * stores documents with their bytes, as before story E3-19.
-   */
-  #blobsRefused = false;
   /**
    * `documents` reads and writes the stores `documents` and `autosaves`; a database for assets, preferences, records
    * or jobs alone needs none.
@@ -439,7 +441,8 @@ export class EditorDatabase {
         for (const { sha256 } of document.resources) {
           if (texts.has(sha256)) continue;
           // Checked first: the index may settle on other bytes for the hash meanwhile (`ResourceData.putText`).
-          const blob = !this.#blobsRefused && (await this.#data.check(sha256)) ? this.#data.blob(sha256) : undefined;
+          const blob =
+            !blobsRefused.has(this.#data) && (await this.#data.check(sha256)) ? this.#data.blob(sha256) : undefined;
           if (blob) {
             texts.set(sha256, null);
             stored.set(sha256, blob);
@@ -476,11 +479,11 @@ export class EditorDatabase {
         } catch (error) {
           if (!refused) throw error;
           // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
-          // later one with its bytes, as before E3-19. The index's blobs, in memory, are then the open document's
+          // later one of the page with its bytes, as before E3-19. The index's blobs, in memory, are then the open document's
           // only copy of its bytes.
-          if (!this.#blobsRefused)
+          if (!blobsRefused.has(this.#data))
             console.warn('This browser refused to store resource bytes as blobs; storing them in each entry.');
-          this.#blobsRefused = true;
+          blobsRefused.add(this.#data);
           for (const sha256 of stored.keys()) texts.set(sha256, (await this.#data.text(sha256)) ?? null);
           await this.put(
             store,
