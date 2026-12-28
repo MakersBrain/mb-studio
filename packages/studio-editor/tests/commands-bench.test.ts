@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { assertGroupInvariants, defaultDocument, moveElements, type LabelElement } from '../src/index.js';
+import {
+  assertGroupInvariants,
+  createGroup,
+  defaultDocument,
+  duplicateElements,
+  moveElements,
+  moveToGroup,
+  type LabelElement,
+} from '../src/index.js';
 
 /** 50 groups of 10 rectangles each: the shape that made per-command ancestry scans quadratic. */
 function largeDocument() {
@@ -52,5 +60,45 @@ describe('command cost on large documents', () => {
     // CI runners are slower and noisier than a workstation; the intent is "milliseconds, not tens of them".
     expect(median).toBeLessThan(process.env.CI ? 15 : 5);
     expect(document.elements.find((item) => item.id === 'g0c0')?.transform.x).toBeCloseTo(0 + 0.1 * 25, 6);
+  });
+
+  // Story E3-09: moving or duplicating many elements reads the index once, not once per element (161 ms and 55 ms for
+  // these on a workstation when it did).
+  const median = (run: () => void) => {
+    const samples = Array.from({ length: 5 }, () => {
+      const started = performance.now();
+      run();
+      return performance.now() - started;
+    }).sort((a, b) => a - b);
+    return samples[2];
+  };
+  it('moves 500 elements into a group and duplicates 2,000 elements in tens of milliseconds', () => {
+    const document = largeDocument();
+    for (let index = 0; index < 1500; index++)
+      document.elements.push({
+        id: `r${index}`,
+        name: `r${index}`,
+        type: 'rectangle',
+        transform: { x: index % 40, y: 0, width: 2, height: 2, rotation: 0 },
+        visible: true,
+        locked: false,
+        strokeWidth: 0.2,
+        filled: false,
+      });
+    const add = createGroup('Target');
+    const withTarget = add.apply(document);
+    const moving = withTarget.elements.filter((item) => item.id.startsWith('r')).slice(0, 500);
+    const limit = process.env.CI ? 80 : 40;
+    expect(
+      median(() =>
+        moveToGroup(
+          moving.map((item) => item.id),
+          add.createdId,
+        ).apply(withTarget),
+      ),
+    ).toBeLessThan(limit);
+    expect(median(() => duplicateElements(document.elements.map((item) => item.id)).apply(document))).toBeLessThan(
+      limit,
+    );
   });
 });

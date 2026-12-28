@@ -742,7 +742,20 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
         const sources = descendantIds(copy, selected);
         const replacements = new Map([...sources].map((id) => [id, uuid()]));
         const parents = new Map([...sources].map((id) => [id, parentGroup(copy, id)]));
-        const duplicates = new Map<Id, LabelElement>();
+        // The root of each copied tree: the source the walk up meets last before leaving what is copied.
+        const roots = new Map<Id, Id>();
+        const rootOf = (id: Id): Id => {
+          let root = roots.get(id);
+          if (root === undefined) {
+            const parent = parents.get(id);
+            root = parent && sources.has(parent.id) ? rootOf(parent.id) : id;
+            roots.set(id, root);
+          }
+          return root;
+        };
+        // One pass in paint order: each tree's copies in the order of their sources, and the topmost of its sources.
+        const trees = new Map<Id, LabelElement[]>();
+        const tops = new Map<Id, Id>();
         for (const item of copy.elements) {
           if (!sources.has(item.id)) continue;
           const duplicate = structuredClone(item);
@@ -752,19 +765,14 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
           duplicate.transform.x += offset.x;
           duplicate.transform.y += offset.y;
           if (duplicate.type === 'group') duplicate.children = duplicate.children.map((id) => replacements.get(id)!);
-          duplicates.set(item.id, duplicate);
+          const root = rootOf(item.id);
+          const tree = trees.get(root);
+          if (tree) tree.push(duplicate);
+          else trees.set(root, [duplicate]);
+          tops.set(root, item.id);
         }
-        // Each copied tree, keyed by the topmost element of its source.
-        const blocks = new Map<Id, LabelElement[]>();
-        for (const [id, parent] of parents) {
-          if (parent && sources.has(parent.id)) continue;
-          const members = descendantIds(copy, [id]);
-          const tree = copy.elements.filter((item) => members.has(item.id));
-          blocks.set(
-            tree.at(-1)!.id,
-            tree.map((item) => duplicates.get(item.id)!),
-          );
-        }
+        // Each copied tree goes just above the topmost element of its source.
+        const blocks = new Map([...trees].map(([root, tree]) => [tops.get(root)!, tree]));
         copy.elements = copy.elements.flatMap((item) => [item, ...(blocks.get(item.id) ?? [])]);
         invalidateDocumentIndex(copy);
         const joined = new Set<GroupElement>();
@@ -1008,17 +1016,22 @@ export const moveToGroup = (ids: Iterable<Id>, groupId: Id | undefined): Command
         const placements = rootPlacements(copy);
         const target = groupId ? elementById(copy, groupId) : undefined;
         if (target && target.type !== 'group') throw new Error(`Target ${target.id} is not a group`);
+        // Moving elements into the target never changes the target's own groups, so every check reads one index.
+        const moving = new Set<Id>();
         for (const id of moved) {
           elementById(copy, id);
           if (target && (id === target.id || isInside(copy, target.id, id)))
             throw new Error('A group cannot be moved into itself');
-          const parent = parentGroup(copy, id);
-          if (parent?.id === groupId) continue;
-          if (parent) parent.children = parent.children.filter((child) => child !== id);
-          if (target?.type === 'group') target.children.push(id);
-          invalidateDocumentIndex(copy);
+          if (parentGroup(copy, id)?.id !== groupId) moving.add(id);
         }
-        if (target?.type === 'group') sortChildren(copy, [target]);
+        if (!moving.size) return;
+        for (const element of copy.elements)
+          if (element.type === 'group' && element.children.some((child) => moving.has(child)))
+            element.children = element.children.filter((child) => !moving.has(child));
+        if (target?.type === 'group') {
+          target.children.push(...moving);
+          sortChildren(copy, [target]);
+        } else invalidateDocumentIndex(copy);
         restoreRootPlacements(copy, placements);
         assertGroupInvariants(copy);
       }),
