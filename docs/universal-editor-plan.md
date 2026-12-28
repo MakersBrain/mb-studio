@@ -3288,8 +3288,13 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   output is unchanged; the visual baselines were not run (they need
   Docker) and should not change, since the canvas draws the same bytes from
   object URLs instead of data URLs. The browser tests ran in Chromium only;
-  CI's engines job runs `blob-store.spec.ts`, with its two new tests (two
-  pages of one origin, and a missing blob), in Firefox and WebKit. For
+  CI's engines job runs `blob-store.spec.ts`, with its three new tests (two
+  pages of one origin, a design opened from Home, and a missing blob), in
+  Firefox and WebKit; they block the app's service worker, which otherwise
+  answers the blank second tab with the app. `fromSdkDocument` now gives a
+  file's bytes only to the map it is passed: a caller outside the editor
+  keeps them in the page's index (`adoptTexts`) or on its resources, as the
+  engine specs now do. For
   users: large designs open faster and use far less memory, and a design
   whose stored image or font is missing opens with a notice instead of not
   opening. Open: a tab of E3-19's build holds no leases, so its clean-up can
