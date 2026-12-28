@@ -77,6 +77,8 @@ export interface EngineErrorDetails {
   action?: number;
   /** A JSON pointer of schema property names and array indices, such as `/pages/0/elements/3`. */
   field?: string;
+  /** The printer dots a fitted QR code needs (`render.qr_too_small`, story E3-02), which its message shows. */
+  dots?: number;
 }
 
 /**
@@ -97,7 +99,7 @@ export interface EngineError {
 }
 
 const ERROR_KEYS = new Set(['version', 'code', 'message', 'details']);
-const DETAIL_KEYS = new Set(['item', 'page', 'action', 'field']);
+const DETAIL_KEYS = new Set(['item', 'page', 'action', 'field', 'dots']);
 const ERROR_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 const MAX_CODE = 64;
 const MAX_MESSAGE = 1_024;
@@ -115,12 +117,13 @@ const isDetails = (value: unknown) =>
   (value.item === undefined || isIndex(value.item)) &&
   (value.page === undefined || isIndex(value.page)) &&
   (value.action === undefined || isIndex(value.action)) &&
+  (value.dots === undefined || isIndex(value.dots)) &&
   (value.field === undefined ||
     (typeof value.field === 'string' && value.field.length <= MAX_FIELD && /^(?:\/[^/]+)*$/.test(value.field)));
 
 /**
  * Whether `value` is an `EngineError` as it arrives from a host: a plain object of version 1 with no other key, a
- * dotted lower-case code of at most 64 characters, a message of at most 1,024, and details of only the four
+ * dotted lower-case code of at most 64 characters, a message of at most 1,024, and details of only the five
  * bounded keys. A value that fails is not shown or logged as is: the caller reports an unknown error instead.
  */
 export function isEngineError(value: unknown): value is EngineError {
@@ -135,6 +138,16 @@ export function isEngineError(value: unknown): value is EngineError {
     value.message.length <= MAX_MESSAGE &&
     (value.details === undefined || isDetails(value.details))
   );
+}
+
+/**
+ * The text the editor shows for `error`: its fixed message, with `{dots}` replaced by `details.dots` where the error
+ * has them (`render.qr_too_small`, story E3-02: "This QR code needs at least {dots} printer dots. Enlarge it or shorten
+ * its data."). A message without the placeholder, or an error without the detail, is shown as it is.
+ */
+export function engineErrorMessage(error: EngineError): string {
+  const dots = error.details?.dots;
+  return dots === undefined ? error.message : error.message.replaceAll('{dots}', String(dots));
 }
 
 /**

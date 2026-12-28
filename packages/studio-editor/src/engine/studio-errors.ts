@@ -11,7 +11,7 @@
  * page throws a `StudioSdkError` again (`worker-sdk.ts`). Where the editor has a fixed message of its own for a code,
  * it keeps it: a materialization's codes become a `DocumentMaterializationError` (`materialization.ts`).
  */
-import { isEngineError, type EngineError, type EngineErrorDetails } from './engine.js';
+import { engineErrorMessage, isEngineError, type EngineError, type EngineErrorDetails } from './engine.js';
 
 /**
  * Every code the Studio module's exports reject with, in the order of mb-studio-sdk's `fixtures/engine-errors.json`.
@@ -29,6 +29,7 @@ export const STUDIO_ERROR_CODES = [
   'render.resource',
   'render.barcode',
   'render.qr',
+  'render.qr_too_small',
   'render.font',
   'template.unclosed',
   'template.unknown_field',
@@ -70,18 +71,21 @@ export const STUDIO_ERROR_CODES = [
 ] as const;
 
 /**
- * An error the Studio module threw: its `EngineError` as an `Error`, whose message is the code's fixed message.
- * `String(error)` is the message alone, as the Rust error's text that it replaces read: the La Poste panel shows
- * `String(error)`.
+ * An error the Studio module threw: its `EngineError` as an `Error`, whose message is the code's fixed message as the
+ * editor shows it (`engineErrorMessage`: `{dots}` replaced by `details.dots`, story E3-02). `String(error)` is the
+ * message alone, as the Rust error's text that it replaces read: the La Poste panel shows `String(error)`.
  */
 export class StudioSdkError extends Error {
   readonly code: string;
   readonly details?: EngineErrorDetails;
+  /** The fixed message as the module sent it, `{dots}` included. */
+  readonly #wireMessage: string;
 
   constructor(error: EngineError) {
-    super(error.message);
+    super(engineErrorMessage(error));
     this.name = 'StudioSdkError';
     this.code = error.code;
+    this.#wireMessage = error.message;
     if (error.details) this.details = { ...error.details };
   }
 
@@ -90,7 +94,7 @@ export class StudioSdkError extends Error {
     return {
       version: 1,
       code: this.code,
-      message: this.message,
+      message: this.#wireMessage,
       ...(this.details ? { details: { ...this.details } } : {}),
     };
   }
