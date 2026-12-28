@@ -6,7 +6,8 @@
 <script lang="ts">
   import type { EditorStore } from '../store.svelte.js';
   import { patchElement, replaceElement } from '../../core/commands.js';
-  import type { FontResource, TextElement } from '../../model/model.js';
+  import type { Font, TextElement } from '../../model/model.js';
+  import { fontById, fontFile, fontHash } from '../../core/resources.js';
   import {
     MIXED,
     boxStylePatch,
@@ -99,7 +100,7 @@
       kind === 'italic' ? (on ? 'italic' : 'normal') : chars.fontStyle,
     );
   }
-  const faceOf = (font: FontResource): CharacterStyle => ({
+  const faceOf = (font: Font): CharacterStyle => ({
     fontResourceId: font.id,
     fontFamily: font.family,
     fontWeight: font.weight,
@@ -107,22 +108,21 @@
   });
   /** Keeps the canvas selection while a style button is pressed. */
   const keepFocus = (event: MouseEvent) => event.preventDefault();
+  /** A document font with its bytes, which the outliner reads; undefined for a face without a file. */
+  function outlineFont(id: string | undefined) {
+    const font = fontById(editor.document, id);
+    const file = fontFile(editor.document, font);
+    return font && file ? { id: font.id, dataBase64: file.dataBase64 } : undefined;
+  }
   async function convertToOutline(element: TextElement) {
-    const font = element.fontResourceId
-      ? editor.document.fonts.find((item) => item.id === element.fontResourceId)
-      : undefined;
+    const font = outlineFont(element.fontResourceId);
     if (!font) {
       fontStatus = 'Embed a font in this label before converting text to outlines.';
       fontWarning = true;
       return;
     }
     try {
-      editor.execute(
-        replaceElement(
-          element.id,
-          outlineTextElement(element, font, (id) => editor.document.fonts.find((item) => item.id === id)),
-        ),
-      );
+      editor.execute(replaceElement(element.id, outlineTextElement(element, font, outlineFont)));
       editor.select([element.id]);
       fontStatus = 'Text converted to editable vector outlines.';
       fontWarning = false;
@@ -266,6 +266,8 @@
         : `family:${element.fontFamily}`);
   /** The character settings the controls show. */
   const chars = $derived(characters(element));
+  /** The fonts whose files the label embeds: a built-in face has none to offer. */
+  const embeddedFonts = $derived(editor.document.fonts.filter((font) => fontHash(font) !== undefined));
 </script>
 
 <label
@@ -282,9 +284,8 @@
       disabled={fontBusy}
       onchange={(e) => void chooseFont(element.id, e.currentTarget.value)}
       >{#if chars.fontFamily === MIXED || chars.fontResourceId === MIXED}<option value="" disabled>Mixed</option
-        >{/if}<option value="sans-serif">System sans</option>{#if editor.document.fonts.length}<optgroup
-          label="In this label"
-          >{#each editor.document.fonts as font (font.id)}<option value={font.id}>{font.family} {font.weight}</option
+        >{/if}<option value="sans-serif">System sans</option>{#if embeddedFonts.length}<optgroup label="In this label"
+          >{#each embeddedFonts as font (font.id)}<option value={font.id}>{font.family} {font.weight}</option
             >{/each}</optgroup
         >{/if}{#each FONT_GROUPS as group (group.label)}<optgroup label={group.label}
           >{#each group.families as choice (choice.name)}<option value={`family:${choice.name}`}>{choice.name}</option

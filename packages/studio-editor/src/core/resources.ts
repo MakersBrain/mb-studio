@@ -1,10 +1,78 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Resource origins as they leave the open document: in files and in browser storage the account part of an origin
- * key is left out. Pure functions of the document; engine/editor-metadata.ts re-exports them.
+ * Resources by hash and the fonts that name them (story E3-13), and resource origins as they leave the open document:
+ * in files and in browser storage the account part of an origin key is left out. Pure functions of the document;
+ * engine/editor-metadata.ts re-exports the origin functions.
  */
-import type { LabelDocument, Resource, ResourceOrigin } from '../model/model.js';
+import {
+  uuid,
+  type Font,
+  type FontFile,
+  type Id,
+  type LabelDocument,
+  type Resource,
+  type ResourceOrigin,
+} from '../model/model.js';
 import { isRecord } from './document-settings.js';
+
+/** The SHA-256 of the resource that holds a font's bytes; undefined for a built-in face, which has none. */
+export const fontHash = (font: Font): string | undefined =>
+  'resource' in font.source ? font.source.resource : undefined;
+/**
+ * The resources an image or SVG can show, for the inspector's Resource list: an SVG's of its media type, an image's all
+ * but the font files, which the document's resources hold since E3-13 and no image shows; and the one it shows now.
+ */
+export function shownResources(
+  document: Pick<LabelDocument, 'resources' | 'fonts'>,
+  element: { type: 'image' | 'svg'; resource: string },
+): Resource[] {
+  const faces = new Set(document.fonts.map(fontHash));
+  const shows = (resource: Resource) =>
+    element.type === 'svg'
+      ? resource.mediaType === 'image/svg+xml'
+      : !resource.mediaType.startsWith('font/') && !faces.has(resource.sha256);
+  return document.resources.filter((resource) => shows(resource) || resource.sha256 === element.resource);
+}
+/** The document's resource with these bytes. */
+export function resourceByHash(
+  document: Pick<LabelDocument, 'resources'>,
+  sha256: string | undefined,
+): Resource | undefined {
+  return sha256 === undefined ? undefined : document.resources.find((resource) => resource.sha256 === sha256);
+}
+/** A font with the resource that holds its bytes, as a canvas face or the outliner reads it; undefined without one. */
+export function fontFile(document: Pick<LabelDocument, 'resources'>, font: Font | undefined): FontFile | undefined {
+  const resource = font && resourceByHash(document, fontHash(font));
+  return font && resource ? { ...resource, family: font.family, weight: font.weight, style: font.style } : undefined;
+}
+/** The document's fonts that have a file, each with it: the faces a canvas or an image registers. */
+export function fontFiles(document: Pick<LabelDocument, 'resources' | 'fonts'>): FontFile[] {
+  return document.fonts.flatMap((font) => fontFile(document, font) ?? []);
+}
+/** The document font `id`, if the document has one. */
+export const fontById = (document: Pick<LabelDocument, 'fonts'>, id: Id | undefined): Font | undefined =>
+  id === undefined ? undefined : document.fonts.find((font) => font.id === id);
+/** The document font whose bytes are `sha256`, the first if several are. */
+export const fontByHash = (document: Pick<LabelDocument, 'fonts'>, sha256: string): Font | undefined =>
+  document.fonts.find((font) => fontHash(font) === sha256);
+/** A new document font for a font file, named `id`; `addFont` embeds it with the file's resource. */
+export const fontOf = (file: FontFile, id: Id = uuid()): Font => ({
+  id,
+  family: file.family,
+  weight: file.weight,
+  style: file.style,
+  source: { resource: file.sha256 },
+});
+/** The resource of a font file, without the face. */
+export function resourceOf(file: Resource): Resource {
+  const { sha256, name, mediaType, byteLength, origin, dataBase64 } = file;
+  return { sha256, name, mediaType, byteLength, ...(origin ? { origin } : {}), dataBase64 };
+}
+/** The length of the bytes standard base64 holds, padded or not, read from its length alone. */
+export function base64ByteLength(data: string): number {
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
+}
 
 /**
  * The origin as saved in a file: the account part of the key is left empty (`drive::fileId`), so a shared
@@ -27,15 +95,11 @@ export function portableResource<T extends Resource>(resource: T): T {
   return (origin ? { ...rest, origin } : rest) as T;
 }
 /**
- * A document whose resource and font origins no longer name the account, for browser storage. Full keys stay
- * only in memory, in the open document.
+ * A document whose resource origins no longer name the account, for browser storage. Full keys stay only in memory,
+ * in the open document.
  */
-export function portableOrigins<T extends Pick<LabelDocument, 'resources' | 'fonts'>>(document: T): T {
-  return {
-    ...document,
-    resources: document.resources.map(portableResource),
-    fonts: document.fonts.map(portableResource),
-  };
+export function portableOrigins<T extends Pick<LabelDocument, 'resources'>>(document: T): T {
+  return { ...document, resources: document.resources.map(portableResource) };
 }
 /** A valid origin, or undefined; documents from other writers may carry anything here. */
 export function resourceOrigin(value: unknown): ResourceOrigin | undefined {

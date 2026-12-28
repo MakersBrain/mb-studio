@@ -8,6 +8,8 @@ import {
   type PathElement,
   type TemplateData,
 } from '../../model/model.js';
+import type { V5Carry } from '../v5-carry.js';
+import { writeResources } from '../v5-resources.js';
 
 function pick<T extends object, K extends keyof T>(source: T, ...keys: K[]): Pick<T, K> {
   const result = {} as Pick<T, K>;
@@ -103,11 +105,19 @@ function emptyTemplate({ fields, fieldLabels, quantityField, derived }: Template
 /** Templates include only artwork and faces still referenced by the layout, including hidden layers. */
 export function emptyLayout(document: LabelDocument): LabelDocument {
   const used = new Set<Id>();
+  const usedResources = new Set<string>();
   for (const element of document.elements) {
-    if (element.type === 'image' || element.type === 'svg') used.add(element.resourceId);
+    if (element.type === 'image' || element.type === 'svg') usedResources.add(element.resource);
     if (element.type === 'path' && element.sourceFontResourceId) used.add(element.sourceFontResourceId);
-    if (element.type === 'text') for (const id of textFontIds(document, element)) used.add(id);
+    // A face is a font's id, or the SHA-256 of a resource no font is (`core/v5-resources.ts`).
+    if (element.type === 'text')
+      for (const id of textFontIds(document, element)) {
+        used.add(id);
+        usedResources.add(id);
+      }
   }
+  const fonts = document.fonts.filter(({ id }) => used.has(id));
+  for (const font of fonts) if ('resource' in font.source) usedResources.add(font.source.resource);
   // The SDK regenerates editor state and per-image settings from the elements.
   // Only the global dither hint needs to survive from imported extensions.
   const { extensions, template } = document;
@@ -117,12 +127,37 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
     id: uuid(),
     elements: document.elements.map(layoutElement),
     resources: document.resources
-      .filter(({ id }) => used.has(id))
-      .map((resource) => pick(resource, 'id', 'name', 'mimeType', 'sha256', 'data')),
-    fonts: document.fonts
-      .filter(({ id }) => used.has(id))
-      .map((font) => pick(font, 'id', 'name', 'mimeType', 'sha256', 'data', 'family', 'weight', 'style')),
+      .filter(({ sha256 }) => usedResources.has(sha256))
+      .map((resource) => pick(resource, 'sha256', 'name', 'mediaType', 'byteLength', 'dataBase64')),
+    fonts: fonts.map((font) => structuredClone(pick(font, 'id', 'family', 'weight', 'style', 'source'))),
     ...(template && { template: emptyTemplate(template) }),
     ...(dither && { extensions: { 'makersbrain.render:dither': dither } }),
+  };
+}
+
+/**
+ * The carry to write `layout`, the `emptyLayout` of a document read with `carry`, with (story E3-13). A template keeps
+ * only the artwork and faces its layout names, without their origins, as `emptyLayout` keeps them: so the carry keeps
+ * the resource ids the layout's elements and fonts name, none of the other ids a file held for the same bytes, and no
+ * origin of the file; and each font of the editor state is written as today's editor writes it. The element entries are
+ * kept whole.
+ */
+export function emptyLayoutCarry(layout: LabelDocument, carry: V5Carry): V5Carry {
+  const written = writeResources(layout, carry);
+  const named = new Set<string>(written.fonts.map((font) => font.id));
+  for (const element of layout.elements) {
+    if (element.type === 'image' || element.type === 'svg') named.add(written.idOf(element));
+    if (element.type === 'text')
+      for (const face of textFontIds(layout, element)) named.add(written.faceOf(element.id, face));
+  }
+  return {
+    document: structuredClone(carry.document),
+    resources: carry.resources
+      .filter((entry) => named.has(entry.id))
+      .map(({ state: _state, ...entry }) => ({
+        ...structuredClone(entry),
+        origin: { value: undefined, exact: undefined },
+      })),
+    elements: structuredClone(carry.elements),
   };
 }

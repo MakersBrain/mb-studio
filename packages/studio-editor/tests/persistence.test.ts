@@ -8,6 +8,7 @@ import {
   type EditorPreferences,
   parseDocument,
   parseDocumentStrict,
+  readStoredAsset,
   serializeDocument,
   storedDocuments,
   toSdkDocument,
@@ -15,6 +16,7 @@ import {
   type LabelDocument,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { createAssetLibrary } from '../src/ui/assets/asset-library.svelte.js';
 describe('local persistence', () => {
   it('round-trips saved files', () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
@@ -124,15 +126,19 @@ describe('local persistence', () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
     const face = (id: string, style: 'normal' | 'italic') => ({
       id,
-      name: id,
-      mimeType: 'font/ttf',
-      sha256: id.padEnd(64, '0'),
-      data: '',
       family: 'Open Sans',
       weight: 400,
       style,
+      source: { resource: id.padEnd(64, '0') },
     });
     doc.fonts = [face('upright', 'normal'), face('slanted', 'italic')];
+    doc.resources = doc.fonts.map(({ id }) => ({
+      sha256: id.padEnd(64, '0'),
+      name: id,
+      mediaType: 'font/ttf',
+      byteLength: 0,
+      dataBase64: '',
+    }));
     const text = (id: string, fontStyle?: 'italic') => ({
       id,
       name: id,
@@ -268,9 +274,17 @@ describe('local persistence', () => {
   it('stores resource origins without the account while the open document keeps the full key', async () => {
     const database = new EditorDatabase(storedDocuments);
     const origin = { key: 'drive:account-one:file-1', source: 'drive' };
-    const resource = { id: 'r', name: 'R', mimeType: 'image/png', sha256: 'h-origin', data: 'AA==', origin };
-    const font = { ...resource, id: 'f', mimeType: 'font/ttf', family: 'Face', weight: 400, style: 'normal' as const };
-    const doc = { ...defaultDocument(), resources: [resource], fonts: [font] };
+    const resource = {
+      sha256: 'h-origin',
+      name: 'R',
+      mediaType: 'image/png',
+      byteLength: 1,
+      dataBase64: 'AA==',
+      origin,
+    };
+    const file = { ...resource, sha256: 'h-font', mediaType: 'font/ttf' };
+    const font = { id: 'f', family: 'Face', weight: 400, style: 'normal' as const, source: { resource: 'h-font' } };
+    const doc = { ...defaultDocument(), resources: [resource, file], fonts: [font] };
     await database.saveDocument(doc, emptyCarry());
     await database.autosave(doc, emptyCarry());
     await database.saveAsset(resource);
@@ -282,9 +296,54 @@ describe('local persistence', () => {
     expect(stored).not.toContain('account-one');
     expect(stored).toContain('drive::file-1');
     expect(doc.resources[0].origin.key).toBe('drive:account-one:file-1');
-    expect(doc.fonts[0].origin.key).toBe('drive:account-one:file-1');
+    expect(doc.resources[1].origin.key).toBe('drive:account-one:file-1');
     await database.removeDocument(doc.id);
     await database.delete('assets', 'h-origin');
+  });
+  it('reads saved resources in both forms and keeps them in the form of E3-13', async () => {
+    const database = new EditorDatabase(storedDocuments);
+    const resource = { sha256: 'h-new', name: 'Logo.png', mediaType: 'image/png', byteLength: 2, dataBase64: 'AAA=' };
+    await database.saveAsset(resource);
+    expect(await database.get('assets', 'h-new')).toEqual(resource);
+    expect(readStoredAsset(await database.get('assets', 'h-new'))).toEqual({ asset: resource, upgraded: false });
+    // What the browser saved before E3-13: an id, `mimeType` and `data`.
+    const origin = { key: 'browser::bundled/face', source: 'browser' };
+    const old = { id: 'f', name: 'Face.ttf', mimeType: 'font/ttf', sha256: 'h-old', data: 'AAAA', origin };
+    expect(readStoredAsset({ ...old, family: 'Face', weight: 700, style: 'italic' })).toEqual({
+      asset: {
+        sha256: 'h-old',
+        name: 'Face.ttf',
+        mediaType: 'font/ttf',
+        byteLength: 3,
+        origin,
+        dataBase64: 'AAAA',
+        family: 'Face',
+        weight: 700,
+        style: 'italic',
+      },
+      upgraded: true,
+    });
+    expect(readStoredAsset(old)?.asset).not.toHaveProperty('family');
+    expect(readStoredAsset({ id: 'mine', visibility: 'private', sha256: 'h', mediaType: 'image/png' })).toBeUndefined();
+    expect(readStoredAsset({ sha256: 'h', name: 'Broken' })).toBeUndefined();
+    // The browser library reads both and stores the old entry in the new form.
+    await database.put('assets', 'h-old', old);
+    const library = createAssetLibrary(database);
+    await library.restore();
+    const upgraded = {
+      sha256: 'h-old',
+      name: 'Face.ttf',
+      mediaType: 'font/ttf',
+      byteLength: 3,
+      origin,
+      dataBase64: 'AAAA',
+    };
+    expect(library.savedResources.filter(({ sha256 }) => sha256.startsWith('h-'))).toEqual(
+      expect.arrayContaining([resource, upgraded]),
+    );
+    await vi.waitFor(async () => expect(await database.get('assets', 'h-old')).toEqual(upgraded));
+    await database.delete('assets', 'h-new');
+    await database.delete('assets', 'h-old');
   });
   it('selects the newest autosave for crash recovery', async () => {
     const database = new EditorDatabase(storedDocuments);

@@ -34,6 +34,7 @@ import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { base64ByteLength } from '../src/core/resources.js';
 
 /**
  * Each resource sent to the engine worker once (src/engine/resource-store.ts, story E2-31) and into the Studio module's
@@ -57,6 +58,26 @@ const pageSide = (): PageSdk => ({
   buildInfo: parseBuildInfo(wasm.buildInfo()),
 });
 const label = () => fromSdkDocument(structuredClone(FIXTURE));
+/** `document` with its artwork's resource under the hash `sha256`, and the elements that show it naming that hash. */
+function rehash(document: LabelDocument, sha256: string) {
+  const before = document.resources[0].sha256;
+  document.resources[0].sha256 = sha256;
+  document.elements = document.elements.map((element) =>
+    'resource' in element && element.resource === before ? { ...element, resource: sha256 } : element,
+  );
+  return document;
+}
+/** Embeds a font file in `document` as `addFont` does: its bytes a resource, with a font that names them. */
+function embedFont(document: LabelDocument, id: string, file: { data: string; sha256: string }, family = 'Font') {
+  document.resources.push({
+    sha256: file.sha256,
+    name: `${family}.ttf`,
+    mediaType: 'font/ttf',
+    byteLength: base64ByteLength(file.data),
+    dataBase64: file.data,
+  });
+  document.fonts.push({ id, family, weight: 400, style: 'normal', source: { resource: file.sha256 } });
+}
 const record = (index: number) => ({
   name: `Produit ${index}`,
   price: '12.50',
@@ -266,7 +287,7 @@ describe('resources sent to the engine worker once', () => {
     const pages: { document: LabelDocument; copies: number }[] = [];
     for (const row of document.template!.records)
       pages.push({ document: await sdk.materializeRecord(layout, row, OPTIONS), copies: 1 });
-    expect(pages[999].document.resources[0].data).toBe(FIXTURE.resources[0].dataBase64);
+    expect(pages[999].document.resources[0].dataBase64).toBe(FIXTURE.resources[0].dataBase64);
     await exportBatchPdf(sdk, pages);
     // The PDF the module built crosses back as it did; the documents and records are what counts.
     const pdfs = sum(module.renderBatchPdf.mock.results.map(({ value }) => (value as Uint8Array).byteLength));
@@ -360,7 +381,7 @@ describe('resources sent to the engine worker once', () => {
     const { sdk } = connect(module);
     const document = label();
     const damaged = label();
-    damaged.resources[0].data = damaged.resources[0].data.replace(/^iVBOR/, 'AAAAA');
+    damaged.resources[0].dataBase64 = damaged.resources[0].dataBase64.replace(/^iVBOR/, 'AAAAA');
     await sdk.validate(document);
     const result = await sdk.validate(damaged);
     expect(result).toEqual(await createPrinterSdk(wasm, printerModule).validate(damaged));
@@ -379,18 +400,7 @@ describe('resources sent to the engine worker once', () => {
     const document = defaultDocument();
     const bytes = new Uint8Array(30_000).map((_, index) => (index * 7) % 256);
     const { data, sha256 } = encoded(bytes);
-    document.fonts = [
-      {
-        id: 'font-1',
-        name: 'Font.ttf',
-        mimeType: 'font/ttf',
-        sha256,
-        data,
-        family: 'Font',
-        weight: 400,
-        style: 'normal',
-      },
-    ];
+    embedFont(document, 'font-1', { data, sha256 });
     const expected = await createPrinterSdk(wasm, printerModule).validate(document);
     expect(await sdk.validate(document)).toEqual(expected);
     traffic.sent.length = 0;
@@ -420,17 +430,7 @@ describe('resources sent to the engine worker once', () => {
     });
     const { sdk, traffic } = connect(module);
     const document = label();
-    document.fonts = [
-      {
-        id: 'font-lost',
-        name: 'Font.ttf',
-        mimeType: 'font/ttf',
-        ...font,
-        family: 'Font',
-        weight: 400,
-        style: 'normal',
-      },
-    ];
+    embedFont(document, 'font-lost', font);
     expect(await sdk.measure!(document)).toEqual(await createPrinterSdk(wasm, printerModule).measure!(document));
     // The call, its retry with every resource put again, then nothing more.
     expect(module.measureDocument).toHaveBeenCalledTimes(2);
@@ -453,15 +453,7 @@ describe('resources sent to the engine worker once', () => {
     });
     const { sdk } = connect(module);
     const document = label();
-    document.fonts = fonts.map((font, index) => ({
-      id: `font-lost-${index}`,
-      name: `Font${index}.ttf`,
-      mimeType: 'font/ttf',
-      ...font,
-      family: `Font${index}`,
-      weight: 400,
-      style: 'normal',
-    }));
+    fonts.forEach((font, index) => embedFont(document, `font-lost-${index}`, font, `Font${index}`));
     expect(await sdk.measure!(document)).toEqual(await createPrinterSdk(wasm, printerModule).measure!(document));
     expect(module.measureDocument).toHaveBeenCalledTimes(2);
     for (const { sha256 } of fonts)
@@ -474,8 +466,7 @@ describe('resources sent to the engine worker once', () => {
     // A resource without data that names bytes no one put: the page shares nothing, and the module's answer is the
     // document's own.
     const document = label();
-    document.resources[0].data = '';
-    document.resources[0].sha256 = '1'.repeat(64);
+    rehash(document, '1'.repeat(64)).resources[0].dataBase64 = '';
     const error = await sdk.validate(document).catch((thrown: unknown) => thrown);
     const inline = await createPrinterSdk(wasm, printerModule)
       .validate(document)
@@ -493,16 +484,9 @@ describe('resources sent to the engine worker once', () => {
     const document = defaultDocument();
     // Base64 whose bytes do not have the resource's hash, and text that is not canonical base64.
     const [damaged, loose] = ['A'.repeat(40_000), `${'B'.repeat(39_999)}=`];
-    document.fonts = [damaged, loose].map((data, index) => ({
-      id: `font-${index}`,
-      name: 'Font.ttf',
-      mimeType: 'font/ttf',
-      sha256: String(index).repeat(64),
-      data,
-      family: 'Font',
-      weight: 400,
-      style: 'normal' as const,
-    }));
+    [damaged, loose].forEach((data, index) =>
+      embedFont(document, `font-${index}`, { data, sha256: String(index).repeat(64) }),
+    );
     const expected = await createPrinterSdk(wasm, printerModule).validate(document);
     expect(expected.valid).toBe(false);
     expect(await sdk.validate(document)).toEqual(expected);
@@ -528,18 +512,7 @@ describe('resources sent to the engine worker once', () => {
       clearAll(module);
       const { data, sha256 } = encoded(new Uint8Array(size).fill(size % 251));
       const document = defaultDocument();
-      document.fonts = [
-        {
-          id: 'font',
-          name: 'Font.ttf',
-          mimeType: 'font/ttf',
-          sha256,
-          data,
-          family: 'Font',
-          weight: 400,
-          style: 'normal' as const,
-        },
-      ];
+      embedFont(document, 'font', { data, sha256 });
       await sdk.validate(document);
       expect(module.putResource, String(size)).toHaveBeenCalledTimes(puts);
       const json = (module.validateDocument.mock.calls[0][0] as string).length;
@@ -595,7 +568,7 @@ describe('resources sent again', () => {
     const validating = sdk.validate(document);
     const { title } = document;
     document.title = 'Changed after the call';
-    document.resources[0].data = document.resources[0].data.replace(/^iVBOR/, 'AAAAA');
+    document.resources[0].dataBase64 = document.resources[0].dataBase64.replace(/^iVBOR/, 'AAAAA');
     expect(await validating).toEqual({ valid: true, errors: [] });
     expect(module.validateDocument).toHaveBeenCalledTimes(2);
     const sent = JSON.parse(module.validateDocument.mock.calls[1][0] as string) as {
@@ -652,10 +625,8 @@ describe('resources sent again', () => {
     traffic.received.length = 0;
     const materialized = await sdk.materializeRecord(document, record(1), OPTIONS);
     const inline = await createPrinterSdk(module, printerModule).materializeRecord(document, record(1), OPTIONS);
-    expect(materialized.resources.map(({ data }) => data)).toEqual([
-      FIXTURE.resources[0].dataBase64,
-      FIXTURE.resources[0].dataBase64,
-    ]);
+    // The model keeps the bytes the module returns under two ids once (W6), written back.
+    expect(materialized.resources.map(({ dataBase64 }) => dataBase64)).toEqual([FIXTURE.resources[0].dataBase64]);
     expect({ ...materialized, id: '' }).toEqual({ ...inline, id: '' });
     expect(traffic.received[0]).toBeLessThanOrEqual(4_096);
   });
@@ -671,11 +642,21 @@ describe('the store on each side', () => {
     const v4 = [canonical(4)];
     expect(sender.share(v4, new Map()).resources).toEqual({ puts: [], shared: [] });
     expect(v4).toEqual([canonical(4)]);
-    // The editor's own document is version 4 too, and names its data `data`: that is shared.
+    // The editor's own document is version 4 too, and names its data `data` (before E3-13), or `dataBase64` in
+    // resources keyed by hash, without an id (since E3-13): that is shared.
     const editor = [
       { version: 4, resources: [{ id: 'a', mimeType: 'image/png', sha256: 'f'.repeat(64), data: 'AAAA' }] },
     ];
     expect(sender.share(editor, new Map()).resources.puts).toHaveLength(1);
+    const model = [
+      {
+        version: 4,
+        resources: [{ sha256: 'e'.repeat(64), name: 'a.png', mediaType: 'image/png', dataBase64: 'AAAA' }],
+      },
+    ];
+    expect(sender.share(model, new Map()).resources.shared).toEqual([
+      { path: [0, 'resources', 0, 'dataBase64'], key: 'e'.repeat(64) },
+    ]);
     const v5 = [canonical(5)];
     expect(sender.share(v5, new Map()).resources.shared).toEqual([
       { path: [0, 'resources', 0, 'dataBase64'], key: 'f'.repeat(64) },
@@ -961,8 +942,8 @@ function smallPng(grey: number, size: number) {
 
 /** The product label with its one image replaced by `image`. */
 function labelWith(image: { data: string; sha256: string }): LabelDocument {
-  const document = label();
-  document.resources = [{ ...document.resources[0], data: image.data, sha256: image.sha256 }];
+  const document = rehash(label(), image.sha256);
+  document.resources = [{ ...document.resources[0], dataBase64: image.data }];
   return document;
 }
 
@@ -1116,7 +1097,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
       port2.close();
     });
     const image = smallPng(90, 2_000);
-    const path = [0, 'resources', 0, 'data'];
+    const path = [0, 'resources', 0, 'dataBase64'];
     const put = { puts: [{ key: image.sha256, data: image.data }], shared: [{ path, key: image.sha256 }] };
     await client.call('validate', [[labelWith(image)], [], put]);
     expect(module.putResource).toHaveBeenCalledOnce();
@@ -1125,7 +1106,9 @@ describe('retaining only the open documents resources (E2-47)', () => {
     const document = labelWith({ ...image, data: '' });
     await expect(
       client.call('validate', [[document], [], { puts: [], shared: [{ path, key: image.sha256 }] }]),
-    ).rejects.toEqual(expect.objectContaining({ code: 'resource.missing', details: { field: '/0/resources/0/data' } }));
+    ).rejects.toEqual(
+      expect.objectContaining({ code: 'resource.missing', details: { field: '/0/resources/0/dataBase64' } }),
+    );
     expect(module.validateDocument).not.toHaveBeenCalled();
   });
 

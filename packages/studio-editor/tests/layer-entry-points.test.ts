@@ -57,6 +57,9 @@ const INTERNAL = [
   'engine/package/inflate.ts',
   'engine/package/json.ts',
   'engine/package/zip.ts',
+  // The v5 resource ids of story E3-13 that the writer and readers keep in the carry: internal to them, deleted with
+  // the carry in E3-25.
+  'core/v5-resources.ts',
 ];
 type Exports = Record<string, unknown>;
 

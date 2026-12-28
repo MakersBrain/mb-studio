@@ -7,7 +7,8 @@
  */
 import type { Font } from 'opentype.js';
 import { parseFont } from '../core/text/opentype.js';
-import type { LabelElement, Resource } from '../model/model.js';
+import type { LabelElement } from '../model/model.js';
+import type { V5Resource } from '../core/v5-resources.js';
 import { svgResource } from './thermal-svg.js';
 
 interface SdkRun {
@@ -43,7 +44,7 @@ const mm = (micrometres: number) => micrometres / 1000;
 export function runsDrawing(
   element: Record<string, unknown>,
   resources: { id: string; dataBase64: string }[],
-): Resource | undefined {
+): V5Resource | undefined {
   const runs = element.runs as SdkRun[] | undefined;
   if (!runs?.length) return undefined;
   const faces = new Map<string, Font | undefined>();

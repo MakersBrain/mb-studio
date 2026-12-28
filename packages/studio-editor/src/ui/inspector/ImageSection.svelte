@@ -3,6 +3,7 @@
 <script lang="ts">
   import type { EditorStore } from '../store.svelte.js';
   import { patchElement } from '../../core/commands.js';
+  import { shownResources } from '../../core/resources.js';
   import type { LabelElement } from '../../model/model.js';
   import { number } from './fields.js';
   let { editor, element }: { editor: EditorStore; element: Extract<LabelElement, { type: 'image' | 'svg' }> } =
@@ -12,10 +13,9 @@
 
 {#if element.type === 'image'}
   <label
-    >Resource<select
-      value={element.resourceId}
-      onchange={(e) => patch(element.id, { resourceId: e.currentTarget.value })}
-      >{#each editor.document.resources as resource (resource.id)}<option value={resource.id}>{resource.name}</option
+    >Resource<select value={element.resource} onchange={(e) => patch(element.id, { resource: e.currentTarget.value })}
+      >{#each shownResources(editor.document, element) as resource (resource.sha256)}<option value={resource.sha256}
+          >{resource.name}</option
         >{/each}</select
     ></label
   ><label
@@ -81,10 +81,10 @@
   </p>
 {:else if element.type === 'svg'}<label
     >SVG resource<select
-      value={element.resourceId}
-      onchange={(e) => patch(element.id, { resourceId: e.currentTarget.value })}
-      >{#each editor.document.resources.filter((r) => r.mimeType === 'image/svg+xml') as resource (resource.id)}<option
-          value={resource.id}>{resource.name}</option
+      value={element.resource}
+      onchange={(e) => patch(element.id, { resource: e.currentTarget.value })}
+      >{#each shownResources(editor.document, element) as resource (resource.sha256)}<option value={resource.sha256}
+          >{resource.name}</option
         >{/each}</select
     ></label
   >

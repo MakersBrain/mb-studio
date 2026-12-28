@@ -23,16 +23,22 @@ async function printCard(page: Page, points: [number, number][]) {
         bleedMm: 1.5,
         background: '#c02030',
       };
+      document.resources = [
+        {
+          sha256: 'x',
+          name: 'Oswald',
+          mediaType: 'font/ttf',
+          byteLength: bytes.length,
+          dataBase64: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')),
+        },
+      ];
       document.fonts = [
         {
           id: 'print-test-oswald',
-          name: 'Oswald',
-          mimeType: 'font/ttf',
-          sha256: 'x',
-          data: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')),
           family: 'Print Test Oswald',
           weight: 700,
           style: 'normal',
+          source: { resource: 'x' },
         },
       ];
       const common = { visible: true, locked: false };

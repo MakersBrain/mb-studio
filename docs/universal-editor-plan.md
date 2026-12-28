@@ -2826,6 +2826,49 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   field show and edit the paint position, counted from 1 at the bottom, a
   duplicate appear just above its source, inside its group, and a paste go
   on top.
+- 2026-12-28 — E3-13 is done: the model keeps each resource once, by the
+  SHA-256 of its bytes (`sha256`, `name`, `mediaType`, `byteLength`,
+  `origin`, `dataBase64`, no id), and images and SVGs name it by `resource`;
+  the same bytes inserted twice are one resource with the first insert's
+  name and origin, and each element keeps its own name (W6). A font is
+  `{ id, family, weight, style, source }`, its source a resource's hash or
+  `builtin: bitmap-8x8` (W7), and `addFont(font, resource)` embeds both once
+  by hash. Because the corpus holds two ids for the same bytes (`images`,
+  `resources`, `text`), the carry keeps every resource id of the file, in
+  its order, with its name, media type and origin as exact forms
+  (`V5Carry.resources`, an array, not E3-07's `Record<string, Id>`), and
+  each image and SVG keeps the id it named (`core/v5-resources.ts`); a new
+  resource is written as `res-` and the first 16 hex digits of its hash.
+  A font of the editor state keeps the object the file wrote, without its
+  bytes, and is written as the file wrote it, key order and other
+  programs' keys included, while it and its resource are unchanged. A font
+  resource that text names without a font of the editor state, which only
+  other programs write, stays a resource until E3-12, and text names it by
+  its SHA-256, so text without a face of its own matches only the editor
+  state's fonts by family, weight and style, as before. An entry stored
+  before E3-07 is read by `readStoredEntry` (`formats/stored-model.ts`),
+  whose last step, after E3-09's and E3-08's, reads that model's resources
+  and fonts, which have ids, as `fromSdkDocument` reads the v5 file the
+  editor wrote for them, and `resourceId` as `resource`, into the same
+  carry. The browser's `assets` store
+  reads entries in both forms and stores old ones in the new form
+  (`readStoredAsset`). The image inspector's Resource list leaves out font
+  files (`shownResources`), and a v5 template in which two ids declare one
+  SHA-256 over different data is refused. A template without data is
+  written with `emptyLayoutCarry`, which keeps only the resource ids its
+  layout names and no origin, as `emptyLayout` keeps the resources; a file
+  that lists one id twice over different bytes keeps that id once in such
+  a template, where the build before kept both. The printer module now receives
+  resource ids made from the hash, one per hash (`moduleCarry`), so the
+  same bytes, and the engine worker's resource store shares the model's
+  `dataBase64` in resources that have no id. Left for E3-12: text still
+  names its face by `fontResourceId`, and text without one still stands
+  for the built-in face, so `BITMAP_FONT` is defined but no text names it
+  and no document lists it. For users: inserting the same image twice no
+  longer stores its bytes twice, and such images show in the image
+  inspector's Resource list and the layers' details under the first name;
+  the Sheets review renders a logo ahead only when no other image has the
+  same bytes. The corpus and thermal output are unchanged.
 - 2026-12-28 — E3-18: the `.mbs` writer is
   `packages/studio-editor/src/engine/package/writer.ts`, exported from
   `/engine` (`writePackage`, `openedPackageResources`,
