@@ -248,6 +248,13 @@ test('a tab whose upgrade waits for a tab of an older build says so, and keeps w
     .setInputFiles({ name: 'waiting.png', mimeType: 'image/png', buffer: png(20, 12, 90) });
   await expect(page.locator('.element.image')).toHaveCount(1);
   await expect(page.locator('footer')).toContainText(UPDATE_BLOCKED);
+  // Closing this tab first would lose that work, which nothing has stored yet: the browser asks.
+  const asked = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const dialog = await asked;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  expect(page.isClosed()).toBe(false);
 
   // The older tab closes: the upgrade goes on, and the draft it stored does not replace the work done here.
   await older.close();
@@ -273,6 +280,14 @@ test('a tab whose upgrade waits for a tab of an older build says so, and keeps w
   const { version, stores } = await dump(page);
   expect(version).toBe(2);
   expect(stores.blobs).toHaveLength(1);
+  // Stored now: the tab closes without asking.
+  let prompted = false;
+  page.on('dialog', (shown) => {
+    prompted = true;
+    shown.dismiss().catch(() => {});
+  });
+  await Promise.all([page.waitForEvent('close', { timeout: 10000 }), page.close({ runBeforeUnload: true })]);
+  expect(prompted).toBe(false);
 });
 
 test('inserting the same image in two designs stores one blob', async ({ page }) => {
