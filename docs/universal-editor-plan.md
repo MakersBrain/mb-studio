@@ -3322,9 +3322,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   `request.invalid_json` with `details.field` `/outputs`; `JobOptions`
   gains `batch`, as the v5 `PrintJobOptions` has it; `options.copies` apply
   to every page, and a record's own copies are the caller's, as for
-  `export`; there is no `refusesBatch` check before the render, so a batch
-  the printer module refuses is refused after it, and a job of more than
-  one page that is not a batch is the module's to refuse, as today. The
+  `export`; a job of more than one page that is not a batch is the
+  module's to refuse, as today; `JobOptions.raster` is not used, since the
+  pages are drawn mono with the profile's raster settings. The
   copy of `print.too_large` is the module's, whose `{service}` E3-06's
   mb-studio half fills with the route names, as it sets the route's limits
   and sends the result (tasks 2 and 3). Open for E3-21, which moves the
@@ -3332,7 +3332,19 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   imported elements on insert, keep the slot document's title and size,
   and show "The selected pages contain no occupied postage marks." for
   `laposte.no_stamps`; `importLaPoste` refuses duplicate or out-of-range
-  `pages`, which `inspectLaPoste` ignored; group records by their copies
-  before `export` and `planPrint`; keep chunking batch exports at 100
-  pages; and `isSheetPlanForRequest` must accept the `grid` and `explicit`
-  layout ids.
+  `pages`, which `inspectLaPoste` ignored; keep chunking batch exports at
+  100 pages; and `isSheetPlanForRequest` must accept the `grid` and
+  `explicit` layout ids. Batches: `planPrintV6` has no `refusesBatch`
+  check before it draws, so a 200-record batch to `m110` draws 200 pages
+  and then fails with `plan.batch_unsupported`, where a v5 print fails
+  before it draws any; E3-21 needs a check first, or a v6 `batchJobs` that
+  splits by plan size, since today's `batchJobs` with `MAX_PLAN_BYTES`
+  (`output/print/direct.ts:149`) takes v5 documents only. Error codes:
+  `planPrintV6` passes on the printer module's codes as they are, and
+  `request.invalid_json` and `request.too_large` exist in both modules, so
+  E3-21 tells a document without a thermal profile by `details.field`
+  `/outputs`, not by its code alone. Copies: a record index listed again
+  is printed again, so a print can repeat a record's index for its copies;
+  only `export` needs the records grouped by their copies. E6a:
+  `OutputTarget` carries a `profile` and `planPrint` takes none yet, so E6a
+  needs one, `JobOptions.profile` for example.
