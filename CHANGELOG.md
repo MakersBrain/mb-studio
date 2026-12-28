@@ -60,12 +60,15 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   `Blob` built from the opened file's own bytes: an image already checked
   since the file was opened is copied without being read again, and one not
   checked yet is checked first, so a damaged file is refused with the
-  reader's message instead of being saved. The `/engine` exports gain
+  reader's message instead of being saved. A package too large for Studio
+  to read is refused before any image is read. The `/engine` exports gain
   `writePackage` with `WritePackageInput` and `WrittenPackage`; the
   resource sources `PackageResourceSource`, `PackageResourceSources`,
   `CheckedResourceBytes` and `openedPackageResources`;
   `packageDocumentJson`, `packageMetaJson`, `PACKAGE_GENERATOR_NAME`,
-  `PACKAGE_WRITE_ERRORS` and `PackageWriteErrorCode`. The owner's Drive
+  `PACKAGE_WRITE_ERRORS` and `PackageWriteErrorCode`; and `OpenedPackage`
+  gains `blob`, the file the package was opened from, which the writer
+  copies from. The owner's Drive
   conversion tool gains `--package`, which writes a file over 16 MiB as a
   package and renames it to `.mbs` in place; it needs a converter newer than
   the current Studio SDK pin, and says so.
