@@ -754,9 +754,13 @@ test('assigned elements align and snap in zone root coordinates', async ({ page 
 
   const width = Number(await page.getByLabel('Width').inputValue());
   expect(Number(await page.getByLabel('X (mm)').inputValue())).toBeCloseTo(20 - width, 4);
-  const left = Number.parseFloat(
-    await page.locator('.element.rectangle').evaluate((element) => (element as HTMLElement).style.left),
-  );
+  // A shape's element sits on whole pixels, its transform moving it the rest of the way (story E3-11).
+  const left = await page
+    .locator('.element.rectangle')
+    .evaluate(
+      (element) =>
+        Number.parseFloat((element as HTMLElement).style.left) + new DOMMatrix(getComputedStyle(element).transform).m41,
+    );
   expect(left).toBeCloseTo((40 - width) * 3.7795275591, 3);
 });
 
