@@ -305,9 +305,9 @@ export function svgPaint(text: string, use: 'fill' | 'stroke'): SvgPaint {
   if (trimmed === 'currentColor') return { colour: BLACK };
   if (trimmed === 'inherit') return use === 'fill' && text === 'inherit' ? { colour: BLACK } : 'none';
   if (trimmed.startsWith('url(')) {
-    const link = /^url\(\s*(?:#[^ )]+|(['"])\s*#[^'"]*?\s*\1)\s*\)\s*/.exec(trimmed);
-    if (!link) return 'unparsed';
-    const fallback = trimmed.slice(link[0].length);
+    const end = funcIriEnd(trimmed);
+    if (end === undefined) return 'unparsed';
+    const fallback = trimmed.slice(end);
     if (fallback === '' || fallback === 'none') return 'none';
     if (fallback === 'currentColor') return { colour: BLACK };
     const colour = cssColour(fallback);
@@ -315,6 +315,45 @@ export function svgPaint(text: string, use: 'fill' | 'stroke'): SvgPaint {
   }
   const colour = cssColour(trimmed);
   return colour ? { colour: hexColour(colour) } : 'unparsed';
+}
+
+/** A space as svgtypes skips it (`is_space`). */
+const svgSpace = (character: string | undefined) =>
+  character === ' ' || character === '\t' || character === '\n' || character === '\r';
+/**
+ * Where svgtypes stops reading the `url(...)` that `text` starts with (`parse_func_iri`, then the spaces `Paint`
+ * skips), or undefined when it refuses it: spaces, an optional quote and spaces, `#`, a link up to the closing quote
+ * (its trailing spaces dropped) or, unquoted, up to a space or `)`, which must not be empty or hold a quote, spaces,
+ * the closing quote and spaces, `)`. Each character is read once, so a long colour costs time in proportion to its
+ * length (a regular expression here took seconds for 40,000 spaces).
+ */
+function funcIriEnd(text: string): number | undefined {
+  let at = 'url('.length;
+  const skipSpaces = () => {
+    while (svgSpace(text[at])) at++;
+  };
+  skipSpaces();
+  const quote = text[at] === "'" || text[at] === '"' ? text[at] : undefined;
+  if (quote) {
+    at++;
+    skipSpaces();
+  }
+  if (text[at] !== '#') return undefined;
+  const start = ++at;
+  if (quote) while (at < text.length && text[at] !== quote) at++;
+  else while (at < text.length && text[at] !== ' ' && text[at] !== ')') at++;
+  const link = quote ? text.slice(start, at).trimEnd() : text.slice(start, at);
+  if (link === '' || link.includes("'") || link.includes('"')) return undefined;
+  skipSpaces();
+  if (quote) {
+    if (text[at] !== quote) return undefined;
+    at++;
+    skipSpaces();
+  }
+  if (text[at] !== ')') return undefined;
+  at++;
+  skipSpaces();
+  return at;
 }
 
 /** A swatch as a colour reference names it: its id and its `#rrggbb`. */

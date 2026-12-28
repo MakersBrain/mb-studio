@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { cssColour, hexColour, opaqueHex, colourAlpha, svgPaint } from '../../src/core/colour.js';
+import { cssColour, hexColour, opaqueHex, colourAlpha, sdkColour, svgPaint } from '../../src/core/colour.js';
 import { generatorFromEditor, generatorToEditor, strokeWidthFrom, strokeWith } from '../../src/core/paint.js';
 import { fromV4Painted, toV4Painted, type V4Painted } from '../../src/core/v5-paint.js';
 import type { PathElement, ShapeElement } from '../../src/model/model.js';
@@ -48,6 +48,59 @@ describe('colours as svgtypes reads them', () => {
     expect(svgPaint('url(#g) red', 'fill')).toEqual({ colour: '#ff0000' });
     expect(svgPaint('url(#g)', 'fill')).toBe('none');
     expect(svgPaint('bogus', 'fill')).toBe('unparsed');
+  });
+
+  it('reads a url as svgtypes does (`parse_func_iri`), with the fallback after it', () => {
+    // svgtypes' own cases (`funciri.rs`, `paint.rs`) and the edges of its reading, each with a fallback colour that
+    // shows whether the url was read: an unquoted link ends at a space or `)`, so it may hold a tab.
+    const read = [
+      'url(#id)',
+      'url(#1)',
+      '    url(    #id    )   ',
+      "url('#id')",
+      "url(' #id ')",
+      'url("#id")',
+      'url(" #id ")',
+      'url(#a\t)',
+      "url('#a\tb')",
+      "url('#a b')",
+    ];
+    for (const link of read) expect(svgPaint(`${link} red`, 'fill'), link).toEqual({ colour: '#ff0000' });
+    expect(svgPaint(' url(#qwe) none ', 'fill')).toBe('none');
+    expect(svgPaint(' url(#qwe) currentColor ', 'fill')).toEqual({ colour: '#000000' });
+    // Refused: no `#`, an empty link, a quote in the link or one unpaired, something before `)`, no `)`.
+    const refused = [
+      'url(id)',
+      'url(#)',
+      "url(' # ')",
+      "url(#a'b)",
+      'url(\'#a")',
+      "url('#a)",
+      'url(#a b)',
+      "url('#a' b)",
+    ];
+    for (const link of [...refused, 'url(#a']) expect(svgPaint(`${link} red`, 'fill'), link).toBe('unparsed');
+  });
+
+  it('reads a long colour in time proportional to its length', () => {
+    const long = 200_000;
+    const texts = [
+      `url('#${' '.repeat(long)}x`,
+      `url(#a${'\t'.repeat(long)}x`,
+      `url(#a${' '.repeat(long)}`,
+      `url(${' '.repeat(long)}x`,
+      `rgb(1${' '.repeat(long)}`,
+      `rgba(1${', '.repeat(long)}x`,
+      `${'1'.repeat(long)}x`,
+    ];
+    const start = performance.now();
+    for (const text of texts) {
+      expect(svgPaint(text, 'fill')).toBe('unparsed');
+      expect(cssColour(text)).toBeUndefined();
+      expect(sdkColour(text)).toBeUndefined();
+    }
+    // A regular expression whose repeats overlapped took 1.8 s for 40,000 spaces, and grew with their square.
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it('shows a colour picker the colour without its alpha, and gives the alpha apart', () => {
