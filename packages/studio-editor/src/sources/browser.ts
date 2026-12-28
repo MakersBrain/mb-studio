@@ -4,7 +4,7 @@ import { bundledFontName, bundledFonts, loadBundledFont, type BundledFont } from
 import type { CatalogueAsset } from './catalogue.js';
 import { sha256 } from '../formats/files.js';
 import { importFont } from '../formats/imports.js';
-import type { FontFile, Resource } from '../model/model.js';
+import type { FontFile, Resource, ResourceFile } from '../model/model.js';
 import type { EditorDatabase } from '../persistence/database.js';
 import type { AssetLibrary } from './library.js';
 import { matchesQuery, pageItems, withOrigin } from './registry.js';
@@ -112,7 +112,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
       const font = await importFont(new File([bytes as BlobPart], asset.name, { type: asset.mediaType }), asset.font);
       return { kind: 'font', family: font.family, resources: [withOrigin(font, item.key, 'browser')] };
     }
-    const resource: Resource = {
+    const resource: ResourceFile = {
       sha256: asset.sha256,
       name: asset.name,
       mediaType: asset.mediaType,
@@ -176,7 +176,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
         return { kind: 'font', family: font.family, resources: [withOrigin(font, item.key, 'browser')] };
       }
       if (type === 'document') {
-        // The list reads the designs without checking their bytes (story E3-19): the one inserted is read as stored.
+        // The list reads no bytes (story E3-20): the one inserted is read with them, into the page's index.
         const stored = await database.getDocument(id);
         if (!stored) throw new Error(`${item.title} is no longer in this browser.`);
         return { kind: 'template', document: stored.document, carry: stored.carry };

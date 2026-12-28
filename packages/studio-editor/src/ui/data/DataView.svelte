@@ -251,8 +251,8 @@
     return documents.map(({ document }) => document);
   }
   /**
-   * The library design `listed` names, read as stored now: the list reads the designs without checking their bytes
-   * (story E3-19), and choosing one checks them.
+   * The library design `listed` names, read as stored now: the list reads no bytes (stories E3-19 and E3-20), and
+   * choosing one reads and checks them.
    */
   async function storedLayout(listed: LabelDocument) {
     const stored = await database.getDocument(listed.id);

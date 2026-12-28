@@ -79,16 +79,30 @@
     picture = '';
     warning = '';
     if (!record) return;
+    let url: string | undefined;
+    let stopped = false;
     try {
       const resolved = materializeRecord({ ...doc, template: { ...doc.template!, records: [record] } }, 0, {
         now: new Date(),
       });
-      const url = URL.createObjectURL(new Blob([new Uint8Array(exportSvg(resolved))], { type: 'image/svg+xml' }));
-      picture = url;
-      return () => URL.revokeObjectURL(url);
+      // The images' bytes are read from the page's index (story E3-20).
+      void exportSvg(resolved).then(
+        (svg) => {
+          if (stopped) return;
+          url = URL.createObjectURL(new Blob([new Uint8Array(svg)], { type: 'image/svg+xml' }));
+          picture = url;
+        },
+        (e: unknown) => {
+          if (!stopped) warning = e instanceof Error ? e.message : String(e);
+        },
+      );
     } catch (e) {
       warning = e instanceof Error ? e.message : String(e);
     }
+    return () => {
+      stopped = true;
+      if (url) URL.revokeObjectURL(url);
+    };
   });
   function choose(index: number, option: number) {
     const binding = mapping.bindings[index];

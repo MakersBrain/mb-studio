@@ -26,7 +26,7 @@ import {
   type ExternalFont,
   type ExternalResourceProvider,
   type LabelDocument,
-  type Resource,
+  type ResourceFile,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { fontFile } from '../src/core/resources.js';
@@ -87,7 +87,11 @@ function fakeSource(id: string, overrides: Partial<AssetSource> = {}): AssetSour
   };
 }
 
-function browserFixture(extra: { saved?: Resource[]; privateAssets?: CatalogueAsset[]; documents?: LabelDocument[] }) {
+function browserFixture(extra: {
+  saved?: ResourceFile[];
+  privateAssets?: CatalogueAsset[];
+  documents?: LabelDocument[];
+}) {
   const library = {
     privateAssets: extra.privateAssets ?? [],
     savedResources: extra.saved ?? [],
@@ -102,7 +106,7 @@ function browserFixture(extra: { saved?: Resource[]; privateAssets?: CatalogueAs
     listDocuments: vi.fn(async () => documents.map((document) => ({ document, carry: emptyCarry() }))),
     getDocument: vi.fn(async (id: string) => {
       const document = documents.find((item) => item.id === id);
-      return document && { document, carry: emptyCarry() };
+      return document && { document, carry: emptyCarry(), missing: [] };
     }),
     removeDocument: vi.fn(async () => {}),
   };
@@ -226,7 +230,7 @@ describe('asset source registry', () => {
 describe('browser asset source', () => {
   it('lists saved graphics, private catalogue items and saved designs, all offline', async () => {
     const hash = await svgHash();
-    const saved: Resource = {
+    const saved: ResourceFile = {
       sha256: 'abc',
       name: 'Saved logo.svg',
       mediaType: 'image/svg+xml',
@@ -563,7 +567,7 @@ describe('inserted asset origin', () => {
       saved: [{ sha256: hash, name: 'Logo.svg', mediaType: 'image/svg+xml', byteLength: 1, dataBase64: svgBase64 }],
     });
     const editor = createEditorStore(defaultDocument());
-    const plain = serializeDocument(editor.document, emptyCarry());
+    const plain = await serializeDocument(editor.document, emptyCarry());
     const placement = createAssetPlacement({
       editor,
       sdk: undefined,
@@ -577,7 +581,7 @@ describe('inserted asset origin', () => {
     placement.insert(await source.load(item), { x: 10, y: 10 });
     expect(editor.document.elements).toHaveLength(1);
     expect(editor.document.resources[0].origin).toEqual({ key: item.key, source: 'browser' });
-    const saved = serializeDocument(editor.document, emptyCarry());
+    const saved = await serializeDocument(editor.document, emptyCarry());
     expect(JSON.parse(saved).resources[0].dataBase64).toBe(svgBase64);
     // A new resource's v5 id comes from its hash (story E3-13).
     expect(JSON.parse(saved).resources[0].id).toBe(`res-${hash.slice(0, 16)}`);
@@ -589,13 +593,13 @@ describe('inserted asset origin', () => {
     expect(parseDocument(plain).resources).toEqual([]);
   });
 
-  it('never saves the account part of a key, so shared files do not name the Drive account', () => {
+  it('never saves the account part of a key, so shared files do not name the Drive account', async () => {
     const origin = { key: 'drive:account-one:file-1', source: 'drive' };
     const resource = { sha256: 'h', name: 'R', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==', origin };
     const face = { ...resource, sha256: 'f', name: 'Face.ttf', mediaType: 'font/ttf' };
     const font = { id: 'f', family: 'Face', weight: 400, style: 'normal' as const, source: { resource: 'f' } };
     const document = { ...defaultDocument(), resources: [resource, face], fonts: [font] };
-    const text = serializeDocument(document, emptyCarry());
+    const text = await serializeDocument(document, emptyCarry());
     expect(text).not.toContain('account-one');
     const reopened = parseDocument(text);
     expect(reopened.resources[0].origin).toEqual({ key: 'drive::file-1', source: 'drive' });
@@ -603,10 +607,10 @@ describe('inserted asset origin', () => {
     expect(document.resources[0].origin.key).toBe('drive:account-one:file-1');
   });
 
-  it('drops malformed origins written by other tools', () => {
+  it('drops malformed origins written by other tools', async () => {
     const editor = createEditorStore(defaultDocument());
     const resource = { sha256: 'h', name: 'R', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' };
-    const text = serializeDocument({ ...editor.document, resources: [resource] }, emptyCarry());
+    const text = await serializeDocument({ ...editor.document, resources: [resource] }, emptyCarry());
     const value = JSON.parse(text);
     value.extensions['makersbrain.editor:state'].resourceOrigins = {
       [value.resources[0].id]: { key: 5, source: 'Bad Source' },

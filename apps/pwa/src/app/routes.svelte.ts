@@ -21,7 +21,7 @@ import {
   type EditorStore,
   type LabelDocument,
 } from '@makersbrain/studio-editor';
-import type { EditorDatabase } from '@makersbrain/studio-editor/persistence';
+import { missingBytesNotice, type EditorDatabase } from '@makersbrain/studio-editor/persistence';
 import type { DriveLaunch } from '../integrations/google-drive/launch.js';
 import type { DriveSession } from '../integrations/google-drive/session.svelte.js';
 import type { ReviewTab } from '../review/ReviewView.svelte';
@@ -159,16 +159,16 @@ export function createRoutes(config: RoutesConfig) {
     home = false;
   }
   async function openRecent(listed: LabelDocument) {
-    // The list reads the designs without checking their bytes (story E3-19): open the one chosen as stored now.
+    // The list reads no bytes (story E3-20): open the one chosen as stored now, its bytes read and checked.
     const stored = await config.database.getDocument(listed.id).catch(() => undefined);
     if (!stored) {
       status(`${listed.title} is no longer in this browser.`);
       return;
     }
-    const { document, carry } = stored;
+    const { document, carry, missing } = stored;
     editor.replace(document, carry);
     leaveHome();
-    status(`Opened ${document.title} from this browser.`);
+    status(missing.length ? missingBytesNotice(document.title) : `Opened ${document.title} from this browser.`);
     await config.database
       .saveRecent({ id: document.id, kind: 'document', openedAt: new SvelteDate().toISOString() })
       .catch(() => {});

@@ -6,11 +6,13 @@
  */
 import {
   uuid,
+  type FaceResource,
+  type Face,
   type Font,
-  type FontFile,
   type Id,
   type LabelDocument,
   type Resource,
+  type ResourceFile,
   type ResourceOrigin,
 } from '../model/model.js';
 import { isRecord } from './document-settings.js';
@@ -40,13 +42,16 @@ export function resourceByHash(
 ): Resource | undefined {
   return sha256 === undefined ? undefined : document.resources.find((resource) => resource.sha256 === sha256);
 }
-/** A font with the resource that holds its bytes, as a canvas face or the outliner reads it; undefined without one. */
-export function fontFile(document: Pick<LabelDocument, 'resources'>, font: Font | undefined): FontFile | undefined {
+/**
+ * A font with the resource that holds its bytes, as a canvas face or the outliner reads it; undefined without one. The
+ * bytes are the index's (`core/resource-data.ts`, story E3-20).
+ */
+export function fontFile(document: Pick<LabelDocument, 'resources'>, font: Font | undefined): FaceResource | undefined {
   const resource = font && resourceByHash(document, fontHash(font));
   return font && resource ? { ...resource, family: font.family, weight: font.weight, style: font.style } : undefined;
 }
 /** The document's fonts that have a file, each with it: the faces a canvas or an image registers. */
-export function fontFiles(document: Pick<LabelDocument, 'resources' | 'fonts'>): FontFile[] {
+export function fontFiles(document: Pick<LabelDocument, 'resources' | 'fonts'>): FaceResource[] {
   return document.fonts.flatMap((font) => fontFile(document, font) ?? []);
 }
 /** The document font `id`, if the document has one. */
@@ -56,17 +61,21 @@ export const fontById = (document: Pick<LabelDocument, 'fonts'>, id: Id | undefi
 export const fontByHash = (document: Pick<LabelDocument, 'fonts'>, sha256: string): Font | undefined =>
   document.fonts.find((font) => fontHash(font) === sha256);
 /** A new document font for a font file, named `id`; `addFont` embeds it with the file's resource. */
-export const fontOf = (file: FontFile, id: Id = uuid()): Font => ({
+export const fontOf = (file: Face & Pick<Resource, 'sha256'>, id: Id = uuid()): Font => ({
   id,
   family: file.family,
   weight: file.weight,
   style: file.style,
   source: { resource: file.sha256 },
 });
-/** The resource of a font file, without the face. */
-export function resourceOf(file: Resource): Resource {
-  const { sha256, name, mediaType, byteLength, origin, dataBase64 } = file;
-  return { sha256, name, mediaType, byteLength, ...(origin ? { origin } : {}), dataBase64 };
+/** The resource of a font file, without the face, with its bytes where it has them. */
+export function resourceOf(file: ResourceFile): ResourceFile;
+export function resourceOf(file: Resource): Resource;
+export function resourceOf(file: Resource | ResourceFile): Resource | ResourceFile;
+export function resourceOf(file: Resource | ResourceFile): Resource {
+  const { sha256, name, mediaType, byteLength, origin } = file;
+  const data = 'dataBase64' in file && typeof file.dataBase64 === 'string' ? { dataBase64: file.dataBase64 } : {};
+  return { sha256, name, mediaType, byteLength, ...(origin ? { origin } : {}), ...data };
 }
 /** The length of the bytes standard base64 holds, padded or not, read from its length alone. */
 export function base64ByteLength(data: string): number {

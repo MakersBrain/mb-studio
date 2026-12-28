@@ -36,7 +36,7 @@ export function thermalSvgResource(
     height: fromMicrometres(element.transform.height),
     opacity: fromPermille(element.opacity ?? 1000),
   },
-): V5Resource {
+): V5Resource & { dataBase64: string } {
   const { width, height } = box;
   const fill = element.filled
     ? element.fillPattern
@@ -86,7 +86,7 @@ export function thermalSvgResource(
 }
 
 /** A drawing the editor generates for printing, as a resource of the v5 file it writes. */
-export function svgResource(element: LabelElement, svg: string): V5Resource {
+export function svgResource(element: LabelElement, svg: string): V5Resource & { dataBase64: string } {
   const bytes = new TextEncoder().encode(svg);
   return {
     id: `thermal-svg-${element.id}`,

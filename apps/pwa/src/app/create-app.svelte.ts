@@ -119,12 +119,23 @@ export function createApp(config: AppConfig) {
   };
   // Opened in `start`: `workingCopy` may read what the app declares after `createApp`.
   const closeDocuments: (() => void)[] = [];
+  // The page's index of resource bytes keeps the history's too (story E3-20).
   const originalDocument = () =>
-    untrack(() => ({ session: config.editor.documentSession, document: config.editor.document }));
+    untrack(() => ({
+      session: config.editor.documentSession,
+      document: config.editor.document,
+      history: () => config.editor.historyHashes(),
+    }));
   const workingDocument = () =>
     untrack(() => {
       const copy = config.workingCopy?.();
-      return copy && { session: `${copyId(copy)}:${copy.documentSession}`, document: copy.document };
+      return (
+        copy && {
+          session: `${copyId(copy)}:${copy.documentSession}`,
+          document: copy.document,
+          history: () => copy.historyHashes(),
+        }
+      );
     });
   const openDocuments = () =>
     closeDocuments.push(openEngineDocument(originalDocument), openEngineDocument(workingDocument));

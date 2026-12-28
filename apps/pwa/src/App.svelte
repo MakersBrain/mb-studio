@@ -314,7 +314,7 @@
     try {
       const prepared = await prepareCurrent(true);
       const filename = studioFileName(editor.document.title);
-      downloadBytes(new TextEncoder().encode(serializeDocument(prepared.document, editor.carry)), {
+      downloadBytes(new TextEncoder().encode(await serializeDocument(prepared.document, editor.carry)), {
         filename,
         mimeType: 'application/json',
       });
@@ -406,7 +406,7 @@
   async function exportSvgFile() {
     try {
       const prepared = await prepareCurrent();
-      const data = exportSvg(prepared.document, { templateSource: editor.document });
+      const data = await exportSvg(prepared.document, { templateSource: editor.document });
       downloadBytes(data, { filename: 'label.svg', mimeType: 'image/svg+xml' });
       status = 'Exported SVG.';
     } catch (error) {

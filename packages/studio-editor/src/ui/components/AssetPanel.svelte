@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script module lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Point, Resource } from '../../model/model.js';
+  import type { Point, ResourceFile } from '../../model/model.js';
   import type { CatalogueAsset } from '../../sources/catalogue.js';
 
   export interface PersonalAssetContext {
     active: boolean;
     selected?: CatalogueAsset;
-    saved: Resource[];
+    /** Kept with their bytes, in the `assets` store. */
+    saved: ResourceFile[];
     keep(item: CatalogueAsset): Promise<void>;
     useBrowser(): void;
     drag(event: DragEvent, label: string, place: (point: Point) => Promise<void> | void): void;

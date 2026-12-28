@@ -26,7 +26,8 @@ import {
   transformInMm,
   type TransformMm,
 } from '../model/units.js';
-import type { Font, Resource } from '../model/model.js';
+import type { Font, Resource, ResourceFile } from '../model/model.js';
+import { adoptResource } from './resource-data.js';
 import { fontHash } from './resources.js';
 import { elementRootBounds, elementRootOffset } from './geometry/zones.js';
 import {
@@ -1126,27 +1127,36 @@ function unionBounds(boxes: Bounds[]): Bounds {
 }
 /**
  * Resources are keyed by their SHA-256 (W6, story E3-13): the same bytes inserted twice are one resource, with the name
- * and origin of the first insert, and each element that shows them keeps its own name.
+ * and origin of the first insert, and each element that shows them keeps its own name. A resource given with its bytes
+ * (a `ResourceFile`) puts them into the index of `core/resource-data.ts` when the command is made, and the document
+ * keeps the resource without them (story E3-20).
  */
-export const addResource = (resource: Resource): Command => ({
-  label: 'Import asset',
-  apply: (doc) =>
-    changed(doc, (copy) => {
-      if (!copy.resources.some((item) => item.sha256 === resource.sha256))
-        copy.resources = [...copy.resources, structuredClone(resource)];
-    }),
-});
+export const addResource = (file: Resource | ResourceFile): Command => {
+  const resource = adoptResource(file);
+  return {
+    label: 'Import asset',
+    apply: (doc) =>
+      changed(doc, (copy) => {
+        if (!copy.resources.some((item) => item.sha256 === resource.sha256))
+          copy.resources = [...copy.resources, structuredClone(resource)];
+      }),
+  };
+};
 /**
  * Embeds `font` with the resource that holds its bytes (`font.source`), both once by hash: a font whose bytes the
  * document already has as a font is not added, and an element names that font instead, as `addFont` did before E3-13.
+ * Bytes given with the resource go into the index, as for `addResource`.
  */
-export const addFont = (font: Font, resource: Resource): Command => ({
-  label: 'Import font',
-  apply: (doc) =>
-    changed(doc, (copy) => {
-      if (copy.fonts.some((item) => fontHash(item) === fontHash(font))) return;
-      if (!copy.resources.some((item) => item.sha256 === resource.sha256))
-        copy.resources = [...copy.resources, structuredClone(resource)];
-      copy.fonts = [...copy.fonts, structuredClone(font)];
-    }),
-});
+export const addFont = (font: Font, file: Resource | ResourceFile): Command => {
+  const resource = adoptResource(file);
+  return {
+    label: 'Import font',
+    apply: (doc) =>
+      changed(doc, (copy) => {
+        if (copy.fonts.some((item) => fontHash(item) === fontHash(font))) return;
+        if (!copy.resources.some((item) => item.sha256 === resource.sha256))
+          copy.resources = [...copy.resources, structuredClone(resource)];
+        copy.fonts = [...copy.fonts, structuredClone(font)];
+      }),
+  };
+};

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Turns what an asset source loads into an edit: a placed graphic, an applied font or an opened template. */
 import { patchElement } from '../core/commands.js';
+import { adoptDocument, adoptTexts, resourceBytes } from '../core/resource-data.js';
 import { fromSdkDocument } from '../engine/sdk-document.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import { conflictingHashes, type V5Resource } from '../core/v5-resources.js';
@@ -8,11 +9,12 @@ import { createAssetPlacement } from './asset-placement.js';
 import { insertElement, insertPlacement } from '../core/insert.js';
 import {
   uuid,
-  type FontFile,
+  type FaceResource,
   type LabelDocument,
   type LabelElement,
   type Point,
   type Resource,
+  type ResourceFile,
 } from '../model/model.js';
 import { embedFontFile } from './fonts/fonts.js';
 import type { EditorPort } from '../core/editor-port.js';
@@ -20,12 +22,14 @@ import type { PrinterSdk } from '../engine/sdk-types.js';
 import { visibleLabelArea } from '../core/view.js';
 import type { AssetContent } from './types.js';
 
-const decode = (data: string) => Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
-
-/** Width over height from the file itself: an SVG's viewBox or size, a PNG header, or the browser's decoder. */
-export async function graphicAspect(resource: Resource): Promise<number> {
+/**
+ * Width over height from the file itself: an SVG's viewBox or size, a PNG header, or the browser's decoder. The bytes
+ * are those the resource carries, or the page's index's (story E3-20).
+ */
+export async function graphicAspect(resource: Resource | ResourceFile): Promise<number> {
   try {
-    const bytes = decode(resource.dataBase64);
+    const bytes = await resourceBytes(resource);
+    if (!bytes) return 1;
     if (resource.mediaType === 'image/svg+xml') {
       const source = new TextDecoder().decode(bytes);
       const box = source.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
@@ -97,8 +101,8 @@ export async function insertGraphic(
  * a text box set in the font, named after it.
  */
 export function applyFontContent(editor: EditorPort, content: Extract<AssetContent, { kind: 'font' }>) {
-  const faces: FontFile[] = content.resources.map((resource) => {
-    const face = resource as Partial<FontFile> & Resource;
+  const faces: FaceResource[] = content.resources.map((resource) => {
+    const face = resource as Partial<FaceResource> & Resource;
     return {
       ...resource,
       family: face.family ?? content.family,
@@ -147,13 +151,17 @@ export function templateDocument(value: unknown, title?: string, carry?: V5Carry
     const conflict = Array.isArray(resources) ? conflictingHashes(resources as V5Resource[]) : undefined;
     if (conflict)
       throw new Error(`Template resources ${conflict[0]} and ${conflict[1]} declare one SHA-256 over different data`);
-    return fromSdkDocument(file, carry);
+    // The model holds no bytes (story E3-20): the file's go into the page's index.
+    const texts = new Map<string, string>();
+    const document = fromSdkDocument(file, carry, texts);
+    adoptTexts(document, texts);
+    return document;
   };
   const parsed =
     typeof value === 'string'
       ? read(JSON.parse(value) as unknown)
       : isLabelDocument(value)
-        ? structuredClone(value)
+        ? adoptDocument(structuredClone(value))
         : read(value);
   const now = new Date().toISOString();
   return { ...parsed, id: uuid(), title: title ?? parsed.title, createdAt: now, modifiedAt: now };

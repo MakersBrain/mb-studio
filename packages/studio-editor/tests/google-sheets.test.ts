@@ -13,7 +13,7 @@ import { reviewDraft, startDraft } from '../../../apps/pwa/src/integrations/goog
 import { preparePreviews } from '../../../apps/pwa/src/integrations/google-sheets/preview.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
 import { transformFromMm } from '../src/model/units.js';
-import { defaultDocument, type TextElement } from '../src/model/model.js';
+import { defaultDocument, type ResourceFile, type TextElement } from '../src/model/model.js';
 
 const script = readFileSync(resolve(import.meta.dirname, '../../../integrations/google-sheets/Code.gs'), 'utf8');
 const headers = ['Note', 'Internal Reference', 'Sales Price', 'Name', 'Quantity On Hand', "Qté d'étiquettes"];
@@ -321,7 +321,14 @@ describe('ceramics review', () => {
       { ...text, id: 'custom', text: '€', fontResourceId: 'original' },
     ];
     const dejavu = bundledFace('DejaVu Sans', 400)!.sha256;
-    doc.resources.push({ sha256: dejavu, name: 'DejaVu Sans', mediaType: 'font/ttf', byteLength: 0, dataBase64: '' });
+    const face: ResourceFile = {
+      sha256: dejavu,
+      name: 'DejaVu Sans',
+      mediaType: 'font/ttf',
+      byteLength: 0,
+      dataBase64: '',
+    };
+    doc.resources.push(face);
     doc.fonts.push({ id: 'dejavu', family: 'DejaVu Sans', weight: 400, style: 'normal', source: { resource: dejavu } });
     const second = structuredClone(doc);
     second.elements[0] = { ...text, text: 'Théière' };

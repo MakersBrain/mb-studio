@@ -2,7 +2,7 @@
 import { addFont, patchElement } from '../../core/commands.js';
 import type { ExternalFont, ExternalResourceProvider } from '../external-resources/types.js';
 import { importFont } from '../../formats/imports.js';
-import type { Font, FontFile } from '../../model/model.js';
+import type { FaceResource, Font, FontFile } from '../../model/model.js';
 import { fontByHash, fontHash, fontOf, resourceOf } from '../../core/resources.js';
 import type { EditorPort } from '../../core/editor-port.js';
 
@@ -152,7 +152,7 @@ export function embeddedFont(editor: EditorPort, family: string, weight = 400): 
  * The document font for a font file: the one that already has its bytes (`addFont` embeds a face once), else a new
  * font, embedded with the file's resource.
  */
-export function embedFontFile(editor: EditorPort, file: FontFile): Font {
+export function embedFontFile(editor: EditorPort, file: FontFile | FaceResource): Font {
   const existing = fontByHash(editor.document, file.sha256);
   if (existing) return existing;
   const font = fontOf(file);

@@ -14,13 +14,13 @@ import {
   type AssetContent,
   type LabelDocument,
   type MemoryAssetEntry,
-  type Resource,
+  type ResourceFile,
 } from '@makersbrain/studio-editor';
 import { transformFromMm } from '@makersbrain/studio-editor/model';
 
 const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((v) => v.toString(16).padStart(2, '0')).join('');
 
-async function svgResource(name: string, svg: string): Promise<Resource> {
+async function svgResource(name: string, svg: string): Promise<ResourceFile> {
   const bytes = new TextEncoder().encode(svg);
   return {
     sha256: hex(await crypto.subtle.digest('SHA-256', bytes)),

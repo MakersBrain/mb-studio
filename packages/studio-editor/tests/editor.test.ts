@@ -36,6 +36,7 @@ import {
 import { setPathSegmentKind } from '../src/core/geometry/path-operations.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
+import type { ResourceFile } from '../src/model/model.js';
 const shape = (id: string, x: number): LabelElement => ({
   id,
   name: id,
@@ -355,7 +356,14 @@ describe('editor commands and history', () => {
   });
   it('asks the printer to preserve the aspect ratio of artwork the canvas letterboxes', () => {
     const doc = defaultDocument();
-    doc.resources = [{ sha256: 'art', name: 'art.svg', mediaType: 'image/svg+xml', byteLength: 0, dataBase64: '' }];
+    const art: ResourceFile = {
+      sha256: 'art',
+      name: 'art.svg',
+      mediaType: 'image/svg+xml',
+      byteLength: 0,
+      dataBase64: '',
+    };
+    doc.resources = [art];
     const base = {
       transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
       visible: true,
@@ -564,6 +572,8 @@ describe('editor commands and history', () => {
     doc = addResource(first).apply(doc);
     const same = addResource(second).apply(doc);
     expect(same).toBe(doc);
-    expect(same.resources).toEqual([first]);
+    // The document holds no bytes (story E3-20).
+    const { dataBase64: _bytes, ...metadata } = first;
+    expect(same.resources).toEqual([metadata]);
   });
 });

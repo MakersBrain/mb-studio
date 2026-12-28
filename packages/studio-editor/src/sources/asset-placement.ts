@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { addElement, addResource } from '../core/commands.js';
 import { fontMimeType, importAsset, importFont, type ImportedSvgElement } from '../formats/imports.js';
-import { uuid, type FontFile, type Point, type Resource } from '../model/model.js';
+import { uuid, type FaceResource, type Point, type Resource, type ResourceFile } from '../model/model.js';
 import { transformFromMm } from '../model/units.js';
 import { fontByHash } from '../core/resources.js';
 import { embedFontFile } from './fonts/fonts.js';
@@ -33,7 +33,7 @@ export function createAssetPlacement(options: {
    */
   function place(resource: Resource, width = 20, height = 20, at?: Point, editableElement?: ImportedSvgElement) {
     if (resource.mediaType.startsWith('font/')) {
-      const face = resource as Partial<FontFile> & Resource;
+      const face = resource as Partial<FaceResource> & Resource;
       embedFontFile(options.editor, {
         ...resource,
         family: face.family ?? resource.name.replace(/\.[^.]+$/, ''),
@@ -109,7 +109,7 @@ export function createAssetPlacement(options: {
       options.status(`Added ${item.name}`);
       return;
     }
-    const resource: Resource = {
+    const resource: ResourceFile = {
       sha256: item.sha256,
       name: item.name,
       mediaType: item.mediaType,

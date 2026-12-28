@@ -29,7 +29,9 @@
  */
 import { assertDocumentReadyForOutput } from '../core/continuous.js';
 import { moduleCarry } from '../core/v5-carry.js';
-import { defaultDocument, uuid, type LabelDocument, type Resource } from '../model/model.js';
+import type { ResourceTexts } from '../core/v5-resources.js';
+import { base64Of, resourceTexts } from '../core/resource-data.js';
+import { defaultDocument, uuid, type LabelDocument, type ResourceFile } from '../model/model.js';
 import { transformFromMm } from '../model/units.js';
 import { refusesBatch } from './batch-jobs.js';
 import { boundDocument } from './document-methods.js';
@@ -58,7 +60,7 @@ import {
   type ZoneBatchOptions,
 } from './materialization.js';
 import { printerCall } from './printer-calls.js';
-import { fromSdkDocument, toSdkDocument, toThermalDocument } from './sdk-document.js';
+import { fromSdkDocument, toSdkDocument, toThermalDocument, ownTexts } from './sdk-document.js';
 import { withStudioErrors } from './studio-errors.js';
 import { createV6Methods, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
@@ -433,6 +435,18 @@ export type StudioMethods = Omit<BrowserSdk, keyof PrinterMethods | keyof PrintM
 export function callCancelled(): DOMException {
   return new DOMException(cancelledError().message, 'AbortError');
 }
+/**
+ * The bytes the module reads for the resources of `documents` (story E3-20): what the engine worker was sent
+ * (`ownTexts`), and for a resource sent without any, its bytes in this page's index (`core/resource-data.ts`), as for
+ * an adapter made on the page (`createPrinterSdk`). The engine worker's own index is empty, so there such a resource
+ * goes empty, and the module reads it from its store.
+ */
+async function moduleTexts(documents: readonly LabelDocument[]): Promise<ResourceTexts> {
+  const unsent = documents.flatMap((document) => document.resources).filter((resource) => !ownTexts(resource));
+  const texts = unsent.length ? await resourceTexts(unsent) : new Map<string, string>();
+  return (resource) => ownTexts(resource) || (texts.get(resource.sha256) ?? '');
+}
+
 /** The module's functions run to their end once called, so a signal is read only before the call starts. */
 const throwIfCancelled = (call: SdkCall | undefined) => {
   if (call?.signal?.aborted) throw callCancelled();
@@ -668,18 +682,20 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     async measure(document, call) {
       throwIfCancelled(call);
       onCall?.('measure');
+      const data = await moduleTexts([document]);
       return measurement(
-        JSON.parse(studio.measureDocument(JSON.stringify(toThermalDocument(document, moduleCarry())))) as unknown,
+        JSON.parse(studio.measureDocument(JSON.stringify(toThermalDocument(document, moduleCarry(), data)))) as unknown,
       );
     },
     async materializeRecord(document, record, options, call) {
       throwIfCancelled(call);
       onCall?.('materialize');
+      const data = await moduleTexts([document]);
       try {
         return materializedDocument(
           JSON.parse(
             studio.materializeRecord(
-              JSON.stringify(toSdkDocument(document, moduleCarry())),
+              JSON.stringify(toSdkDocument(document, moduleCarry(), data)),
               JSON.stringify(record),
               JSON.stringify(materializeOptions(options)),
             ),
@@ -691,9 +707,10 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       }
     },
     async planZoneBatch(document, input) {
+      const data = await moduleTexts([document]);
       try {
         const plan = JSON.parse(
-          studio.planZoneBatch(JSON.stringify(toSdkDocument(document, moduleCarry())), JSON.stringify(input)),
+          studio.planZoneBatch(JSON.stringify(toSdkDocument(document, moduleCarry(), data)), JSON.stringify(input)),
         ) as unknown;
         if (!isZoneBatchPlanForRequest(plan, input)) throw new DocumentMaterializationError('request.encode_failed');
         return plan;
@@ -703,10 +720,11 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     },
     async materializeZoneBatch(document, records, options, call) {
       throwIfCancelled(call);
+      const data = await moduleTexts([document]);
       try {
         const pages = JSON.parse(
           studio.materializeZoneBatch(
-            JSON.stringify(toSdkDocument(document, moduleCarry())),
+            JSON.stringify(toSdkDocument(document, moduleCarry(), data)),
             JSON.stringify(records),
             JSON.stringify(materializeOptions(options)),
           ),
@@ -722,8 +740,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       return { valid: !errors.length, errors };
     },
     async validate(document) {
+      const data = await moduleTexts([document]);
       const errors = JSON.parse(
-        studio.validateDocument(JSON.stringify(toSdkDocument(document, moduleCarry()))),
+        studio.validateDocument(JSON.stringify(toSdkDocument(document, moduleCarry(), data))),
       ) as string[];
       return { valid: !errors.length, errors };
     },
@@ -743,17 +762,20 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       throwIfCancelled(call);
       onCall?.('render');
       assertDocumentReadyForOutput(document);
-      return decodePng(studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry()))));
+      const data = await moduleTexts([document]);
+      return decodePng(studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry(), data))));
     },
     async exportPng(document) {
       assertDocumentReadyForOutput(document);
-      return studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry())));
+      const data = await moduleTexts([document]);
+      return studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry(), data)));
     },
     async exportPdf(documents, call) {
       throwIfCancelled(call);
       documents.forEach(assertDocumentReadyForOutput);
+      const data = await moduleTexts(documents);
       return studio.renderBatchPdf(
-        JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry()))),
+        JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry(), data))),
       );
     },
     async planSheet(input, layout, options) {
@@ -785,8 +807,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     async exportSheetPdf(documents, layout, options) {
       const started = performance.now();
       try {
+        const texts = await moduleTexts(documents);
         const data = studio.buildSheetPdf(
-          JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry()))),
+          JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry(), texts))),
           JSON.stringify(layout),
           JSON.stringify(options),
         );
@@ -810,8 +833,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     },
     async renderMonoPages(documents) {
       documents.forEach(assertDocumentReadyForOutput);
+      const data = await moduleTexts(documents);
       return documents.map((document) =>
-        studio.renderMonoPage(JSON.stringify(toThermalDocument(document, moduleCarry()))),
+        studio.renderMonoPage(JSON.stringify(toThermalDocument(document, moduleCarry(), data))),
       );
     },
     async importFirstPdfPage(data, dpi) {
@@ -1131,12 +1155,24 @@ function materializedDocument(value: unknown, template: LabelDocument, zoned = f
       (extensions as Record<string, unknown>)['makersbrain.editor:state'] = safeState;
     }
   }
+  // The model holds no bytes (story E3-20): the record's resources are the template's, whose bytes the page holds, or
+  // the template carries itself, as a document the engine generated does, which the record's then carry too. In the
+  // engine worker such a template's data arrives empty, as does that of a resource of the page's index: the record's
+  // goes back empty, and the page writes back each as it holds it (`engine/resource-store.ts`).
   const document = fromSdkDocument(canonical);
-  // In the engine worker the module leaves empty the data it read from its store, which the page writes back (story
-  // E2-35): such a resource has the size of the template's resource of the same hash.
+  // In the engine worker the module leaves empty the data it read from its store (story E2-35): such a resource has the
+  // size of the template's resource of the same hash.
   const sizes = new Map(template.resources.map(({ sha256, byteLength }) => [sha256, byteLength]));
-  for (const resource of document.resources)
-    if (!resource.dataBase64 && sizes.has(resource.sha256)) resource.byteLength = sizes.get(resource.sha256)!;
+  const own = new Map(
+    template.resources.flatMap((resource) => {
+      const data = (resource as Partial<ResourceFile>).dataBase64;
+      return typeof data === 'string' ? [[resource.sha256, data] as const] : [];
+    }),
+  );
+  for (const resource of document.resources) {
+    if (!resource.byteLength && sizes.has(resource.sha256)) resource.byteLength = sizes.get(resource.sha256)!;
+    if (own.has(resource.sha256)) (resource as ResourceFile).dataBase64 = own.get(resource.sha256)!;
+  }
   // The SDK keeps quietZone, but fitToBox lives in the stripped editor metadata.
   // Zone batches append the record and zone to each copy's original element ID.
   const fitted = new Set(template.elements.filter((e) => e.type === 'qr-code' && e.fitToBox).map((e) => e.id));
@@ -1190,29 +1226,30 @@ async function grayPng(page: NormalizedPage) {
   );
   return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
 }
-/** A document resource holding PNG bytes, base64 encoded, keyed by their SHA-256. */
-export async function pngResource(png: Uint8Array, name: string): Promise<Resource> {
+/** A resource holding PNG bytes, base64 encoded, keyed by their SHA-256, with its bytes (`addResource` takes them). */
+export async function pngResource(png: Uint8Array, name: string): Promise<ResourceFile> {
   const input = png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer;
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', input))]
     .map((value) => value.toString(16).padStart(2, '0'))
     .join('');
-  let binary = '';
-  for (let offset = 0; offset < png.length; offset += 0x8000)
-    binary += String.fromCharCode(...png.subarray(offset, offset + 0x8000));
-  return { sha256: digest, name, mediaType: 'image/png', byteLength: png.length, dataBase64: btoa(binary) };
+  return { sha256: digest, name, mediaType: 'image/png', byteLength: png.length, dataBase64: base64Of(png) };
 }
-/** A one-image document the size of the image, by default a La Poste stamp (63.5 x 33.9 mm at 203 dpi). */
+/**
+ * A one-image document the size of the image, by default a La Poste stamp (63.5 x 33.9 mm at 203 dpi). Its resource
+ * carries its bytes as `dataBase64` (`ResourceFile`, story E3-20), which cross from the engine worker with it and which
+ * the writers of exports and print requests read (`documentTexts`): such a document is printed or exported, never kept
+ * by the editor, whose documents hold no bytes.
+ */
 export async function imageDocument(
   png: Uint8Array,
   title: string,
   { width, height, dpi } = { width: 63.5, height: 33.9, dpi: 203 },
-): Promise<LabelDocument> {
+): Promise<LabelDocument & { resources: ResourceFile[] }> {
   const document = defaultDocument();
   document.title = title;
   const bounds = { x: 0, y: 0, width, height };
   Object.assign(document.media, { width, height, dpi, printableBounds: bounds, safeArea: bounds });
   const resource = await pngResource(png, `${title}.png`);
-  document.resources = [resource];
   document.elements = [
     {
       id: uuid(),
@@ -1225,5 +1262,5 @@ export async function imageDocument(
       locked: false,
     },
   ];
-  return document;
+  return { ...document, resources: [resource] };
 }

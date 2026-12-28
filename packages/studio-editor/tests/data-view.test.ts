@@ -38,7 +38,7 @@ describe('data selection', () => {
     expect(() => queryTable(table, { ...q, column: 'Missing' })).toThrow('missing');
     expect(() => queryTable(table, { ...q, filters: [{ ...date, end: '2024-02-30' }] })).toThrow('date');
   });
-  it('keeps the working copy isolated, including formulas, constants and an explicit quantity column', () => {
+  it('keeps the working copy isolated, including formulas, constants and an explicit quantity column', async () => {
     const original = defaultDocument();
     const layout = prepareDraft(original, { fields: ['sku'], records: [], currentRecord: 0 }, 'Copies', [
       'code',
@@ -58,7 +58,7 @@ describe('data selection', () => {
     expect(layout.template!.records).toEqual([]);
     expect(draft.document.id).not.toBe(layout.id);
     expect(materializeRecord(draft.document, 1).elements).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
-    expect(parseDocument(serializeDocument(draft.document, emptyCarry())).template).toMatchObject({
+    expect(parseDocument(await serializeDocument(draft.document, emptyCarry())).template).toMatchObject({
       quantityField: 'Copies',
       records: template.records,
     });

@@ -37,6 +37,8 @@
     type Preview,
   } from './preview.js';
   import { sheetRenderer } from './thermal.js';
+  import { resourceData } from '@makersbrain/studio-editor/core';
+  import { outputDocument, ResourceDataMissingError } from '@makersbrain/studio-editor/engine';
   import { reviewDraft, startDraft, type SheetDraft } from './editing.js';
 
   let {
@@ -55,6 +57,12 @@
    * so that label's carry applies to it, to its records and to a draft laid out from it.
    */
   const carries: Record<string, V5Carry> = {};
+  /**
+   * A stored design each resource of a template comes from, by SHA-256: the design Sheets chose, and those the library
+   * lists, whose list reads no bytes (story E3-20). The template the review renders, or a draft laid out from it, whose
+   * layouts have ids of their own, reads from them the bytes the page's index lacks (`templateBytes`).
+   */
+  const sources: Record<string, string> = {};
   let generation = 0;
   let drivePending = $state(false);
   let library = $state.raw<LabelDocument[]>([]);
@@ -144,6 +152,8 @@
   function applyChanges(updated: SheetDraft) {
     if (!edited) originalQrSize = qrSize;
     qrSize = 'template';
+    // Held before the editor closes, which lets go of its copy's bytes at once (story E3-20).
+    holdTemplate([...(template?.resources ?? []), ...updated.document.resources]);
     edited = updated;
   }
   function applySelection() {
@@ -161,6 +171,7 @@
         try {
           const stored = await database.getDocument(ref.id);
           if (!stored || stored.document.id !== ref.id) throw new Error();
+          for (const resource of stored.document.resources) sources[resource.sha256] = ref.id;
           useMapped(stored.document, stored.carry);
         } catch {
           libraryMessage = tr(
@@ -182,6 +193,7 @@
       library = saved.map(({ document, carry }) => {
         const layout = emptyLayout(document);
         carries[layout.id] = emptyLayoutCarry(layout, carry);
+        for (const resource of layout.resources) sources[resource.sha256] ??= document.id;
         return layout;
       });
       if (printing && request === generation) {
@@ -345,6 +357,30 @@
     }
   }
 
+  /**
+   * `layout` as its previews and prints take it: the bytes the page's index lacks read from the stored designs they
+   * come from, as opening them would, then refused like every output while a resource it uses has none
+   * (`outputDocument`, story E3-20).
+   */
+  async function templateBytes(layout: LabelDocument) {
+    const lacking = layout.resources.filter((resource) => !resourceData.has(resource.sha256));
+    for (const id of new Set(lacking.flatMap((resource) => sources[resource.sha256] ?? [])))
+      await database.getDocument(id);
+    return outputDocument(layout);
+  }
+  // The page's index keeps the bytes of the template and of a draft laid out from it while the review shows them, as
+  // it keeps an open document's (story E3-20), and an image added in Studio, which no stored design holds, has no
+  // other copy.
+  let releaseTemplate = () => {};
+  /** Pins the bytes of `resources`, then lets go of those pinned before, so that the bytes both name stay. */
+  function holdTemplate(resources: readonly { sha256: string }[]) {
+    const release = resourceData.pin(resources.map((resource) => resource.sha256));
+    releaseTemplate();
+    releaseTemplate = release;
+  }
+  $effect(() => holdTemplate([...(template?.resources ?? []), ...(edited?.document.resources ?? [])]));
+  onDestroy(() => releaseTemplate());
+
   $effect(() => {
     const layout = printLayout;
     const carry = templateCarry();
@@ -363,9 +399,10 @@
       async () => {
         try {
           const sdk = await loadPrinterSdk();
+          const ready = await templateBytes(layout);
           if (signal.aborted) return;
           const renderer = { ...sdk, renderForPrint: sheetRenderer(sdk, input.printable.length) };
-          const result = await preparePreviews(layout, input, renderer, signal, printer, {
+          const result = await preparePreviews(ready, input, renderer, signal, printer, {
             resolve: mapped ? resolveRecord : undefined,
             prepareText: withThermalFallback,
             onPreview(preview, completed) {
@@ -385,9 +422,14 @@
           if (signal.aborted) return;
           status = '';
           error =
-            reason instanceof Error
-              ? reason.message
-              : tr('Could not load the printer SDK.', 'Chargement du SDK impossible.');
+            reason instanceof ResourceDataMissingError
+              ? tr(
+                  'Some images or fonts of this design could not be read from this browser. Replace or delete them first.',
+                  'Some images or fonts of this design could not be read from this browser. Replace or delete them first.',
+                )
+              : reason instanceof Error
+                ? reason.message
+                : tr('Could not load the printer SDK.', 'Chargement du SDK impossible.');
         }
       },
       mapped ? 0 : 150,

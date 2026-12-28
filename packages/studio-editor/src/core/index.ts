@@ -14,6 +14,7 @@ export * from './insert.js';
 export * from './layers.js';
 export * from './print-products.js';
 export * from './resources.js';
+export * from './resource-data.js';
 export * from './selection-operations.js';
 export * from './v5-carry.js';
 export * from './view.js';

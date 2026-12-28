@@ -298,7 +298,7 @@ export function createDriveSession(
       const written = mode === 'template' ? emptyLayoutCarry(source, carry) : carry;
       const prepared = await prepare(source);
       if (!current()) return;
-      const data = new Blob([serializeDocument(prepared.document, written)], { type: 'application/json' });
+      const data = new Blob([await serializeDocument(prepared.document, written)], { type: 'application/json' });
       if (destination || existing?.libraryFile) {
         if (data.size > labelLimit)
           throw new DriveError(

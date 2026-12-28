@@ -26,7 +26,7 @@ try {
   process.exit(1);
 }
 const coverage = checkCoverage(corpus);
-const problems = [...checkFiles(corpus), ...checkStoredEntries(corpus), ...coverage.problems];
+const problems = [...(await checkFiles(corpus)), ...checkStoredEntries(corpus), ...coverage.problems];
 const count = corpusNames(corpus).length;
 if (problems.length) {
   for (const problem of problems) console.error(problem);

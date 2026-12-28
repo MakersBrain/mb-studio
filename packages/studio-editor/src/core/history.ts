@@ -95,6 +95,24 @@ export class DocumentHistory {
     this.#document = copy(this.#document);
     return copy(snapshot);
   }
+  /**
+   * The SHA-256 of every resource the documents of the undo and redo history list, added to `into` (story E3-20): the
+   * page's index of resource bytes keeps them, so that undo and redo never bring back a resource without its bytes.
+   * Consecutive documents share an unchanged resource list, which is read once.
+   */
+  resourceHashes(into = new Set<string>()): Set<string> {
+    const seen = new Set<readonly unknown[]>();
+    const add = ({ resources }: LabelDocument) => {
+      if (seen.has(resources)) return;
+      seen.add(resources);
+      for (const resource of resources) into.add(resource.sha256);
+    };
+    for (const entry of [...this.#undo, ...this.#redo]) {
+      add(entry.before);
+      add(entry.after);
+    }
+    return into;
+  }
   replace(document: LabelDocument) {
     this.#document = freezeDocument(cloneDocument(document));
     this.#undo = [];

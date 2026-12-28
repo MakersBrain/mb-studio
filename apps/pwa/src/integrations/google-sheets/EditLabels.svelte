@@ -11,7 +11,7 @@
   } from '@makersbrain/studio-editor';
   import { tr } from '../../locale.js';
   import type { BrowserSdk } from '@makersbrain/studio-editor/engine';
-  import { loadPrinterSdk } from '../../app/printer-sdk.js';
+  import { engineDocumentsChanged, loadPrinterSdk, openEngineDocument } from '../../app/printer-sdk.js';
   import { editLabelServices } from './edit-services.js';
   import type { SheetDraft } from './editing.js';
   import { invalidMediaMessage, validMedia } from './preview.js';
@@ -37,6 +37,22 @@
     void loadPrinterSdk()
       .then((loaded) => (sdk = loaded))
       .catch(() => {});
+  });
+  // The copy is an open document while it is edited (stories E2-47 and E3-20): the engine and the page's index keep
+  // the bytes it and its undo and redo history use, as an image inserted here, which no stored design holds, until it
+  // closes. The review holds the bytes of the draft it then shows.
+  onMount(() =>
+    openEngineDocument(() =>
+      untrack(() => ({
+        session: editor.documentSession,
+        document: editor.document,
+        history: () => editor.historyHashes(),
+      })),
+    ),
+  );
+  $effect(() => {
+    void [editor.documentSession, editor.document];
+    untrack(engineDocumentsChanged);
   });
 </script>
 

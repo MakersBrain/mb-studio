@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { crc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type LabelDocument, type TextElement } from '../src/model/model.js';
+import { defaultDocument, type LabelDocument, type ResourceFile, type TextElement } from '../src/model/model.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { exportPrintPng, printImageSvg, withResolution } from '../src/ui/canvas/print-image.js';
 import { createTextFit } from '../src/ui/canvas/text-fit.js';
+import { adoptResource } from '../src/core/resource-data.js';
 
 const text = (change: Partial<TextElement> = {}): TextElement => ({
   id: 'text',
@@ -28,35 +29,38 @@ function card(change: Partial<LabelDocument['media']> = {}, elements: LabelDocum
   document.elements = elements;
   return document;
 }
-const svgOf = (document: LabelDocument) => printImageSvg(document, createTextFit({ record: () => undefined }));
+const svgOf = async (document: LabelDocument) =>
+  await printImageSvg(document, createTextFit({ record: () => undefined }));
 
 describe('SVG export with a bleed', () => {
-  it('extends the page and its background past the trim edge and keeps the origin at the trim corner', () => {
-    const svg = new TextDecoder().decode(exportSvg(card({ background: '#c02030' }), { bleed: 1.5 }));
+  it('extends the page and its background past the trim edge and keeps the origin at the trim corner', async () => {
+    const svg = new TextDecoder().decode(await exportSvg(card({ background: '#c02030' }), { bleed: 1.5 }));
     expect(svg).toContain('width="88mm" height="58mm" viewBox="-1.5 -1.5 88 58"');
     expect(svg).toContain('<rect data-mb="background" x="-1.5" y="-1.5" width="88" height="58" fill="#c02030"/>');
   });
 
-  it('rounds the clip of a round page at the bleed edge', () => {
-    const svg = new TextDecoder().decode(exportSvg(card({ width: 50, height: 50, shape: 'round' }), { bleed: 2 }));
+  it('rounds the clip of a round page at the bleed edge', async () => {
+    const svg = new TextDecoder().decode(
+      await exportSvg(card({ width: 50, height: 50, shape: 'round' }), { bleed: 2 }),
+    );
     expect(svg).toContain('<clipPath id="media-clip"><rect x="-2" y="-2" width="54" height="54" rx="27"/></clipPath>');
   });
 
-  it('leaves the plain export at the trim size', () => {
-    const svg = new TextDecoder().decode(exportSvg(card({ background: '#c02030' })));
+  it('leaves the plain export at the trim size', async () => {
+    const svg = new TextDecoder().decode(await exportSvg(card({ background: '#c02030' })));
     expect(svg).toContain('width="85mm" height="55mm" viewBox="0 0 85 55"');
   });
 });
 
 describe('print image', () => {
-  it('draws the bleed and never the registration marks', () => {
-    const svg = svgOf(card({ registrationMarks: true }));
+  it('draws the bleed and never the registration marks', async () => {
+    const svg = await svgOf(card({ registrationMarks: true }));
     expect(svg).toContain('viewBox="-1.5 -1.5 88 58"');
     expect(svg).not.toContain('registration-marks');
   });
 
-  it('sets text in its box with the wrapping of the canvas, escaped', () => {
-    const svg = svgOf(card({}, [text()]));
+  it('sets text in its box with the wrapping of the canvas, escaped', async () => {
+    const svg = await svgOf(card({}, [text()]));
     expect(svg).toContain('<foreignObject');
     expect(svg).toContain('white-space:pre-wrap');
     expect(svg).toContain('Atelier &lt;Brun&gt; &amp; fils');
@@ -64,11 +68,11 @@ describe('print image', () => {
     expect(svg).not.toContain('<text ');
   });
 
-  it('drops control characters, which XML cannot hold', () => {
-    expect(svgOf(card({}, [text({ text: 'a\u0001b\u000bc\nd' })]))).toContain('abc\nd');
+  it('drops control characters, which XML cannot hold', async () => {
+    expect(await svgOf(card({}, [text({ text: 'a\u0001b\u000bc\nd' })]))).toContain('abc\nd');
   });
 
-  it('embeds only the faces its text uses, those of styled runs included', () => {
+  it('embeds only the faces its text uses, those of styled runs included', async () => {
     const document = card({}, [text({ text: 'ab', runs: [{ text: 'a' }, { text: 'b', fontFamily: 'Oswald' }] })]);
     document.fonts = ['Lato', 'Oswald', 'Inter'].map((family) => ({
       id: family,
@@ -77,15 +81,27 @@ describe('print image', () => {
       style: 'normal' as const,
       source: { resource: family },
     }));
-    document.resources = ['Lato', 'Oswald', 'Inter'].map((family) => ({
-      sha256: family,
-      name: family,
+    document.resources = ['Lato', 'Oswald', 'Inter'].map((family) =>
+      adoptResource({ sha256: family, name: family, mediaType: 'font/ttf', byteLength: 3, dataBase64: 'AAAA' }),
+    );
+    const faces = [...(await svgOf(document)).matchAll(/@font-face\{font-family:"([^"]+)"/g)].map((match) => match[1]);
+    expect(faces).toEqual(['Lato', 'Oswald']);
+  });
+
+  it('embeds a face from the bytes its font resource carries itself, which the index lacks', async () => {
+    const document = card({}, [text({ fontFamily: 'Own' })]);
+    document.fonts = [{ id: 'own', family: 'Own', weight: 700, style: 'normal', source: { resource: 'own-face' } }];
+    const own: ResourceFile = {
+      sha256: 'own-face',
+      name: 'Own',
       mediaType: 'font/ttf',
       byteLength: 3,
-      dataBase64: 'AAAA',
-    }));
-    const faces = [...svgOf(document).matchAll(/@font-face\{font-family:"([^"]+)"/g)].map((match) => match[1]);
-    expect(faces).toEqual(['Lato', 'Oswald']);
+      dataBase64: 'AAAB',
+    };
+    document.resources = [own];
+    expect(await svgOf(document)).toContain(
+      '@font-face{font-family:"Own";font-weight:700;font-style:normal;src:url(data:font/ttf;base64,AAAB)}',
+    );
   });
 
   it('refuses a page no browser canvas can hold', async () => {

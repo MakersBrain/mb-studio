@@ -240,7 +240,12 @@ describe('createApp', () => {
     await app.start();
     expect(fakes.sources).toHaveLength(2);
     const [original, copy] = fakes.sources;
-    expect(original()).toEqual({ session: editor.documentSession, document: editor.document });
+    // With the hashes its history names, which the page's index of bytes keeps (story E3-20).
+    expect(original()).toEqual({
+      session: editor.documentSession,
+      document: editor.document,
+      history: expect.any(Function),
+    });
     expect(copy()).toBeUndefined();
     fakes.changed.mockClear();
     editor.replace(defaultDocument(), emptyCarry());
