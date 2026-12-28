@@ -68,6 +68,10 @@ export const STUDIO_ERROR_CODES = [
   'resource.hash_mismatch',
   'resource.too_large',
   'resource.store_full',
+  // `projectForPrint`'s refusal of a job over the services' limits (story E3-06), which C2 deletes with it.
+  'print.too_large',
+  // `exportDocument`'s refusal of `svg` and `cut` until E4 and E6b (story E3-05).
+  'export.unsupported',
 ] as const;
 
 /**
