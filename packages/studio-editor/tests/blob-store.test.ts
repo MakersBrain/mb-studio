@@ -405,7 +405,8 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect((JSON.parse(file) as { resources: { dataBase64: string }[] }).resources[0].dataBase64).toBe(
       textOf.get(image.sha256),
     );
-  });
+    // Hashing two forms of 1 MiB takes about 2 s alone and over 5 s on a loaded CI runner.
+  }, 30_000);
 
   it('replaces a damaged blob once the same image is inserted again, in this page and in the next', async () => {
     const image = await resource('again.png', someBytes(51, 4096));
