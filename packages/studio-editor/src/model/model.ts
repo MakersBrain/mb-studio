@@ -427,11 +427,18 @@ export function indexDocument(document: LabelDocument): DocumentIndex {
 export function invalidateDocumentIndex(document: LabelDocument): void {
   indexes.delete(document);
 }
-/** The group that holds the element of `id`, or undefined for an element at the root. */
+/**
+ * The group that holds the element of `id`, or undefined for an element at the root. It reads the document's cached
+ * index: a caller that edits `elements` or a group's `children` in place calls `invalidateDocumentIndex` before it
+ * asks again, or this answers for the document as it was (the commands' helpers and `changed` do).
+ */
 export function parentGroup(document: LabelDocument, id: Id): GroupElement | undefined {
   return indexDocument(document).parent.get(id);
 }
-/** The element's place in the paint order, from 0 at the bottom; -1 for an id the document does not hold. */
+/**
+ * The element's place in the paint order, from 0 at the bottom; -1 for an id the document does not hold. It reads the
+ * cached index, as `parentGroup` does: call `invalidateDocumentIndex` after editing `elements` or `children` in place.
+ */
 export function paintIndex(document: LabelDocument, id: Id): number {
   return indexDocument(document).order.get(id) ?? -1;
 }
