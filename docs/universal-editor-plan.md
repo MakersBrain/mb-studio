@@ -3864,6 +3864,22 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   more than one default face; `missing` says "regular" for any weight other
   than 700; Bold or Italic on "System sans" shows no notice; and E3-21 can
   read the stories directly when previews go through `renderPage`.
+- 2026-12-28 — E4-49 is done: a translucent group looks translucent on the
+  canvas. Groups are not drawn, so each element's CSS opacity is now its own
+  times its groups' (`effectiveOpacity` in `model.ts`, new in the root and
+  `/model` exports), as v5's `effective_opacity` multiplies them and the
+  scene of E4-04 does: whole permille, each product truncated, nearest group
+  first, and no group past the 32nd. Text set along a path takes it too, and
+  so does `svg-export.ts`, which draws the data mapping preview, the SVG
+  export and the print shop's PNG; thermal printing, the SDK and every
+  record are unchanged. For users: an element at 50 % in a group at 50 %
+  shows at 25 % on the canvas and in those three, as it prints; the editor
+  still has no field for a group's own opacity, which only files carry.
+  Left open: the SDK's scene copies the 32-group cap in a follow-up; the
+  in-place text editor shows text opaque, whatever its opacity, as before;
+  decision 9's isolated group compositing waits for the story that adds a
+  group opacity field (E4-49 task 2); and E4-37's comparison should cover
+  the `groups` golden once it exists.
 - 2026-12-28 — E3-52 is done in mb-studio, after mb-studio-sdk's half
   (`tools/convert-v5` and `project.rs`), with the Studio SDK to be pinned at
   that merge. A native line whose box has a height reads as the diagonal the

@@ -208,7 +208,9 @@ just above the topmost element of that group, with its own copies of the
 children. The duplicate of an element inside a group joins the same group.
 Grouping places the new group just above its topmost child; grouping,
 ungrouping and moving elements in or out of a group change no element's place
-in the paint order.
+in the paint order. A group opened from a file may have an opacity of its own,
+which multiplies into each element in it, on the canvas as in print: an
+element at 50 % in a group at 50 % shows at 25 %.
 
 With elements selected, the arrow keys nudge by 0.1 mm (1 mm with Shift),
 Ctrl+Arrow resizes by the same steps, Ctrl+Alt+Arrow rotates a single element
