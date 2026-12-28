@@ -8,6 +8,7 @@ import type {
   LabelElement,
   PathCommand,
   Point,
+  Story,
   Transform,
 } from '../model/model.js';
 import {
@@ -16,6 +17,7 @@ import {
   invalidateDocumentIndex,
   isEffectivelyLocked,
   parentGroup,
+  storyOf,
   uuid,
 } from '../model/model.js';
 import {
@@ -42,7 +44,8 @@ import {
   setPathSegmentKind,
   simplifyPath,
 } from './geometry/path-operations.js';
-import { withText } from './text/text-runs.js';
+import { withRuns, withText } from './text/text-runs.js';
+import { missingFonts, withoutUnusedBuiltins } from './text/faces.js';
 import { generatedPathCommands } from './geometry/canvas-geometry.js';
 
 export interface Command {
@@ -62,13 +65,17 @@ export interface CreatedElementCommand extends Command {
 }
 /**
  * Applies a mutation to a copy of the document. Elements and media are cloned;
- * resources, fonts, template and extensions are shared by reference and must
+ * stories, resources, fonts, template and extensions are shared by reference and must
  * be replaced wholesale by the commands that change them, so undo entries do
- * not duplicate embedded images and fonts. Returns the original document when
+ * not duplicate embedded images and fonts, and moving text does not copy its text. Returns the original document when
  * nothing changed so history can skip the command.
  *
  * Transforms are whole micrometres and millidegrees (story E3-10); a command computes in millimetres and degrees, the
  * units of its arguments, and rounds each value it writes once (`transformFromMm`, `moveBy`).
+ *
+ * A story goes with its frame (story E3-12): after the mutation, the stories no text frame shows any more go, and with
+ * them the fonts of the built-in face that no story names (`withoutUnusedBuiltins`), so that deleting or converting a
+ * frame deletes its story, and undo brings both back.
  */
 export const changed = (document: LabelDocument, mutate: (copy: LabelDocument) => void): LabelDocument => {
   const copy: LabelDocument = {
@@ -79,10 +86,39 @@ export const changed = (document: LabelDocument, mutate: (copy: LabelDocument) =
   mutate(copy);
   invalidateDocumentIndex(copy);
   fitGroupsToChildren(copy);
+  keepStoriesWithFrames(copy, document);
   if (documentsEqual(document, copy)) return document;
   copy.modifiedAt = new Date().toISOString();
   return copy;
 };
+/**
+ * Drops the stories no frame of `document` shows and, when its stories changed from `before`'s, the fonts of the
+ * built-in face no story names any more.
+ */
+function keepStoriesWithFrames(document: LabelDocument, before: LabelDocument): void {
+  const stories = document.stories;
+  if (stories.length) {
+    const shown = new Set<Id>();
+    for (const element of document.elements) if (element.type === 'text') shown.add(element.story);
+    if (stories.some((story) => !shown.has(story.id)))
+      document.stories = stories.filter((story) => shown.has(story.id));
+  }
+  if (document.stories !== before.stories) document.fonts = withoutUnusedBuiltins(document.fonts, document.stories);
+}
+/**
+ * What new text frames bring: their stories, and the fonts these name that the document may lack (story E3-12). A
+ * font is added once by id.
+ */
+export interface TextContent {
+  stories?: readonly Story[];
+  fonts?: readonly LabelDocument['fonts'][number][];
+}
+/** Adds the stories and the fonts the document lacks of `content`. */
+function addContent(document: LabelDocument, content: TextContent | undefined): void {
+  if (content?.stories?.length) document.stories = [...document.stories, ...structuredClone(content.stories)];
+  const fonts = missingFonts(document, content?.fonts ?? []);
+  if (fonts.length) document.fonts = [...document.fonts, ...structuredClone(fonts)];
+}
 /** Group bounds are derived state: refit every group to its children after each command, innermost groups first. */
 function fitGroupsToChildren(document: LabelDocument): void {
   const { byId, parent } = indexDocument(document);
@@ -173,23 +209,29 @@ export function assertGroupInvariants(document: LabelDocument): void {
   for (const group of groups.values()) visit(group);
 }
 
-/** Adds the element on top of the paint order, as the last of the list. */
-export const addElement = (element: LabelElement): Command => ({
+/**
+ * Adds the element on top of the paint order, as the last of the list; a text frame comes with its story and the fonts
+ * the story names (`content`).
+ */
+export const addElement = (element: LabelElement, content?: TextContent): Command => ({
   label: `Add ${element.type}`,
   apply: (doc) =>
     changed(doc, (copy) => {
       copy.elements.push(structuredClone(element));
+      addContent(copy, content);
     }),
 });
 /**
  * Adds the elements on top of the paint order in one step, in their order, as a paste does: a pasted group and its
- * children come and go together, so one undo never leaves a group naming a child that is gone.
+ * children come and go together, so one undo never leaves a group naming a child that is gone. Text frames come with
+ * their stories and the fonts these name (`content`).
  */
-export const addElements = (elements: readonly LabelElement[]): Command => ({
+export const addElements = (elements: readonly LabelElement[], content?: TextContent): Command => ({
   label: elements.length === 1 ? `Add ${elements[0].type}` : 'Add elements',
   apply: (doc) =>
     changed(doc, (copy) => {
       copy.elements.push(...structuredClone(elements));
+      addContent(copy, content);
       assertGroupInvariants(copy);
     }),
 });
@@ -224,8 +266,12 @@ export const removeElements = (ids: Iterable<Id>): Command => {
       }),
   };
 };
-/** Fields only dedicated commands change: identity, the group's children, and the v4 paint order and group fields. */
-const linkFields = ['id', 'type', 'children', 'zIndex', 'groupId', 'childIds'];
+/**
+ * Fields only dedicated commands change: identity, the group's children, a frame's story, and the v4 paint order and
+ * group fields.
+ */
+const linkFields = ['id', 'type', 'children', 'story', 'zIndex', 'groupId', 'childIds'];
+/** Sets fields of an element. A text frame's text and its settings are its story's: `editStory` changes them. */
 export const patchElement = (id: Id, patch: Partial<LabelElement>): Command => ({
   label: 'Edit element',
   coalesceKey: `edit:${id}:${Object.keys(patch).sort().join(',')}`,
@@ -233,13 +279,47 @@ export const patchElement = (id: Id, patch: Partial<LabelElement>): Command => (
     changed(doc, (copy) => {
       if (linkFields.some((key) => Object.hasOwn(patch, key)))
         throw new Error('Element identity, paint order and group links require a dedicated command');
-      const element = elementById(copy, id);
-      // A new text without runs keeps the styles on what did not change, never stale runs.
-      const text = 'text' in patch && !('runs' in patch) && element.type === 'text' && element.runs?.length;
-      Object.assign(element, structuredClone(patch), text ? withText(element, String(patch.text)) : {});
-      if (element.type === 'text' && !element.runs) delete element.runs;
+      Object.assign(elementById(copy, id), structuredClone(patch));
     }),
 });
+/**
+ * Replaces the story of the text frame `id` with what `edit` makes of it (story E3-12), adding the fonts of `fonts` the
+ * document lacks, which the new story may name. `edit` returns a new story and leaves the one it is given as it is;
+ * returning that one changes nothing. Consecutive commands with the same `coalesceKey` form one undo step.
+ */
+export const editStory = (
+  id: Id,
+  edit: (story: Story) => Story,
+  options: { fonts?: readonly LabelDocument['fonts'][number][]; label?: string; coalesceKey?: string } = {},
+): Command => ({
+  label: options.label ?? 'Edit text',
+  coalesceKey: options.coalesceKey,
+  apply: (doc) =>
+    changed(doc, (copy) => {
+      const frame = elementById(copy, id);
+      if (frame.type !== 'text') return;
+      const index = copy.stories.findIndex((story) => story.id === frame.story);
+      if (index < 0) return;
+      const next = edit(copy.stories[index]);
+      if (next === copy.stories[index]) return;
+      copy.stories = copy.stories.map((story, at) =>
+        at === index ? { ...structuredClone(next), id: story.id } : story,
+      );
+      const fonts = missingFonts(copy, options.fonts ?? []);
+      if (fonts.length) copy.fonts = [...copy.fonts, ...structuredClone(fonts)];
+    }),
+});
+/** Sets the text of the frame `id`, keeping the styles of what did not change (`withText`), as typing in the Inspector does. */
+export const setStoryText = (id: Id, text: string): Command =>
+  editStory(
+    id,
+    (story) => {
+      if (story.text === text) return story;
+      const next = withText(story, text);
+      return withRuns(story, next.text, next.runs);
+    },
+    { coalesceKey: `edit:${id}:text` },
+  );
 export const joinLineElements = (ids: Iterable<Id>): Command => {
   const selected = [...new Set(ids)];
   return {
@@ -543,6 +623,7 @@ export const movePathNodes = (
       element.transform = rebased.transform;
     }),
 });
+/** Puts `replacement` in the place of the element `id`, as converting text to outlines does; a frame's story goes with it. */
 export const replaceElement = (id: Id, replacement: LabelElement): Command => ({
   label: 'Convert element',
   apply: (doc) =>
@@ -726,6 +807,9 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
         // One pass in paint order: each tree's copies in the order of their sources, and the topmost of its sources.
         const trees = new Map<Id, LabelElement[]>();
         const tops = new Map<Id, Id>();
+        // A copied frame shows a copy of its story, with the frame's new id (story E3-12). The copy shares the source's
+        // defaults and runs: commands replace a story whole and never change one in place, as for the fonts.
+        const stories: Story[] = [];
         for (const item of copy.elements) {
           if (!sources.has(item.id)) continue;
           const duplicate = structuredClone(item);
@@ -734,12 +818,18 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
           duplicate.name = `${item.name} copy`;
           moveBy(duplicate.transform, offset);
           if (duplicate.type === 'group') duplicate.children = duplicate.children.map((id) => replacements.get(id)!);
+          if (duplicate.type === 'text') {
+            const story = storyOf(copy, duplicate);
+            duplicate.story = duplicate.id;
+            if (story) stories.push({ ...story, id: duplicate.id });
+          }
           const root = rootOf(item.id);
           const tree = trees.get(root);
           if (tree) tree.push(duplicate);
           else trees.set(root, [duplicate]);
           tops.set(root, item.id);
         }
+        if (stories.length) copy.stories = [...copy.stories, ...stories];
         // Each copied tree goes just above the topmost element of its source.
         const blocks = new Map([...trees].map(([root, tree]) => [tops.get(root)!, tree]));
         copy.elements = copy.elements.flatMap((item) => [item, ...(blocks.get(item.id) ?? [])]);
@@ -1030,7 +1120,7 @@ export const ungroup = (groupId: Id): Command => ({
     }),
 });
 export const updateDocument = (
-  patch: Partial<Omit<LabelDocument, 'version' | 'elements' | 'resources' | 'fonts'>>,
+  patch: Partial<Omit<LabelDocument, 'version' | 'elements' | 'stories' | 'resources' | 'fonts'>>,
   coalesceKey?: string,
 ): Command => ({
   label: 'Edit document',

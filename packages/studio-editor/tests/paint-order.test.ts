@@ -458,8 +458,8 @@ describe('the group links other commands keep', () => {
   it('copies a group with its children, and pastes them in one step that one undo takes back', () => {
     const editor = new EditorStore(label(), emptyCarry());
     const before = structuredClone(editor.document);
-    expect(copyElements(editor.document.elements, ['g'], editor.carry)).toBe(3);
-    const pasted = pasteElements(undefined, editor.carry);
+    expect(copyElements(editor.document, ['g'], editor.carry)).toBe(3);
+    const { elements: pasted } = pasteElements(undefined, editor.carry);
     expect(pasted.map((element) => element.name)).toEqual(['g copy', 'c copy', 'e copy']);
     const copy = pasted[0] as Extract<LabelElement, { type: 'group' }>;
     expect(copy.children).toEqual([pasted[1].id, pasted[2].id]);
@@ -469,8 +469,8 @@ describe('the group links other commands keep', () => {
     editor.undo();
     expect(editor.document).toEqual(before);
     // A child copied without its group is pasted at the root.
-    copyElements(editor.document.elements, ['c'], editor.carry);
-    const [alone] = pasteElements(undefined, editor.carry);
+    copyElements(editor.document, ['c'], editor.carry);
+    const [alone] = pasteElements(undefined, editor.carry).elements;
     editor.execute(addElements([alone]));
     expect(parentGroup(editor.document, alone.id)).toBeUndefined();
   });

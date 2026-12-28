@@ -1,20 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { OutlineFont } from '../../src/core/text/text-outline.js';
-import type { TextElement } from '../../src/model/model.js';
+import type { Story, TextElement } from '../../src/model/model.js';
 
 /** A document font with the bytes of its file. */
 const font: OutlineFont = { id: 'font', bytes: new Uint8Array(readFileSync('assets/fonts/inter-400.ttf')) };
+const story: Story = { id: 'text', defaults: { font: 'font', size: 4000, align: 'left' }, text: 'ABC' };
 const text: TextElement = {
   id: 'text',
   name: 'Label',
   type: 'text',
-  text: 'ABC',
-  fontFamily: 'Inter',
-  fontSize: 4,
-  fontWeight: 400,
-  fontResourceId: 'font',
-  horizontalAlign: 'left',
+  story: 'text',
   verticalAlign: 'top',
   overflow: 'clip',
   transform: { x: 1_000, y: 2_000, width: 20_000, height: 8_000, rotation: 0 },
@@ -29,7 +25,7 @@ describe('text outlines', () => {
     ({ outlineTextElement } = await import('../../src/core/text/text-outline.js'));
   });
   it('converts embedded glyphs into normalized editable paths', () => {
-    const path = outlineTextElement(text, font);
+    const path = outlineTextElement(text, story, font);
     expect(path.type).toBe('path');
     expect(path.sourceText).toBe('ABC');
     expect(path.sourceFontResourceId).toBe('font');

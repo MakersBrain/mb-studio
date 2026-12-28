@@ -14,12 +14,16 @@
  * bytes, and each font of the editor state as the file wrote it while it is unchanged. A resource the document gains is
  * written after them, under an id made from its hash, as is an image or SVG that names bytes no id of the file held.
  *
- * A resource that text names as its face without a font of the editor state, which only other programs write, stays a
- * resource until E3-12 gives text a font for every face: text and runs name it by its SHA-256, which the writer turns
- * back into the id, so that text without a face of its own never takes it as the font of its family (`textFontId`).
- * An outlined path names the face it was drawn with by id, as before (`sourceFontResourceId`).
+ * A resource that text names as its face without a font of the editor state, which only other programs write, gets a
+ * font of its own since story E3-12, whose id is the resource's (`readResources`): text and runs name it as they name
+ * any font. Its family is the resource's name as the file gives it, extension included, its weight 400 and its style
+ * normal, where the converter reads them from the font's tables when they give them. The writer writes it back as the
+ * resource it was and never as a font of the editor state (`WrittenResources.plainFaces`), and text without a face of
+ * its own never takes it as the font of its family (`v4TextFontId`, `core/v5-text.ts`), as before: with the carry,
+ * which lists the resource; without it, as the Studio module is called (`moduleCarry`), because no text names a family
+ * such as `Face.ttf`. An outlined path names the face it was drawn with by id, as before (`sourceFontResourceId`).
  */
-import type { Font, Id, LabelDocument, LabelElement, Resource, ResourceOrigin, TextRun } from '../model/model.js';
+import type { Font, Id, LabelDocument, Resource, ResourceOrigin } from '../model/model.js';
 import { base64ByteLength, fontHash } from './resources.js';
 import { exactValue, type V5Carry, type V5ResourceEntry } from './v5-carry.js';
 
@@ -101,19 +105,20 @@ export function readResourceReference(
 
 /**
  * The model's resources and fonts for the resources of a v5 file and the fonts of its editor state, `plain` being
- * the resources that are neither such a font nor a drawing the editor generated, in the file's order, and the
- * document's elements, already read, with the faces their text names by a resource's id named by its SHA-256 instead.
- * `carry` receives every id. The model holds no bytes (story E3-20): `data` receives the base64 of each SHA-256, the
- * first the file holds, for the caller to keep in the index of `core/resource-data.ts`. A resource whose bytes a stored
- * document leaves to the blob store (`null`) has the byte length 0 here, which the database gives from the blob.
+ * the resources that are neither such a font nor a drawing the editor generated, in the file's order, and `faces` the
+ * ids the file's text and runs name as their face. A face that names a resource no font of the editor state is gets a
+ * font of its own (see the module's comment), after the editor state's. `carry` receives every id. The model holds no
+ * bytes (story E3-20): `data` receives the base64 of each SHA-256, the first the file holds, for the caller to keep in
+ * the index of `core/resource-data.ts`. A resource whose bytes a stored document leaves to the blob store (`null`) has
+ * the byte length 0 here, which the database gives from the blob.
  */
 export function readResources(
   plain: readonly V5Resource[],
   stateFonts: readonly V5StateFont[],
-  elements: readonly LabelElement[],
+  faces: Iterable<Id>,
   carry: V5Carry | undefined,
   data?: Map<string, string>,
-): Pick<LabelDocument, 'resources' | 'fonts' | 'elements'> {
+): Pick<LabelDocument, 'resources' | 'fonts'> {
   const resources: Resource[] = [];
   const byHash = new Map<string, Resource>();
   const take = (item: V5Resource): Resource => {
@@ -157,23 +162,21 @@ export function readResources(
     keep({ id, name, mediaType: mimeType, sha256, dataBase64: data, ...(origin ? { origin } : {}) }, font);
     fonts.push({ id, family: font.family, weight: font.weight, style: font.style, source: { resource: sha256 } });
   }
-  // A face named by the id of a resource that no font of the editor state is: named by the resource's hash.
-  const faces = new Map<Id, string>();
+  // A face named by the id of a resource that no font of the editor state is: a font of its own.
+  const named = new Set(faces);
   const fontIds = new Set(fonts.map((font) => font.id));
-  for (const item of plain) if (!faces.has(item.id) && !fontIds.has(item.id)) faces.set(item.id, item.sha256);
-  const face = <T extends { fontResourceId?: string }>(item: T): T => {
-    const sha256 = item.fontResourceId === undefined ? undefined : faces.get(item.fontResourceId);
-    return sha256 === undefined ? item : { ...item, fontResourceId: sha256 };
-  };
-  const read = elements.map((element) => {
-    if (element.type !== 'text') return element;
-    const sha256 = element.fontResourceId === undefined ? undefined : faces.get(element.fontResourceId);
-    if (sha256 !== undefined && carry)
-      (carry.elements[element.id] ??= {}).face = { value: sha256, exact: element.fontResourceId! };
-    const runs = element.runs?.map((run: TextRun) => face(run));
-    return { ...face(element), ...(runs ? { runs } : {}) };
-  });
-  return { elements: read, resources, fonts };
+  for (const item of plain)
+    if (named.has(item.id) && !fontIds.has(item.id)) {
+      fontIds.add(item.id);
+      fonts.push({
+        id: item.id,
+        family: item.name || item.id,
+        weight: 400,
+        style: 'normal',
+        source: { resource: item.sha256 },
+      });
+    }
+  return { resources, fonts };
 }
 
 /** What a font of the editor state is in the model: its face, and the name, media type and origin of its resource. */
@@ -194,14 +197,13 @@ export interface WrittenResources {
   resources: V5Resource[];
   /** The fonts of the editor state. */
   fonts: V5StateFont[];
+  /**
+   * The ids of the document's fonts that the file holds as resources text names, and not as fonts of the editor state
+   * (see the module's comment): written as those resources.
+   */
+  plainFaces: ReadonlySet<Id>;
   /** The id an image or SVG names. */
   idOf(element: { id: Id; resource: string }): string;
-  /**
-   * The id a text element `elementId`, or one of its runs, names as its face `face`: a font's id, or the id of the
-   * resource whose SHA-256 text names (see the module's comment).
-   */
-  faceOf(elementId: Id, face: string): string;
-  faceOf(elementId: Id, face: string | undefined): string | undefined;
 }
 
 /**
@@ -215,7 +217,16 @@ export function writeResources(
 ): WrittenResources {
   const byHash = new Map<string, Resource>();
   for (const resource of document.resources) if (!byHash.has(resource.sha256)) byHash.set(resource.sha256, resource);
-  const fontHashes = new Set(document.fonts.map(fontHash));
+  // A font the file held as a resource text names is written as that resource, under its id.
+  const plainFaces = new Set(
+    document.fonts
+      .filter((font) =>
+        carry.resources.some((entry) => !entry.font && entry.id === font.id && entry.sha256 === fontHash(font)),
+      )
+      .map((font) => font.id),
+  );
+  const stateFonts = document.fonts.filter((font) => !plainFaces.has(font.id));
+  const fontHashes = new Set(stateFonts.map(fontHash));
   const fontIds = new Set(document.fonts.map((font) => font.id));
   const resources: V5Resource[] = [];
   const written = new Map<Id, string>();
@@ -247,7 +258,7 @@ export function writeResources(
   }
   const fontEntries = new Map(carry.resources.filter((entry) => entry.font).map((entry) => [entry.id, entry]));
   const fonts: V5StateFont[] = [];
-  for (const font of document.fonts) {
+  for (const font of stateFonts) {
     const sha256 = fontHash(font);
     const resource = sha256 === undefined ? undefined : byHash.get(sha256);
     // A built-in face has no resource; a font left without bytes is left out.
@@ -287,6 +298,7 @@ export function writeResources(
       })),
     ],
     fonts,
+    plainFaces,
     idOf(element) {
       const exact = carry.elements[element.id]?.resource;
       // The id the element was read with, while it names the bytes it was read as naming and the file still holds
@@ -298,19 +310,6 @@ export function writeResources(
       )
         return exact.exact;
       return firstId.get(element.resource) ?? fontIdOf.get(element.resource) ?? element.resource;
-    },
-    faceOf(elementId: Id, face: string | undefined) {
-      if (face === undefined || fontIds.has(face)) return face as string;
-      const exact = carry.elements[elementId]?.face;
-      // As `idOf`: the id the text was read with, while it names the bytes it was read as naming and the file still
-      // holds that id for them, or holds the bytes under no id at all, as when the text is pasted into a document
-      // without them.
-      if (
-        exact?.value === face &&
-        (written.get(exact.exact) === face || (!written.has(exact.exact) && !firstId.has(face) && !fontIdOf.has(face)))
-      )
-        return exact.exact;
-      return firstId.get(face) ?? fontIdOf.get(face) ?? face;
     },
   };
 }

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { cloneDocument, type LabelDocument } from '../../model/model.js';
+import { cloneDocument, type LabelDocument, type Story } from '../../model/model.js';
 import type { EvaluationContext } from './context.js';
 import { evaluateTemplate, templateExpressions } from './evaluate.js';
-import { elementRuns, mergeRuns, normalizeRuns } from '../text/text-runs.js';
-import type { TextElement } from '../../model/model.js';
+import { mergeRuns, normalizeRuns, storyRuns, withRuns } from '../text/text-runs.js';
 import { resolveRecord } from './derived.js';
 export function materializeRecord(
   document: LabelDocument,
@@ -15,13 +14,15 @@ export function materializeRecord(
   const record = resolveRecord(document.template, raw, options);
   const result = cloneDocument(document);
   result.elements.forEach((element) => {
-    if (element.type === 'text') {
-      const merged = mergeText(element, { record, ...options });
-      element.text = merged.text;
-      if (merged.runs) element.runs = merged.runs;
-      else delete element.runs;
-    } else if (element.type === 'barcode' || element.type === 'qr-code')
+    if (element.type === 'barcode' || element.type === 'qr-code')
       element.data = evaluateTemplate(element.data, { record, ...options });
+  });
+  // The text of each story a frame shows, merged (story E3-12).
+  const shown = new Set(result.elements.flatMap((element) => (element.type === 'text' ? [element.story] : [])));
+  result.stories = result.stories.map((story) => {
+    if (!shown.has(story.id)) return story;
+    const merged = mergeText(story, { record, ...options });
+    return withRuns(story, merged.text, merged.runs);
   });
   delete result.template;
   return result;
@@ -30,12 +31,12 @@ export function materializeBatch(document: LabelDocument, options: { locale?: st
   return (document.template?.records ?? []).map((_, index) => materializeRecord(document, index, options));
 }
 
-/** Data merge on a text element, keeping its styled runs in step with the merged text. */
-export function mergeText(element: TextElement, context: EvaluationContext): Pick<TextElement, 'text' | 'runs'> {
+/** Data merge on a story, keeping its styled runs in step with the merged text. */
+export function mergeText(story: Story, context: EvaluationContext): Pick<Story, 'text' | 'runs'> {
   // Runs that no longer join to the text are ignored, as everywhere else.
-  const styled = elementRuns(element);
-  if (styled !== element.runs) return { text: evaluateTemplate(element.text, context), runs: undefined };
-  const runs = mergeRuns(styled, templateExpressions(element.text, context), element.text);
+  const styled = storyRuns(story);
+  if (styled !== story.runs) return { text: evaluateTemplate(story.text, context), runs: undefined };
+  const runs = mergeRuns(styled, templateExpressions(story.text, context), story.text);
   const text = runs.map((run) => run.text).join('');
-  return { text, runs: normalizeRuns({ ...element, text, runs }) };
+  return { text, runs: normalizeRuns({ ...story, text, runs }) };
 }

@@ -4,6 +4,7 @@ import { exportSvg } from '../src/formats/svg-export.js';
 import { importedSvgElementFromSvg } from '../src/formats/imports.js';
 import { machineReadableWarnings } from '../src/core/codes/machine-readable.js';
 import { transformFromMm } from '../src/model/units.js';
+import { withElements } from './helpers/text.js';
 
 describe('SVG export', () => {
   it('reports advisory machine-readable production warnings without blocking export', () => {
@@ -44,7 +45,7 @@ describe('SVG export', () => {
     const document = defaultDocument();
     document.media.width = 62;
     document.media.height = 29;
-    document.elements = [
+    withElements(document, [
       {
         id: 'rect',
         name: 'Rectangle',
@@ -71,7 +72,7 @@ describe('SVG export', () => {
         visible: true,
         locked: false,
       },
-    ];
+    ]);
     const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('width="62mm" height="29mm"');
     expect(svg).toContain('<rect');
@@ -191,7 +192,7 @@ describe('SVG export', () => {
 
   it('keeps runs of spaces in exported text', async () => {
     const document = defaultDocument();
-    document.elements = [
+    withElements(document, [
       {
         id: 'text',
         name: 'Line item',
@@ -207,7 +208,7 @@ describe('SVG export', () => {
         visible: true,
         locked: false,
       },
-    ];
+    ]);
     const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toMatch(/<text [^>]*xml:space="preserve"[^>]*style="white-space:pre"/);
     expect(svg).toContain('>Deposit          400€</tspan>');
@@ -215,7 +216,7 @@ describe('SVG export', () => {
 
   it('exports italic, underlined and coloured text', async () => {
     const document = defaultDocument();
-    document.elements = [
+    withElements(document, [
       {
         id: 'text',
         name: 'Note',
@@ -234,14 +235,14 @@ describe('SVG export', () => {
         visible: true,
         locked: false,
       },
-    ];
+    ]);
     const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toMatch(/<text [^>]*font-style="italic" text-decoration="underline" fill="#7b4c2d"/);
   });
 
   it('exports text assigned to an editable path with a textPath reference', async () => {
     const document = defaultDocument();
-    document.elements = [
+    withElements(document, [
       {
         id: 'path',
         name: 'Curve',
@@ -272,7 +273,7 @@ describe('SVG export', () => {
         visible: true,
         locked: false,
       },
-    ];
+    ]);
     const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('id="mb-text-path-path"');
     expect(svg).toContain('href="#mb-text-path-path"');

@@ -9,9 +9,10 @@ import {
   type LabelDocument,
   type LabelElement,
   type Point,
-  type TextElement,
+  type Story,
 } from '../model/model.js';
 import type { CharacterChange } from '../core/text/text-runs.js';
+import type { FontTable } from '../core/text/faces.js';
 import { clampZoom, type ViewportSize } from '../core/view.js';
 import { defaultToolDefaults, type InsertType, type ToolDefaults } from '../core/insert.js';
 import { copyCarryEntries, emptyCarry, type V5Carry } from '../core/v5-carry.js';
@@ -21,9 +22,12 @@ import { copyCarryEntries, emptyCarry, type V5Carry } from '../core/v5-carry.js'
  * show and change the selection's character settings, as InDesign and Figma do.
  */
 export interface TextEditSession {
+  /** The text frame being edited. */
   id: Id;
-  /** The draft as typed, which may be ahead of the document. */
-  element: TextElement;
+  /** The draft of its story as typed, which may be ahead of the document. */
+  story: Story;
+  /** The fonts the draft may name, the document's and those it adds when committed (story E3-12). */
+  table: FontTable;
   start: number;
   end: number;
   /** Applies character settings to the selection (or the whole draft when nothing is selected). */

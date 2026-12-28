@@ -14,6 +14,7 @@ import { visibleLabelArea } from './view.js';
 import { generatedPathCommands } from './geometry/canvas-geometry.js';
 import { BLACK, cssColour, hexColour } from './colour.js';
 import { solidPaint, toolGenerator } from './paint.js';
+import { newText } from './text/stories.js';
 
 export const insertTypes = [
   'text',
@@ -237,20 +238,13 @@ export function insertElement(
     ...(editor.toolDefaults.fillDefault ? { fill: solidPaint(fillColour) } : {}),
   };
   let element: LabelElement;
-  if (type === 'text')
-    element = {
-      ...base,
-      type,
-      text: 'Text',
-      fontFamily: 'sans-serif',
-      // Millimetres: 4 mm sits inside the default 7 mm box with room for descenders.
-      fontSize: 4,
-      fontWeight: 400,
-      horizontalAlign: 'left',
-      verticalAlign: 'top',
-      overflow: 'word-wrap',
-    };
-  else if (type === 'barcode')
+  if (type === 'text') {
+    // New text and its story, in the editor's sans-serif (story E3-12).
+    const text = newText(editor.document.fonts, base);
+    editor.execute(addElement(text.frame, { stories: [text.story], fonts: text.fonts }));
+    editor.select([text.frame.id]);
+    return text.frame;
+  } else if (type === 'barcode')
     element = { ...base, type, data: '123456789', symbology: 'code128', humanReadable: true };
   else if (type === 'qr-code') element = { ...base, type, data: 'https://makersbrain.com', errorCorrection: 'M' };
   else if (type === 'polygon')

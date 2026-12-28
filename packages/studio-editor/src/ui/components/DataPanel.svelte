@@ -3,7 +3,8 @@
   import Panel from './Panel.svelte';
   import { onMount } from 'svelte';
   import type { EditorStore } from '../store.svelte.js';
-  import { patchElement, updateDocument } from '../../core/commands.js';
+  import { patchElement, setStoryText, updateDocument } from '../../core/commands.js';
+  import { frameText } from '../../core/text/stories.js';
   import { parseCsv } from '../../core/template/csv.js';
   import { evaluateTemplate } from '../../core/template/evaluate.js';
   import { EditorDatabase } from '../../persistence/database.js';
@@ -110,7 +111,9 @@
   ) {
     if (field) {
       const value = `{{${field}${transform ? `|${transform}` : ''}}}`;
-      editor.execute(patchElement(element.id, element.type === 'text' ? { text: value } : { data: value }));
+      editor.execute(
+        element.type === 'text' ? setStoryText(element.id, value) : patchElement(element.id, { data: value }),
+      );
     }
   }
 </script>
@@ -195,7 +198,7 @@
         {#each editor.document.elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<li
           >
             {element.name}: {resolved(
-              element.type === 'text' ? element.text : element.data,
+              element.type === 'text' ? frameText(editor.document, element) : element.data,
               currentResolvedRecord(template) ?? {},
             )}
           </li>{/each}

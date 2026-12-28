@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { uuid, type LabelDocument, type TemplateData } from '../model/model.js';
-import { transformFromMm } from '../model/units.js';
+import { toMicrometres, transformFromMm } from '../model/units.js';
+import { FontTable } from '../core/text/faces.js';
+import { newText } from '../core/text/stories.js';
 import { emptyLayout } from '../core/template/layout.js';
 import { documentInputs } from '../core/template/placeholders.js';
 import { DERIVED_NAME } from '../core/template/derived.js';
@@ -88,27 +90,34 @@ export function prepareDraft(
   if (!document.elements.length && lines.length) {
     const { width, height } = document.media;
     const step = height / (lines.length + 1);
-    document.elements = lines.map((name, i) => ({
-      id: uuid(),
-      type: 'text',
-      name,
-      text: `{{${name}}}`,
-      visible: true,
-      locked: false,
-      transform: transformFromMm({
-        x: width * 0.06,
-        y: step * (i + 0.55),
-        width: width * 0.88,
-        height: step * 0.9,
-        rotation: 0,
-      }),
-      fontFamily: 'sans-serif',
-      fontSize: Math.min(step * 0.6, i ? 3.5 : 4.5),
-      fontWeight: i ? 400 : 700,
-      horizontalAlign: 'left',
-      verticalAlign: 'middle',
-      overflow: 'shrink-to-fit',
-    }));
+    // One text frame and its story per field, the first in bold (story E3-12).
+    const table = new FontTable(document.fonts);
+    const texts = lines.map((name, i) =>
+      newText(
+        document.fonts,
+        {
+          id: uuid(),
+          name,
+          visible: true,
+          locked: false,
+          transform: transformFromMm({
+            x: width * 0.06,
+            y: step * (i + 0.55),
+            width: width * 0.88,
+            height: step * 0.9,
+            rotation: 0,
+          }),
+        },
+        {
+          text: `{{${name}}}`,
+          font: table.builtin('sans-serif', i ? 400 : 700),
+          size: Math.max(1, toMicrometres(Math.min(step * 0.6, i ? 3.5 : 4.5))),
+        },
+      ),
+    );
+    document.elements = texts.map(({ frame }) => ({ ...frame, verticalAlign: 'middle', overflow: 'shrink-to-fit' }));
+    document.stories = texts.map(({ story }) => story);
+    document.fonts = [...document.fonts, ...table.added];
   }
   return { document, quantity };
 }

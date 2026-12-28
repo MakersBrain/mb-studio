@@ -13,19 +13,22 @@ describe('placeholderFields', () => {
   it('reads the text, barcode and qr elements of a document', () => {
     const document = defaultDocument();
     document.elements = [
-      { ...document.elements[0], id: 't', type: 'text', text: '{{name}}' } as never,
+      { ...document.elements[0], id: 't', type: 'text', story: 't' } as never,
       { ...document.elements[0], id: 'b', type: 'barcode', data: '{{sku}}' } as never,
       { ...document.elements[0], id: 'r', type: 'rectangle' } as never,
     ];
+    // A text frame's text is its story's (story E3-12).
+    document.stories = [{ id: 't', defaults: { font: 'sans', size: 4000 }, text: '{{name}}' }];
     expect(documentFields(document)).toEqual(['name', 'sku']);
   });
   it('only asks for template inputs used by the layout and its formula dependencies', () => {
     const document = defaultDocument();
     document.elements = [
-      { type: 'text', text: '{{formatted}} {{@date}}' } as never,
+      { type: 'text', story: 't' } as never,
       { type: 'qr-code', data: '{{ticket}}' } as never,
       { type: 'barcode', data: '{{ticket}}' } as never,
     ];
+    document.stories = [{ id: 't', defaults: { font: 'sans', size: 4000 }, text: '{{formatted}} {{@date}}' }];
     const derived = [
       { name: 'full', expression: '{{first}} {{last}}' },
       { name: 'formatted', expression: '{{full | upper}}' },

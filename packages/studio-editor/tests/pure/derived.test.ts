@@ -9,6 +9,7 @@ import {
 } from '../../src/core/template/derived.js';
 import { defaultDocument } from '../../src/model/model.js';
 import { materializeRecord } from '../../src/core/template/materialize.js';
+import { withElements } from '../helpers/text.js';
 
 const template: TemplateData = {
   fields: ['name', 'price'],
@@ -46,9 +47,25 @@ describe('derived fields', () => {
   it('materialises elements with derived values', () => {
     const document = defaultDocument();
     document.template = template;
-    document.elements = [{ ...document.elements[0], id: 't', type: 'text', text: '{{line}}' } as never];
+    withElements(document, [
+      {
+        id: 't',
+        name: 't',
+        type: 'text',
+        text: '{{line}}',
+        fontFamily: 'sans-serif',
+        fontSize: 4,
+        fontWeight: 400,
+        horizontalAlign: 'left',
+        verticalAlign: 'top',
+        overflow: 'clip',
+        transform: { x: 0, y: 0, width: 20_000, height: 5_000, rotation: 0 },
+        visible: true,
+        locked: false,
+      },
+    ]);
     const result = materializeRecord(document, 1);
-    expect((result.elements[0] as { text: string }).text).toBe('TEA · 3 €');
+    expect(result.stories[0].text).toBe('TEA · 3 €');
   });
   it('validates names and formulas', () => {
     expect(validateDerivedField(template, { name: 'price', expression: '{{price}}' })).toContain(

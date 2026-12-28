@@ -89,8 +89,10 @@ it('preserves external canonical fonts, fields, and render policy without editor
   // The model holds no bytes (story E3-20): the reader gives them beside it.
   const texts = new Map<string, string>();
   const decoded = fromSdkDocument(fixture, carry, texts);
-  // A font resource no font of the editor state is: text names it by its SHA-256 until E3-12 gives it a font (E3-13).
-  expect(decoded.elements[0]).toMatchObject({ type: 'text', fontResourceId: 'hash' });
+  // A font resource no font of the editor state is: E3-12 gives it a font under the resource's id, which text names.
+  expect(decoded.elements[0]).toMatchObject({ type: 'text', story: decoded.stories[0].id });
+  expect(decoded.stories[0].defaults.font).toBe('font');
+  expect(decoded.fonts).toContainEqual(expect.objectContaining({ id: 'font', source: { resource: 'hash' } }));
   expect(decoded.elements[1]).toMatchObject({
     type: 'image',
     resource: 'photo-hash',

@@ -5,10 +5,10 @@
   being the only selection.
 -->
 <script lang="ts">
-  import { patchElement } from '../../../core/commands.js';
+  import { editStory } from '../../../core/commands.js';
   import { elementRootBounds } from '../../../core/geometry/zones.js';
   import { labelToScreen, PX_PER_MM } from '../../../core/view.js';
-  import type { LabelElement, TextElement } from '../../../model/model.js';
+  import { storyOf, type Font, type LabelElement, type Story } from '../../../model/model.js';
   import RichTextEditor from '../../components/RichTextEditor.svelte';
   import type { EditorStore } from '../../store.svelte.js';
   interface Props {
@@ -38,29 +38,16 @@
       height: root.height * PX_PER_MM * editor.view.zoom,
     };
   });
-  /** The fields in-place editing changes: the text, its runs and the box's character settings. */
-  const editedFields = [
-    'text',
-    'runs',
-    'fontFamily',
-    'fontWeight',
-    'fontResourceId',
-    'fontSize',
-    'color',
-    'fontStyle',
-    'underline',
-    'letterSpacing',
-  ] as const;
-  function commitTextEdit(draft: TextElement) {
-    const element = editor.document.elements.find((item) => item.id === draft.id);
-    if (element?.type !== 'text') return;
-    const patch: Partial<TextElement> = {};
-    for (const field of editedFields)
-      if (JSON.stringify(draft[field]) !== JSON.stringify(element[field]))
-        (patch as Record<string, unknown>)[field] = structuredClone($state.snapshot(draft[field]));
-    // The draft's runs go with its text, so the command keeps them as typed.
-    if ('text' in patch) patch.runs = structuredClone($state.snapshot(draft.runs));
-    if (Object.keys(patch).length) editor.execute(patchElement(draft.id, patch));
+  const editingStory = $derived(editingElement && storyOf(editor.document, editingElement));
+  /** In-place editing changes the story: its text, its runs and its character settings (story E3-12). */
+  function commitTextEdit(id: string, draft: Story, fonts: readonly Font[]) {
+    const element = editor.document.elements.find((item) => item.id === id);
+    const story = element?.type === 'text' ? storyOf(editor.document, element) : undefined;
+    if (!story) return;
+    const same = (a: Story) => JSON.stringify([a.text, a.runs ?? null, a.defaults]);
+    if (same(draft) === same(story)) return;
+    const next = structuredClone($state.snapshot(draft)) as Story;
+    editor.execute(editStory(id, () => next, { fonts: structuredClone($state.snapshot(fonts)) as Font[] }));
   }
   // Editing ends when the element stops being the only selection (a click elsewhere, Escape, delete).
   $effect(() => {
@@ -68,14 +55,15 @@
   });
 </script>
 
-{#if editingRect && editingElement}
+{#if editingRect && editingElement && editingStory}
   {#key editingText}
     <RichTextEditor
       {editor}
       element={editingElement}
+      story={editingStory}
       rect={editingRect}
       scale={PX_PER_MM * editor.view.zoom}
-      oncommit={commitTextEdit}
+      oncommit={(draft, fonts) => commitTextEdit(editingElement.id, draft, fonts)}
       onclose={() => (editingText = undefined)}
     />
   {/key}

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type {
+  CharStyle as StudioCharStyle,
   ColorRef as StudioColorRef,
   Font as StudioFont,
   Paint as StudioPaint,
+  ParagraphStyle as StudioParagraphStyle,
   PathGenerator as StudioPathGenerator,
+  Story as StudioStory,
   Stroke as StudioStroke,
 } from './generated.js';
 import type { Micrometres, Millidegrees, Permille } from './units.js';
@@ -134,8 +137,9 @@ export interface FontFile extends ResourceFile, Face {}
 export type FontResource = FontFile;
 /**
  * The font of the SDK's built-in 8x8 bitmap face, with the id the converter gives it (W7). v5 text without an embedded
- * face prints in it. Until E3-12 gives text the v6 story that names its font, text without a `fontResourceId` stands
- * for it, so no text names it and no document lists it.
+ * face prints in it. Since story E3-12 every story names a font: text in a family the document embeds no file for names
+ * a font whose `source` is this face, under the family and weight the editor shows (`builtinFont`,
+ * `core/text/faces.ts`); this font is the one of the family `Built-in 8x8`.
  */
 export const BITMAP_FONT: Readonly<Font> = Object.freeze({
   id: 'bitmap-8x8',
@@ -209,10 +213,10 @@ export interface ElementBase {
   constraints?: Constraint[];
 }
 /**
- * A piece of a text element with its own character settings, following InDesign and Figma:
- * face, size, colour, italic, underline and letter spacing belong to text ranges; alignment,
- * line height and overflow belong to the box. A field left out falls back to the element.
- * The runs' texts always join to exactly the element's `text`.
+ * @deprecated A piece of a text element as the editor held it before story E3-12 gave text v6 stories (`StoryRun`): its
+ * face by family, weight and font id, its size and letter spacing in millimetres, its colour in CSS. The editor state of
+ * a v5 file and the runs the editor copies to the clipboard (`application/x-makersbrain-runs+json`) still hold runs in
+ * this form. The root entry keeps the name until the v6 major release (E3-26).
  */
 export interface TextRun {
   text: string;
@@ -226,35 +230,39 @@ export interface TextRun {
   underline?: boolean;
   letterSpacing?: number;
 }
+/**
+ * Character settings, as v6 holds them (story E3-12): the font by id, the size and letter spacing in micrometres, the
+ * colour as hex or a swatch reference, italic and underline. Following InDesign and Figma, they belong to text ranges;
+ * alignment and line height belong to paragraphs, overflow to the frame.
+ */
+export type CharStyle = StudioCharStyle;
+/** Paragraph settings, as v6 holds them: the alignment, and the line height in permille of the font size. */
+export type ParagraphStyle = StudioParagraphStyle;
+/** A piece of a story with its own character settings; what it leaves out falls back to the story's defaults. */
+export type StoryRun = NonNullable<StudioStory['runs']>[number];
+/**
+ * The text a text frame shows, as v6 holds it (decision W3, story E3-12): the whole text, its runs, whose texts join to
+ * exactly `text`, its paragraph settings and its defaults, which name the font and the size. One frame shows each story
+ * until flow mode (rule 5 of `studio-v6.md`), and the story has the id of the frame that first showed it.
+ */
+export type Story = StudioStory;
+/** Where a text frame sets its text along a path element of the same page: its id, and the start in permille. */
+export interface TextPath {
+  element: Id;
+  offset?: Permille;
+}
+/**
+ * A text frame (v6 `TextFrame`, story E3-12): the box, the overflow, the vertical alignment and the text path. The text
+ * and its settings are the story it names (`LabelDocument.stories`, `storyOf`).
+ */
 export interface TextElement extends ElementBase {
   type: 'text';
-  text: string;
-  fontFamily: string;
-  fontSize: number;
-  fontWeight: number;
-  /**
-   * The `id` of the document font the text prints in (`LabelDocument.fonts`), retained even when the editor cannot
-   * identify its family.
-   */
-  fontResourceId?: Id;
-  horizontalAlign: 'left' | 'center' | 'right';
+  /** The id of the story the frame shows. */
+  story: Id;
   verticalAlign: 'top' | 'middle' | 'bottom';
   overflow: OverflowMode;
-  /** Text colour as a CSS colour; absent means black. */
-  color?: string;
-  /** Italic uses the family's italic face when the label embeds one, and slants the upright face otherwise. */
-  fontStyle?: 'normal' | 'italic';
-  underline?: boolean;
-  /** Additional spacing between glyphs in millimetres. */
-  letterSpacing?: number;
-  /** Multiplier applied between text baselines. */
-  lineHeight?: number;
-  /** Optional editable path that carries this text in SVG export. */
-  textPathId?: Id;
-  /** Start position along the assigned path as a percentage. */
-  textPathOffset?: number;
-  /** Styled pieces of `text`; absent when the whole text has the element's style. */
-  runs?: TextRun[];
+  /** Sets the text along a path element of the same page. */
+  path?: TextPath;
 }
 export interface ImageElement extends ElementBase {
   type: 'image';
@@ -369,6 +377,8 @@ export interface LabelDocument {
   coordinateSystem: { origin: 'top-left'; x: 'right'; y: 'down'; rounding: 'half-away-from-zero'; precision: number };
   /** Every element, groups and their children included, in paint order: the first is painted first, at the bottom. */
   elements: LabelElement[];
+  /** The stories the text frames show, one per frame (story E3-12). */
+  stories: Story[];
   /** One entry per SHA-256: the images, SVGs and font files the document embeds. */
   resources: Resource[];
   fonts: Font[];
@@ -398,6 +408,7 @@ export function defaultDocument(now = new Date().toISOString()): LabelDocument {
     },
     coordinateSystem: { origin: 'top-left', x: 'right', y: 'down', rounding: 'half-away-from-zero', precision: 1000 },
     elements: [],
+    stories: [],
     resources: [],
     fonts: [],
     createdAt: now,
@@ -406,9 +417,14 @@ export function defaultDocument(now = new Date().toISOString()): LabelDocument {
 }
 
 export const cloneDocument = (doc: LabelDocument): LabelDocument => structuredClone(doc);
-/** Structural equality with an identity fast path; `modifiedAt` is ignored because commands stamp it. */
+/**
+ * Structural equality with an identity fast path; `modifiedAt` is ignored because commands stamp it. The stories come
+ * first: a command that edits text copies every element unchanged (`changed`), and comparing them all on each
+ * keystroke would cost more than the edit (story E3-12).
+ */
 export function documentsEqual(a: LabelDocument, b: LabelDocument): boolean {
   if (a === b) return true;
+  if (!deepEqual(a.stories, b.stories)) return false;
   for (const key of Object.keys({ ...a, ...b }) as (keyof LabelDocument)[]) {
     if (key === 'modifiedAt') continue;
     if (!deepEqual(a[key], b[key])) return false;
@@ -447,6 +463,7 @@ export function assertV4Document(value: unknown): asserts value is LabelDocument
     !doc.id ||
     !doc.media ||
     !Array.isArray(doc.elements) ||
+    !Array.isArray(doc.stories) ||
     !Array.isArray(doc.resources) ||
     !Array.isArray(doc.fonts)
   )
@@ -518,6 +535,22 @@ export function parentGroup(document: LabelDocument, id: Id): GroupElement | und
  */
 export function paintIndex(document: LabelDocument, id: Id): number {
   return indexDocument(document).order.get(id) ?? -1;
+}
+const storyIndexes = new WeakMap<readonly Story[], Map<Id, Story>>();
+/**
+ * The story a text frame shows (story E3-12), or undefined when the document has none with its id. Looked up in an index
+ * cached by the identity of `stories`, which commands replace whenever they change a story.
+ */
+export function storyOf(
+  document: Pick<LabelDocument, 'stories'>,
+  frame: Pick<TextElement, 'story'>,
+): Story | undefined {
+  let index = storyIndexes.get(document.stories);
+  if (!index) {
+    index = new Map(document.stories.map((story) => [story.id, story]));
+    storyIndexes.set(document.stories, index);
+  }
+  return index.get(frame.story);
 }
 function parentsOf(index: DocumentIndex, element: LabelElement): LabelElement[] {
   let chain = index.parents.get(element.id);

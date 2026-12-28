@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Font } from 'opentype.js';
-import type { Id, PathCommand, PathElement, TextElement } from '../../model/model.js';
+import type { Id, PathCommand, PathElement, Story, TextElement } from '../../model/model.js';
+import { fromMicrometres } from '../../model/units.js';
 import { parseFont as parseOpenType } from './opentype.js';
 import { resolveRun, runLines } from './text-runs.js';
 import { BLACK } from '../colour.js';
@@ -21,12 +22,13 @@ function parseFont(font: OutlineFont): Font {
 }
 
 /**
- * Converts an embedded-font text element to normalized editable path commands. Each styled run
+ * Converts a text frame whose story is in an embedded font to normalized editable path commands. Each styled run
  * is drawn in its own embedded face (`fontFor`) and size; a run whose face is not embedded uses
- * the element's.
+ * the story's, `font`.
  */
 export function outlineTextElement(
   element: TextElement,
+  story: Story,
   font: OutlineFont,
   fontFor: (id: string | undefined) => OutlineFont | undefined = () => undefined,
 ): PathElement {
@@ -38,18 +40,19 @@ export function outlineTextElement(
   const commands: PathCommand[] = [];
   const points: number[] = [];
   let baseline = 0;
-  runLines(element).forEach((line) => {
-    const styles = (line.length ? line : [{ text: '' }]).map((run) => resolveRun(element, run));
-    baseline += Math.max(...styles.map((style) => style.fontSize)) * 1.2;
+  runLines(story).forEach((line) => {
+    const styles = (line.length ? line : [{ text: '' }]).map((run) => resolveRun(story, run));
+    baseline += fromMicrometres(Math.max(...styles.map((style) => style.size))) * 1.2;
     let cursor = 0;
     for (const run of line) {
-      const style = resolveRun(element, run);
-      const face = faceOf(fontFor(style.fontResourceId) ?? font);
-      const size = style.fontSize;
+      const style = resolveRun(story, run);
+      const face = faceOf(fontFor(style.font) ?? font);
+      const size = fromMicrometres(style.size);
+      const spacing = fromMicrometres(style.letterSpacing);
       for (const character of run.text) {
         const glyph = face.charToGlyph(character);
         const path = glyph.getPath(cursor, baseline, size, undefined, face);
-        cursor += ((glyph.advanceWidth ?? face.unitsPerEm) / face.unitsPerEm) * size + style.letterSpacing;
+        cursor += ((glyph.advanceWidth ?? face.unitsPerEm) / face.unitsPerEm) * size + spacing;
         for (const command of path.commands) {
           if (command.type === 'M' || command.type === 'L') {
             commands.push({ kind: command.type, values: [command.x, command.y] });
@@ -87,7 +90,7 @@ export function outlineTextElement(
     })) as PathCommand[],
     // Filled in black without an outline (story E3-11: a stroke 0 wide is none).
     fill: solidPaint(BLACK),
-    sourceText: element.text,
+    sourceText: story.text,
     sourceFontResourceId: font.id,
     transform: structuredClone(element.transform),
     visible: element.visible,

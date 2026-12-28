@@ -10,10 +10,11 @@ import { encodeBarcode, encodeQr } from '../core/codes/encoders.js';
 import { elementRootBounds } from '../core/geometry/zones.js';
 import { shapeOutline, shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js';
 import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
-import { elementRuns, resolveRun, runLines } from '../core/text/text-runs.js';
-import type { Bounds, TextElement, TextRun } from '../model/model.js';
+import { resolveRun, runLines, storyAlign, storyLineHeight, storyRuns } from '../core/text/text-runs.js';
+import { fontFace } from '../core/text/faces.js';
+import { storyOf, type Bounds, type Story, type StoryRun, type TextElement } from '../model/model.js';
 import { fromMicrometres, fromMillidegrees, fromPermille, fromThousandths } from '../model/units.js';
-import { colourAlpha, opaqueHex } from '../core/colour.js';
+import { colourAlpha, colourHex, opaqueHex } from '../core/colour.js';
 import { isPainted, type Painted } from '../core/v5-paint.js';
 import type { ColorRef, Paint, Stroke } from '../model/model.js';
 import { documentTexts } from '../engine/sdk-document.js';
@@ -128,23 +129,23 @@ function renderElement(
   if (element.type === 'text') {
     // Designs align columns with runs of spaces; SVG collapses them unless told to keep them.
     const preserveSpaces = 'xml:space="preserve" style="white-space:pre"';
-    const textPath = element.textPathId
-      ? document.elements.find((item) => item.id === element.textPathId && item.type === 'path')
+    const story = storyOf(document, element) ?? emptyStory(element);
+    const textPath = element.path
+      ? document.elements.find((item) => item.id === element.path!.element && item.type === 'path')
       : undefined;
     if (textPath?.type === 'path') {
-      return `<text ${preserveSpaces} opacity="${n(opacity(element))}" font-family="${escapeXml(element.fontFamily)}" font-size="${n(element.fontSize)}" font-weight="${n(element.fontWeight)}" letter-spacing="${n(element.letterSpacing ?? 0)}"${textDecoration(element)} fill="${escapeXml(element.color ?? 'black')}"><textPath href="#mb-text-path-${escapeXml(textPath.id)}" startOffset="${n(Math.max(0, Math.min(100, element.textPathOffset ?? 0)))}%">${runSpans(element, elementRuns(element))}</textPath></text>`;
+      return `<text ${preserveSpaces} opacity="${n(opacity(element))}" ${storyAttributes(document, story)}><textPath href="#mb-text-path-${escapeXml(textPath.id)}" startOffset="${n(Math.max(0, Math.min(100, (element.path?.offset ?? 0) / 10)))}%">${runSpans(document, story, storyRuns(story))}</textPath></text>`;
     }
     if (drawText) return `<g ${transform}>${drawText(element, { x, y, width, height })}</g>`;
-    const anchor =
-      element.horizontalAlign === 'center' ? 'middle' : element.horizontalAlign === 'right' ? 'end' : 'start';
-    const tx =
-      element.horizontalAlign === 'center' ? x + width / 2 : element.horizontalAlign === 'right' ? x + width : x;
+    const align = storyAlign(story);
+    const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+    const tx = align === 'center' ? x + width / 2 : align === 'right' ? x + width : x;
     // A line is as tall as its largest run, as the printer lays it out.
-    const lines = runLines(element);
+    const lines = runLines(story);
     const sizes = lines.map((line) =>
-      Math.max(...(line.length ? line : [{ text: '' }]).map((run) => resolveRun(element, run).fontSize)),
+      fromMicrometres(Math.max(...(line.length ? line : [{ text: '' }]).map((run) => resolveRun(story, run).size))),
     );
-    const pitch = (size: number) => size * (element.lineHeight ?? 1.2);
+    const pitch = (size: number) => size * storyLineHeight(story);
     const below = sizes.slice(1).reduce((sum, size) => sum + pitch(size), 0);
     const startY =
       element.verticalAlign === 'bottom'
@@ -155,10 +156,10 @@ function renderElement(
     const tspans = lines
       .map(
         (line, index) =>
-          `<tspan x="${n(tx)}" dy="${index ? n(pitch(sizes[index])) : '0'}">${runSpans(element, line)}</tspan>`,
+          `<tspan x="${n(tx)}" dy="${index ? n(pitch(sizes[index])) : '0'}">${runSpans(document, story, line)}</tspan>`,
       )
       .join('');
-    return `<text ${transform} ${preserveSpaces} x="${n(tx)}" y="${n(startY)}" text-anchor="${anchor}" font-family="${escapeXml(element.fontFamily)}" font-size="${n(element.fontSize)}" font-weight="${n(element.fontWeight)}" letter-spacing="${n(element.letterSpacing ?? 0)}"${textDecoration(element)} fill="${escapeXml(element.color ?? 'black')}">${tspans}</text>`;
+    return `<text ${transform} ${preserveSpaces} x="${n(tx)}" y="${n(startY)}" text-anchor="${anchor}" ${storyAttributes(document, story)}>${tspans}</text>`;
   }
   if (element.type === 'image' || element.type === 'svg') {
     const resource = resources.get(element.resource);
@@ -204,28 +205,38 @@ function renderElement(
   return '';
 }
 
-/** Each run as a span that names only what differs from its element. */
-function runSpans(element: TextElement, runs: TextRun[]): string {
+/** A frame whose story is missing shows no text. */
+const emptyStory = (element: TextElement): Story => ({
+  id: element.story,
+  defaults: { font: '', size: 4000 },
+  text: '',
+});
+/** A colour as SVG paint, black when unset. */
+const textFill = (colour: Story['defaults']['color']) => (colour === undefined ? 'black' : colourHex(colour));
+/** The story's character settings as the attributes of its `<text>`. */
+function storyAttributes(document: LabelDocument, story: Story): string {
+  const face = fontFace(document.fonts, story.defaults.font);
+  const style = resolveRun(story, {});
+  return `font-family="${escapeXml(face.family)}" font-size="${n(fromMicrometres(style.size))}" font-weight="${n(face.weight)}" letter-spacing="${n(fromMicrometres(style.letterSpacing))}"${style.italic ? ' font-style="italic"' : ''}${style.underline ? ' text-decoration="underline"' : ''} fill="${escapeXml(textFill(style.color))}"`;
+}
+/** Each run as a span that names only what differs from its story's defaults. */
+function runSpans(document: LabelDocument, story: Story, runs: StoryRun[]): string {
   return runs
     .map((run) => {
       if (Object.keys(run).length === 1) return escapeXml(run.text);
-      const style = resolveRun(element, run);
+      const style = resolveRun(story, run);
+      const face = fontFace(document.fonts, style.font);
       const attributes = [
-        run.fontFamily !== undefined
-          ? `font-family="${escapeXml(style.fontFamily)}" font-weight="${n(style.fontWeight)}"`
-          : '',
-        run.fontSize !== undefined ? `font-size="${n(style.fontSize)}"` : '',
-        run.color !== undefined ? `fill="${escapeXml(style.color ?? 'black')}"` : '',
-        run.fontStyle !== undefined ? `font-style="${style.fontStyle}"` : '',
+        run.font !== undefined ? `font-family="${escapeXml(face.family)}" font-weight="${n(face.weight)}"` : '',
+        run.size !== undefined ? `font-size="${n(fromMicrometres(style.size))}"` : '',
+        run.color !== undefined ? `fill="${escapeXml(textFill(style.color))}"` : '',
+        run.italic !== undefined ? `font-style="${style.italic ? 'italic' : 'normal'}"` : '',
         run.underline !== undefined ? `text-decoration="${style.underline ? 'underline' : 'none'}"` : '',
-        run.letterSpacing !== undefined ? `letter-spacing="${n(style.letterSpacing)}"` : '',
+        run.letterSpacing !== undefined ? `letter-spacing="${n(fromMicrometres(style.letterSpacing))}"` : '',
       ].filter(Boolean);
       return `<tspan ${attributes.join(' ')}>${escapeXml(run.text)}</tspan>`;
     })
     .join('');
-}
-function textDecoration(element: { fontStyle?: string; underline?: boolean }): string {
-  return `${element.fontStyle === 'italic' ? ' font-style="italic"' : ''}${element.underline ? ' text-decoration="underline"' : ''}`;
 }
 function n(value: number): string {
   return Number.isFinite(value) ? String(Math.round(value * 1000) / 1000) : '0';
@@ -241,10 +252,9 @@ function escapeXml(value: string): string {
     (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]!,
   );
 }
+/** The data of a code as its template holds it, `{{` expressions unmerged. */
 function templateAttribute(source: LabelElement | undefined): string {
-  const value =
-    source &&
-    (source.type === 'text' ? source.text : source.type === 'barcode' || source.type === 'qr-code' ? source.data : '');
+  const value = source && (source.type === 'barcode' || source.type === 'qr-code' ? source.data : '');
   return value?.includes('{{') ? ` data-mb-template="${escapeXml(value)}"` : '';
 }
 function dashArray(dash: 'solid' | 'dashed' | 'dotted' | undefined): string {
@@ -259,8 +269,9 @@ function patternId(element: LabelElement): string {
   return `mb-pattern-${element.id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
 }
 function textPathDefinition(document: LabelDocument, element: LabelElement): string {
-  if (element.type !== 'text' || !element.textPathId) return '';
-  const path = document.elements.find((item) => item.id === element.textPathId && item.type === 'path');
+  if (element.type !== 'text' || !element.path) return '';
+  const target = element.path.element;
+  const path = document.elements.find((item) => item.id === target && item.type === 'path');
   if (!path || path.type !== 'path') return '';
   const bounds = elementRootBounds(document, path);
   return `<path id="mb-text-path-${escapeXml(path.id)}" d="${pathData(path, bounds.x, bounds.y, bounds.width, bounds.height)}" fill="none" transform="rotate(${n(fromMillidegrees(path.transform.rotation))} ${n(bounds.x + bounds.width / 2)} ${n(bounds.y + bounds.height / 2)})"/>`;

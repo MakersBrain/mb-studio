@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { addFont, patchElement } from '../../core/commands.js';
+import { addFont, editStory } from '../../core/commands.js';
+import { FontTable } from '../../core/text/faces.js';
+import { boxStyle } from '../../core/text/text-runs.js';
 import type { ExternalFont, ExternalResourceProvider } from '../external-resources/types.js';
 import { importFont } from '../../formats/imports.js';
 import type { FaceResource, Font, FontFile } from '../../model/model.js';
@@ -126,20 +128,19 @@ export function pickFace(faces: LocalFontData[], weight = 400, style: 'normal' |
 
 // ---- Embedding: fonts print exactly only when their bytes travel with the label ----
 
-/** Puts the element on a font already in the document. */
+/** Sets the story of the text frame `elementId` in a font already in the document. */
 export function applyFont(editor: EditorPort, elementId: string, font: Font) {
   editor.execute(
-    patchElement(elementId, {
-      fontResourceId: font.id,
-      fontFamily: font.family,
-      fontWeight: font.weight,
-      fontStyle: font.style === 'italic' ? 'italic' : undefined,
-    }),
+    editStory(elementId, (story) =>
+      boxStyle(story, { font: font.id, italic: font.style === 'italic' ? true : undefined }),
+    ),
   );
 }
 /** Names a family the browser may have without embedding bytes; the printer falls back to its default face. */
 export function applyFamily(editor: EditorPort, elementId: string, family: string) {
-  editor.execute(patchElement(elementId, { fontResourceId: undefined, fontFamily: family, fontWeight: 400 }));
+  const table = new FontTable(editor.document.fonts);
+  const font = table.builtin(family, 400);
+  editor.execute(editStory(elementId, (story) => boxStyle(story, { font: font.id }), { fonts: table.added }));
 }
 export function embeddedFont(editor: EditorPort, family: string, weight = 400): Font | undefined {
   const lower = family.toLowerCase();

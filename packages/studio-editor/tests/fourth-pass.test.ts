@@ -25,6 +25,8 @@ import {
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
+import { withElements } from './helpers/text.js';
+import { frameText } from '../src/core/text/stories.js';
 describe('authoritative sibling JSON Schema', () => {
   const validate = new Ajv2020({ strict: false }).compile(siblingSchema);
   const validateV4 = new Ajv2020({ strict: false }).compile(siblingV4Schema);
@@ -38,7 +40,7 @@ describe('authoritative sibling JSON Schema', () => {
       locked: false,
       transform: transformFromMm({ x: 2, y: 2, width: 20, height: 8, rotation: 0 }),
     };
-    doc.elements = [
+    withElements(doc, [
       {
         ...base,
         id: 't',
@@ -64,7 +66,7 @@ describe('authoritative sibling JSON Schema', () => {
         stroke: { paint: { type: 'solid', color: '#ffffff' }, width: 0 },
         fill: { type: 'solid', color: '#3d3b3a' },
       },
-    ];
+    ]);
     const v5 = toSdkDocument(doc, emptyCarry());
     expect(validate(v5), JSON.stringify(validate.errors)).toBe(true);
     expect(v5.version).toBe(5);
@@ -175,7 +177,7 @@ describe('operational zone batches', () => {
       { id: 'right', name: 'Right', x: 25, y: 0, width: 20, height: 20 },
     ];
     doc.template = { fields: ['name'], records: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], currentRecord: 0 };
-    doc.elements = [
+    withElements(doc, [
       {
         id: 'text',
         name: 'Name',
@@ -191,12 +193,12 @@ describe('operational zone batches', () => {
         visible: true,
         locked: false,
       },
-    ];
+    ]);
     const pages = materializeZonePages(doc, doc.media.zones);
     expect(pages).toHaveLength(2);
     expect(
       pages[0].elements.map((item) => [
-        item.type === 'text' ? item.text : '',
+        item.type === 'text' ? frameText(pages[0], item) : '',
         item.transform.x,
         item.constraints?.find((value) => value.kind === 'zone')?.value,
       ]),
@@ -205,9 +207,9 @@ describe('operational zone batches', () => {
       ['B', 1_000, 'right'],
     ]);
     expect((toSdkDocument(pages[0], emptyCarry()).elements[1].constraints as { zone: string }).zone).toBe('right');
-    expect(pages[1].elements.map((item) => [item.type === 'text' ? item.text : '', item.transform.x])).toEqual([
-      ['C', 1_000],
-    ]);
+    expect(
+      pages[1].elements.map((item) => [item.type === 'text' ? frameText(pages[1], item) : '', item.transform.x]),
+    ).toEqual([['C', 1_000]]);
     expect(pages.every((page) => page.template === undefined)).toBe(true);
   });
 });

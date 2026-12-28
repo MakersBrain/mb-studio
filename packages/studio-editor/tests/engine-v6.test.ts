@@ -27,6 +27,7 @@ import type { StudioDocument } from '../src/model/generated.js';
 import type { LabelDocument } from '../src/model/model.js';
 import { pagesPackage } from './helpers/package/cases.js';
 import { sdkFolder } from './helpers/package/sdk.js';
+import { withElements } from './helpers/text.js';
 
 /**
  * Story E3-04: the v6 methods of the `Engine` on the Studio module's Node build, inline (`fields` and `resolveRecord`)
@@ -86,7 +87,8 @@ function editorForm(value: unknown): LabelDocument {
     const { value: data, ...rest } = renamed;
     return { ...rest, data };
   });
-  return document as unknown as LabelDocument;
+  // The recorded model holds text as v4 did: a frame and its story since story E3-12.
+  return withElements({ fonts: [], ...document } as unknown as LabelDocument, document.elements as never);
 }
 
 /**
