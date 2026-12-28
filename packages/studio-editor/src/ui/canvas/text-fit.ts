@@ -9,6 +9,7 @@ import { evaluateTemplate } from '../../core/template/evaluate.js';
 import { mergeText } from '../../core/template/materialize.js';
 import { elementRuns, resolveRun, runLines } from '../../core/text/text-runs.js';
 import type { FontFile, LabelElement, TextElement, TextRun } from '../../model/model.js';
+import { fromMicrometres, transformInMm } from '../../model/units.js';
 import { fontStack } from '../../sources/fonts/fonts.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
@@ -98,19 +99,14 @@ export function createTextFit(options: { record(): Record<string, string> | unde
     if (element.overflow !== 'shrink-to-fit') return 1;
     const widest = runsWidth(element, runs);
     const tallest = Math.max(...runs.map((run) => resolveRun(element, run).fontSize));
-    return Math.min(1, widest ? (element.transform.width * pxPerMm) / widest : 1, element.transform.height / tallest);
+    const box = transformInMm(element.transform);
+    return Math.min(1, widest ? (box.width * pxPerMm) / widest : 1, box.height / tallest);
   }
   /** Mirrors the SDK's shrink-to-fit: one linear scale down to whichever of the box's width or height binds first. */
   function fittedFontSize(element: Extract<LabelElement, { type: 'text' }>, text: string): number {
     const widest = lineWidth(element, text, element.fontSize);
-    return (
-      element.fontSize *
-      Math.min(
-        1,
-        widest ? (element.transform.width * pxPerMm) / widest : 1,
-        element.transform.height / element.fontSize,
-      )
-    );
+    const box = transformInMm(element.transform);
+    return element.fontSize * Math.min(1, widest ? (box.width * pxPerMm) / widest : 1, box.height / element.fontSize);
   }
   /** The SDK owns the printed layout, so the canvas honours the same overflow rules instead of always wrapping and clipping. */
   function textStyle(element: Extract<LabelElement, { type: 'text' }>, _generation = 0): string {
@@ -125,7 +121,8 @@ export function createTextFit(options: { record(): Record<string, string> | unde
         : element.fontSize;
     const width = styled ? runsWidth(element, styled) * fit : lineWidth(element, text, size);
     // The printer truncates a long line from its tail, so an overflowing line is pinned to the start rather than centred.
-    const align = !wraps && width > element.transform.width * pxPerMm ? 'left' : element.horizontalAlign;
+    const align =
+      !wraps && width > fromMicrometres(element.transform.width) * pxPerMm ? 'left' : element.horizontalAlign;
     return `font-family:${fontStack(element.fontFamily)};font-weight:${element.fontWeight};font-size:${size * pxPerMm}px;letter-spacing:${(element.letterSpacing ?? 0) * pxPerMm}px;line-height:${element.lineHeight ?? 1.2};text-align:${align};white-space:${wraps ? 'pre-wrap' : 'pre'};overflow-wrap:${wraps ? 'anywhere' : 'normal'}${element.color ? `;color:${element.color}` : ''}${element.fontStyle === 'italic' ? ';font-style:italic' : ''}${element.underline ? ';text-decoration:underline' : ''}`;
   }
   /**

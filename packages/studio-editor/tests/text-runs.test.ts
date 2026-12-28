@@ -21,6 +21,7 @@ import { patchElement } from '../src/core/commands.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
 import { defaultDocument, downgradeSdkDocument, exportSvg, fromSdkDocument, toSdkDocument } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { transformFromMm } from '../src/model/units.js';
 
 /** The file of an Inter face, as a document resource. */
 const file = (path: string, weight: number): Resource => ({
@@ -58,7 +59,7 @@ const text = (patch: Partial<TextElement> = {}): TextElement => ({
   horizontalAlign: 'left',
   verticalAlign: 'top',
   overflow: 'word-wrap',
-  transform: { x: 1, y: 2, width: 40, height: 10, rotation: 0 },
+  transform: transformFromMm({ x: 1, y: 2, width: 40, height: 10, rotation: 0 }),
   visible: true,
   locked: false,
   ...patch,

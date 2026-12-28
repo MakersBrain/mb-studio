@@ -21,6 +21,7 @@ import {
   type V5Carry,
 } from '@makersbrain/studio-editor';
 import { fontOf, resourceOf } from '@makersbrain/studio-editor/core';
+import { fromMicrometres, transformFromMm } from '@makersbrain/studio-editor/model';
 import { DriveError } from './google.js';
 import { invalid, type StorageFile } from './storage.js';
 import { libraryText as tr } from '../../locale.js';
@@ -248,7 +249,7 @@ export async function placeAsset(
     return {
       id: uuid(),
       name,
-      transform: { ...pos, width, height, rotation: 0 },
+      transform: transformFromMm({ ...pos, width, height, rotation: 0 }),
       visible: true,
       locked: false,
     };
@@ -276,7 +277,7 @@ export async function placeAsset(
         };
       else {
         const qr = base('qr-code', 1);
-        if (encodeQr(value, 'M').size + 8 > (qr.transform.width * media.dpi) / 25.4)
+        if (encodeQr(value, 'M').size + 8 > (fromMicrometres(qr.transform.width) * media.dpi) / 25.4)
           throw new DriveError(tr('QR code is too dense for this label.', 'Code QR trop dense pour cette étiquette.'));
         element = { ...qr, type: 'qr-code', data: value, errorCorrection: 'M', quietZone: 4, fitToBox: true };
       }

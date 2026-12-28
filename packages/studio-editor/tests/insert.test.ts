@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { insertPlacement, type LabelElement } from '../src/index.js';
+import { transformFromMm } from '../src/model/units.js';
 
 const shape = (id: string, x: number, y: number, type: 'rectangle' | 'ellipse' = 'rectangle'): LabelElement => ({
   id,
   name: id,
   type,
-  transform: { x, y, width: 12, height: 12, rotation: 0 },
+  transform: transformFromMm({ x, y, width: 12, height: 12, rotation: 0 }),
   visible: true,
   locked: false,
   strokeWidth: 0.2,

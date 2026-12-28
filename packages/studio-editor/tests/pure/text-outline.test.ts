@@ -18,7 +18,7 @@ const text: TextElement = {
   horizontalAlign: 'left',
   verticalAlign: 'top',
   overflow: 'clip',
-  transform: { x: 1, y: 2, width: 20, height: 8, rotation: 0 },
+  transform: { x: 1_000, y: 2_000, width: 20_000, height: 8_000, rotation: 0 },
   visible: true,
   locked: false,
 };

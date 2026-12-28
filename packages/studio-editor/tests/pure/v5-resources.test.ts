@@ -250,7 +250,11 @@ describe('documents stored before E3-07', () => {
   it('read their resources and fonts by id as the v5 file the editor wrote for them, ids included', () => {
     const sha = 'd'.repeat(64);
     const face = 'e'.repeat(64);
-    const base = { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 }, visible: true, locked: false };
+    const base = {
+      transform: { x: 0, y: 0, width: 10_000, height: 10_000, rotation: 0 },
+      visible: true,
+      locked: false,
+    };
     // The model the browser stored until E3-07, resources and fonts with ids, images naming theirs by `resourceId`.
     const stored = {
       ...defaultDocument('2026-12-28T00:00:00Z'),
@@ -325,7 +329,11 @@ describe('documents stored before E3-07', () => {
     // array order (E3-09).
     const sha = 'f'.repeat(64);
     const face = 'a'.repeat(64);
-    const base = { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 }, visible: true, locked: false };
+    const base = {
+      transform: { x: 0, y: 0, width: 10_000, height: 10_000, rotation: 0 },
+      visible: true,
+      locked: false,
+    };
     const stored = {
       ...defaultDocument('2026-12-28T00:00:00Z'),
       resources: [

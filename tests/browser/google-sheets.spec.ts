@@ -935,7 +935,7 @@ test(
       const logo = label.elements[0];
       logo.fit = 'contain';
       logo.dither = { algorithm: 'threshold', threshold: 128 };
-      logo.transform = { x: 2, y: 1, width: 12.75, height: 7.25, rotation: 0 };
+      logo.transform = { x: 2_000, y: 1_000, width: 12_750, height: 7_250, rotation: 0 };
       const printer = (await sdk.printerDefinitions()).find((p: { id: string }) => p.id === 'm110s');
       let renders = 0;
       const render = sheetRenderer(
@@ -960,7 +960,7 @@ test(
           quietZone: 0,
           visible: true,
           locked: false,
-          transform: { x: 16, y: 1, width: 12, height: 12, rotation: 0 },
+          transform: { x: 16_000, y: 1_000, width: 12_000, height: 12_000, rotation: 0 },
         });
         const original = await sdk.render(source);
         const { raster, document } = await render(source);

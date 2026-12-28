@@ -24,6 +24,7 @@ import {
   type LabelElement,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { transformFromMm } from '../src/model/units.js';
 describe('authoritative sibling JSON Schema', () => {
   const validate = new Ajv2020({ strict: false }).compile(siblingSchema);
   const validateV4 = new Ajv2020({ strict: false }).compile(siblingV4Schema);
@@ -35,7 +36,7 @@ describe('authoritative sibling JSON Schema', () => {
     const base = {
       visible: true,
       locked: false,
-      transform: { x: 2, y: 2, width: 20, height: 8, rotation: 0 },
+      transform: transformFromMm({ x: 2, y: 2, width: 20, height: 8, rotation: 0 }),
     };
     doc.elements = [
       {
@@ -53,7 +54,7 @@ describe('authoritative sibling JSON Schema', () => {
         color: '#7b4c2d',
         letterSpacing: 0.25,
         lineHeight: 1.5,
-        opacity: 0.5,
+        opacity: 500,
       },
       {
         ...base,
@@ -86,7 +87,7 @@ describe('authoritative sibling JSON Schema', () => {
       id,
       name: id,
       type: 'rectangle' as const,
-      transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
+      transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -134,7 +135,7 @@ describe('zones, touch and recoverable jobs', () => {
       id: 'x',
       name: 'X',
       type: 'rectangle',
-      transform: { x: 1, y: 2, width: 5, height: 5, rotation: 0 },
+      transform: transformFromMm({ x: 1, y: 2, width: 5, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -150,8 +151,8 @@ describe('zones, touch and recoverable jobs', () => {
         item.constraints?.find((value) => value.kind === 'zone')?.value,
       ]),
     ).toEqual([
-      ['x', 1, 'a'],
-      ['x@b', 1, 'b'],
+      ['x', 1_000, 'a'],
+      ['x@b', 1_000, 'b'],
     ]);
     expect(expanded.media.zones?.find((item) => item.id === 'b')?.cloneOf).toBeUndefined();
     expect(layoutBatch(7, doc.media.zones).at(-1)).toEqual({ record: 6, page: 2, zone: 'a' });
@@ -190,7 +191,7 @@ describe('operational zone batches', () => {
         horizontalAlign: 'left',
         verticalAlign: 'top',
         overflow: 'word-wrap',
-        transform: { x: 1, y: 2, width: 10, height: 5, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 2, width: 10, height: 5, rotation: 0 }),
         visible: true,
         locked: false,
       },
@@ -204,12 +205,12 @@ describe('operational zone batches', () => {
         item.constraints?.find((value) => value.kind === 'zone')?.value,
       ]),
     ).toEqual([
-      ['A', 1, 'left'],
-      ['B', 1, 'right'],
+      ['A', 1_000, 'left'],
+      ['B', 1_000, 'right'],
     ]);
     expect((toSdkDocument(pages[0], emptyCarry()).elements[1].constraints as { zone: string }).zone).toBe('right');
     expect(pages[1].elements.map((item) => [item.type === 'text' ? item.text : '', item.transform.x])).toEqual([
-      ['C', 1],
+      ['C', 1_000],
     ]);
     expect(pages.every((page) => page.template === undefined)).toBe(true);
   });

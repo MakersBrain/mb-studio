@@ -17,10 +17,11 @@ import {
   type TextRun,
   type ResourceOrigin,
 } from '../model/model.js';
+import { fromMicrometres, fromMillidegrees, fromPermille, type TransformMm } from '../model/units.js';
 import { allFieldNames, resolvedRecords } from '../core/template/derived.js';
 import { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
 import { portableOrigin, resourceOrigin } from '../core/resources.js';
-import { exactValue, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
+import { exactValue, type ExactForm, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import type { V5Resource, V5StateFont, WrittenResources } from '../core/v5-resources.js';
 import { printsAsSvg } from './thermal-svg.js';
 
@@ -40,15 +41,18 @@ export { portableOrigin, portableOrigins, portableResource, resourceOrigin } fro
 /**
  * A shape the SDK receives as a drawing, kept whole in the editor state so the editor can read it back. It keeps the
  * v4 element's shape, with the `zIndex` and `groupId` that the model no longer holds (story E3-09): its place in the
- * paint order and the group that lists it.
+ * paint order and the group that lists it; and the v4 units (story E3-10): its transform in millimetres and degrees
+ * and its opacity as a fraction.
  */
 type EditableFallback = ShapeFallback | PathFallback;
-interface V4Order {
+interface V4Fields {
   zIndex: number;
   groupId?: Id;
+  transform: TransformMm;
+  opacity?: number;
 }
-interface ShapeFallback extends ShapeElement, V4Order {}
-interface PathFallback extends PathElement, V4Order {}
+interface ShapeFallback extends Omit<ShapeElement, 'transform' | 'opacity'>, V4Fields {}
+interface PathFallback extends Omit<PathElement, 'transform' | 'opacity'>, V4Fields {}
 
 export interface EditorMetadata {
   id: string;
@@ -220,10 +224,8 @@ export function encodeEditorMetadata(
             ? { fillPattern: structuredClone(element.fillPattern) }
             : {}),
           ...(shapePaint(element) ? { paint: shapePaint(element) } : {}),
-          ...(element.opacity !== undefined ? { opacity: element.opacity } : {}),
-          ...(printsAsSvg(element)
-            ? { fallback: v4Fallback(document, element, carry.elements[element.id]?.fallbackKeys) }
-            : {}),
+          ...(element.opacity !== undefined ? { opacity: fromPermille(element.opacity) } : {}),
+          ...(printsAsSvg(element) ? { fallback: v4Fallback(document, element, carry.elements[element.id]) } : {}),
           constraints: element.constraints,
         }),
       ]),
@@ -232,17 +234,44 @@ export function encodeEditorMetadata(
 }
 type ElementState = EditorMetadata['elements'][string];
 /**
+ * The transform and the opacity of `element` in the units the model held before story E3-10, which the thermal
+ * fallback, its drawing and the v5 `opacityPermille` are still written from: the transform in millimetres and degrees,
+ * its keys in the order of the element's, and the opacity as a fraction. Each takes the exact form `entry` keeps
+ * (`transform`, `exact.opacity`) while the element still holds the value it was read as, so a value the model rounded
+ * writes as it was read.
+ */
+export function v4Units(
+  element: LabelElement,
+  entry: V5ElementCarry | undefined,
+): { transform: TransformMm; opacity?: number } {
+  const transform = Object.fromEntries(
+    Object.entries(element.transform).map(([key, value]) => [
+      key,
+      key === 'rotation' ? fromMillidegrees(value) : fromMicrometres(value),
+    ]),
+  ) as unknown as TransformMm;
+  const opacityForm = entry?.exact?.opacity as ExactForm<number, number> | undefined;
+  return {
+    transform: exactValue(entry?.transform, element.transform, transform),
+    ...(element.opacity !== undefined
+      ? { opacity: exactValue(opacityForm, element.opacity, fromPermille(element.opacity)) }
+      : {}),
+  };
+}
+/**
  * The v4 element the editor state keeps for a shape printed as a drawing: the element with its `zIndex`, its place in
  * the paint order, and its `groupId`, the group that lists it, where a v4 element held them (story E3-09). Every editor
  * that wrote v4 elements put `zIndex` just before `visible` and `groupId` just after `locked`, unless a command set
- * `groupId` later, which added it at the end. `keys` is the order the file's fallback held, which the carry keeps:
- * while the element still has those keys in that order, with any new ones after them, as an unedited element or one
- * whose fields only changed has, the fallback takes that order, so the file keeps its bytes.
+ * `groupId` later, which added it at the end. The entry's `fallbackKeys` are the order the file's fallback held: while
+ * the element still has those keys in that order, with any new ones after them, as an unedited element or one whose
+ * fields only changed has, the fallback takes that order, so the file keeps its bytes. Its transform and opacity are in
+ * the v4 units (`v4Units`, story E3-10), which replace the model's values without moving their keys.
  */
-function v4Fallback(document: LabelDocument, element: LabelElement, keys: readonly string[] | undefined) {
+function v4Fallback(document: LabelDocument, element: LabelElement, entry: V5ElementCarry | undefined) {
+  const keys = entry?.fallbackKeys;
   const position = paintIndex(document, element.id);
   const group = parentGroup(document, element.id)?.id;
-  const clone = structuredClone(element) as unknown as Record<string, unknown>;
+  const clone = structuredClone({ ...element, ...v4Units(element, entry) }) as unknown as Record<string, unknown>;
   const own = Object.keys(clone);
   const kept = keys?.filter((key) => key !== 'zIndex' && key !== 'groupId' && Object.hasOwn(clone, key));
   const fallback: Record<string, unknown> = {};

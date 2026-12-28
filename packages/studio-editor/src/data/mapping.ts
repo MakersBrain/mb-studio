@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { uuid, type LabelDocument, type TemplateData } from '../model/model.js';
+import { transformFromMm } from '../model/units.js';
 import { emptyLayout } from '../core/template/layout.js';
 import { documentInputs } from '../core/template/placeholders.js';
 import { DERIVED_NAME } from '../core/template/derived.js';
@@ -94,7 +95,13 @@ export function prepareDraft(
       text: `{{${name}}}`,
       visible: true,
       locked: false,
-      transform: { x: width * 0.06, y: step * (i + 0.55), width: width * 0.88, height: step * 0.9, rotation: 0 },
+      transform: transformFromMm({
+        x: width * 0.06,
+        y: step * (i + 0.55),
+        width: width * 0.88,
+        height: step * 0.9,
+        rotation: 0,
+      }),
       fontFamily: 'sans-serif',
       fontSize: Math.min(step * 0.6, i ? 3.5 : 4.5),
       fontWeight: i ? 400 : 700,

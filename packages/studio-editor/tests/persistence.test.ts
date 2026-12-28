@@ -17,6 +17,7 @@ import {
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { createAssetLibrary } from '../src/ui/assets/asset-library.svelte.js';
+import { transformFromMm } from '../src/model/units.js';
 describe('local persistence', () => {
   it('round-trips saved files', () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
@@ -32,21 +33,21 @@ describe('local persistence', () => {
         id: 'box',
         name: 'Box',
         type: 'rectangle',
-        transform: { x: 1, y: 1, width: 20, height: 10, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
         filled: true,
         fillColor: '#839AF7',
         strokeColor: '#3D3B3A',
         // Dashes and rounded corners send a shape as SVG (see thermal-svg tests); this one stays native.
         strokeJoin: 'round',
         cornerRadius: 0,
-        opacity: 0.7,
+        opacity: 700,
       },
       {
         ...common,
         id: 'rule',
         name: 'Rule',
         type: 'line',
-        transform: { x: 1, y: 15, width: 30, height: 0.3, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 15, width: 30, height: 0.3, rotation: 0 }),
         filled: false,
         strokeColor: '#FF0000',
         strokeCap: 'round',
@@ -57,7 +58,7 @@ describe('local persistence', () => {
         type: 'text',
         visible: true,
         locked: false,
-        transform: { x: 1, y: 20, width: 30, height: 5, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 20, width: 30, height: 5, rotation: 0 }),
         text: 'Faded',
         fontFamily: 'sans-serif',
         fontSize: 3,
@@ -65,7 +66,7 @@ describe('local persistence', () => {
         horizontalAlign: 'left',
         verticalAlign: 'top',
         overflow: 'word-wrap',
-        opacity: 0.5,
+        opacity: 500,
         color: '#7b4c2d',
         letterSpacing: 0.1234,
         fontStyle: 'italic',
@@ -85,7 +86,7 @@ describe('local persistence', () => {
     sdk.elements[0].opacityPermille = 250;
     sdk.elements[2].lineHeightPermille = 2000;
     const edited = parseDocument(JSON.stringify(sdk));
-    expect(edited.elements[0]).toMatchObject({ fillColor: '#00ff00', strokeColor: '#3D3B3A', opacity: 0.25 });
+    expect(edited.elements[0]).toMatchObject({ fillColor: '#00ff00', strokeColor: '#3D3B3A', opacity: 250 });
     expect(edited.elements[2]).toMatchObject({ lineHeight: 2, letterSpacing: 0.1234 });
   });
   it('keeps barcode, QR and page colours through a save', () => {
@@ -95,7 +96,7 @@ describe('local persistence', () => {
     const common = {
       visible: true,
       locked: false,
-      transform: { x: 1, y: 1, width: 30, height: 15, rotation: 0 },
+      transform: transformFromMm({ x: 1, y: 1, width: 30, height: 15, rotation: 0 }),
     };
     doc.elements = [
       {
@@ -151,7 +152,7 @@ describe('local persistence', () => {
       verticalAlign: 'top' as const,
       overflow: 'clip' as const,
       ...(fontStyle ? { fontStyle } : {}),
-      transform: { x: 1, y: 1, width: 30, height: 5, rotation: 0 },
+      transform: transformFromMm({ x: 1, y: 1, width: 30, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
     });
@@ -170,10 +171,10 @@ describe('local persistence', () => {
         visible: true,
         locked: false,
         strokeWidth: 0.3,
-        transform: { x: 1, y: 1, width: 20, height: 10, rotation: 0 },
+        transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
         filled: true,
         fillColor: 'navy',
-        opacity: 0.4,
+        opacity: 400,
       },
     ];
     const v4 = JSON.stringify(downgradeSdkDocument(toSdkDocument(doc, emptyCarry())));

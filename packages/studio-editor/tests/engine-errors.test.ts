@@ -264,7 +264,7 @@ describe('through the engine worker (E2-36)', () => {
         name: 'text',
         visible: true,
         locked: false,
-        transform: { x: 2, y: 2, width: 20, height: 8, rotation: 0 },
+        transform: { x: 2_000, y: 2_000, width: 20_000, height: 8_000, rotation: 0 },
         type: 'text',
         text: `{{${MARKER}|${MARKER}}}`,
         fontFamily: 'sans-serif',

@@ -4,6 +4,7 @@ import { addElement } from '../../src/core/commands.js';
 import { defaultToolDefaults, insertElement, type InsertType } from '../../src/core/insert.js';
 import { ZOOM_STEP } from '../../src/core/view.js';
 import { defaultDocument, type Id, type PathElement } from '../../src/model/model.js';
+import { transformFromMm } from '../../src/model/units.js';
 import { createEditorKeys, type KeyboardEditor } from '../../src/ui/shell/keyboard.js';
 
 type Patch = { zoomMode?: 'fit' | 'manual'; showRulers?: boolean; showMeasure?: boolean };
@@ -98,7 +99,7 @@ function addPath(editor: ReturnType<typeof plainEditor>) {
     id: 'path',
     name: 'Path',
     type: 'path',
-    transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+    transform: transformFromMm({ x: 5, y: 5, width: 10, height: 10, rotation: 0 }),
     visible: true,
     locked: false,
     strokeWidth: 0.3,
@@ -240,7 +241,7 @@ describe('editor keys: shortcuts', () => {
     expect(editor.document.elements).toHaveLength(3);
     expect(copy).toMatchObject({ name: `${a.name} copy`, type: 'rectangle' });
     expect(copy.id).not.toBe(a.id);
-    expect(copy.transform.x).toBeCloseTo(a.transform.x + 1);
+    expect(copy.transform.x).toBe(a.transform.x + 1000);
   });
 
   it('pastes a group with its children in one command', () => {
@@ -323,8 +324,26 @@ describe('editor keys: shortcuts', () => {
     const { x, y } = a.transform;
     press(keys, 'ArrowRight');
     press(keys, 'ArrowDown', { shiftKey: true });
-    expect(editor.selectedElements[0].transform.x).toBeCloseTo(x + 0.1);
-    expect(editor.selectedElements[0].transform.y).toBeCloseTo(y + 1);
+    // Whole micrometres (story E3-10).
+    expect(editor.selectedElements[0].transform.x).toBe(x + 100);
+    expect(editor.selectedElements[0].transform.y).toBe(y + 1000);
+  });
+
+  it('returns an element to its start after a hundred nudges right then left (story E3-10)', () => {
+    const { editor, keys, a } = setup();
+    editor.select([a.id]);
+    const start = structuredClone(a.transform);
+    for (let i = 0; i < 100; i++) press(keys, 'ArrowRight');
+    expect(editor.selectedElements[0].transform.x).toBe(start.x + 10_000);
+    for (let i = 0; i < 100; i++) press(keys, 'ArrowLeft');
+    expect(editor.selectedElements[0].transform).toEqual(start);
+    // Past the label's edge the place is negative, still in whole micrometres.
+    const steps = Math.ceil(start.y / 1000) + 3;
+    for (let i = 0; i < steps; i++) press(keys, 'ArrowUp', { shiftKey: true });
+    expect(editor.selectedElements[0].transform.y).toBe(start.y - steps * 1000);
+    expect(editor.selectedElements[0].transform.y).toBeLessThan(0);
+    for (let i = 0; i < steps; i++) press(keys, 'ArrowDown', { shiftKey: true });
+    expect(editor.selectedElements[0].transform).toEqual(start);
   });
 
   it('resizes from the top-left with Mod+Arrow and keeps at least 0.1 mm', () => {
@@ -334,22 +353,23 @@ describe('editor keys: shortcuts', () => {
     press(keys, 'ArrowRight', { ctrlKey: true });
     press(keys, 'ArrowUp', { ctrlKey: true, shiftKey: true });
     expect(editor.selectedElements[0].transform).toMatchObject({ x: a.transform.x, y: a.transform.y });
-    expect(editor.selectedElements[0].transform.width).toBeCloseTo(width + 0.1);
-    expect(editor.selectedElements[0].transform.height).toBeCloseTo(height - 1);
+    expect(editor.selectedElements[0].transform.width).toBe(width + 100);
+    expect(editor.selectedElements[0].transform.height).toBe(height - 1000);
     for (let i = 0; i < 40; i++) press(keys, 'ArrowLeft', { ctrlKey: true, shiftKey: true });
-    expect(editor.selectedElements[0].transform.width).toBe(0.1);
+    expect(editor.selectedElements[0].transform.width).toBe(100);
   });
 
   it('rotates one element with [ and ], Shift for 1 degree, and Mod+Alt+Arrow', () => {
     const { editor, keys, a, b } = setup();
     editor.select([a.id]);
     press(keys, '[');
-    expect(editor.selectedElements[0].transform.rotation).toBe(345);
+    // Millidegrees (story E3-10), wrapped into 0 to 360 degrees.
+    expect(editor.selectedElements[0].transform.rotation).toBe(345_000);
     press(keys, ']', { shiftKey: true });
     press(keys, 'ArrowDown', { ctrlKey: true, altKey: true });
-    expect(editor.selectedElements[0].transform.rotation).toBe(347);
+    expect(editor.selectedElements[0].transform.rotation).toBe(347_000);
     press(keys, 'ArrowLeft', { metaKey: true, altKey: true });
-    expect(editor.selectedElements[0].transform.rotation).toBe(346);
+    expect(editor.selectedElements[0].transform.rotation).toBe(346_000);
     // Two elements: the key is claimed but nothing turns, like the rotate handle.
     editor.select([a.id, b.id]);
     const before = editor.document;

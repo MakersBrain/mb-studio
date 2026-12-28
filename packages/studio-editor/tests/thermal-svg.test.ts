@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { defaultDocument } from '../src/model/model.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { transformFromMm } from '../src/model/units.js';
 
 it('lowers editable star shapes to hashed SVG resources and restores them', () => {
   const document = defaultDocument();
@@ -11,7 +12,7 @@ it('lowers editable star shapes to hashed SVG resources and restores them', () =
       id: 'star',
       name: 'Star',
       type: 'star',
-      transform: { x: 2, y: 3, width: 12, height: 10, rotation: 7 },
+      transform: transformFromMm({ x: 2, y: 3, width: 12, height: 10, rotation: 7 }),
       visible: true,
       locked: false,
       strokeWidth: 0.3,
@@ -39,7 +40,7 @@ it('keeps editable gradients in thermal SVG fallbacks', () => {
       id: 'path',
       name: 'Gradient path',
       type: 'path',
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -74,7 +75,7 @@ it('renders generated box faces with separate fills in thermal SVG', () => {
       id: 'box',
       name: 'Box',
       type: 'path',
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -113,7 +114,7 @@ it('restores gradients on native shape elements through SDK metadata', () => {
       id: 'rectangle',
       name: 'Gradient rectangle',
       type: 'rectangle',
-      transform: { x: 1, y: 2, width: 12, height: 6, rotation: 0 },
+      transform: transformFromMm({ x: 1, y: 2, width: 12, height: 6, rotation: 0 }),
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -160,7 +161,7 @@ it('keeps built-in patterns in thermal SVG fallbacks', () => {
       id: 'path-pattern',
       name: 'Pattern path',
       type: 'path',
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -187,7 +188,7 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
     id,
     name: id,
     type,
-    transform: { x: 2, y: 2, width: 20, height: 8, rotation: 0 },
+    transform: transformFromMm({ x: 2, y: 2, width: 20, height: 8, rotation: 0 }),
     visible: true,
     locked: false,
     strokeWidth: 0.4,
@@ -195,8 +196,8 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
     ...extra,
   });
   document.elements = [
-    shape('plain', 'rectangle', { fillColor: '#336699', opacity: 0.5 }),
-    shape('rounded', 'rectangle', { cornerRadius: 2, fillColor: '#336699', opacity: 0.5 }),
+    shape('plain', 'rectangle', { fillColor: '#336699', opacity: 500 }),
+    shape('rounded', 'rectangle', { cornerRadius: 2, fillColor: '#336699', opacity: 500 }),
     shape('gradient', 'ellipse', {
       fillGradient: {
         type: 'linear',

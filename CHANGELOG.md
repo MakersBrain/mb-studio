@@ -6,6 +6,22 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Positions and sizes are held in micrometres, rotations in
+  millidegrees and opacity in permille** (story E3-10), as v5 and v6 files
+  store them. The position and size fields show what they showed after
+  saving and reopening a file, so a value the editor used to hold between
+  micrometres can show a different last digit; the Rotation field shows at
+  most three decimals (263.228 rather than 263.22820319873654); and
+  Distribute orders elements whose positions are equal to the micrometre by
+  their paint order. In the model, `Transform` holds whole micrometres and
+  millidegrees and `ElementBase.opacity` permille, from 0 to 1,000; the
+  `/model` exports gain the conversions (`toMicrometres`,
+  `fromMicrometres`, `toMillidegrees`, `fromMillidegrees`, `toPermille`,
+  `fromPermille`, `transformInMm`, `transformFromMm` and `TransformMm`),
+  and the `/engine` exports `v4Units`. `transformElements` passes its
+  callback the transform in millimetres and degrees, and
+  `rebasePathCommands` takes and returns the model's transform. The v5
+  files and the thermal input do not change.
 - **A file the app loads on first use stays available offline.** The
   service worker now keeps running until its copy of such a file is in the
   cache: the browser could stop it before, for instance during a long
