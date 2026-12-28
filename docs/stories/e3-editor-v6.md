@@ -1512,15 +1512,15 @@ editor still saves v5.
      and the plans with the plan records. It runs in CI beside
      `check:v5-corpus` until E3-23 makes it replace that check.
   7. Since E3-04 the v6 methods refuse a valid document that the v5 code
-     cannot draw yet (a stroke or background other than solid, a text
-     inset, justified text) with `document.invalid`, whose message is
+     cannot draw yet (a stroke or page background that is not a solid paint,
+     a text inset, justified text) with `document.invalid`, whose message is
      "The label document is invalid." (mb-studio-sdk `docs/engine-api.md`,
      "The v6 functions"): it reads as if the file were broken. Before the
-     editor's previews go through `renderPage`, give that case a code of
-     its own in mb-studio-sdk, with its case in
-     `fixtures/engine-errors.json` and the editor's `STUDIO_ERROR_CODES`,
-     and a message saying that the design is valid but cannot be previewed
-     or printed until E4 draws it; the preview shows that message.
+     editor's previews go through `renderPage`, give that case a code of its
+     own in mb-studio-sdk, with its case in `fixtures/engine-errors.json`
+     and the editor's `STUDIO_ERROR_CODES`, and a message saying that the
+     design is valid but cannot be previewed or printed until E4 draws it;
+     the preview shows that message.
 - **Acceptance criteria:**
   - The emulator browser tests, the print-shop and downloads specs and the
     visual baselines pass unchanged.

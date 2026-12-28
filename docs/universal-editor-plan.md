@@ -2869,10 +2869,10 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   inspector's Resource list and the layers' details under the first name;
   the Sheets review renders a logo ahead only when no other image has the
   same bytes. The corpus and thermal output are unchanged.
-- 2026-12-28 — E3-04 is done in mb-studio, with the Studio SDK pinned at
-  its E3-04 merge (`9bf8026`): the engine renders, measures and
-  materializes v6 documents, though nothing calls it yet. The worker SDK's
-  bridge (`StudioValidator`, whose name E3-21 retires) serves `renderPage`,
+- 2026-12-28 — E3-04 is done in mb-studio, with the Studio SDK pinned at its
+  E3-04 merge (`9bf8026`): the engine renders, measures and materializes v6
+  documents, though nothing calls it yet. The worker SDK's bridge
+  (`StudioValidator`, whose name E3-21 retires) serves `renderPage`,
   `measureV6`, `materialize`, `planZoneBatchV6`, `materializeZoneBatchV6`,
   `fields` and `resolveRecord` over the module's v6 functions
   (`engine/v6-methods.ts`); the inline host serves `fields` and
@@ -2881,26 +2881,25 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   worker sends the module its UTF-8 bytes cut at one byte over 16 MiB
   (`request.too_large`); a resource the store refuses (`store_full`) stays
   inline in the call, and one the module lost is put again and the call
-  retried. Calls that fill records get today's date in the host's time
-  zone where they name none. `materialize` returns each document with its
+  retried. Calls that fill records get today's date in the host's time zone
+  where they name none. `materialize` returns each document with its
   record's `copies`, `RgbaImage` carries `kind` and `media`, `PageMedia`
   names `widthUm` and `heightUm`, the package reader puts a package's
-  resources into the worker's store page by page, and
-  `render.qr_too_small` shows its `{dots}`. `tests/engine-v6.test.ts`
-  checks the worker's rasters of all 18 converted goldens and its results
-  for every call of the SDK's `fixtures/engine-v6.json`, and
-  `fields`/`resolveRecord`, inline and in the worker, against the
-  TypeScript evaluator; the engine-worker spec does the same in the
-  browser. The thermal records, `check:v5-corpus` and the thermal output
-  are unchanged. E3-21 now gives a valid document that v5 cannot draw yet
-  (justified text, a dashed stroke) a code and copy of its own before
-  previews go through `renderPage`; until then it is `document.invalid`.
-  Left open: the E3-18 items (the package reference at the new pin, which
-  changes only its `sdk` line, the script's own reference crate, and
-  `convert-drive --package`) wait for E3-18 to merge; mb-studio-sdk's
-  projection reads a cropped image's empty `dataBase64` as its data, so a
-  cropped image the module lost gives `render.resource` instead of
-  `resource.missing` and is not retried (a one-line SDK fix); E3-22 warms
-  up `fields` and `resolveRecord` in the inline host; E3-23 sends a
-  package's resources inline when the store is full. Nothing changes for
-  users.
+  resources into the worker's store page by page, and `render.qr_too_small`
+  shows its `{dots}`. `tests/engine-v6.test.ts` checks the worker's rasters
+  of all 18 converted goldens and its results for every call of the SDK's
+  `fixtures/engine-v6.json`, and `fields`/`resolveRecord`, inline and in the
+  worker, against the TypeScript evaluator; the engine-worker spec does the
+  same in the browser. The thermal records, `check:v5-corpus` and the
+  thermal output are unchanged. E3-21 now gives a valid document that v5
+  cannot draw yet (justified text, a text inset, a stroke that is not a
+  solid paint) a code and copy of its own before previews go through
+  `renderPage`; until then it is `document.invalid`. Left open: the E3-18
+  items (the package reference at the new pin, which changes only its `sdk`
+  line, the script's own reference crate, and `convert-drive --package`)
+  wait for E3-18 to merge; mb-studio-sdk's projection reads a cropped
+  image's empty `dataBase64` as its data, so a cropped image the module lost
+  gives `render.resource` instead of `resource.missing` and is not retried
+  (a one-line SDK fix); E3-22 warms up `fields` and `resolveRecord` in the
+  inline host; E3-23 sends a package's resources inline when the store is
+  full. Nothing changes for users.
