@@ -2061,7 +2061,9 @@ jumping, so that what I edit is what prints.
   5. The engine editor replaces the DOM editor per browser, behind one switch
      each: only where E4-40's record says go, E4-48's composition passes and
      E4-44's screen reader check passes (decision 1). Elsewhere the DOM editor
-     stays, with the line jump.
+     stays, with the line jump. The switch also chooses the proxy, EditContext
+     or the textarea, so that it can force the textarea where a device row
+     fails with EditContext (E4-40's record).
 - **Acceptance criteria:**
   - No line moves when editing starts or ends, in the 120 wrapping frames
     S2 used.
@@ -2120,7 +2122,10 @@ read to me, so that the new editor is as accessible as the old one.
      with its DOM selection set at once, a forced layout of 4.0 ms a key at 4x
      in S2's frame and 17.6 ms in a story of 5,287 characters; set after the
      frame has painted, 0.3 and 3.9 ms. So the proxy sets the copy's selection
-     after the frame and holds only the edited paragraph.
+     after the frame and holds only the edited paragraph. If TalkBack's or
+     VoiceOver's touch exploration needs it, the copy's lines are laid over
+     the drawn ones, as the EditContext specification asks of a canvas
+     editor.
   2. Check with Orca on Linux and, as an owner step, VoiceOver and
      TalkBack; axe runs in the browser test.
   3. This is a gate (decision 1): on each browser, the engine editor replaces
@@ -2132,7 +2137,8 @@ read to me, so that the new editor is as accessible as the old one.
   - E4-42's switch is on only for the browsers whose check is recorded as
     passed.
 - **Test level:** browser, manual.
-- **Size:** M.
+- **Size:** M; L if TalkBack's or VoiceOver's touch exploration needs the
+  copy's lines laid over the drawn ones (E4-40's record).
 - **Depends on:** E4-42.
 - **English copy:** the text box's name: "Text: {frame name}", or "Text"
   when the frame has no name.
@@ -2343,7 +2349,7 @@ it prints, so that what I see matches the print.
 | E4-41 | Place the caret and selection from the engine | mb-studio-sdk, mb-studio | L | E4-37, E4-40, E4-36 (decision 1's gates) |
 | E4-42 | Type through the input proxy | mb-studio | L | E4-41 |
 | E4-43 | Select by touch, copy and paste, and move by keyboard | mb-studio | L (M if the system's menu works, E4-40) | E4-42 |
-| E4-44 | Read the engine-drawn editor with a screen reader | mb-studio | M | E4-42 |
+| E4-44 | Read the engine-drawn editor with a screen reader | mb-studio | M (L if touch exploration needs the copy over the drawn lines, E4-40) | E4-42 |
 | E4-45 | Record X2 for E4 | mb-studio | M | E4-28, E4-37 (E4-42, E4-48 unless moved to 1.1) |
 | E4-46 | Update the guides and the docs | mb-studio, mb-studio-sdk, mb-printer-sdk | M | the user-facing stories |
 | E4-47 | Give the SDK's PDF checks their tools | mb-studio-sdk (CI) | S | none |

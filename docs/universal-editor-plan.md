@@ -3905,7 +3905,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   shell, so both are left to CI.
 - 2026-12-28 — E4-40 is done
   ([spikes/e4-40-text-input.md](spikes/e4-40-text-input.md); its harness is on
-  the kept branch `spike/e4-40-text-input`, `b8a385a`): the input proxy is
+  the kept branch `spike/e4-40-text-input`, `3b11e7e`): the input proxy is
   EditContext in Chromium, on a transparent layer over the drawn frame with a
   visually hidden copy of the text for screen readers, its DOM selection set
   after the frame, and a hidden textarea under the caret in Firefox, Safari
@@ -3926,5 +3926,6 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   rows, and the phone's keystroke p95 with the proxy, which decides decision
   1's gate, are owner steps the record lists. E4-43 becomes L unless the
   owner's phone shows the system's copy and paste menu working through the
-  proxy; E4-10, E4-14, E4-41 and E4-44 gain what the record found. Nothing
-  changes for users.
+  proxy, and E4-44 L if a screen reader's touch exploration needs the copy
+  laid over the drawn lines; E4-10, E4-14, E4-41, E4-42 and E4-44 gain what
+  the record found. Nothing changes for users.
