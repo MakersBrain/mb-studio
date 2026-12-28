@@ -59,15 +59,15 @@ export function createAssetPlacement(options: {
               strokeColor: '#000000',
               fillRule: 'nonzero',
             }
-          : editableElement?.type === 'qr'
+          : editableElement?.type === 'qr-code'
             ? { ...base, ...editableElement }
             : editableElement?.type === 'barcode'
               ? {
                   ...base,
                   type: 'barcode',
-                  value: editableElement.value,
+                  data: editableElement.data,
                   symbology: editableElement.symbology,
-                  showText: editableElement.showText,
+                  humanReadable: editableElement.humanReadable,
                 }
               : resource.mimeType === 'image/svg+xml'
                 ? { ...base, type: 'svg' }

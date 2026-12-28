@@ -2215,7 +2215,7 @@ test('inserting the same kind twice cascades the second element by one grid step
   const firstX = Number(await page.getByLabel('X (mm)').inputValue());
   const firstY = Number(await page.getByLabel('Y (mm)').inputValue());
   await tools.getByRole('button', { name: 'QR', exact: true }).click();
-  await expect(page.locator('.element.qr')).toHaveCount(2);
+  await expect(page.locator('.element.qr-code')).toHaveCount(2);
   expect(Number(await page.getByLabel('X (mm)').inputValue())).toBeCloseTo(firstX + 1, 6);
   expect(Number(await page.getByLabel('Y (mm)').inputValue())).toBeCloseTo(firstY + 1, 6);
   await tools.getByRole('button', { name: 'Barcode', exact: true }).click();
@@ -2226,6 +2226,10 @@ test('inserting the same kind twice cascades the second element by one grid step
     expect(box.x).toBeGreaterThanOrEqual(media.x - 1);
     expect(box.y).toBeGreaterThanOrEqual(media.y - 1);
   }
+  // A QR code's layer row keeps the title `qr` it had before the v6 name `qr-code` (story E3-08).
+  await openPanel(page, 'Layers');
+  await expect(page.locator('aside ol > li .type[title="qr"]')).toHaveCount(2);
+  await expect(page.locator('aside ol > li .type[title="barcode"]')).toHaveCount(1);
 });
 
 test('layers can be renamed inline, reordered from the keyboard and duplicated from their menu', async ({ page }) => {

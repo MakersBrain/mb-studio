@@ -6,6 +6,21 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Code elements use the v6 names** (story E3-08, W9). In the model a QR
+  code is a `'qr-code'` element (`QrElement.type`), barcodes and QR codes
+  keep their content in `data` instead of `value`, UPC-A is `'upc-a'`
+  instead of `'upca'`, and `BarcodeElement.showText` is `humanReadable`.
+  The `InsertType`, `LayerIcon` and `Icon` name `'qr'` is `'qr-code'`
+  (`insertLabels['qr-code']` is still "QR"), `encodeBarcode` takes
+  `'upc-a'`, and `ImportedSvgElement` has the new names. A QR code on the
+  canvas has the class `element qr-code` instead of `element qr`, and
+  inserting one records the history label `Add qr-code` instead of
+  `Add qr`, which `EditorStore.undoLabel` reads and nothing shows; a QR
+  code's layer row keeps the title `qr` (`layerTypeTitle`, new). The v5
+  files, the thermal input and exported SVGs, which keep `data-mb="qr"` and
+  `data-mb-symbology="upca"`, do not change, and an entry an earlier build
+  stored in the browser still converts to the file it was. Nothing changes
+  for users.
 - **Keys pressed in a dialog no longer change the design behind it.** With
   a dialog open, such as Keyboard shortcuts, Delete or Backspace on one of
   its buttons removed the selected element, and the other shortcuts acted on

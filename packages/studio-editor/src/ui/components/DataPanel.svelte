@@ -110,7 +110,7 @@
   ) {
     if (field) {
       const value = `{{${field}${transform ? `|${transform}` : ''}}}`;
-      editor.execute(patchElement(element.id, element.type === 'text' ? { text: value } : { value }));
+      editor.execute(patchElement(element.id, element.type === 'text' ? { text: value } : { data: value }));
     }
   }
 </script>
@@ -165,7 +165,7 @@
     </details>
     <details class="section">
       <summary>Field mapping</summary>
-      {#each editor.document.elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr') as element}<div
+      {#each editor.document.elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<div
           class="mapping"
         >
           <label
@@ -192,10 +192,10 @@
         </div>{:else}<p class="muted">Add a text, barcode, or QR element to map fields onto it.</p>{/each}
       <h3>Resolved elements</h3>
       <ul>
-        {#each editor.document.elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr') as element}<li
+        {#each editor.document.elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<li
           >
             {element.name}: {resolved(
-              element.type === 'text' ? element.text : element.value,
+              element.type === 'text' ? element.text : element.data,
               currentResolvedRecord(template) ?? {},
             )}
           </li>{/each}

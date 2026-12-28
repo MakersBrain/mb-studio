@@ -44,6 +44,8 @@ const INTERNAL = [
   'model/generated-defaults.ts',
   'model/canonical.ts',
   'formats/flat-file.ts',
+  // The frozen reader of what a build before E3-07 stored, which only `storedDocuments` (formats/files.ts) uses.
+  'formats/stored-model.ts',
   'output/output-binding.ts',
   'engine/host.ts',
   'engine/document-methods.ts',

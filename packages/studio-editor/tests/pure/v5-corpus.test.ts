@@ -73,7 +73,8 @@ describe('entries stored before E3-07', () => {
   });
 
   it('fail when the conversion loses a field, as converting with a renamed model field would', () => {
-    // E3-08 renames `value` to `data`: today's writer, reading `data`, would drop the value of every code element.
+    // E3-08 renamed `value` to `data`: a conversion that no longer read the stored `value` (formats/stored-model.ts)
+    // would drop the value of every code element.
     const renamed: StoredDocumentCodec = {
       ...storedDocuments,
       decode(value) {
