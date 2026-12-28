@@ -498,14 +498,9 @@ async function blackShare(page: Page, x: number, y: number, width: number, heigh
     );
 }
 
-test("the review reads a library template's image, and keeps an image added in Studio while it shows the draft (E3-20)", async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  test.slow();
-  const logo = png(40, 10, 0);
-  const pictured = {
+/** The ticket with a black logo under its fields, whose bytes the file carries. */
+function withLogo(logo: Buffer) {
+  return {
     ...badge,
     elements: [
       ...badge.elements,
@@ -528,6 +523,25 @@ test("the review reads a library template's image, and keeps an image added in S
       },
     ],
   };
+}
+
+/** The length of each list the engine worker was told to keep, as JSON, in the order they came (test mode). */
+const retainedLists = (page: Page) =>
+  page.evaluate(() => {
+    const perf = window.__mbPerf!;
+    return perf.worker.flatMap((name, index) => (name === 'retainResources' ? [perf.workerJson[index]] : []));
+  });
+/** The length of a list of `count` hashes as JSON: `["<64 hex digits>",…]`. */
+const listOf = (count: number) => 2 + count * 66 + Math.max(0, count - 1);
+
+test("the review reads a library template's image, and keeps an image added in Studio while it shows the draft (E3-20)", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.slow();
+  const logo = png(40, 10, 0);
+  const pictured = withLogo(logo);
   const input = await chooseTemplate(page, baseURL!, false, pictured);
   const frame = await loadDialog(page, baseURL!, input, addonOrigin, 'en');
   const pending = context.waitForEvent('page');
@@ -539,8 +553,12 @@ test("the review reads a library template's image, and keeps an image added in S
   await expect(review.locator('canvas')).toHaveCount(1);
   expect(await blackShare(review, 10, 140, 70, 14)).toBeGreaterThan(0.9);
   // An image added in Studio, which no stored design holds: the review keeps its bytes while it shows the draft.
+  // While it is edited, the copy is an open document: the lists the engine and the page's index get name its logo,
+  // then the image added too, which a list that did not would let go.
+  const before = (await retainedLists(review)).length;
   await review.getByRole('button', { name: 'Edit in Studio' }).click();
   await expect(review.getByLabel('Document title')).toHaveValue('Ticket');
+  await expect.poll(async () => (await retainedLists(review)).slice(before)).toContain(listOf(1));
   await openPanel(review, 'Assets');
   await review
     .locator('input[type=file][accept*="image"]')
@@ -548,7 +566,7 @@ test("the review reads a library template's image, and keeps an image added in S
     .setInputFiles({ name: 'stamp.png', mimeType: 'image/png', buffer: png(48, 48, 0) });
   await expect(review.locator('.element.image')).toHaveCount(2);
   // Lists of the hashes in use come at most once a second while the design is edited.
-  await review.waitForTimeout(1500);
+  await expect.poll(async () => (await retainedLists(review)).slice(before)).toContain(listOf(2));
   await review.getByRole('button', { name: 'Review changes' }).click();
   await expect(exportPdf).toBeEnabled();
   await expect(review.locator('canvas')).toHaveCount(1);
@@ -567,6 +585,42 @@ test("the review reads a library template's image, and keeps an image added in S
   await exportPdf.click();
   const pdf = await PDFDocument.load(readFileSync(await (await download).path()));
   expect(pdf.getPageCount()).toBe(1);
+});
+
+test("the review refuses a template whose image the browser can no longer read, with the story's message (E3-20)", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.slow();
+  const logo = png(40, 10, 0);
+  const input = await chooseTemplate(page, baseURL!, false, withLogo(logo));
+  // The blob goes, as from a damaged profile, read from a page of the app that holds no design.
+  const other = await context.newPage();
+  await other.goto(baseURL + '/#google-sheets');
+  await other.evaluate(async (hash) => {
+    const db = await new Promise<IDBDatabase>((done, fail) => {
+      const request = indexedDB.open('makersbrain-studio');
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => fail(request.error);
+    });
+    const transaction = db.transaction('blobs', 'readwrite');
+    transaction.objectStore('blobs').delete(hash);
+    await new Promise((done) => (transaction.oncomplete = done));
+    db.close();
+  }, createHash('sha256').update(logo).digest('hex'));
+  await other.close();
+  const frame = await loadDialog(page, baseURL!, input, addonOrigin, 'en');
+  const pending = context.waitForEvent('page');
+  await frame.getByText('Prepare labels').click();
+  const review = await pending;
+  await expect(
+    review.getByText(
+      'Some images or fonts of this design could not be read from this browser. Replace or delete them first.',
+    ),
+  ).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Export PDF' })).toBeDisabled();
+  await expect(review.locator('canvas')).toHaveCount(0);
 });
 
 test('a template chosen from the library draws its image from the blob store in a page of its own (E3-20)', async ({
