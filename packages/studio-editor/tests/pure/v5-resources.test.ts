@@ -124,6 +124,33 @@ describe('fonts by source', () => {
     expect(serializeDocument(document, carry)).toBe(text);
   });
 
+  it('keeps the key order and the other keys of a font of the editor state while it is unchanged', () => {
+    const file = JSON.parse(committed.files.get('text.mbs.json')!);
+    const fonts = file.extensions['makersbrain.editor:state'].fonts as Record<string, unknown>[];
+    // Another program's order and key; today's editor writes `id` first and knows no `foundry`.
+    const { id, family, weight, style, ...rest } = fonts[0];
+    fonts[0] = { family, id, weight, ...rest, style, foundry: 'Other program' };
+    const text = `${JSON.stringify(file, null, 2)}\n`;
+    const carry = emptyCarry();
+    const document = parseDocument(text, carry);
+    expect(serializeDocument(document, carry)).toBe(text);
+    // Changed, the font is written as today's editor writes it.
+    const bold = structuredClone(document);
+    bold.fonts[0].weight = 700;
+    const written = v5(serializeDocument(bold, carry)).extensions['makersbrain.editor:state'].fonts![0];
+    expect(Object.keys(written)).toEqual(['id', 'name', 'mimeType', 'sha256', 'data', 'family', 'weight', 'style']);
+    // A font with an origin, the origin first: the editor state's reader puts it last, as it always has.
+    const library = JSON.parse(committed.files.get('resources.mbs.json')!);
+    const state = library.extensions['makersbrain.editor:state'].fonts as Record<string, unknown>[];
+    const { origin, ...face } = state[0];
+    state[0] = { origin, ...face, foundry: 'Other program' };
+    const first = `${JSON.stringify(library, null, 2)}\n`;
+    const read = emptyCarry();
+    const saved = v5(serializeDocument(parseDocument(first, read), read)).extensions['makersbrain.editor:state'].fonts!;
+    expect(saved[0]).toEqual(state[0]);
+    expect(Object.keys(saved[0])).toEqual([...Object.keys(face), 'foundry', 'origin']);
+  });
+
   it('leaves text without a face of its own in the built-in face when the file has a font resource of its family', () => {
     // `shared-face` names a font resource no font of the editor state is, which only other programs write; `plain-text`
     // has that face's family but names no face, so prints in the built-in face.

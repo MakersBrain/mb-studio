@@ -11,8 +11,8 @@
  *
  * The carry keeps each id of the file (`V5Carry.resources`) and the id each image and SVG named, so that saving writes
  * the resources the file held, in its order, under their ids, names and origins, as long as the document holds their
- * bytes. A resource the document gains is written after them, under an id made from its hash, as is an image or SVG
- * that names bytes no id of the file held.
+ * bytes, and each font of the editor state as the file wrote it while it is unchanged. A resource the document gains is
+ * written after them, under an id made from its hash, as is an image or SVG that names bytes no id of the file held.
  *
  * A resource that text names as its face without a font of the editor state, which only other programs write, stays a
  * resource until E3-12 gives text a font for every face: text and runs name it by its SHA-256, which the writer turns
@@ -109,7 +109,13 @@ export function readResources(
       name: { value: resource.name, exact: item.name },
       mediaType: { value: resource.mediaType, exact: item.mediaType },
       origin: { value: structuredClone(resource.origin), exact: structuredClone(item.origin) },
-      ...(font ? { font: true as const } : {}),
+      ...(font
+        ? {
+            font: true as const,
+            // The object without its bytes, which the resource holds: its keys in order, and others' keys.
+            state: { value: fontState(font, resource), exact: structuredClone({ ...font, data: '' }) },
+          }
+        : {}),
     });
   };
   for (const item of plain) keep(item);
@@ -136,6 +142,18 @@ export function readResources(
     return { ...face(element), ...(runs ? { runs } : {}) };
   });
   return { elements: read, resources, fonts };
+}
+
+/** What a font of the editor state is in the model: its face, and the name, media type and origin of its resource. */
+function fontState(font: Pick<Font, 'family' | 'weight' | 'style'>, resource: Resource) {
+  return {
+    family: font.family,
+    weight: font.weight,
+    style: font.style,
+    name: resource.name,
+    mediaType: resource.mediaType,
+    origin: resource.origin,
+  };
 }
 
 /** The resources of a document as its v5 file holds them. */
@@ -199,7 +217,7 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
     const entry = fontEntries.get(font.id);
     const own = entry?.sha256 === resource.sha256 ? entry : undefined;
     const origin = own ? exactValue(own.origin, resource.origin, resource.origin) : resource.origin;
-    fonts.push({
+    const stateFont: V5StateFont = {
       id: font.id,
       name: own ? exactValue(own.name, resource.name, resource.name) : resource.name,
       mimeType: own ? exactValue(own.mediaType, resource.mediaType, resource.mediaType) : resource.mediaType,
@@ -209,7 +227,10 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
       weight: font.weight,
       style: font.style,
       ...(origin ? { origin } : {}),
-    });
+    };
+    // Unchanged, the font is written as the file wrote it: its keys in order, other programs' keys kept.
+    const state = own?.state && exactValue(own.state, fontState(font, resource), undefined);
+    fonts.push(state ? asWritten(state, stateFont) : stateFont);
     written.set(font.id, resource.sha256);
   }
   const fontIdOf = new Map<string, Id>();
@@ -246,4 +267,16 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
       return firstId.get(face) ?? fontIdOf.get(face) ?? face;
     },
   };
+}
+
+/** The keys of a font of the editor state that today's editor writes. */
+const STATE_FONT_KEYS = new Set(['id', 'name', 'mimeType', 'sha256', 'data', 'family', 'weight', 'style', 'origin']);
+/** `font` in the key order of `state`, the font as the file wrote it, with the keys of `state` the editor does not write. */
+function asWritten(state: Record<string, unknown>, font: V5StateFont): V5StateFont {
+  const written = font as unknown as Record<string, unknown>;
+  const value = (key: string) => (STATE_FONT_KEYS.has(key) ? written[key] : state[key]);
+  const keys = [...Object.keys(state), ...Object.keys(written).filter((key) => !(key in state))];
+  return Object.fromEntries(
+    keys.map((key) => [key, value(key)] as const).filter(([, item]) => item !== undefined),
+  ) as unknown as V5StateFont;
 }

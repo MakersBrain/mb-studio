@@ -79,6 +79,22 @@ export interface V5ResourceEntry {
    * resources. The others are written in the order of the file.
    */
   font?: true;
+  /**
+   * A font's object in the editor state as the file wrote it, its `data` left empty: written in its key order, with the
+   * keys today's editor does not write, while the font's face and its resource's name, media type and origin are still
+   * `value`.
+   */
+  state?: ExactForm<
+    {
+      family: string;
+      weight: number;
+      style: 'normal' | 'italic';
+      name: string;
+      mediaType: string;
+      origin: ResourceOrigin | undefined;
+    },
+    Record<string, unknown>
+  >;
 }
 
 export interface V5Carry {
