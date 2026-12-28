@@ -184,7 +184,11 @@ export async function writePackage(input: WritePackageInput): Promise<WrittenPac
   for (const resource of document.resources ?? [])
     if (!byHash.has(resource.sha256)) byHash.set(resource.sha256, resource);
   const resources = [...byHash.values()].sort((a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : 0));
-  if (resources.length + 4 > PACKAGE_LIMITS.entries) throw new PackageError('package.too_many_entries');
+  const first = thumbnail ? 4 : 3;
+  if (first + resources.length > PACKAGE_LIMITS.entries) throw new PackageError('package.too_many_entries');
+  resources.forEach((resource, index) => {
+    if (resource.byteLength > PACKAGE_LIMITS.resource) throw new PackageError('package.entry_too_large', first + index);
+  });
   // Every resource resolved and checked before anything is built: a corrupt source fails the save, which writes nothing.
   const resourceEntries: ZipEntryInput[] = [];
   for (const resource of resources) resourceEntries.push(await resourceEntry(resource, lookups));
@@ -219,21 +223,17 @@ export async function writePackage(input: WritePackageInput): Promise<WrittenPac
  */
 export function openedPackageResources(opened: OpenedPackage): PackageResourceSources {
   const items = new Map((opened.document.resources ?? []).map((resource, item) => [resource.sha256, item]));
-  const entries = new Map(
-    opened
-      .entries()
-      .filter((entry) => entry.role === 'resource')
-      .map((entry) => [entry.hash!, entry]),
-  );
   const blob = (opened.source as Partial<BlobPackageSource>).blob;
   return async (resource) => {
     const item = items.get(resource.sha256);
     if (item === undefined) return undefined;
-    const entry = entries.get(resource.sha256);
+    // `entries()` is a copy taken now, so an entry checked since the package was opened counts as checked.
+    const entry = opened
+      .entries()
+      .find((candidate) => candidate.role === 'resource' && candidate.hash === resource.sha256);
     let bytes: Uint8Array | undefined;
-    // `entries()` is a copy: an entry checked since the source was made is read again here, never copied unchecked.
     if (!entry?.checked) bytes = await opened.readResource(item);
-    // readResource has resolved, so the entry exists and is checked.
+    // readResource has resolved, so the entry exists and is checked now.
     const { method, dataStart, compressed, crc } = entry!;
     if (blob && method === 0) return { data: blob.slice(dataStart, dataStart + compressed), crc32: crc };
     return { data: bytes ?? (await opened.readResource(item)), crc32: crc };

@@ -301,6 +301,35 @@ describe('the package writer (P19)', () => {
     );
   });
 
+  it('refuses a package the reader would refuse for its size (P10) before it reads a resource', async () => {
+    const document = await fixture('label-thermal');
+    const resource = (index: number, byteLength = 1): Resource => ({
+      sha256: index.toString(16).padStart(64, '0'),
+      mediaType: 'image/png',
+      byteLength,
+    });
+    const reason = (input: Parameters<typeof writePackage>[0]) =>
+      writePackage(input).then(
+        () => 'written',
+        (error: unknown) =>
+          isPackageError(error)
+            ? `${error.code} ${JSON.stringify(error.details ?? {})}`
+            : isEngineError(error)
+              ? error.code
+              : String(error),
+      );
+    const many = { ...document, resources: Array.from({ length: 1_001 }, (_, index) => resource(index)) };
+    // 1,001 resources and the three fixed entries are 1,004: allowed, and the first resource then has no bytes.
+    expect(await reason({ document: many, generatorVersion: VERSION })).toBe('format.resource_data_missing');
+    expect(await reason({ document: many, generatorVersion: VERSION, thumbnail: png(8, 8) })).toBe(
+      'package.too_many_entries {}',
+    );
+    const large = { ...document, resources: [resource(1), resource(2, PACKAGE_LIMITS.resource + 1)] };
+    expect(await reason({ document: large, generatorVersion: VERSION })).toBe('package.entry_too_large {"item":4}');
+    const long = { ...document, title: 'x'.repeat(PACKAGE_LIMITS.document) };
+    expect(await reason({ document: long, generatorVersion: VERSION })).toBe('package.entry_too_large {"item":1}');
+  });
+
   it('refuses a resource without bytes, or with bytes that do not match it, with the flat writer’s codes', async () => {
     for (const code of Object.keys(PACKAGE_WRITE_ERRORS) as (keyof typeof PACKAGE_WRITE_ERRORS)[])
       expect(PACKAGE_WRITE_ERRORS[code]).toBe(FLAT_FILE_ERRORS[code]);
