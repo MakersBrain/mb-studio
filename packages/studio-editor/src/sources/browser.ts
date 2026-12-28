@@ -5,8 +5,7 @@ import type { CatalogueAsset } from './catalogue.js';
 import { sha256 } from '../formats/files.js';
 import { importFont } from '../formats/imports.js';
 import type { FontFile, Resource } from '../model/model.js';
-import { cloneCarry } from '../core/v5-carry.js';
-import type { EditorDatabase, StoredDocument } from '../persistence/database.js';
+import type { EditorDatabase } from '../persistence/database.js';
 import type { AssetLibrary } from './library.js';
 import { matchesQuery, pageItems, withOrigin } from './registry.js';
 import {
@@ -24,7 +23,7 @@ export interface BrowserAssetSourceOptions {
   library: Pick<AssetLibrary, 'privateAssets' | 'savedResources' | 'favorites' | 'favorite' | 'removeLocal'> &
     Partial<Pick<AssetLibrary, 'restore' | 'removeResource'>>;
   /** Saved designs double as templates, as in Home and the Sheets template picker. */
-  database: Pick<EditorDatabase, 'listDocuments'>;
+  database: Pick<EditorDatabase, 'listDocuments' | 'getDocument'>;
   /** Shipped artwork; defaults to the public catalogue bundled with the editor. */
   catalogue?: readonly CatalogueAsset[];
   /** Shipped font faces; defaults to the bundled fonts. */
@@ -45,7 +44,6 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
   const fonts = options.fonts ?? bundledFonts;
   const loadFont = options.loadFont ?? loadBundledFont;
   let restored: Promise<void> | undefined;
-  let documents: StoredDocument[] = [];
   const key = (itemId: string) => assetKey('browser', '', itemId);
   const restore = () => (restored ??= Promise.resolve(library.restore?.()).catch(() => {}));
   const privateIds = () => new Set(library.privateAssets.map((item) => item.id));
@@ -91,7 +89,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
     }));
   }
   async function templateItems(): Promise<(AssetItem & { search: string[] })[]> {
-    documents = await database.listDocuments();
+    const documents = await database.listDocuments();
     return documents.map(({ document }) => ({
       key: key('document/' + document.id),
       kind: 'template',
@@ -178,10 +176,10 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
         return { kind: 'font', family: font.family, resources: [withOrigin(font, item.key, 'browser')] };
       }
       if (type === 'document') {
-        let stored = documents.find((value) => value.document.id === id);
-        if (!stored) stored = (await database.listDocuments()).find((value) => value.document.id === id);
+        // The list reads the designs without checking their bytes (story E3-19): the one inserted is read as stored.
+        const stored = await database.getDocument(id);
         if (!stored) throw new Error(`${item.title} is no longer in this browser.`);
-        return { kind: 'template', document: structuredClone(stored.document), carry: cloneCarry(stored.carry) };
+        return { kind: 'template', document: stored.document, carry: stored.carry };
       }
       throw new Error(`Unknown browser asset: ${item.key}`);
     },

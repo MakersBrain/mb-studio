@@ -84,8 +84,14 @@ function fixture(options: Partial<RoutesConfig> = {}) {
   const original = createEditorStore(defaultDocument());
   const status = reactiveValue({ value: 'Ready' });
   const documents = Array.from({ length: 8 }, (_, i) => savedDocument(`Saved ${i}`));
+  /** The designs stored in the browser, which `getDocument` reads; the listed ones and those a test adds. */
+  const stored = new Map<string, LabelDocument>(documents.map((document) => [document.id, document]));
   const database = {
     listDocuments: vi.fn(async () => documents.map((document) => ({ document, carry: emptyCarry() }))),
+    getDocument: vi.fn(async (id: string) => {
+      const document = stored.get(id);
+      return document && { document: structuredClone(document), carry: emptyCarry() };
+    }),
     saveRecent: vi.fn(async () => {}),
   };
   const storage = memoryStorage();
@@ -111,6 +117,7 @@ function fixture(options: Partial<RoutesConfig> = {}) {
     status,
     database,
     documents,
+    stored,
     storage: config.storage!,
     confirm,
     elements,
@@ -252,9 +259,12 @@ describe('createRoutes', () => {
     });
 
     it('opens a recent design in the original store and records it as opened', async () => {
-      const { routes, original, status, database } = fixture();
+      const { routes, original, status, database, stored } = fixture();
       const document = savedDocument('Shelf label');
+      stored.set(document.id, document);
       await routes.openRecent(document);
+      // Read as stored (story E3-19): the list does not check the bytes the blob store gives back.
+      expect(database.getDocument).toHaveBeenCalledWith(document.id);
       expect(routes.home).toBe(false);
       expect(routes.editor).toBe(original);
       expect(original.document).toEqual(document);
@@ -267,11 +277,13 @@ describe('createRoutes', () => {
     });
 
     it('reports the opened design before recording it finishes', async () => {
-      const { routes, original, status, database } = fixture();
+      const { routes, original, status, database, stored } = fixture();
       let recorded!: () => void;
       database.saveRecent.mockReturnValueOnce(new Promise<void>((resolve) => (recorded = resolve)));
-      const opening = routes.openRecent(savedDocument('Crate'));
-      expect(database.saveRecent).toHaveBeenCalledTimes(1);
+      const crate = savedDocument('Crate');
+      stored.set(crate.id, crate);
+      const opening = routes.openRecent(crate);
+      await vi.waitFor(() => expect(database.saveRecent).toHaveBeenCalledTimes(1));
       expect(status.value).toBe('Opened Crate from this browser.');
       expect(routes.home).toBe(false);
       expect(original.document.title).toBe('Crate');
@@ -280,10 +292,22 @@ describe('createRoutes', () => {
     });
 
     it('opens a recent design even when recording it fails', async () => {
-      const { routes, database, original } = fixture();
+      const { routes, database, original, stored } = fixture();
       database.saveRecent.mockRejectedValueOnce(new Error('full'));
-      await expect(routes.openRecent(savedDocument('Jar'))).resolves.toBeUndefined();
+      const jar = savedDocument('Jar');
+      stored.set(jar.id, jar);
+      await expect(routes.openRecent(jar)).resolves.toBeUndefined();
       expect(original.document.title).toBe('Jar');
+    });
+
+    it('stays on Home when a listed design can no longer be read (story E3-19)', async () => {
+      const { routes, original, status, database } = fixture();
+      const before = original.document;
+      await routes.openRecent(savedDocument('Gone'));
+      expect(routes.home).toBe(true);
+      expect(original.document).toBe(before);
+      expect(status.value).toBe('Gone is no longer in this browser.');
+      expect(database.saveRecent).not.toHaveBeenCalled();
     });
   });
 

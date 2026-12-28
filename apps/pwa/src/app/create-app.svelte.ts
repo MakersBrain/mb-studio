@@ -73,6 +73,25 @@ export function createApp(config: AppConfig) {
   });
   let resourceProvider = $state.raw<ExternalResourceProvider | undefined>(resourceSettings.manager.selected());
   const database = new EditorDatabase(storedDocuments);
+  // A tab of a build before story E3-19 holds the browser's database at version 1 until it closes, and the upgrade
+  // waits for it: say so, since nothing is stored here until then, and ask before this tab closes with changes made
+  // meanwhile, which only the upgrade lets the autosave store.
+  let unchanged: LabelDocument | undefined;
+  const askBeforeClosing = (event: BeforeUnloadEvent) => {
+    if (untrack(() => config.editor.document) === unchanged) return;
+    event.preventDefault();
+    event.returnValue = '';
+  };
+  const stopBlocked = EditorDatabase.onBlocked((blocked) => {
+    if (blocked) {
+      unchanged = untrack(() => config.editor.document);
+      globalThis.addEventListener?.('beforeunload', askBeforeClosing);
+      status(UPDATE_BLOCKED);
+    } else {
+      globalThis.removeEventListener?.('beforeunload', askBeforeClosing);
+      if (config.status.get() === UPDATE_BLOCKED) status('Ready');
+    }
+  });
 
   let sdk = $state.raw<BrowserPrinterSdk | undefined>();
   let printers = $state.raw<PrinterDefinition[]>([]);
@@ -291,6 +310,8 @@ export function createApp(config: AppConfig) {
     },
     dispose() {
       disposed = true;
+      stopBlocked();
+      globalThis.removeEventListener?.('beforeunload', askBeforeClosing);
       for (const close of closeDocuments.splice(0)) close();
       drive?.disconnect();
       preferences.dispose();
@@ -300,5 +321,9 @@ export function createApp(config: AppConfig) {
 }
 
 export type StudioApp = ReturnType<typeof createApp>;
+
+/** The status while the browser's database waits for other tabs to close before it upgrades (story E3-19). */
+export const UPDATE_BLOCKED =
+  'Close the other Studio tabs to finish updating. Your changes here are saved once they close.';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));

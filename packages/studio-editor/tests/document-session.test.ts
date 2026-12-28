@@ -109,6 +109,39 @@ describe('PWA document session', () => {
     expect(f.database.autosave).toHaveBeenCalledTimes(2);
   });
 
+  // The database may make the session wait, as while a tab of an older build holds it during an upgrade (story
+  // E3-19): the editor can be used meanwhile, and the autosave read afterwards must not replace what was done. The app
+  // restores the preferences before it starts the session, and that read may be the one that waits, so edits made
+  // before `start` count as much as edits made while it reads the autosave.
+  for (const when of ['before the session starts', 'while it reads the autosave'] as const)
+    it(`keeps the edits made ${when}, and autosaves them once armed (story E3-19)`, async () => {
+      vi.useFakeTimers();
+      const f = fixture();
+      const restore = deferred<Awaited<ReturnType<typeof f.database.latestAutosave>>>();
+      f.database.latestAutosave.mockReturnValue(restore.promise);
+      const edit = () => {
+        f.editor.execute(updateDocument({ title: 'Work done while waiting' }));
+        flushSync();
+      };
+      if (when === 'before the session starts') edit();
+      const start = f.session.start();
+      if (when === 'while it reads the autosave') edit();
+      const edited = f.editor.document;
+      restore.resolve({ document: f.recovered, carry: emptyCarry(), savedAt: '2026-01-01T00:00:00Z' });
+      await start;
+      flushSync();
+      expect(f.editor.document).toBe(edited);
+      expect(f.editor.document.title).toBe('Work done while waiting');
+      expect(f.database.saveRecent).not.toHaveBeenCalled();
+      expect(f.status).toHaveBeenCalledWith(
+        expect.stringMatching(/^Kept the changes made here; the autosave from .+ was not opened$/),
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(f.database.autosave).toHaveBeenCalledOnce();
+      expect(f.database.autosave).toHaveBeenCalledWith(edited, f.editor.carry);
+      expect(f.session.saveState).toBe('Saved');
+    });
+
   it('saves the captured document while edits arrive during preparation', async () => {
     const f = fixture();
     const snapshot = f.editor.document;

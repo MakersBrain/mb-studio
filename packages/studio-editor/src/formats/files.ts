@@ -6,6 +6,7 @@ import { ContinuousMediaError, continuousSettings, isResolvedLabelDocument } fro
 import { emptyCarry, type V5Carry } from '../core/v5-carry.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
 import { readStoredEntry } from './stored-model.js';
+import { attachResourceData, detachedResources, detachResourceData } from './stored-resources.js';
 
 interface FileSystemFileHandle {
   getFile(): Promise<File>;
@@ -111,6 +112,10 @@ export async function sha256(data: ArrayBuffer) {
  * reads it, frozen, into today's model and a carry, and today's writer writes it with that carry. A story that renames
  * or moves a field the writer reads adds a step there. `checkStoredEntries` (tools/convert-v5-corpus/check.ts) and
  * `tests/paint-order.test.ts` check the conversion.
+ *
+ * Since story E3-19 the database keeps the resources' bytes in its blob store: the stored value is the file's value
+ * with `null` in place of each resource's base64 that the store keeps, in the place it had (`stored-resources.ts`),
+ * and the database puts the bytes back before it decodes the value.
  */
 export const storedDocuments: StoredDocumentCodec = {
   encode: (document, carry) => toSdkDocument(document, carry),
@@ -121,4 +126,7 @@ export const storedDocuments: StoredDocumentCodec = {
     const carry = emptyCarry();
     return { document: fromSdkDocument(stored, carry), carry, ...(legacy ? { upgraded: stored } : {}) };
   },
+  detach: detachResourceData,
+  detached: detachedResources,
+  attach: attachResourceData,
 };
