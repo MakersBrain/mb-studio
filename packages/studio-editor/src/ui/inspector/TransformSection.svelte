@@ -14,7 +14,12 @@
   function editGeometry(element: LabelElement, key: 'x' | 'y' | 'width' | 'height', value: number) {
     value = millimetres(value);
     if (key === 'width' || key === 'height') value = Math.max(0.1, value);
-    if (element.type !== 'group') {
+    if (element.type === 'line' && key === 'height') {
+      // A line is the segment across the middle of its box (story E3-52): its box grows about it, so it stays put.
+      const height = toMicrometres(value);
+      const y = element.transform.y + Math.round((element.transform.height - height) / 2);
+      patch(element.id, { transform: { ...element.transform, y, height } });
+    } else if (element.type !== 'group') {
       patch(element.id, { transform: { ...element.transform, [key]: toMicrometres(value) } });
     } else if (key === 'x' || key === 'y') {
       executeSelectionRequest(editor, {

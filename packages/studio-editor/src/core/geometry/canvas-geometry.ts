@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Bounds, PathCommand, PathGenerator, Point } from '../../model/model.js';
 import type { LabelElement, ShapeElement } from '../../model/model.js';
-import { fromThousandths, transformInMm } from '../../model/units.js';
+import { fromMicrometres, fromThousandths, transformInMm } from '../../model/units.js';
 import { strokeWidthMm } from '../paint.js';
+import { NO_HEIGHT } from './line-geometry.js';
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 // Preserve the Canvas scale constant used by pointer calculations and rendering.
@@ -404,16 +405,20 @@ export function drawnPlacement(a: Point, b: Point) {
   };
 }
 
-/** Places a line from the first pointer position to the second one. */
+/**
+ * Places a line from the first pointer position to the second one: a box of no height across the segment, which is
+ * where both print routes draw it (story E3-52, `line-geometry.ts`), in millimetres.
+ */
 export function drawnLinePlacement(a: Point, b: Point) {
   const round = (value: number) => Math.round(value * 10) / 10;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.max(0.5, Math.hypot(dx, dy));
   const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const height = fromMicrometres(NO_HEIGHT);
   return {
-    at: { x: round(center.x - length / 2), y: round(center.y - 0.25) },
-    size: { width: round(length), height: 0.5 },
+    at: { x: round(center.x - length / 2), y: round(center.y) - height / 2 },
+    size: { width: round(length), height },
     rotation: (Math.atan2(dy, dx) * 180) / Math.PI,
   };
 }

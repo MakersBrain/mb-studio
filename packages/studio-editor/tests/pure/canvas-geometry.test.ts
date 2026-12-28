@@ -48,9 +48,10 @@ it('converts pointer deltas at the current zoom and snaps rotations to fifteen d
 });
 
 it('draws lines from endpoints and ellipses from their centre', () => {
+  // A box of no height across the segment (story E3-52): its middle is the segment's middle.
   expect(drawnLinePlacement({ x: 2, y: 3 }, { x: 5, y: 7 })).toMatchObject({
-    at: { x: 1, y: 4.8 },
-    size: { width: 5, height: 0.5 },
+    at: { x: 1, y: 4.999 },
+    size: { width: 5, height: 0.002 },
     rotation: expect.closeTo(53.13, 1),
   });
   expect(drawnEllipsePlacement({ x: 10, y: 10 }, { x: 13, y: 12 })).toEqual({
