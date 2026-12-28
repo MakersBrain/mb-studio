@@ -400,20 +400,15 @@
     outline: 0;
   }
   /* A shape draws to the edges of its box, as it prints: its element has no border, which would put the drawing a
-     pixel inside, and its hover mark is drawn over it instead (story E3-11). Text keeps the border. */
+     pixel inside, and its hover mark is an outline drawn over its edges instead, which neither moves the drawing nor
+     adds an element to restyle when 500 selected shapes move (story E3-11). The focus ring replaces it while the
+     shape has keyboard focus. Text keeps the border. */
   .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path) {
     border: 0;
   }
-  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path)::after {
-    position: absolute;
-    inset: 0;
-    border: 1px dashed transparent;
-    border-radius: inherit;
-    content: '';
-    pointer-events: none;
-  }
-  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path):not(.selected):hover::after {
-    border-color: var(--mble-border-strong);
+  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path):not(.selected):not(:focus-visible):hover {
+    outline: 1px dashed var(--mble-border-strong);
+    outline-offset: -1px;
   }
   /* A line's box is a pixel tall: a strip a few screen pixels either side of it, which does not grow with the zoom,
      takes its clicks too (story E3-11). */
