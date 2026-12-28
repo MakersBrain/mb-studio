@@ -3,7 +3,7 @@ import type { FontFile, LabelDocument, ResourceFile, TemplateData } from '../mod
 import { base64ByteLength, portableOrigins, portableResource, resourceOrigin } from '../core/resources.js';
 import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
-import { resourceData, type ResourceData } from '../core/resource-data.js';
+import { adoptDocument, resourceData, type ResourceData } from '../core/resource-data.js';
 import { usedFaces } from '../core/template/layout.js';
 import { blobChecked, markChecked } from './blob-store.js';
 import { COLLECT_LOCK, leasedHashes, leasesOf, pageLocks, withLock, type BlobLocks } from './blob-leases.js';
@@ -415,8 +415,9 @@ export class EditorDatabase {
    * check, keeps its base64 in the entry, as every resource did before E3-19; a resource the index holds no bytes of,
    * whose blob was missing when the design was opened, is stored naming the blob again while the document uses it, and
    * left out once it does not, as files leave it out (`documentTexts`, engine/sdk-document.ts). The index keeps the
-   * document's bytes until the write ends (`pin`). Writes wait for the one before of this instance, so that a write
-   * that checks a new resource's bytes never lands after a later one.
+   * document's bytes until the write ends (`pin`); bytes a resource of `document` carries itself, as from a caller
+   * outside the editor, go into the index first (`adoptDocument`). Writes wait for the one before of this instance, so
+   * that a write that checks a new resource's bytes never lands after a later one.
    */
   #storeDocument(
     codec: StoredDocumentCodec,
@@ -425,6 +426,7 @@ export class EditorDatabase {
     carry: V5Carry,
     wrap: (value: unknown) => unknown,
   ): Promise<void> {
+    document = adoptDocument(document, this.#data);
     const portable = portableOrigins(document);
     const release = this.#data.pin(document.resources.map((resource) => resource.sha256));
     const written = this.#writes
