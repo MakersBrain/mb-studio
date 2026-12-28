@@ -124,9 +124,10 @@ export const MAX_DOCUMENT_BYTES = 16 * 1024 * 1024;
  * module refuses them with the same `document.too_large` result, and the rest is never copied into the worker or the
  * module's memory, which never shrinks (story E2-40). The v6 methods of story E3-04 cut the bytes of their document's
  * JSON the same way, in the worker, and the module refuses them with `request.too_large`; so do the v6 imports of story
- * E3-05 a PDF, on the page and again in the adapter, since the PDF module reads at most 16 MiB of it too. `copy` gives a copy of the first bytes, as the page posts to the
- * worker, since the structured clone of a view copies its whole buffer; without it, a view of them, as the adapter
- * passes to the module, whose binding copies the view's bytes alone.
+ * E3-05 a PDF, on the page and again in the adapter, since the PDF module reads at most 16 MiB of it too. `copy` gives
+ * a copy of the first bytes, as the page posts to the worker, since the structured clone of a view copies its whole
+ * buffer; without it, a view of them, as the adapter passes to the module, whose binding copies the view's bytes
+ * alone.
  */
 export function boundDocument(json: Uint8Array, copy: boolean): Uint8Array {
   if (json.byteLength <= MAX_DOCUMENT_BYTES) return json;

@@ -698,7 +698,10 @@ export interface JobOptions {
    */
   extraFeedBefore?: Um;
   extraFeedAfter?: Um;
-  /** How `plan` prepares grey and colour pages. Absent: the schema's defaults for an output profile's `raster`. */
+  /**
+   * How `plan` prepares grey and colour pages. Absent: the schema's defaults for an output profile's `raster`.
+   * `planPrint` ignores it (story E3-05): it draws its pages mono already, with the print profile's raster settings.
+   */
   raster?: RasterSettings;
   /**
    * Plans the pages as one batch job, as today's `planBatch` and the v5 `PrintJobOptions.batch` do: a Brother printer

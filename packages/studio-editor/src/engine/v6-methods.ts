@@ -247,9 +247,10 @@ export function jobRequest(options: JobOptions): string {
 /**
  * The v6 methods over `module`, for the engine worker (and a host that holds the module itself, `createPrinterSdk`).
  * A call that fills records (`renderPage`, `materialize`, `materializeZoneBatchV6`, `exportDocument` and
- * `projectForPrint`) without `locale` gets the host's language (`hostLocale`), and without `currentDate` today's date in
- * the host's time zone (`hostToday`), as the v5 adapter fills them; the module's own defaults, `en` and `1970-01-01`,
- * are never reached through the worker. `resolveRecord` keeps those defaults, as the TypeScript `resolveRecord` does.
+ * `projectForPrint`) without `locale` gets the host's language (`hostLocale`), and without `currentDate` today's date
+ * in the host's time zone (`hostToday`), as the v5 adapter fills them; the module's own defaults, `en` and
+ * `1970-01-01`, are never reached through the worker. `resolveRecord` keeps those defaults, as the TypeScript
+ * `resolveRecord` does.
  *
  * The imports run in the PDF module, which `loadPdf` gives, loaded on the first import (story E2-38). Each PDF is cut
  * to one byte over 16 MiB (`boundDocument`), the input limit of both imports, so the module refuses a larger one with

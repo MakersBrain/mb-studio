@@ -736,7 +736,8 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       // The module's own wire error, as `validateV6` throws it.
       module.retainResources(JSON.stringify(keep));
     },
-    // The module's own wire errors, as `validateV6` throws them; the imports' from the PDF module as `loadPdf` gives it.
+    // The module's own wire errors, as `validateV6` throws them; the imports' from the PDF module as `loadPdf` gives
+    // it.
     ...createV6Methods(module, loadPdf && (async () => loadPdf())),
     async render(document, _options, call) {
       throwIfCancelled(call);
