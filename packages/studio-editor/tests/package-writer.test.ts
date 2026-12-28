@@ -518,10 +518,56 @@ describe('the generic zip module', () => {
     expect(strict.entries[0].method).toBe(0);
   });
 
+  it('writes at most 65,534 entries, as an end record that counts 65,535 marks ZIP64', async () => {
+    const entries = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ name: `${index}`, data: new Uint8Array(0), crc32: 0 }));
+    await expect(writeZip(entries(65_535))).rejects.toThrow(RangeError);
+    const written = await writeZip(entries(65_534));
+    const bytes = new Uint8Array(await written.blob.arrayBuffer());
+    expect((await readZipDirectory(zipSource(bytes))).length).toBe(65_534);
+  }, 60_000);
+
+  it('reads an entry that declares 4 GiB over a few bytes of stream without allocating its declared size', async () => {
+    const written = await writeZip([{ name: 'a', data: new Uint8Array(1000), compression: 'deflate' }]);
+    const bytes = new Uint8Array(await written.blob.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    // The declared size, 0xFFFFFFFE, in the local header and the central directory alike.
+    view.setUint32(22, 0xfffffffe, true);
+    view.setUint32(bytes.length - 22 - (46 + 1) + 24, 0xfffffffe, true);
+    let reads = 0;
+    const plain = zipSource(bytes);
+    const source = {
+      size: plain.size,
+      read: (offset: number, length: number) => (reads++, plain.read(offset, length)),
+    };
+    const [entry] = await readZipDirectory(source);
+    expect([entry.size, entry.compressedSize]).toEqual([0xfffffffe, written.entries[0].compressedSize]);
+    expect(entry.compressedSize).toBeLessThan(16);
+    // With a limit, it refuses before it reads the entry.
+    reads = 0;
+    await expect(readZipEntry(source, entry, { maxSize: 16 * 1024 * 1024 })).rejects.toThrow(
+      'A zip entry is larger than the reader takes.',
+    );
+    await expect(readZipEntry(source, entry, { maxRatio: 100 })).rejects.toThrow(
+      'A zip entry is deflated more than the reader takes.',
+    );
+    expect(reads).toBe(0);
+    // Without one, the output grows as the stream inflates: never the 4 GiB declared, sampled at every turn of the
+    // event loop while it inflates.
+    const start = process.memoryUsage().arrayBuffers;
+    let peak = start;
+    let inflating = true;
+    const sample = () => {
+      peak = Math.max(peak, process.memoryUsage().arrayBuffers);
+      if (inflating) setImmediate(sample);
+    };
+    sample();
+    const refused = readZipEntry(source, entry).finally(() => (inflating = false));
+    await expect(refused).rejects.toThrow("A zip entry's data is not its declared size.");
+    expect(peak - start).toBeLessThan(64 * 1024 * 1024);
+  });
+
   it('refuses what needs ZIP64 and archives it cannot read, quoting nothing', async () => {
-    await expect(
-      writeZip(Array.from({ length: 65_536 }, () => ({ name: 'x', data: new Uint8Array(0) }))),
-    ).rejects.toThrow(RangeError);
     const good = new Uint8Array(
       await (await writeZip([{ name: 'a.txt', data: encoder.encode('secret-7f3a') }])).blob.arrayBuffer(),
     );

@@ -106,11 +106,12 @@ export function dosDateTime(date: Date): { date: number; time: number } {
 /**
  * Writes `entries`, in their order, as one zip `Blob`. Each entry's data is either its `Blob` or bytes as given (a
  * stored entry with `crc32`), or new bytes (a deflated entry); the headers are new. Throws a `RangeError` for an
- * archive that would need ZIP64 (more than 65,535 entries, or a size or offset of 4 GiB or more) and for a name longer
- * than 65,535 bytes.
+ * archive that would need ZIP64 (65,535 entries or more, as an end record holding 65,535 marks ZIP64, or a size or
+ * offset of 4 GiB or more) and for a name longer than 65,535 bytes.
  */
 export async function writeZip(entries: readonly ZipEntryInput[], options: ZipWriteOptions = {}): Promise<WrittenZip> {
-  if (entries.length > MAX_U16) throw new RangeError('A zip archive without ZIP64 holds at most 65,535 entries.');
+  // 0xFFFF in the end record's counts means "see the ZIP64 record", which readZipDirectory and P3 refuse.
+  if (entries.length >= MAX_U16) throw new RangeError('A zip archive without ZIP64 holds at most 65,534 entries.');
   const { date, time } = dosDateTime(options.modified ?? new Date(Date.UTC(1980, 0, 1)));
   const maxRatio = options.maxRatio ?? Infinity;
   const deflate = options.deflate ?? deflateRaw;
@@ -330,29 +331,46 @@ export async function readZipDirectory(source: ZipSource): Promise<ZipDirectoryE
   return entries;
 }
 
+export interface ZipReadOptions {
+  /** The largest size of an entry's data, uncompressed, that the caller takes. Default no limit. */
+  readonly maxSize?: number;
+  /** The largest ratio of a deflated entry's declared size to its compressed size. Default no limit. */
+  readonly maxRatio?: number;
+}
+
 /**
  * One entry's data: stored, or inflated with `DecompressionStream('deflate-raw')` up to its declared size, then held
  * to its size and CRC-32. Refuses another method, data of another size or CRC-32, and a stream that cannot be read,
- * with a `ZipFormatError`.
+ * with a `ZipFormatError`; and, before reading anything, an entry whose declared size is over `maxSize`, or deflated
+ * more than `maxRatio` times. It never allocates the declared size up front: the output grows as the stream gives
+ * it, so an entry that declares 4 GiB over a few bytes of stream costs what the stream inflates to.
  */
-export async function readZipEntry(source: ZipSource, entry: ZipDirectoryEntry): Promise<Uint8Array> {
+export async function readZipEntry(
+  source: ZipSource,
+  entry: ZipDirectoryEntry,
+  options: ZipReadOptions = {},
+): Promise<Uint8Array> {
+  // A stored entry's data is its compressed bytes, whatever size it declares.
+  const largest = entry.method === 0 ? Math.max(entry.size, entry.compressedSize) : entry.size;
+  if (largest > (options.maxSize ?? Infinity)) throw new ZipFormatError('A zip entry is larger than the reader takes.');
+  if (entry.method === 8 && entry.size > (options.maxRatio ?? Infinity) * entry.compressedSize)
+    throw new ZipFormatError('A zip entry is deflated more than the reader takes.');
+  if (entry.method !== 0 && entry.method !== 8)
+    throw new ZipFormatError('A zip entry uses a compression method other than stored or deflate.');
   const raw = await readExactly(source, entry.dataOffset, entry.compressedSize);
-  let data: Uint8Array;
-  if (entry.method === 0) data = raw;
-  else if (entry.method === 8) data = await inflateBounded(raw, entry.size);
-  else throw new ZipFormatError('A zip entry uses a compression method other than stored or deflate.');
+  const data = entry.method === 0 ? raw : await inflateBounded(raw, entry.size);
   if (data.length !== entry.size) throw new ZipFormatError("A zip entry's data is not its declared size.");
   if (crc32(data) !== entry.crc32) throw new ZipFormatError("A zip entry's data does not match its CRC-32.");
   return data;
 }
 
-/** Inflates `raw`, never keeping more than `size` + 1 bytes of output. */
+/** Inflates `raw`, keeping the output's chunks as they come and refusing any output past `size` bytes. */
 async function inflateBounded(raw: Uint8Array, size: number): Promise<Uint8Array> {
   const reader = new Blob([raw as Uint8Array<ArrayBuffer>])
     .stream()
     .pipeThrough(new DecompressionStream('deflate-raw'))
     .getReader();
-  const out = new Uint8Array(size + 1);
+  const chunks: Uint8Array[] = [];
   let produced = 0;
   try {
     for (;;) {
@@ -362,12 +380,19 @@ async function inflateBounded(raw: Uint8Array, size: number): Promise<Uint8Array
         await reader.cancel().catch(() => undefined);
         throw new ZipFormatError("A zip entry's data is not its declared size.");
       }
-      out.set(value, produced);
+      chunks.push(value);
       produced += value.length;
     }
   } catch (error) {
     if (error instanceof ZipFormatError) throw error;
     throw new ZipFormatError('A zip entry holds a deflate stream that cannot be read.');
   }
-  return out.subarray(0, produced);
+  if (chunks.length === 1) return chunks[0];
+  const out = new Uint8Array(produced);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
 }
