@@ -3411,7 +3411,8 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   the blobs its transaction stored. Lists read no blob bytes (Home, the
   Library, the asset chooser, the Sheets template picker), and the Sheets
   review reads the bytes its index lacks from the stored design each hash
-  comes from, for a draft laid out from a template too. A browser that
+  comes from, for a draft laid out from a template too, and shows the
+  refusal through `tr`, as a hook for the French batch. A browser that
   refuses to store a `Blob` (Playwright's WebKit) keeps the bytes in the
   index in memory and writes them into each entry, as before E3-19.
   `EditorDatabase` takes `{ resources, locks }`, and `getDocument` and
@@ -3428,10 +3429,14 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   pages of one origin, a design opened from Home, which fails on an effect
   loop, and a missing blob, which tries every output), in Firefox and
   WebKit; they block the app's service worker, which otherwise answers the
-  blank second tab with the app. `google-sheets.spec.ts` gains two tests
-  (a library template's image in a page of its own, and an image added in
-  Studio while the review shows the draft), and `output-bytes.test.ts`
-  checks that each print route sends the index's bytes. `fromSdkDocument` now gives a
+  blank second tab with the app. `google-sheets.spec.ts` gains three tests
+  (a library template's image in a page of its own; an image added in
+  Studio, which the engine's lists name while the copy is edited and the
+  review keeps while it shows the draft; and a template whose blob is
+  missing, refused with the story's message); `output-bytes.test.ts`
+  checks that each print route sends the index's bytes; and the unit tests
+  save a second, good form at once after a damaged one, and embed a face
+  from the bytes its font carries itself. `fromSdkDocument` now gives a
   file's bytes only to the map it is passed: a caller outside the editor
   keeps them in the page's index (`adoptTexts`) or on its resources, as the
   engine specs now do. For
