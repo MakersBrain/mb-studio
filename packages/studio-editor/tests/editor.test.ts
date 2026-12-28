@@ -346,22 +346,22 @@ describe('editor commands and history', () => {
   });
   it('asks the printer to preserve the aspect ratio of artwork the canvas letterboxes', () => {
     const doc = defaultDocument();
-    doc.resources = [{ id: 'art', name: 'art.svg', mimeType: 'image/svg+xml', data: '' } as never];
+    doc.resources = [{ sha256: 'art', name: 'art.svg', mediaType: 'image/svg+xml', byteLength: 0, dataBase64: '' }];
     const base = {
       transform: { x: 1, y: 1, width: 20, height: 10, rotation: 0 },
       visible: true,
       locked: false,
     };
     doc.elements = [
-      { ...base, id: 'svg', name: 'svg', type: 'svg', resourceId: 'art' },
-      { ...base, id: 'contain', name: 'contain', type: 'image', resourceId: 'art', fit: 'contain' },
-      { ...base, id: 'stretch', name: 'stretch', type: 'image', resourceId: 'art', fit: 'stretch' },
+      { ...base, id: 'svg', name: 'svg', type: 'svg', resource: 'art' },
+      { ...base, id: 'contain', name: 'contain', type: 'image', resource: 'art', fit: 'contain' },
+      { ...base, id: 'stretch', name: 'stretch', type: 'image', resource: 'art', fit: 'stretch' },
       {
         ...base,
         id: 'zoned',
         name: 'zoned',
         type: 'svg',
-        resourceId: 'art',
+        resource: 'art',
         constraints: [{ kind: 'zone', value: 'right' }],
       },
     ];
@@ -541,12 +541,20 @@ describe('editor commands and history', () => {
       /dedicated command/,
     );
   });
-  it('keeps distinct resource IDs when identical image bytes are placed again', () => {
+  it('keeps one resource, with the first name and origin, when identical bytes are added again (W6)', () => {
     let doc = defaultDocument();
-    const first = { id: 'image-1', name: 'photo.png', mimeType: 'image/png', sha256: 'same-content', data: 'AA==' };
-    const second = { ...first, id: 'image-2' };
+    const first = {
+      sha256: 'same-content',
+      name: 'photo.png',
+      mediaType: 'image/png',
+      byteLength: 1,
+      origin: { key: 'browser::resource/a', source: 'browser' },
+      dataBase64: 'AA==',
+    };
+    const second = { ...first, name: 'photo copy.png', origin: undefined };
     doc = addResource(first).apply(doc);
-    doc = addResource(second).apply(doc);
-    expect(doc.resources.map((item) => item.id)).toEqual(['image-1', 'image-2']);
+    const same = addResource(second).apply(doc);
+    expect(same).toBe(doc);
+    expect(same.resources).toEqual([first]);
   });
 });

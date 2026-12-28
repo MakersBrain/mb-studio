@@ -47,8 +47,13 @@ async function openApp(page: Page): Promise<Worker> {
           const sha256 = hex(await crypto.subtle.digest('SHA-256', bytes));
           let binary = '';
           for (let i = 0; i < size; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-          const id = `res-e247-${seed}-${index}`;
-          document.resources.push({ id, name: `image ${index}`, mimeType: 'image/png', sha256, data: btoa(binary) });
+          document.resources.push({
+            sha256,
+            name: `image ${index}`,
+            mediaType: 'image/png',
+            byteLength: size,
+            dataBase64: btoa(binary),
+          });
         }
         return document;
       };

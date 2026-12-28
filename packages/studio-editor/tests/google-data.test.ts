@@ -148,8 +148,9 @@ describe('read-only Google Drive data', () => {
     const loaded = await session.pickTemplate(signal);
     expect(loaded?.document.template?.records).toEqual([]);
     expect(loaded?.document.id).not.toBe(layout.id);
-    // The layout keeps the element ids, so it keeps the carry it was read with (story E3-07).
-    expect(loaded?.carry).toBe(carry);
+    // The layout keeps the element ids, so it keeps the carry it was read with (story E3-07), with only the resource
+    // ids the layout names (story E3-13): here none.
+    expect(loaded?.carry).toEqual(carry);
     expect(editor.document).toBe(original);
     expect(session.saveState).toBe('');
     expect(files.save).not.toHaveBeenCalled();

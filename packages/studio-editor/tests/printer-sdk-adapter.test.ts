@@ -712,7 +712,7 @@ describe('the La Poste stamp cache', () => {
   const pdf = new Uint8Array([37, 80, 68, 70]);
   const slot = (inspected: LaPosteSlot[], index: number) => inspected.find((item) => item.slot === index)!;
   const imagePixels = (document: Awaited<ReturnType<typeof imageDocument>>) =>
-    [...Buffer.from(document.resources[0].data!, 'base64')].slice(2);
+    [...Buffer.from(document.resources[0].dataBase64, 'base64')].slice(2);
 
   it('shows each inspected stamp in gray and builds its document without extracting it again', async () => {
     const wasm = fakeWasm();
@@ -783,12 +783,12 @@ describe('PNG helpers', () => {
     const backing = new Uint8Array(bytes.length + 10);
     backing.set(bytes, 5);
     const view = backing.subarray(5, 5 + bytes.length);
-    expect(await pngResource(view, 'r1', 'logo.png')).toEqual({
-      id: 'r1',
-      name: 'logo.png',
-      mimeType: 'image/png',
+    expect(await pngResource(view, 'logo.png')).toEqual({
       sha256: createHash('sha256').update(bytes).digest('hex'),
-      data: Buffer.from(bytes).toString('base64'),
+      name: 'logo.png',
+      mediaType: 'image/png',
+      byteLength: bytes.length,
+      dataBase64: Buffer.from(bytes).toString('base64'),
     });
   });
 
@@ -804,18 +804,17 @@ describe('PNG helpers', () => {
       printableBounds: bounds,
       safeArea: bounds,
     });
-    expect(document.resources).toEqual([await pngResource(png, document.resources[0].id, 'Logo.png')]);
+    expect(document.resources).toEqual([await pngResource(png, 'Logo.png')]);
     const [element] = document.elements as ImageElement[];
     expect(element).toMatchObject({
       name: 'Logo',
       type: 'image',
-      resourceId: document.resources[0].id,
+      resource: document.resources[0].sha256,
       fit: 'stretch',
       transform: { ...bounds, rotation: 0 },
       visible: true,
       locked: false,
     });
-    expect(element.id).not.toBe(document.resources[0].id);
   });
 
   it('imageDocument defaults to a La Poste stamp at 203 dpi', async () => {

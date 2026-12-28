@@ -12,7 +12,8 @@
  * array's, which no corpus entry has: every one has them in array order and contiguous from 0.
  */
 import { emptyCarry, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
-import type { LabelDocument } from '../model/model.js';
+import { readResourceReference, readResources, resourceHashes, type V5Resource } from '../core/v5-resources.js';
+import type { LabelDocument, LabelElement, ResourceOrigin } from '../model/model.js';
 
 /** An element as it was stored: the fields some story moved. The others are today's, until a story moves them. */
 interface StoredElement {
@@ -36,6 +37,27 @@ interface StoredBarcode extends StoredElement {
 interface StoredQr extends StoredElement {
   type: 'qr';
   value: string;
+}
+
+/** A resource as it was stored, before story E3-13 keyed resources by hash: by id, with the v4 field names. */
+interface StoredResource {
+  id: string;
+  name: string;
+  mimeType: string;
+  sha256: string;
+  data: string;
+  origin?: ResourceOrigin;
+}
+/** A font as it was stored, before story E3-13: a resource with its face, as the v5 editor state still lists it. */
+interface StoredFont extends StoredResource {
+  family: string;
+  weight: number;
+  style: 'normal' | 'italic';
+}
+/** An image or SVG as it was stored, before story E3-13: it named its resource by id. */
+interface StoredArtwork extends StoredElement {
+  type: 'image' | 'svg';
+  resourceId?: unknown;
 }
 
 const isElement = (value: unknown): value is StoredElement => !!value && typeof value === 'object';
@@ -87,14 +109,46 @@ function codeNames(element: unknown): unknown {
 }
 
 /**
+ * Step 4, story E3-13: the resources by hash and the fonts by source. The model of the time named its resources and
+ * fonts by id, and each image and SVG its resource by `resourceId`. They are read as `fromSdkDocument` reads the v5
+ * file the writer of the time made of them (`readResources`, `core/v5-resources.ts`), and the ids go into the carry:
+ * every resource's (`resources`), each image's and SVG's (`resource`), and each text face that names a resource no font
+ * is (`face`).
+ */
+function resourcesByHash(
+  stored: { resources?: unknown; fonts?: unknown },
+  elements: readonly unknown[],
+  carry: V5Carry,
+): Pick<LabelDocument, 'elements' | 'resources' | 'fonts'> {
+  const resources = (Array.isArray(stored.resources) ? stored.resources : []) as StoredResource[];
+  const fonts = (Array.isArray(stored.fonts) ? stored.fonts : []) as StoredFont[];
+  const plain: V5Resource[] = resources.map((resource) => ({
+    id: resource.id,
+    name: resource.name,
+    mediaType: resource.mimeType,
+    sha256: resource.sha256,
+    dataBase64: resource.data,
+    ...(resource.origin ? { origin: resource.origin } : {}),
+  }));
+  const hashes = resourceHashes(plain);
+  const named = elements.map((element) => {
+    if (!isElement(element) || (element.type !== 'image' && element.type !== 'svg')) return element;
+    const { resourceId, ...rest } = element as StoredArtwork;
+    if (typeof resourceId !== 'string') return element;
+    return { ...rest, resource: readResourceReference(element.id, resourceId, hashes, carry) };
+  });
+  return readResources(plain, fonts, named as LabelElement[], carry);
+}
+
+/**
  * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
  * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
  */
 export function readStoredEntry(value: object): { document: LabelDocument; carry: V5Carry } {
-  const stored = value as { elements?: unknown };
+  const stored = value as { elements?: unknown; resources?: unknown; fonts?: unknown };
   const carry = emptyCarry();
   if (!Array.isArray(stored.elements)) return { document: stored as LabelDocument, carry };
   keyOrder(stored.elements, carry);
   const elements = paintOrder(stored.elements).map(codeNames);
-  return { document: { ...stored, elements } as LabelDocument, carry };
+  return { document: { ...stored, ...resourcesByHash(stored, elements, carry) } as LabelDocument, carry };
 }

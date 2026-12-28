@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { SvelteDate, SvelteSet } from 'svelte/reactivity';
-import type { EditorDatabase } from '../../persistence/database.js';
+import { readStoredAsset, type EditorDatabase } from '../../persistence/database.js';
 import type { CatalogueAsset } from '../../sources/catalogue.js';
 import type { Resource } from '../../model/model.js';
 import type { ExternalAsset, ExternalFont } from '../../sources/external-resources/types.js';
@@ -29,9 +29,12 @@ export function createAssetLibrary(
         (item): item is CatalogueAsset =>
           !!item && typeof item === 'object' && 'visibility' in item && item.visibility === 'private',
       );
-    savedResources = stored
-      .map((item) => item.value)
-      .filter((item): item is Resource => !!item && typeof item === 'object' && 'mimeType' in item && 'data' in item);
+    // Resources saved before E3-13 have an id, `mimeType` and `data`: read in the new form, and stored so.
+    savedResources = stored.flatMap(({ key, value }) => {
+      const read = readStoredAsset(value);
+      if (read?.upgraded) void database.put('assets', key, read.asset).catch(() => {});
+      return read ? [read.asset] : [];
+    });
     favorites = new SvelteSet((await database.get<string[]>('preferences', 'asset-favorites')) ?? []);
     const savedFavorites = await database.get<typeof remoteFavorites>('preferences', 'asset-remote-favorites');
     if (savedFavorites && typeof savedFavorites === 'object')

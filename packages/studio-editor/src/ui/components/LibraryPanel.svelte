@@ -3,7 +3,7 @@
   import Panel from './Panel.svelte';
   import { onMount } from 'svelte';
   import { defaultDocument } from '../../model/model.js';
-  import { emptyLayout } from '../../core/template/layout.js';
+  import { emptyLayout, emptyLayoutCarry } from '../../core/template/layout.js';
   import { cloneCarry, emptyCarry } from '../../core/v5-carry.js';
   import type { EditorStore } from '../store.svelte.js';
   import { EditorDatabase, type RecentItem, type StoredDocument } from '../../persistence/database.js';
@@ -24,7 +24,7 @@
   }
   async function save() {
     const document = persistData ? editor.document : emptyLayout(editor.document);
-    await database.saveDocument(document, editor.carry);
+    await database.saveDocument(document, persistData ? editor.carry : emptyLayoutCarry(document, editor.carry));
     await database.saveRecent({ id: document.id, kind: 'document', openedAt: new Date().toISOString() });
     await refresh();
     status = `Saved ${document.title} to this browser.`;

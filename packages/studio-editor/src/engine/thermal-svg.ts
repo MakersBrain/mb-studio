@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { LabelElement, PathCommand, PathElement, Resource, ShapeElement } from '../model/model.js';
+import type { LabelElement, PathCommand, PathElement, ShapeElement } from '../model/model.js';
+import type { V5Resource } from '../core/v5-resources.js';
 import { shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js';
 import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
 
@@ -22,7 +23,7 @@ export function printsAsSvg(element: LabelElement): element is ThermalElement {
   );
 }
 
-export function thermalSvgResource(element: ThermalElement): Resource {
+export function thermalSvgResource(element: ThermalElement): V5Resource {
   const { width, height } = element.transform;
   const fill = element.filled
     ? element.fillPattern
@@ -71,14 +72,15 @@ export function thermalSvgResource(element: ThermalElement): Resource {
   return svgResource(element, svg);
 }
 
-export function svgResource(element: LabelElement, svg: string): Resource {
+/** A drawing the editor generates for printing, as a resource of the v5 file it writes. */
+export function svgResource(element: LabelElement, svg: string): V5Resource {
   const bytes = new TextEncoder().encode(svg);
   return {
     id: `thermal-svg-${element.id}`,
     name: `${element.name}.svg`,
-    mimeType: 'image/svg+xml',
+    mediaType: 'image/svg+xml',
     sha256: sha256Hex(bytes),
-    data: base64(bytes),
+    dataBase64: base64(bytes),
   };
 }
 

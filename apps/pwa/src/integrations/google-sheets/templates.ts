@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { documentInputs, emptyLayout, openDocument, type LabelDocument } from '@makersbrain/studio-editor';
+import {
+  documentInputs,
+  emptyLayout,
+  emptyLayoutCarry,
+  openDocument,
+  type LabelDocument,
+} from '@makersbrain/studio-editor';
 import { tr } from '../../locale.js';
 import { loadPrinterSdk } from '../../app/printer-sdk.js';
 import { validTemplate, type TemplateRef } from './handoff.js';
@@ -11,7 +17,8 @@ export async function readLayout(file: File) {
     throw new Error(tr('Choose a file up to 8 MiB.', 'Choisissez un fichier de 8 Mio au maximum.'));
   try {
     const { document, carry } = await openDocument(file, await loadPrinterSdk());
-    return { document: emptyLayout(document), carry };
+    const layout = emptyLayout(document);
+    return { document: layout, carry: emptyLayoutCarry(layout, carry) };
   } catch {
     throw new Error(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
   }

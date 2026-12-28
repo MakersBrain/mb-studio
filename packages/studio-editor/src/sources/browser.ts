@@ -4,7 +4,7 @@ import { bundledFontName, bundledFonts, loadBundledFont, type BundledFont } from
 import type { CatalogueAsset } from './catalogue.js';
 import { sha256 } from '../formats/files.js';
 import { importFont } from '../formats/imports.js';
-import { uuid, type FontResource, type Resource } from '../model/model.js';
+import type { FontFile, Resource } from '../model/model.js';
 import { cloneCarry } from '../core/v5-carry.js';
 import type { EditorDatabase, StoredDocument } from '../persistence/database.js';
 import type { AssetLibrary } from './library.js';
@@ -29,14 +29,14 @@ export interface BrowserAssetSourceOptions {
   catalogue?: readonly CatalogueAsset[];
   /** Shipped font faces; defaults to the bundled fonts. */
   fonts?: readonly BundledFont[];
-  loadFont?: (item: BundledFont) => Promise<FontResource>;
+  loadFont?: (item: BundledFont) => Promise<FontFile>;
   label?: string;
 }
 
 const shipped = () => (manifest as CatalogueAsset[]).filter((item) => item.visibility === 'public');
 const dataUrl = (mimeType: string, data: string) => `data:${mimeType};base64,${data}`;
-const isFont = (resource: Resource): resource is FontResource =>
-  resource.mimeType.startsWith('font/') || 'family' in resource;
+const isFont = (resource: Resource): resource is FontFile =>
+  resource.mediaType.startsWith('font/') || 'family' in resource;
 
 /** "This browser": the IndexedDB library, shipped artwork and fonts, and designs saved in this browser. */
 export function createBrowserAssetSource(options: BrowserAssetSourceOptions): AssetSource {
@@ -68,7 +68,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
   }
   function savedItems(kind: AssetKind) {
     return library.savedResources
-      .filter((resource) => (kind === 'font' ? isFont(resource) : resource.mimeType.startsWith('image/')))
+      .filter((resource) => (kind === 'font' ? isFont(resource) : resource.mediaType.startsWith('image/')))
       .map((resource): AssetItem & { search: string[] } => ({
         key: key('resource/' + resource.sha256),
         kind,
@@ -76,7 +76,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
         offline: true,
         ...(isFont(resource)
           ? { detail: resource.family }
-          : { previewUrl: dataUrl(resource.mimeType, resource.data), detail: resource.mimeType }),
+          : { previewUrl: dataUrl(resource.mediaType, resource.dataBase64), detail: resource.mediaType }),
         search: [resource.name, isFont(resource) ? resource.family : ''],
       }));
   }
@@ -115,11 +115,11 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
       return { kind: 'font', family: font.family, resources: [withOrigin(font, item.key, 'browser')] };
     }
     const resource: Resource = {
-      id: uuid(),
-      name: asset.name,
-      mimeType: asset.mediaType,
       sha256: asset.sha256,
-      data: asset.dataBase64!,
+      name: asset.name,
+      mediaType: asset.mediaType,
+      byteLength: bytes.length,
+      dataBase64: asset.dataBase64!,
     };
     return { kind: 'graphic', resource: withOrigin(resource, item.key, 'browser') };
   }
