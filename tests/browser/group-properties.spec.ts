@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFile } from 'node:fs/promises';
 import { drawShape } from './draw-shape.js';
 import { expect, test } from '@playwright/test';
 import { openPanel } from './panels.js';
@@ -58,4 +59,30 @@ test('group properties move and resize its children', async ({ page }) => {
     const resized = await geometry();
     resized.forEach((child, i) => expect(child[key]).toBeCloseTo(before[i][key] * 2, 3));
   }
+});
+
+test('a child at 50 % in a group at 50 % shows at 25 % on the canvas', async ({ page }) => {
+  // Groups are not drawn: their opacity multiplies into each child's, as it prints (story E4-49, decision 9).
+  const file = JSON.parse(
+    await readFile(
+      new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { elements: unknown[] };
+  const common = { zOrder: 0, visible: true, locked: false, constraints: null, opacityPermille: 500 };
+  const transform = { x: 2000, y: 2000, width: 20000, height: 10000, rotationMillidegrees: 0 };
+  file.elements = [
+    { ...common, id: 'child', transform, groupId: 'half', type: 'rectangle', strokeWidth: 400, fill: true },
+    { ...common, id: 'half', transform, zOrder: 1, groupId: null, type: 'group', children: ['child'] },
+  ];
+  await page.goto('/');
+  await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
+    name: 'group-opacity.mbs.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await expect(page.locator('footer')).toContainText('Opened');
+  const child = page.locator('.elements button[data-id="child"]');
+  await expect(child).toHaveAttribute('data-group-id', 'half');
+  expect(await child.evaluate((node) => getComputedStyle(node).opacity)).toBe('0.25');
 });
