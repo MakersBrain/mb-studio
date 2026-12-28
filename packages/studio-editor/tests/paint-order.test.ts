@@ -7,8 +7,15 @@ import { fileURLToPath } from 'node:url';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
 import {
+  addElements,
   assertGroupInvariants,
   booleanElements,
+  copyElements,
+  indexDocument,
+  joinLineElements,
+  joinPathElements,
+  materializeZonePages,
+  pasteElements,
   createGroup,
   defaultDocument,
   DocumentHistory,
@@ -417,5 +424,87 @@ describe('the thermal fallback of an edited element', () => {
       'locked',
     ]);
     expect(Object.keys(fallback(saved, 'dashed'))[7]).toBe('groupId');
+  });
+});
+
+describe('the group links other commands keep', () => {
+  const line = (id: string, x: number): LabelElement => ({
+    id,
+    name: id,
+    type: 'line',
+    transform: { x, y: 2, width: 4, height: 0, rotation: 0 },
+    visible: true,
+    locked: false,
+    strokeWidth: 0.2,
+    filled: false,
+  });
+  const path = (id: string, x: number): LabelElement => ({
+    id,
+    name: id,
+    type: 'path',
+    transform: { x, y: 0, width: 4, height: 4, rotation: 0 },
+    visible: true,
+    locked: false,
+    strokeWidth: 0.2,
+    filled: false,
+    commands: [
+      { kind: 'M', values: [0, 0] },
+      { kind: 'L', values: [1, 1] },
+    ],
+  });
+
+  it('copies a group with its children, and pastes them in one step that one undo takes back', () => {
+    const editor = new EditorStore(label(), emptyCarry());
+    const before = structuredClone(editor.document);
+    expect(copyElements(editor.document.elements, ['g'], editor.carry)).toBe(3);
+    const pasted = pasteElements(undefined, editor.carry);
+    expect(pasted.map((element) => element.name)).toEqual(['g copy', 'c copy', 'e copy']);
+    const copy = pasted[0] as Extract<LabelElement, { type: 'group' }>;
+    expect(copy.children).toEqual([pasted[1].id, pasted[2].id]);
+    editor.execute(addElements(pasted));
+    expect(ids(editor.document).slice(-3)).toEqual(pasted.map((element) => element.id));
+    assertGroupInvariants(editor.document);
+    editor.undo();
+    expect(editor.document).toEqual(before);
+    // A child copied without its group is pasted at the root.
+    copyElements(editor.document.elements, ['c'], editor.carry);
+    const [alone] = pasteElements(undefined, editor.carry);
+    editor.execute(addElements([alone]));
+    expect(parentGroup(editor.document, alone.id)).toBeUndefined();
+  });
+
+  it('gives each record’s copy of a group the copies of its children', () => {
+    const document = label();
+    document.media.zones = [{ id: 'left', name: 'Left', x: 0, y: 0, width: 20, height: 20 }];
+    document.template = { fields: ['name'], records: [{ name: 'A' }, { name: 'B' }], currentRecord: 0 };
+    const pages = materializeZonePages(document, document.media.zones);
+    const groups = pages.flatMap((page) => page.elements.filter((element) => element.type === 'group'));
+    expect(groups.map((copy) => copy.children)).toEqual([
+      ['c:record:0:zone:left', 'e:record:0:zone:left'],
+      ['c:record:1:zone:left', 'e:record:1:zone:left'],
+    ]);
+    for (const page of pages) assertGroupInvariants(page);
+  });
+
+  it('takes joined lines and paths out of their groups', () => {
+    const lines = defaultDocument('2026-12-28T00:00:00Z');
+    lines.elements = [line('l1', 0), line('l2', 4), group('g', ['l1', 'l2'])];
+    const joined = joinLineElements(['l1', 'l2']).apply(lines);
+    expect(children(joined, 'g')).toEqual(['l1']);
+    expect(joined.elements.find((element) => element.id === 'l1')?.type).toBe('path');
+    assertGroupInvariants(joined);
+    const paths = defaultDocument('2026-12-28T00:00:00Z');
+    paths.elements = [path('p1', 0), path('p2', 4), group('g', ['p1', 'p2'])];
+    const merged = joinPathElements(['p1', 'p2']).apply(paths);
+    expect(children(merged, 'g')).toEqual(['p1']);
+    assertGroupInvariants(merged);
+  });
+
+  it('gives an element listed by two groups the lower group as its parent', () => {
+    // The commands never write this; a file may hold it, and the index then takes the first group in paint order.
+    const document = defaultDocument('2026-12-28T00:00:00Z');
+    document.elements = [rectangle('a'), group('low', ['a']), group('high', ['a'])];
+    expect(indexDocument(document).parent.get('a')?.id).toBe('low');
+    expect(parentGroup(document, 'a')?.id).toBe('low');
   });
 });
