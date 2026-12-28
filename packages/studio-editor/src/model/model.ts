@@ -331,7 +331,8 @@ export type RasterHint = NonNullable<StudioImage['rasterHint']>;
 /**
  * An image (v6 `Image`): the SHA-256 of the document resource it shows (`resource`), its fit, its crop in permille of
  * the source image (story E3-15), and its own dither and inversion (`rasterHint`, story E3-14), which an image read
- * from a v5 file always has with `invert`, as the editor state holds it.
+ * from a v5 file always has with `invert`, as the editor state holds it. A crop read from a v5 file keeps the file's
+ * numbers, even outside v6's range, until it is edited (`core/v5-model.ts`); the inspector writes one within it.
  */
 export type ImageElement = HeldElement<StudioImage, 'fit'>;
 /** An SVG (v6 `Svg`): the SHA-256 of the document resource it shows (`resource`). */

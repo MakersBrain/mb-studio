@@ -463,8 +463,8 @@ function sdkDocument(model: LabelDocument, held: V5Carry, thermal: boolean, data
           ...base,
           type: 'image',
           resource: written.idOf(element),
-          // In permille, as v5 holds it, or the file's numbers while the crop is the one read (story E3-15).
-          crop: element.crop ? exactValue(carry.elements[element.id]?.crop, element.crop, { ...element.crop }) : null,
+          // In permille, as v5 holds it and the model holds it (story E3-15).
+          crop: element.crop ? { ...element.crop } : null,
         };
       case 'svg':
         return { ...base, type: 'svg', resource: written.idOf(element) };

@@ -14,7 +14,11 @@
  *   (`document.title`, and the exact form of the editor state's `name`);
  * - each element's constraints in v6's form (`core/v5-constraints.ts`), the carry keeping the list;
  * - an outlined path's text and font as `outlinedText`, the carry keeping a font the document does not have;
- * - an image's crop in permille within v6's range, the carry keeping the file's numbers;
+ * - an image's crop in permille, the file's own numbers: one outside v6's range (x and y from 0 to 1000, the width and
+ *   height from 1 to 1000), which v5 printed clamped to the image's pixels, stays as the file has it, so that the
+ *   preview, the print and the exports, which write the model with no carry (`moduleCarry`), print it as before until
+ *   the crop is edited; the inspector writes a crop within v6's range (`croppedTo`, `ui/inspector/fields.ts`), and a
+ *   v6 writer clamps one as the converter does (`image_crop`, `tools/convert-v5/src/paints.rs`);
  * - a text frame's path left out when it names no path of the page, where the editor showed the text straight
  *   (`text_path.dropped`), the carry keeping it (`textPath`, `core/v5-text.ts`);
  * - groups without children left out (`group.empty_dropped`), the carry keeping them in place (`document.emptyGroups`);
@@ -74,7 +78,6 @@ export function replacementId(id: Id, taken: ReadonlySet<Id>): Id {
 
 /** The crop of an image the model held in fractions, as v5 permille: what the v5 writer writes (`mm()`). */
 const permille = (fraction: number) => Math.sign(fraction) * Math.floor(Math.abs(fraction) * 1000 + 0.5);
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** One element's fields in their v6 forms, the carry keeping what v6 cannot hold. */
 function element(raw: Record<string, unknown>, zones: ReadonlySet<string>, fonts: ReadonlySet<Id>, carry: V5Carry) {
@@ -104,15 +107,12 @@ function element(raw: Record<string, unknown>, zones: ReadonlySet<string>, fonts
       if (font !== undefined && !fonts.has(font)) entryOf(carry, id).outlinedFont = { value: outlined, exact: font };
     } else if (key === 'crop' && raw.type === 'image' && value && typeof value === 'object') {
       const box = value as { x: number; y: number; width: number; height: number };
-      const file = { x: permille(box.x), y: permille(box.y), width: permille(box.width), height: permille(box.height) };
-      const crop = {
-        x: clamp(file.x, 0, 1000),
-        y: clamp(file.y, 0, 1000),
-        width: clamp(file.width, 1, 1000),
-        height: clamp(file.height, 1, 1000),
+      result.crop = {
+        x: permille(box.x),
+        y: permille(box.y),
+        width: permille(box.width),
+        height: permille(box.height),
       };
-      result.crop = crop;
-      if (JSON.stringify(crop) !== JSON.stringify(file)) entryOf(carry, id).crop = { value: { ...crop }, exact: file };
     } else result[key] = value;
   }
   // An outlined path whose file named a font and no text keeps the font in the carry.

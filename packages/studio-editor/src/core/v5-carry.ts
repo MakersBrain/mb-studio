@@ -14,8 +14,8 @@
  *   and the exact media values (`document`); E3-15 the constraint kinds `inside-media` and `min-size` (`exact`), the
  *   template (`document.template`), the extensions v6 does not allow (`document.extensions`), and what a v5 file
  *   holds that a v6 document cannot (`core/v5-model.ts`): ids outside v6's pattern (`ids`), groups without children
- *   (`document.emptyGroups`), a title or a name longer than 256 characters, a crop outside v6's range, and the font
- *   an outlined path names when the document has no such font.
+ *   (`document.emptyGroups`), a title or a name longer than 256 characters, and the font an outlined path names when
+ *   the document has no such font.
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`): `replace` swaps it with
  *   the document, and nothing removes an element's or a resource's entry until the document is replaced, so undo and
  *   redo always find it. The document values (`document`) but Show cut line change with the page and its profile
@@ -34,7 +34,6 @@ import type {
   ContinuousMedia,
   GroupElement,
   Id,
-  ImageElement,
   LabelDocument,
   Paint,
   PathElement,
@@ -180,11 +179,6 @@ export interface V5ElementCarry {
    * follows its element as the inspector needs, copied by duplicate and paste, dropped when another document opens.
    */
   removedFill?: Paint;
-  /**
-   * An image's crop as the file held it, in its permille (story E3-15), with the crop the model holds: v6 keeps x and y
-   * from 0 to 1000 and the width and height from 1 to 1000.
-   */
-  crop?: ExactForm<ImageElement['crop'], { x: number; y: number; width: number; height: number }>;
   /**
    * The font id an outlined path named (`sourceFontResourceId`) when the document has no such font, which v6 refuses
    * (story E3-15), with the `outlinedText` the model holds.
