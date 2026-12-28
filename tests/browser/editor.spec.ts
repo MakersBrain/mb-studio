@@ -261,6 +261,48 @@ test('selected elements follow the pointer before their move is committed', asyn
   expect(Number(await page.getByLabel('Y (mm)').inputValue())).toBeGreaterThan(initialY);
 });
 
+test('nudges and drags land on whole micrometres, and a hundred nudges each way return to the start', async ({
+  page,
+}) => {
+  // Story E3-10: the model holds micrometres, so the fields show what a saved file holds.
+  await page.goto('/');
+  await drawShape(page, 'Rectangle');
+  await page.getByLabel('X (mm)').fill('12.34');
+  await page.getByLabel('X (mm)').press('Tab');
+  await page.getByLabel('Y (mm)').fill('3.21');
+  await page.getByLabel('Y (mm)').press('Tab');
+  const element = page.locator('.element.rectangle');
+  await element.click();
+  await expect(element).toHaveClass(/selected/);
+  for (let step = 0; step < 100; step++) await page.keyboard.press('ArrowRight');
+  await expect(page.getByLabel('X (mm)')).toHaveValue('22.34');
+  for (let step = 0; step < 100; step++) await page.keyboard.press('ArrowLeft');
+  await expect(page.getByLabel('X (mm)')).toHaveValue('12.34');
+  const saved = async () => {
+    const download = page.waitForEvent('download');
+    await page.getByText('File', { exact: true }).click();
+    await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+    const file = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
+      elements: Array<{ transform: Record<string, number> }>;
+    };
+    return file.elements[0].transform;
+  };
+  expect(await saved()).toMatchObject({ x: 12_340, y: 3_210 });
+  // A drag by a pixel distance that is no whole number of micrometres, without snapping.
+  const box = (await element.boundingBox())!;
+  await page.keyboard.down('Alt');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 23.7, box.y + box.height / 2 + 11.3, { steps: 3 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  const dragged = await saved();
+  expect(Object.values(dragged).every((value) => Number.isInteger(value))).toBe(true);
+  expect(dragged.x).toBeGreaterThan(12_340);
+  // The field rounds to hundredths, as fields.ts does.
+  expect(Number(await page.getByLabel('X (mm)').inputValue())).toBe(Math.round((dragged.x / 1000) * 100) / 100);
+});
+
 test('resizing shows the new size live before the pointer is released', async ({ page }) => {
   await page.goto('/');
   await drawShape(page, 'Rectangle');

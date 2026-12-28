@@ -91,3 +91,94 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
     ]);
   });
 });
+
+/**
+ * An entry whose transforms and opacities a v4 model held unrounded, in millimetres, degrees and fractions: a dashed
+ * rectangle, which the writer printed as a drawing with the element as its thermal fallback, and a plain one.
+ */
+function unroundedEntry() {
+  const common = { visible: true, locked: false, strokeWidth: 0.3, filled: false };
+  return {
+    ...defaultDocument('2030-01-01T00:00:00Z'),
+    elements: [
+      {
+        zIndex: 0,
+        id: 'dashed',
+        name: 'Dashed',
+        type: 'rectangle',
+        ...common,
+        transform: { x: 1.23456, y: -0.0005, width: 30.0004, height: 12, rotation: 12.3456 },
+        strokeDash: 'dashed',
+        opacity: 0.12345,
+      },
+      {
+        zIndex: 1,
+        id: 'plain',
+        name: 'Plain',
+        type: 'rectangle',
+        ...common,
+        transform: { rotation: -0.0005, x: 2, y: -3.25, width: 4, height: 5 },
+        opacity: 0.5,
+      },
+    ],
+  };
+}
+
+describe('entries stored before E3-07 in millimetres, degrees and fractions (story E3-10)', () => {
+  it('read into micrometres, millidegrees and permille, with each value they round in the carry', () => {
+    const entry = unroundedEntry();
+    const before = structuredClone(entry);
+    const { document, carry } = readStoredEntry(entry);
+    expect(entry).toEqual(before);
+    const [dashed, plain] = document.elements;
+    // Lengths as `mm()` wrote them, half away from zero; millidegrees and permille as `Math.round` did.
+    expect(dashed.transform).toEqual({ x: 1_235, y: -1, width: 30_000, height: 12_000, rotation: 12_346 });
+    expect(dashed.opacity).toBe(123);
+    expect(carry.elements.dashed.transform).toEqual({ value: dashed.transform, exact: before.elements[0].transform });
+    expect(carry.elements.dashed.exact).toEqual({ opacity: { value: 123, exact: 0.12345 } });
+    // Each value keeps its place: the transform its keys' order, the element its keys' order.
+    expect(Object.keys(plain.transform)).toEqual(['rotation', 'x', 'y', 'width', 'height']);
+    expect(plain.transform).toEqual({ rotation: 0, x: 2_000, y: -3_250, width: 4_000, height: 5_000 });
+    expect(Object.keys(dashed)).toEqual(Object.keys(before.elements[0]).filter((key) => key !== 'zIndex'));
+    // `Math.round` gave -0.0005 degrees no millidegree: the carry keeps the rotation it rounded.
+    expect(carry.elements.plain.transform?.exact).toEqual(before.elements[1].transform);
+    expect(plain.opacity).toBe(500);
+    expect(carry.elements.plain.exact).toBeUndefined();
+  });
+
+  it('convert to the v5 file the writer before E3-10 wrote, the thermal fallback in the stored units', () => {
+    const entry = unroundedEntry();
+    const { document, carry, upgraded } = storedDocuments.decode(entry);
+    const file = upgraded as {
+      elements: Record<string, unknown>[];
+      resources: { id: string; dataBase64: string }[];
+      extensions: Record<string, { elements: Record<string, { opacity?: number; fallback: Record<string, unknown> }> }>;
+    };
+    expect(file.elements.map((element) => [element.type, element.transform, element.opacityPermille])).toEqual([
+      ['svg', { x: 1_235, y: -1, width: 30_000, height: 12_000, rotationMillidegrees: 12_346 }, undefined],
+      ['rectangle', { x: 2_000, y: -3_250, width: 4_000, height: 5_000, rotationMillidegrees: 0 }, 500],
+    ]);
+    const state = file.extensions['makersbrain.editor:state'].elements;
+    expect(state.dashed.opacity).toBe(0.12345);
+    expect(state.plain.opacity).toBe(0.5);
+    // The fallback is the element as it was stored, in its key order, with its unrounded transform and opacity.
+    const fallback = state.dashed.fallback;
+    expect(fallback.transform).toEqual(entry.elements[0].transform);
+    expect(fallback.opacity).toBe(0.12345);
+    expect(Object.keys(fallback)).toEqual(Object.keys(entry.elements[0]));
+    // The drawing is sized from the stored millimetres.
+    const drawing = atob(file.resources.find((resource) => resource.id === 'thermal-svg-dashed')!.dataBase64);
+    expect(drawing).toContain('viewBox="0 0 30 12"');
+    expect(drawing).toContain('opacity="0.123"');
+    // Opened, the editor holds what the file holds, as it did before E3-10: the fallback's transform is the file's.
+    expect(document.elements[0].transform).toEqual({
+      x: 1_235,
+      y: -1,
+      width: 30_000,
+      height: 12_000,
+      rotation: 12_346,
+    });
+    expect(carry.elements.dashed.exact?.opacity).toEqual({ value: 123, exact: 0.12345 });
+    expect(carry.elements.dashed.transform).toBeUndefined();
+  });
+});

@@ -73,6 +73,32 @@ describe('the v5 carry', () => {
     });
   });
 
+  it('reads an opacity permille rounds into the exact form, and saves the file as it was read (story E3-10)', () => {
+    const { document } = label();
+    const file = JSON.parse(serializeDocument(document, emptyCarry()));
+    file.extensions['makersbrain.editor:state'].elements.box.opacity = 0.70000001;
+    const text = JSON.stringify(file, null, 2) + '\n';
+    const read = storedDocuments.decode(JSON.parse(text));
+    expect(read.document.elements[0].opacity).toBe(700);
+    expect(read.carry.elements.box).toEqual(exactOpacity());
+    expect(serializeDocument(read.document, read.carry)).toBe(text);
+  });
+
+  it('saves opacity 0 and 1 as before: 0 permille written, full opacity left out (story E3-10)', () => {
+    const document = defaultDocument('2026-12-28T00:00:00Z');
+    document.elements = [
+      { ...shape('clear', 2), opacity: 0 },
+      { ...shape('solid', 9), opacity: 1000 },
+      { ...shape('plain', 16), opacity: undefined },
+    ];
+    const file = toSdkDocument(document, emptyCarry());
+    expect(file.elements.map((element) => element.opacityPermille)).toEqual([0, undefined, undefined]);
+    expect(savedOpacities(document, emptyCarry())).toEqual({ clear: 0, solid: 1, plain: undefined });
+    const read = storedDocuments.decode(JSON.parse(JSON.stringify(file)));
+    expect(read.document.elements.map((element) => element.opacity)).toEqual([0, 1000, undefined]);
+    expect(read.carry).toEqual(emptyCarry());
+  });
+
   it('compares values as JSON and copies what it writes', () => {
     const form = { value: { x: 1, y: undefined }, exact: { x: 1.0001 } };
     expect(exactValue(form, { x: 1 }, { x: 1 })).toEqual({ x: 1.0001 });
