@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFile } from 'node:fs/promises';
 import { drawShape } from './draw-shape.js';
 import { expect, test } from '@playwright/test';
 import { openPanel } from './panels.js';
+import { emptyCarry } from '../../packages/studio-editor/src/core/v5-carry.js';
+import { serializeDocument } from '../../packages/studio-editor/src/formats/files.js';
+import { defaultDocument } from '../../packages/studio-editor/src/model/model.js';
+import { transformFromMm } from '../../packages/studio-editor/src/model/units.js';
+import { withElements } from '../../packages/studio-editor/tests/helpers/text.js';
 
 test('group properties move and resize its children', async ({ page }) => {
   await page.goto('/');
@@ -58,4 +64,77 @@ test('group properties move and resize its children', async ({ page }) => {
     const resized = await geometry();
     resized.forEach((child, i) => expect(child[key]).toBeCloseTo(before[i][key] * 2, 3));
   }
+});
+
+test('a child at 50 % in a group at 50 % shows at 25 % on the canvas', async ({ page }) => {
+  // Groups are not drawn: their opacity multiplies into each child's, as it prints (story E4-49, decision 9).
+  const file = JSON.parse(
+    await readFile(
+      new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { elements: unknown[] };
+  const common = { zOrder: 0, visible: true, locked: false, constraints: null, opacityPermille: 500 };
+  const transform = { x: 2000, y: 2000, width: 20000, height: 10000, rotationMillidegrees: 0 };
+  file.elements = [
+    { ...common, id: 'child', transform, groupId: 'half', type: 'rectangle', strokeWidth: 400, fill: true },
+    { ...common, id: 'half', transform, zOrder: 1, groupId: null, type: 'group', children: ['child'] },
+  ];
+  await page.goto('/');
+  await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
+    name: 'group-opacity.mbs.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await expect(page.locator('footer')).toContainText('Opened');
+  const child = page.locator('.elements button[data-id="child"]');
+  await expect(child).toHaveAttribute('data-group-id', 'half');
+  expect(await child.evaluate((node) => getComputedStyle(node).opacity)).toBe('0.25');
+});
+
+test('text set on a path in a group at 50 % shows at 25 % on the canvas', async ({ page }) => {
+  // Text on a path is drawn in its own layer, which takes the same rule as the elements (story E4-49).
+  const common = { visible: true, locked: false, opacity: 500 };
+  const document = withElements(defaultDocument(), [
+    {
+      ...common,
+      id: 'curve',
+      name: 'Curve',
+      type: 'path',
+      transform: transformFromMm({ x: 2, y: 2, width: 40, height: 20, rotation: 0 }),
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+      commands: [
+        { kind: 'M', values: [0, 0.5] },
+        { kind: 'C', values: [0.25, 0, 0.75, 1, 1, 0.5] },
+      ],
+    },
+    {
+      ...common,
+      id: 'curved',
+      name: 'Curved text',
+      type: 'text',
+      text: 'Along the curve',
+      textPathId: 'curve',
+      transform: transformFromMm({ x: 2, y: 2, width: 40, height: 5, rotation: 0 }),
+    },
+    {
+      ...common,
+      id: 'half',
+      name: 'Half',
+      type: 'group',
+      children: ['curved'],
+      transform: transformFromMm({ x: 2, y: 2, width: 40, height: 20, rotation: 0 }),
+    },
+  ]);
+  await page.goto('/');
+  await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
+    name: 'text-path-opacity.mbs.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(await serializeDocument(document, emptyCarry())),
+  });
+  await expect(page.locator('footer')).toContainText('Opened');
+  await expect(page.locator('.elements button[data-id="curved"]')).toHaveAttribute('data-group-id', 'half');
+  const text = page.locator('.text-path-layer text');
+  await expect(text).toHaveText('Along the curve');
+  await expect(text).toHaveAttribute('opacity', '0.25');
 });

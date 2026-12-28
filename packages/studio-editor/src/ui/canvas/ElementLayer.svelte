@@ -15,7 +15,13 @@
   import { resourceData } from '../../core/resource-data.js';
   import { screenToLabel } from '../../core/view.js';
   import type { LabelDocument, LabelElement } from '../../model/model.js';
-  import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible, parentGroup } from '../../model/model.js';
+  import {
+    effectiveOpacity,
+    elementAncestry,
+    isEffectivelyLocked,
+    isEffectivelyVisible,
+    parentGroup,
+  } from '../../model/model.js';
   import { fromMicrometres, fromMillidegrees, fromPermille } from '../../model/units.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
   import { fontFace } from '../../core/text/faces.js';
@@ -214,6 +220,7 @@
         data-id={element.id}
         data-group-id={parentGroup(displayDocument, element.id)?.id}
         style={styleFor(
+          displayDocument,
           element,
           elementRootOffset(displayDocument, element),
           movesWithDrag(element) ? dragPreviewDelta : undefined,
@@ -373,7 +380,7 @@
           fill={style.color === undefined ? 'black' : colourHex(style.color)}
           font-style={style.italic ? 'italic' : 'normal'}
           text-decoration={style.underline ? 'underline' : undefined}
-          opacity={fromPermille(pathOwner.opacity ?? 1000)}
+          opacity={fromPermille(effectiveOpacity(displayDocument, pathOwner))}
           ><textPath href={`#canvas-text-path-${path.id}`} startOffset={`${(pathOwner.path?.offset ?? 0) / 10}%`}
             >{merged(story.text)}</textPath
           ></text
