@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { readTexts, type V4Text } from '../../src/core/v5-text.js';
-import type { LabelDocument, LabelElement } from '../../src/model/model.js';
+import { activePage, type LabelDocument, type LabelElement } from '../../src/model/model.js';
 
 /** The fields of a v4 text a test may leave out, as the editor made new text. */
 const V4_TEXT = {
@@ -22,7 +22,7 @@ export function withElements<T extends LabelDocument>(document: T, elements: (La
     element.type === 'text' && !('story' in element) ? ({ ...V4_TEXT, ...element } as V4Text) : element,
   );
   const read = readTexts(v4, document.fonts, document, undefined);
-  document.elements = read.elements;
+  activePage(document).elements = read.elements;
   document.stories = read.stories;
   document.fonts = read.fonts;
   return document;

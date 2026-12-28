@@ -9,6 +9,8 @@ import { conflictingHashes, type V5Resource } from '../core/v5-resources.js';
 import { createAssetPlacement } from './asset-placement.js';
 import { insertElement, insertPlacement } from '../core/insert.js';
 import {
+  pageSizeMm,
+  activePage,
   uuid,
   type FaceResource,
   type LabelDocument,
@@ -67,14 +69,14 @@ export async function insertGraphic(
   profile: 'photo' | 'logo' | 'line-art' = 'logo',
 ): Promise<LabelElement | undefined> {
   const aspect = await graphicAspect(resource);
-  const media = editor.document.media;
+  const media = pageSizeMm(editor.document);
   const longest = Math.max(4, Math.min(30, media.width * 0.6, media.height * 0.6 * Math.max(1, aspect)));
   const width = Math.round((aspect >= 1 ? longest : longest * aspect) * 100) / 100;
   const height = Math.round((aspect >= 1 ? longest / aspect : longest) * 100) / 100;
   const area = visibleLabelArea(editor.view, media);
   const corner = at
     ? { x: at.x - width / 2, y: at.y - height / 2 }
-    : insertPlacement(editor.document.elements, 'image', { width, height }, area, editor.view.gridSize);
+    : insertPlacement(activePage(editor.document).elements, 'image', { width, height }, area, editor.view.gridSize);
   const placement = createAssetPlacement({
     editor,
     sdk,
@@ -86,13 +88,13 @@ export async function insertGraphic(
     refresh: async () => {},
   });
   // The same bytes inserted twice are one resource (W6): the new element shows the resource already there.
-  const before = new Set(editor.document.elements.map((element) => element.id));
+  const before = new Set(activePage(editor.document).elements.map((element) => element.id));
   placement.insert(
     { kind: 'graphic', resource },
     { x: corner.x + width / 2, y: corner.y + height / 2 },
     { width, height },
   );
-  const placed = [...editor.document.elements].reverse().find((element) => !before.has(element.id));
+  const placed = [...activePage(editor.document).elements].reverse().find((element) => !before.has(element.id));
   if (placed) editor.select([placed.id]);
   return placed;
 }
@@ -136,8 +138,8 @@ const isLabelDocument = (value: unknown): value is LabelDocument =>
   !!value &&
   typeof value === 'object' &&
   (value as { version?: unknown }).version !== 5 &&
-  'media' in value &&
-  Array.isArray((value as LabelDocument).elements) &&
+  Array.isArray((value as LabelDocument).pages) &&
+  Array.isArray((value as LabelDocument).pages[0]?.elements) &&
   Array.isArray((value as LabelDocument).resources);
 
 /**

@@ -2,7 +2,7 @@
 <script lang="ts">
   import { resolvedRecords } from '../../core/template/derived.js';
   import { untrack } from 'svelte';
-  import type { LabelDocument } from '../../model/model.js';
+  import { pageSizeMm, type LabelDocument } from '../../model/model.js';
   import { downloadBytes, openPdfInNewWindow } from '../../formats/browser-files.js';
   import type { DocumentMaterializer } from '../../engine/materialization.js';
   import type { DocumentMeasurer } from '../../output/continuous-media.js';
@@ -48,8 +48,8 @@
     layoutId: initialPreferences?.layoutId ?? initialLayoutId,
     custom: initialPreferences?.lastCustomGrid,
     fillOrder: initialPreferences?.fillOrder ?? 'row-major',
-    width: document.media.width,
-    height: document.media.height,
+    width: pageSizeMm(document).width,
+    height: pageSizeMm(document).height,
   }));
   const savedLayoutId = initial.layoutId;
   const savedCustom = initial.custom;
@@ -96,8 +96,8 @@
       marginTopMm,
       gapXMm,
       gapYMm,
-      document.media.width,
-      document.media.height,
+      pageSizeMm(document).width,
+      pageSizeMm(document).height,
     ].join(':'),
   );
   $effect(() => {
@@ -278,7 +278,7 @@
         >
       </label>
     {/if}
-    <p class="summary">{document.media.width} × {document.media.height} mm label · 300 DPI monochrome</p>
+    <p class="summary">{pageSizeMm(document).width} × {pageSizeMm(document).height} mm label · 300 DPI monochrome</p>
   </div>
 
   {#if plan}

@@ -7,7 +7,7 @@ import { selectionBounds } from '../../core/geometry/zones.js';
 import { toolForKey, type InsertType } from '../../core/insert.js';
 import { executeSelectionRequest } from '../../core/selection-operations.js';
 import { ZOOM_STEP } from '../../core/view.js';
-import { isEffectivelyLocked, type Id, type LabelElement } from '../../model/model.js';
+import { activePage, isEffectivelyLocked, type Id, type LabelElement } from '../../model/model.js';
 import { fromMillidegrees } from '../../model/units.js';
 import type { ViewState } from '../store.svelte.js';
 
@@ -44,7 +44,7 @@ export function groupSelected(editor: KeyboardEditor) {
 /** Keyboard resize grows or shrinks the selection's bounding box from its top-left, mirroring the south-east handle. */
 export function resizeSelection(editor: KeyboardEditor, dw: number, dh: number) {
   const ids = [...editor.selection].filter((id) => {
-    const item = editor.document.elements.find((element) => element.id === id);
+    const item = activePage(editor.document).elements.find((element) => element.id === id);
     return item && !isEffectivelyLocked(editor.document, item);
   });
   const bounds = selectionBounds(editor.document, ids);
@@ -110,7 +110,9 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
         ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
       ) {
         event.preventDefault();
-        const selectedPath = editor.document.elements.find((item) => item.id === editor.nodeSelection.pathId);
+        const selectedPath = activePage(editor.document).elements.find(
+          (item) => item.id === editor.nodeSelection.pathId,
+        );
         if (selectedPath?.type === 'path') {
           const nodes = [...editor.nodeSelection.keys].map((key) => {
             const [commandIndex, valueOffset] = key.split(':').map(Number);
@@ -135,7 +137,7 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
       editor.redo();
     } else if (modifier && event.key.toLowerCase() === 'a') {
       event.preventDefault();
-      editor.select(editor.document.elements.map((e) => e.id));
+      editor.select(activePage(editor.document).elements.map((e) => e.id));
     } else if (modifier && event.key.toLowerCase() === 'c') {
       event.preventDefault();
       copyElements(editor.document, editor.selection, editor.carry);
@@ -214,7 +216,7 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
       ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
     ) {
       event.preventDefault();
-      const path = editor.document.elements.find((item) => item.id === editor.nodeSelection.pathId);
+      const path = activePage(editor.document).elements.find((item) => item.id === editor.nodeSelection.pathId);
       if (path?.type === 'path') {
         const nodes = [...editor.nodeSelection.keys].map((key) => {
           const [commandIndex, valueOffset] = key.split(':').map(Number);

@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { importAsset } from '../../formats/imports.js';
-import { defaultDocument, uuid, type LabelDocument } from '../../model/model.js';
+import {
+  activePage,
+  defaultDocument,
+  documentDpi,
+  pageShape,
+  pageSizeMm,
+  uuid,
+  type LabelDocument,
+} from '../../model/model.js';
 import { transformFromMm } from '../../model/units.js';
+import { withPageSetup } from '../../core/page-setup.js';
 import { emptyCarry } from '../../core/v5-carry.js';
 import { DirectPrintRoute } from './direct.js';
 import type { PrinterSdk } from '../../engine/sdk-types.js';
@@ -14,7 +23,9 @@ export async function printCurrentLabel(
   request: PrintRequest,
 ): Promise<PrintResult> {
   const { printer, document } = request;
-  const { width, height, shape, dpi } = document.media;
+  const { width, height } = pageSizeMm(document);
+  const shape = pageShape(document);
+  const dpi = documentDpi(document);
   const head = printer.printableWidthDots;
   if (!(route instanceof DirectPrintRoute) || !head || shape === 'continuous') return route.print(request);
 
@@ -36,8 +47,10 @@ export async function printCurrentLabel(
   )
     return { outcome: 'cancelled-before-send', bytesSent: 0, lastCompletedAction: -1, error: 'Nothing was sent.' };
 
-  // The rotated label is a new document of one image, which nothing in the source's carry describes.
-  return route.print({ ...request, document: await rotatedLabel(sdk, document), carry: emptyCarry() });
+  // The rotated label is a new document of one image, which nothing in the source's carry describes; it is portrait.
+  const carry = emptyCarry();
+  carry.document.orientation = 'portrait';
+  return route.print({ ...request, document: await rotatedLabel(sdk, document), carry });
 }
 
 /** Rotate the final thermal pixels so wide text, groups and barcodes keep their exact layout. */
@@ -54,22 +67,19 @@ async function rotatedLabel(sdk: PrinterSdk, source: LabelDocument): Promise<Lab
     bitmap.close();
   }
   const { resource } = await importAsset(new File([await canvas.convertToBlob()], 'label.png', { type: 'image/png' }));
-  const { height: width, width: height, dpi } = source.media;
+  const { height: width, width: height } = pageSizeMm(source);
   const bounds = { x: 0, y: 0, width, height };
-  const output = defaultDocument();
-  output.id = source.id;
-  output.title = source.title;
-  output.media = {
-    ...output.media,
+  const output = withPageSetup(defaultDocument(), {
     width,
     height,
-    dpi,
-    orientation: 'portrait',
+    dpi: documentDpi(source),
     printableBounds: bounds,
     safeArea: bounds,
-  };
+  });
+  output.id = source.id;
+  output.title = source.title;
   output.resources = [resource];
-  output.elements = [
+  activePage(output).elements = [
     {
       id: uuid(),
       name: source.title,

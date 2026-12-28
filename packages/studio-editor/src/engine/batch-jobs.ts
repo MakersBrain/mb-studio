@@ -3,7 +3,7 @@
  * What one native batch job of the printer SDK can hold, known before anything is rendered: the module's `plan` checks
  * the same limits, but only once it has every page.
  */
-import type { LabelDocument } from '../model/model.js';
+import { documentDpi, pageShape, pageSizeMm, type LabelDocument } from '../model/model.js';
 import type { PrinterDefinition } from './sdk-types.js';
 
 /** The most pages one `plan` call takes (`PlanLimits::max_batch_pages`). */
@@ -18,8 +18,10 @@ export const MAX_PLAN_BYTES = 50_000_000;
 
 const dots = (millimetres: number, dpi: number) => Math.round((Math.round(millimetres * 1_000) * dpi) / 25_400);
 /** The bytes of the packed page `renderMonoPage` returns for a document: one bit per dot, each row in whole bytes. */
-export function pageBytes({ media }: LabelDocument): number {
-  return Math.ceil(dots(media.width, media.dpi) / 8) * dots(media.height, media.dpi);
+export function pageBytes(document: LabelDocument): number {
+  const { width, height } = pageSizeMm(document);
+  const dpi = documentDpi(document);
+  return Math.ceil(dots(width, dpi) / 8) * dots(height, dpi);
 }
 
 /**
@@ -27,7 +29,8 @@ export function pageBytes({ media }: LabelDocument): number {
  * for different rolls.
  */
 export function refusesBatch(documents: LabelDocument[], printer: PrinterDefinition, copies: number): boolean {
-  const roll = ({ media }: LabelDocument) => `${media.shape === 'continuous'} ${media.width} ${media.dpi}`;
+  const roll = (document: LabelDocument) =>
+    `${pageShape(document) === 'continuous'} ${pageSizeMm(document).width} ${documentDpi(document)}`;
   return (
     documents.length > MAX_PLAN_PAGES ||
     documents.length * copies > MAX_JOB_LABELS ||

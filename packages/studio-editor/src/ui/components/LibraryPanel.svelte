@@ -2,7 +2,7 @@
 <script lang="ts">
   import Panel from './Panel.svelte';
   import { onMount } from 'svelte';
-  import { defaultDocument } from '../../model/model.js';
+  import { defaultDocument, pageSizeMm } from '../../model/model.js';
   import { emptyLayout, emptyLayoutCarry } from '../../core/template/layout.js';
   import { emptyCarry } from '../../core/v5-carry.js';
   import type { EditorStore } from '../store.svelte.js';
@@ -102,7 +102,7 @@
             value={document.title}
             onchange={(e) => rename(stored, e.currentTarget.value)}
           /><button aria-label={`Delete ${document.title}`} onclick={() => remove(stored)}>Delete</button><small
-            >{document.media.width} × {document.media.height} mm · {new Date(
+            >{pageSizeMm(document).width} × {pageSizeMm(document).height} mm · {new Date(
               document.modifiedAt,
             ).toLocaleString()}</small
           >{#if recent.some((item) => item.kind === 'document' && item.id === document.id)}<span>recent</span>{/if}

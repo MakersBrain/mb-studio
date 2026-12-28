@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { DerivedField, LabelDocument } from '../../model/model.js';
+import { activePage, type DerivedField, type LabelDocument } from '../../model/model.js';
 import { frameText } from '../text/stories.js';
 
 /** Field names referenced by `{{field | transform}}` expressions, in first-seen order; `@date` is built in. */
@@ -17,7 +17,7 @@ export function placeholderFields(sources: Iterable<string>): string[] {
 /** Every field the label's text, barcode and QR elements already expect from a record. */
 export function documentFields(document: LabelDocument): string[] {
   return placeholderFields(
-    document.elements.flatMap((element) =>
+    activePage(document).elements.flatMap((element) =>
       element.type === 'text'
         ? [frameText(document, element)]
         : element.type === 'barcode' || element.type === 'qr-code'

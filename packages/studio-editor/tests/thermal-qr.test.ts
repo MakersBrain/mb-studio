@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type QrElement } from '../src/model/model.js';
+import { activePage, defaultDocument, type QrElement } from '../src/model/model.js';
 import { fromSdkDocument, toSdkDocument, toThermalDocument } from '../src/engine/sdk-document.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
 
 function label(settings: Partial<QrElement> = {}) {
   const document = defaultDocument();
-  document.elements = [
+  activePage(document).elements = [
     {
       id: 'q',
       name: 'QR',
@@ -36,7 +36,7 @@ describe('QR print size', () => {
     const saved = toSdkDocument(doc, emptyCarry());
     expect(saved.elements[0]).toMatchObject({ type: 'qr-code', data: '{{qr}}', quietZone: 0 });
     const restored = fromSdkDocument(saved);
-    expect(restored.elements[0]).toMatchObject({ type: 'qr-code', fitToBox: true, quietZone: 0 });
+    expect(activePage(restored).elements[0]).toMatchObject({ type: 'qr-code', fitToBox: true, quietZone: 0 });
     const output = toThermalDocument(restored, emptyCarry());
     expect(output.elements[0]).toMatchObject({
       type: 'svg',
@@ -47,20 +47,20 @@ describe('QR print size', () => {
     expect(svg).toContain('width="100" height="100"');
     expect(svg).toContain('M0 0');
     expect(restored.resources).toHaveLength(0);
-    expect(restored.elements[0]).toMatchObject({ type: 'qr-code', data: '{{qr}}' });
+    expect(activePage(restored).elements[0]).toMatchObject({ type: 'qr-code', data: '{{qr}}' });
   });
 
   it('keeps an explicit quiet zone and correction level through a save and prints them', () => {
     const doc = fromSdkDocument(
       toSdkDocument(label({ fitToBox: true, quietZone: 1, errorCorrection: 'H' }), emptyCarry()),
     );
-    expect(doc.elements[0]).toMatchObject({ fitToBox: true, quietZone: 1, errorCorrection: 'H' });
+    expect(activePage(doc).elements[0]).toMatchObject({ fitToBox: true, quietZone: 1, errorCorrection: 'H' });
     expect(atob(toThermalDocument(doc, emptyCarry()).resources[0].dataBase64)).toContain('M4 4');
   });
 
   it('rejects undersized boxes before any modules are lost', () => {
     const doc = label({ fitToBox: true, quietZone: 0 });
-    doc.elements[0].transform.width = 2_000;
+    activePage(doc).elements[0].transform.width = 2_000;
     expect(() => toThermalDocument(doc, emptyCarry())).toThrow('at least 21 printer dots');
   });
 });

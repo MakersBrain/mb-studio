@@ -30,6 +30,8 @@ import { materializeZonePages, expandClonedZones } from '../src/core/geometry/zo
 import { materializeRecord } from '../src/core/template/materialize.js';
 import { emptyLayout } from '../src/core/template/layout.js';
 import {
+  pageZones,
+  activePage,
   defaultDocument,
   storyOf,
   type Font,
@@ -39,6 +41,7 @@ import {
 } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
+import { zoneFromMm } from './helpers/page.js';
 
 function rng(seed: number) {
   let s = seed >>> 0;
@@ -49,7 +52,7 @@ function rng(seed: number) {
 }
 
 function invariants(document: LabelDocument, where: string) {
-  const frames = document.elements.filter((element): element is TextElement => element.type === 'text');
+  const frames = activePage(document).elements.filter((element): element is TextElement => element.type === 'text');
   const storyIds = document.stories.map((story) => story.id);
   expect(new Set(storyIds).size, `${where}: story ids unique`).toBe(storyIds.length);
   const shown = frames.map((frame) => frame.story);
@@ -64,7 +67,7 @@ function invariants(document: LabelDocument, where: string) {
   const named = namedFonts(document.stories);
   const unused = document.fonts.filter((font) => isBuiltinFont(font) && !named.has(font.id)).map((font) => font.id);
   expect(unused, `${where}: no unused built-in fonts`).toEqual([]);
-  const elementIds = document.elements.map((element) => element.id);
+  const elementIds = activePage(document).elements.map((element) => element.id);
   expect(new Set(elementIds).size, `${where}: element ids unique`).toBe(elementIds.length);
 }
 
@@ -80,14 +83,15 @@ const inter: Font = {
 function step(random: () => number, history: DocumentHistory, other: DocumentHistory, counter: { n: number }) {
   const document = history.document;
   const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)];
-  const roots = document.elements.filter(
-    (element) => !document.elements.some((group) => group.type === 'group' && group.children.includes(element.id)),
+  const roots = activePage(document).elements.filter(
+    (element) =>
+      !activePage(document).elements.some((group) => group.type === 'group' && group.children.includes(element.id)),
   );
-  const texts = document.elements.filter((element): element is TextElement => element.type === 'text');
+  const texts = activePage(document).elements.filter((element): element is TextElement => element.type === 'text');
   const some = (items: readonly LabelElement[]) => items.filter(() => random() < 0.4).map((item) => item.id);
   let op = Math.floor(random() * 16);
   // Keep the label small: duplicate and paste grow it geometrically.
-  if (document.elements.length > 40 && (op === 2 || op === 6 || op <= 1)) op = 3;
+  if (activePage(document).elements.length > 40 && (op === 2 || op === 6 || op <= 1)) op = 3;
   switch (op) {
     case 0:
     case 1: {
@@ -107,10 +111,10 @@ function step(random: () => number, history: DocumentHistory, other: DocumentHis
       return 'add';
     }
     case 2:
-      history.execute(duplicateElements(some(document.elements)));
+      history.execute(duplicateElements(some(activePage(document).elements)));
       return 'duplicate';
     case 3:
-      history.execute(removeElements(some(document.elements)));
+      history.execute(removeElements(some(activePage(document).elements)));
       return 'remove';
     case 4: {
       const ids = some(roots);
@@ -118,12 +122,12 @@ function step(random: () => number, history: DocumentHistory, other: DocumentHis
       return 'group';
     }
     case 5: {
-      const group = pick(document.elements.filter((element) => element.type === 'group'));
+      const group = pick(activePage(document).elements.filter((element) => element.type === 'group'));
       if (group) history.execute(ungroup(group.id));
       return 'ungroup';
     }
     case 6: {
-      copyElements(document, some(document.elements), emptyCarry());
+      copyElements(document, some(activePage(document).elements), emptyCarry());
       const pasted = pasteElements(undefined, emptyCarry());
       if (pasted.elements.length) (random() < 0.5 ? history : other).execute(addElements(pasted.elements, pasted));
       return 'copy-paste';
@@ -176,10 +180,10 @@ function step(random: () => number, history: DocumentHistory, other: DocumentHis
       return 'range';
     }
     case 11:
-      history.execute(moveElements(some(document.elements), { x: 1, y: 0.5 }));
+      history.execute(moveElements(some(activePage(document).elements), { x: 1, y: 0.5 }));
       return 'move';
     case 12: {
-      const element = pick(document.elements);
+      const element = pick(activePage(document).elements);
       if (element) history.execute(reorderElement(element.id, pick(['front', 'back', 'forward', 'backward'] as const)));
       return 'reorder';
     }
@@ -220,8 +224,8 @@ describe('stories stay with their frames', () => {
           invariants(read, `seed ${seed} step ${index} round trip`);
           const textOf = (document: LabelDocument) =>
             Object.fromEntries(
-              document.elements
-                .filter((element): element is TextElement => element.type === 'text')
+              activePage(document)
+                .elements.filter((element): element is TextElement => element.type === 'text')
                 .map((frame) => [frame.id, storyOf(document, frame)?.text]),
             );
           expect(textOf(read)).toEqual(textOf(history.document));
@@ -241,10 +245,10 @@ describe('stories stay with their frames', () => {
 
   it('zone clones and zone pages give each placed frame its own story', () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
-    document.media.zones = [
+    activePage(document).zones = [
       { id: 'a', name: 'A', x: 0, y: 0, width: 20, height: 20 },
       { id: 'b', name: 'B', x: 20, y: 0, width: 20, height: 20, cloneOf: 'a' },
-    ];
+    ].map(zoneFromMm);
     const text = newText(document.fonts, {
       id: 't',
       name: 't',
@@ -258,10 +262,10 @@ describe('stories stay with their frames', () => {
     invariants(expanded, 'expandClonedZones');
     expect(expanded.stories.length).toBe(2);
     withText.template = { fields: [], records: [{}, {}, {}], currentRecord: 0 };
-    const pages = materializeZonePages(withText, [withText.media.zones![0]]);
+    const pages = materializeZonePages(withText, [pageZones(withText)[0]]);
     expect(pages).toHaveLength(3);
     for (const page of pages) {
-      const frames = page.elements.filter((element): element is TextElement => element.type === 'text');
+      const frames = activePage(page).elements.filter((element): element is TextElement => element.type === 'text');
       expect(frames.length).toBeGreaterThan(0);
       for (const frame of frames) expect(storyOf(page, frame)).toBeTruthy();
     }

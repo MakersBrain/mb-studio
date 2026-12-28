@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { tr } from '../../locale.js';
+import { continuousSettings, documentDpi, pageShape, pageSizeMm } from '@makersbrain/studio-editor';
 import type {
   resolveRecord,
   DocumentMaterializer,
@@ -19,15 +20,18 @@ export interface Preview {
 }
 
 export const maxTemplateBytes = 8 * 1024 * 1024;
-export function validMedia({ media }: LabelDocument) {
-  return [media.width, media.height, media.dpi].every((n) => Number.isFinite(n) && n > 0);
+export function validMedia(document: LabelDocument) {
+  const { width, height } = pageSizeMm(document);
+  return [width, height, documentDpi(document)].every((n) => Number.isFinite(n) && n > 0);
 }
 
-export function mediaSize({ media }: LabelDocument) {
-  if (media.shape === 'continuous' && media.continuousSettings?.lengthMode === 'fit-content')
-    return tr(`${media.width} mm × fit content`, `${media.width} mm × hauteur automatique`);
-  const height = media.shape === 'continuous' ? media.continuousSettings?.fixedLengthMm : undefined;
-  return `${media.width} × ${height ?? media.height} mm`;
+export function mediaSize(document: LabelDocument) {
+  const { width, height } = pageSizeMm(document);
+  const continuous = pageShape(document) === 'continuous';
+  const settings = continuous ? continuousSettings(document) : undefined;
+  if (settings?.lengthMode === 'fit-content')
+    return tr(`${width} mm × fit content`, `${width} mm × hauteur automatique`);
+  return `${width} × ${settings?.fixedLengthMm ?? height} mm`;
 }
 
 export function invalidMediaMessage() {
@@ -44,7 +48,8 @@ async function checkDirectPrint(
   { document, row, copies }: Preview,
 ) {
   if (!printer) return tr('Printer model unavailable.', 'Modèle d’imprimante indisponible.');
-  const { width, height, dpi } = document.media;
+  const { width, height } = pageSizeMm(document);
+  const dpi = documentDpi(document);
   const { minWidth, maxWidth, minHeight, maxHeight } = printer.media;
   const dots = (mm: number) => Math.round((Math.round(mm * 1000) * dpi) / 25400);
   if (dpi !== printer.dpi)
@@ -52,7 +57,7 @@ async function checkDirectPrint(
       `${printer.displayName} requires ${printer.dpi} dpi for direct printing.`,
       `L’impression directe sur ${printer.displayName} nécessite ${printer.dpi} dpi.`,
     );
-  if (source.media.shape === 'continuous' && !printer.continuousMedia?.supported)
+  if (pageShape(source) === 'continuous' && !printer.continuousMedia?.supported)
     return tr(
       `${printer.displayName} does not support continuous rolls. Choose separate labels for direct printing.`,
       `${printer.displayName} ne prend pas en charge les rouleaux continus. Choisissez des étiquettes séparées pour imprimer directement.`,

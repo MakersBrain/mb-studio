@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import type { TemplateData } from '../../model/model.js';
+  import { pageSizeMm, type TemplateData } from '../../model/model.js';
   import type { BatchPage } from '../../output/print/batch-documents.js';
   import type { QuantityReview } from '../../output/print/quantities.js';
   import type { PrinterSdk } from '../../engine/sdk-types.js';
@@ -104,7 +104,7 @@
     {/if}
   </div>
   {#if preview}
-    {@const ratio = preview.document.media.width / preview.document.media.height}
+    {@const ratio = pageSizeMm(preview.document).width / pageSizeMm(preview.document).height}
     <div class="proof">
       <div class="paper" style:aspect-ratio={ratio} style:width={`min(100%, ${ratio * 10}rem)`}>
         {#key preview.document}

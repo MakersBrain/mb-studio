@@ -2,6 +2,9 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  pageZones,
+  zoneBoundsMm,
+  activePage,
   defaultDocument,
   EditorDatabase,
   materializeBatch,
@@ -20,6 +23,7 @@ import {
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
+import { zoneFromMm } from './helpers/page.js';
 /** A 5 mm square at `x` and `y` in millimetres. */
 const shape = (id: string, x: number, y = 0): LabelElement => ({
   id,
@@ -45,10 +49,10 @@ describe('interaction acceptance', () => {
   });
   it('resizes and rotates through undoable commands', () => {
     let doc = defaultDocument();
-    doc.elements = [shape('a', 0)];
+    activePage(doc).elements = [shape('a', 0)];
     doc = resizeElement('a', { width: 12, height: 8 }).apply(doc);
     doc = rotateElements(['a'], 375).apply(doc);
-    expect(doc.elements[0].transform).toMatchObject({ width: 12_000, height: 8_000, rotation: 15_000 });
+    expect(activePage(doc).elements[0].transform).toMatchObject({ width: 12_000, height: 8_000, rotation: 15_000 });
   });
 });
 describe('modifier snapping', () => {
@@ -91,7 +95,7 @@ describe('modifier snapping', () => {
         gridEnabled: false,
         threshold: 0.5,
         guides: [],
-        zones: [{ id: 'zone', name: 'Zone', x: 20, y: 0, width: 20, height: 20 }],
+        zones: [{ x: 20, y: 0, width: 20, height: 20 }],
       },
     );
     expect(result.delta.x).toBe(14);
@@ -101,16 +105,16 @@ describe('modifier snapping', () => {
 describe('zone-local snapping', () => {
   it('uses rendered root coordinates for assigned-zone elements', () => {
     const doc = defaultDocument();
-    doc.media.zones = [{ id: 'zone', name: 'Zone', x: 20, y: 0, width: 20, height: 20 }];
+    activePage(doc).zones = [{ id: 'zone', name: 'Zone', x: 20, y: 0, width: 20, height: 20 }].map(zoneFromMm);
     const moving = shape('moving', 1);
     moving.constraints = [{ kind: 'zone', value: 'zone' }];
-    doc.elements = [moving];
+    activePage(doc).elements = [moving];
     const result = snapMove(
-      doc.elements,
+      activePage(doc).elements,
       new Set(['moving']),
       { x: 13.8, y: 0 },
       { x: 0, y: 0, width: 50, height: 30 },
-      { grid: 1, gridEnabled: false, threshold: 0.5, guides: [], zones: doc.media.zones },
+      { grid: 1, gridEnabled: false, threshold: 0.5, guides: [], zones: pageZones(doc).map(zoneBoundsMm) },
       doc,
     );
     expect(result.delta.x).toBeCloseTo(14, 8);

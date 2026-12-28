@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
 import {
+  pageZones,
+  activePage,
   addElements,
   assertGroupInvariants,
   booleanElements,
@@ -41,6 +43,7 @@ import {
   type LabelElement,
   type ShapeElement,
 } from '../src/index.js';
+import { zoneFromMm } from './helpers/page.js';
 
 /**
  * Story E3-09 (decision W2): the element list is the paint order, bottom first, and a group's `children` name its
@@ -58,7 +61,7 @@ import {
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'paint-order');
 const fixture = (name: string) => readFileSync(join(fixtures, name), 'utf8');
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
-const ids = (document: LabelDocument) => document.elements.map((element) => element.id);
+const ids = (document: LabelDocument) => activePage(document).elements.map((element) => element.id);
 
 function open(text: string) {
   const carry = emptyCarry();
@@ -118,9 +121,11 @@ describe('reading the paint order of a v5 file', () => {
     // dot 3, under 5, badge 7, base 10, then cover and tie at 20 in array order, ring 25.
     expect(ids(document)).toEqual(['dot', 'under', 'badge', 'base', 'cover', 'tie', 'ring']);
     expect(ids(document).map((id) => paintIndex(document, id))).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(document.elements.some((element) => 'zIndex' in element || 'groupId' in element)).toBe(false);
+    expect(activePage(document).elements.some((element) => 'zIndex' in element || 'groupId' in element)).toBe(false);
     // A group's children stay as the file lists them; each child knows its group from that list.
-    expect(document.elements.find((element) => element.id === 'badge')).toMatchObject({ children: ['ring', 'tie'] });
+    expect(activePage(document).elements.find((element) => element.id === 'badge')).toMatchObject({
+      children: ['ring', 'tie'],
+    });
     expect(parentGroup(document, 'ring')?.id).toBe('badge');
     expect(parentGroup(document, 'base')).toBeUndefined();
   });
@@ -208,7 +213,7 @@ describe('an entry stored before E3-07', () => {
     ]);
     const read = storedDocuments.decode(entry);
     expect(ids(read.document)).toEqual(['dot', 'under', 'badge', 'base', 'cover', 'tie', 'ring']);
-    expect(read.document.elements.find((element) => element.id === 'badge')).toMatchObject({
+    expect(activePage(read.document).elements.find((element) => element.id === 'badge')).toMatchObject({
       children: ['ring', 'tie'],
     });
     expect(json(read.upgraded)).toBe(renumbered(fixture('before.mbs.json')));
@@ -237,7 +242,7 @@ const group = (id: string, children: string[]): LabelElement => ({
 /** a, b, g (holding c and e, not in a row), c, d, e, f: a group whose children are apart in the paint order. */
 function label(): LabelDocument {
   const document = defaultDocument('2026-12-28T00:00:00Z');
-  document.elements = [
+  activePage(document).elements = [
     rectangle('a', 0),
     rectangle('b', 2),
     group('g', ['c', 'e']),
@@ -250,7 +255,8 @@ function label(): LabelDocument {
   return document;
 }
 const children = (document: LabelDocument, id: string) =>
-  (document.elements.find((element) => element.id === id) as Extract<LabelElement, { type: 'group' }>).children;
+  (activePage(document).elements.find((element) => element.id === id) as Extract<LabelElement, { type: 'group' }>)
+    .children;
 
 describe('arrange and group commands', () => {
   const cases: [string, () => Command, (document: LabelDocument) => void][] = [
@@ -259,14 +265,18 @@ describe('arrange and group commands', () => {
     ['brings forward', () => reorderElement('c', 'forward'), (d) => expect(paintIndex(d, 'c')).toBe(4)],
     ['sends backward', () => reorderElement('c', 'backward'), (d) => expect(paintIndex(d, 'c')).toBe(2)],
     ['moves to a layer', () => moveToPaintPosition('a', 6), (d) => expect(paintIndex(d, 'a')).toBe(5)],
-    ['duplicates', () => duplicateElements(['g', 'd']), (d) => expect(d.elements).toHaveLength(11)],
-    ['groups', () => groupElements(['a', 'd']), (d) => expect(d.elements).toHaveLength(8)],
-    ['adds a group', () => createGroup(), (d) => expect(d.elements.at(-1)?.type).toBe('group')],
+    ['duplicates', () => duplicateElements(['g', 'd']), (d) => expect(activePage(d).elements).toHaveLength(11)],
+    ['groups', () => groupElements(['a', 'd']), (d) => expect(activePage(d).elements).toHaveLength(8)],
+    ['adds a group', () => createGroup(), (d) => expect(activePage(d).elements.at(-1)?.type).toBe('group')],
     ['moves into a group', () => moveToGroup(['f', 'a'], 'g'), (d) => expect(children(d, 'g')).toHaveLength(4)],
     ['moves out of a group', () => moveToGroup(['e'], undefined), (d) => expect(parentGroup(d, 'e')).toBeUndefined()],
     ['ungroups', () => ungroup('g'), (d) => expect(ids(d)).not.toContain('g')],
     ['deletes a group', () => removeElements(['g']), (d) => expect(ids(d)).not.toContain('g')],
-    ['combines shapes', () => booleanElements(['a', 'b'], 'union'), (d) => expect(d.elements).toHaveLength(6)],
+    [
+      'combines shapes',
+      () => booleanElements(['a', 'b'], 'union'),
+      (d) => expect(activePage(d).elements).toHaveLength(6),
+    ],
   ];
   it.each(cases)('%s, and undo and redo restore the list exactly', (_name, command, check) => {
     const history = new DocumentHistory(label());
@@ -342,7 +352,7 @@ describe('arrange and group commands', () => {
     expect(ids(document)).toEqual(ids(label()));
     expect(children(document, 'g')).toEqual(['a', 'c', 'd', 'e', 'f']);
     document = groupElements(['b', 'f']).apply(moveToGroup(['f'], undefined).apply(document));
-    const outer = document.elements.find((element) => element.type === 'group' && element.id !== 'g')!;
+    const outer = activePage(document).elements.find((element) => element.type === 'group' && element.id !== 'g')!;
     document = moveToGroup(['g'], outer.id).apply(document);
     document = ungroup('g').apply(document);
     expect(ids(document)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', outer.id]);
@@ -351,7 +361,7 @@ describe('arrange and group commands', () => {
 
   it('takes the place of the upper shape for a combined path', () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
-    document.elements = [rectangle('x'), rectangle('a'), rectangle('y'), rectangle('b', 1), rectangle('z')];
+    activePage(document).elements = [rectangle('x'), rectangle('a'), rectangle('y'), rectangle('b', 1), rectangle('z')];
     const command = booleanElements(['b', 'a'], 'union');
     expect(ids(command.apply(document))).toEqual(['x', 'y', command.createdId, 'z']);
   });
@@ -368,7 +378,7 @@ describe('arrange and group commands', () => {
 describe('assertGroupInvariants', () => {
   const broken = (elements: LabelElement[]) => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
-    document.elements = elements;
+    activePage(document).elements = elements;
     return () => assertGroupInvariants(document);
   };
   it('accepts groups that own their children, wherever they paint', () => {
@@ -390,7 +400,7 @@ describe('the thermal fallback of an edited element', () => {
   it('keeps the key order the file held while the element keeps its keys', async () => {
     const { document, carry } = open(fixture('before.mbs.json'));
     const editor = new EditorStore(document, carry);
-    const ring = editor.document.elements.find((element) => element.id === 'ring') as ShapeElement;
+    const ring = activePage(editor.document).elements.find((element) => element.id === 'ring') as ShapeElement;
     editor.execute(patchElement('ring', { stroke: { ...ring.stroke!, width: 800 } }));
     const saved = await serializeDocument(editor.document, editor.carry);
     expect(fallback(saved, 'ring')).toMatchObject({ strokeWidth: 0.8, zIndex: 6, groupId: 'badge' });
@@ -413,7 +423,7 @@ describe('the thermal fallback of an edited element', () => {
 
   it('writes zIndex before visible and groupId after locked for an element the file did not hold', async () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
-    document.elements = [
+    activePage(document).elements = [
       { ...rectangle('dashed'), stroke: { paint: { type: 'solid', color: '#000000' }, width: 200, dash: 'dashed' } },
       group('g', ['dashed']),
     ] as LabelElement[];
@@ -477,10 +487,10 @@ describe('the group links other commands keep', () => {
 
   it('gives each record’s copy of a group the copies of its children', () => {
     const document = label();
-    document.media.zones = [{ id: 'left', name: 'Left', x: 0, y: 0, width: 20, height: 20 }];
+    activePage(document).zones = [{ id: 'left', name: 'Left', x: 0, y: 0, width: 20, height: 20 }].map(zoneFromMm);
     document.template = { fields: ['name'], records: [{ name: 'A' }, { name: 'B' }], currentRecord: 0 };
-    const pages = materializeZonePages(document, document.media.zones);
-    const groups = pages.flatMap((page) => page.elements.filter((element) => element.type === 'group'));
+    const pages = materializeZonePages(document, pageZones(document));
+    const groups = pages.flatMap((page) => activePage(page).elements.filter((element) => element.type === 'group'));
     expect(groups.map((copy) => copy.children)).toEqual([
       ['c:record:0:zone:left', 'e:record:0:zone:left'],
       ['c:record:1:zone:left', 'e:record:1:zone:left'],
@@ -490,13 +500,13 @@ describe('the group links other commands keep', () => {
 
   it('takes joined lines and paths out of their groups', () => {
     const lines = defaultDocument('2026-12-28T00:00:00Z');
-    lines.elements = [line('l1', 0), line('l2', 4), group('g', ['l1', 'l2'])];
+    activePage(lines).elements = [line('l1', 0), line('l2', 4), group('g', ['l1', 'l2'])];
     const joined = joinLineElements(['l1', 'l2']).apply(lines);
     expect(children(joined, 'g')).toEqual(['l1']);
-    expect(joined.elements.find((element) => element.id === 'l1')?.type).toBe('path');
+    expect(activePage(joined).elements.find((element) => element.id === 'l1')?.type).toBe('path');
     assertGroupInvariants(joined);
     const paths = defaultDocument('2026-12-28T00:00:00Z');
-    paths.elements = [path('p1', 0), path('p2', 4), group('g', ['p1', 'p2'])];
+    activePage(paths).elements = [path('p1', 0), path('p2', 4), group('g', ['p1', 'p2'])];
     const merged = joinPathElements(['p1', 'p2']).apply(paths);
     expect(children(merged, 'g')).toEqual(['p1']);
     assertGroupInvariants(merged);
@@ -505,7 +515,7 @@ describe('the group links other commands keep', () => {
   it('gives an element listed by two groups the lower group as its parent', () => {
     // The commands never write this; a file may hold it, and the index then takes the first group in paint order.
     const document = defaultDocument('2026-12-28T00:00:00Z');
-    document.elements = [rectangle('a'), group('low', ['a']), group('high', ['a'])];
+    activePage(document).elements = [rectangle('a'), group('low', ['a']), group('high', ['a'])];
     expect(indexDocument(document).parent.get('a')?.id).toBe('low');
     expect(parentGroup(document, 'a')?.id).toBe('low');
   });

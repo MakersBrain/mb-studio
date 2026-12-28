@@ -9,8 +9,16 @@ import { shapeOutline, shapePathData, shapeVertices } from '../../core/geometry/
 import { elementRootBounds } from '../../core/geometry/zones.js';
 import { colourHex } from '../../core/colour.js';
 import { paintColour, strokeWidthMm } from '../../core/paint.js';
-import { effectiveOpacity } from '../../model/model.js';
-import type { LabelDocument, LabelElement, Paint, PathCommand, Point, ShapeElement } from '../../model/model.js';
+import {
+  activePage,
+  effectiveOpacity,
+  type LabelDocument,
+  type LabelElement,
+  type Paint,
+  type PathCommand,
+  type Point,
+  type ShapeElement,
+} from '../../model/model.js';
 import { fromMicrometres, fromMillidegrees, fromPermille, fromThousandths, transformInMm } from '../../model/units.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
@@ -197,7 +205,7 @@ export function pathDCommands(commands: PathCommand[]): string {
 export function textPathFor(document: LabelDocument, element: LabelElement): PathElement | undefined {
   if (element.type !== 'text' || !element.path) return undefined;
   const target = element.path.element;
-  const path = document.elements.find((item) => item.id === target);
+  const path = activePage(document).elements.find((item) => item.id === target);
   return path?.type === 'path' ? path : undefined;
 }
 /** The path's data in label millimetres, for the text-on-path layer that spans the whole label. */

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  activePage,
   paintIndex,
   parentGroup,
   storyOf,
   uuid,
-  type Bounds,
   type Constraint,
   type ContinuousMediaSettingsV1,
   type DitherSettings,
@@ -25,6 +25,8 @@ import type { V5Resource, V5StateFont, WrittenResources } from '../core/v5-resou
 import { printsAsSvg } from './thermal-svg.js';
 import { isPainted, toV4Painted, type V4Painted, type V4Path, type V4Shape } from '../core/v5-paint.js';
 import { toV4Text, type V4Text } from '../core/v5-text.js';
+import { toV5Media, type V5MediaLayout } from '../core/v5-media.js';
+import { ditherOf } from '../core/raster.js';
 
 /* The setting validators live in core; this module keeps exporting them. */
 export { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
@@ -53,13 +55,8 @@ export interface EditorMetadata {
   modifiedAt: string;
   template?: LabelDocument['template'];
   continuousSettings?: ContinuousMediaSettingsV1;
-  mediaLayout?: {
-    bleedMm?: number;
-    safeArea?: Bounds;
-    showCutLine?: boolean;
-    registrationMarks?: boolean;
-    paperColor?: string;
-  };
+  /** The media values the v5 media has no field for (story E3-14: the page's, the profile's and the carry's). */
+  mediaLayout?: V5MediaLayout;
   /** The fonts, each a resource of the file with its face (story E3-13: the model's `Font` and its resource). */
   fonts: V5StateFont[];
   resourceNames: Record<string, string>;
@@ -159,7 +156,8 @@ export function restoreTemplate<T extends NonNullable<LabelDocument['template']>
  * The editor state of `document`, whose file lists `allResources`, with the editor state fonts `written` gives (story
  * E3-13, `core/v5-resources.ts`). Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
  * `core/v5-carry.ts`) while the element still holds the value each was read as. A text frame is written in its v4 form
- * (story E3-12): the one `texts` gives by its id, else `toV4Text`'s.
+ * (story E3-12): the one `texts` gives by its id, else `toV4Text`'s. The roll settings and the media layout come from
+ * the page, the profile and the carry (story E3-14, `toV5Media`).
  */
 export function encodeEditorMetadata(
   document: LabelDocument,
@@ -168,21 +166,14 @@ export function encodeEditorMetadata(
   carry: V5Carry,
   texts?: ReadonlyMap<Id, V4Text>,
 ): EditorMetadata {
+  const { continuousSettings, mediaLayout } = toV5Media(document, carry);
   return {
     id: document.id,
     createdAt: document.createdAt,
     modifiedAt: document.modifiedAt,
     template: flattenTemplate(document.template),
-    continuousSettings: document.media.continuousSettings,
-    mediaLayout: {
-      ...(Number.isFinite(document.media.bleedMm) ? { bleedMm: Math.max(0, document.media.bleedMm!) } : {}),
-      ...(document.media.safeArea ? { safeArea: structuredClone(document.media.safeArea) } : {}),
-      ...(document.media.showCutLine !== undefined ? { showCutLine: document.media.showCutLine } : {}),
-      ...(document.media.registrationMarks !== undefined
-        ? { registrationMarks: document.media.registrationMarks }
-        : {}),
-      ...(document.media.paperColor ? { paperColor: document.media.paperColor } : {}),
-    },
+    continuousSettings,
+    mediaLayout,
     fonts: written.fonts.map((font) => {
       const origin = portableOrigin(font.origin);
       return origin === font.origin ? font : { ...font, origin };
@@ -190,7 +181,7 @@ export function encodeEditorMetadata(
     resourceNames: Object.fromEntries(allResources.map((resource) => [resource.id, resource.name])),
     ...originsOf(allResources),
     elements: Object.fromEntries(
-      document.elements.map((element) => [
+      activePage(document).elements.map((element) => [
         element.id,
         elementState(document, element, carry.elements[element.id], texts),
       ]),
@@ -235,7 +226,10 @@ function elementState(
           ...(text.runs?.length ? { runs: structuredClone(text.runs) } : {}),
         }
       : {}),
-    ...(element.type === 'image' ? { fit: element.fit, dither: element.dither, invert: element.invert } : {}),
+    // An image's dither and inversion are its `rasterHint` (story E3-14).
+    ...(element.type === 'image'
+      ? { fit: element.fit, dither: ditherOf(element.rasterHint), invert: element.rasterHint?.invert }
+      : {}),
     ...(element.type === 'qr-code' && element.fitToBox ? { fitToBox: true } : {}),
     ...(v4?.fillGradient ? { fillGradient: structuredClone(v4.fillGradient) } : {}),
     ...(v4?.fillPattern ? { fillPattern: structuredClone(v4.fillPattern) } : {}),
@@ -311,11 +305,7 @@ function v4Fallback(document: LabelDocument, element: V4Painted, entry: V5Elemen
  * `state` with the exact forms of `entry`: each replaces the value under its key while the element's field of the same
  * name still holds the value it was read as. A key keeps its place in the state, so the bytes keep their order.
  */
-function withExactForms(
-  element: LabelDocument['elements'][number],
-  entry: V5ElementCarry | undefined,
-  state: ElementState,
-): ElementState {
+function withExactForms(element: LabelElement, entry: V5ElementCarry | undefined, state: ElementState): ElementState {
   if (!entry?.exact) return state;
   const fields = element as unknown as Record<string, unknown>;
   const result = { ...state } as Record<string, unknown>;
@@ -409,7 +399,7 @@ export function decodeEditorMetadata(value: unknown): Partial<EditorMetadata> {
     ...(isRecord(raw.elements) ? { elements: elementMetadata(raw.elements) } : {}),
   };
 }
-function mediaLayoutSettings(value: unknown): EditorMetadata['mediaLayout'] | undefined {
+function mediaLayoutSettings(value: unknown): V5MediaLayout | undefined {
   if (!isRecord(value)) return undefined;
   const raw = value as {
     bleedMm?: unknown;

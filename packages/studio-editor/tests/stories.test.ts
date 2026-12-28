@@ -16,6 +16,7 @@ import { clipboardRuns, newText, pastedRuns, printedFont, storyFontIds } from '.
 import { boxStyle } from '../src/core/text/text-runs.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import {
+  activePage,
   defaultDocument,
   storyOf,
   type Font,
@@ -86,7 +87,7 @@ describe('a story goes with its frame', () => {
     const history = new DocumentHistory(labelWithText());
     const before = history.document;
     history.execute(removeElements(['text']));
-    expect(history.document.elements).toEqual([]);
+    expect(activePage(history.document).elements).toEqual([]);
     expect(history.document.stories).toEqual([]);
     // No story names the font of the built-in face any more.
     expect(history.document.fonts).toEqual([]);
@@ -97,7 +98,7 @@ describe('a story goes with its frame', () => {
   it('through duplicate, which gives the copy a story of its own', () => {
     const document = labelWithText();
     const copied = duplicateElements(['text']).apply(document);
-    const copy = copied.elements[1] as TextElement;
+    const copy = activePage(copied).elements[1] as TextElement;
     expect(copy.story).toBe(copy.id);
     expect(copy.story).not.toBe('text');
     expect(storyOf(copied, copy)).toEqual({ ...document.stories[0], id: copy.id });
@@ -114,7 +115,7 @@ describe('a story goes with its frame', () => {
     expect(copyElements(styled, ['text'])).toBe(1);
     const pasted = pasteElements();
     const target = addElements(pasted.elements, pasted).apply(defaultDocument());
-    const frame = target.elements[0] as TextElement;
+    const frame = activePage(target).elements[0] as TextElement;
     expect(frame.story).toBe(frame.id);
     expect(storyOf(target, frame)).toMatchObject({ text: 'Jam', defaults: { font: 'inter' } });
     expect(target.fonts).toEqual([inter]);
@@ -317,7 +318,7 @@ describe('text read from a v5 file', () => {
       ],
     };
     const document = withElements(defaultDocument(), [path, { ...v4, textPathId: 'curve', textPathOffset: 12.5 }]);
-    expect(document.elements[1]).toMatchObject({ path: { element: 'curve', offset: 125 } });
+    expect(activePage(document).elements[1]).toMatchObject({ path: { element: 'curve', offset: 125 } });
     const carry = emptyCarry();
     const text = await serializeDocument(document, carry);
     expect(JSON.parse(text).extensions['makersbrain.editor:state'].elements.t).toMatchObject({

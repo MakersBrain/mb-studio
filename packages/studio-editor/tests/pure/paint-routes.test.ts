@@ -9,7 +9,14 @@ import { patchElement } from '../../src/core/commands.js';
 import { booleanElements } from '../../src/core/geometry/boolean-operations.js';
 import { solidPaint, strokeWith } from '../../src/core/paint.js';
 import { heldFill, heldStrokeWidth, keepRemovedFill } from '../../src/core/v5-paint.js';
-import { defaultDocument, type LabelDocument, type LabelElement, type ShapeElement } from '../../src/model/model.js';
+import {
+  withPageElements,
+  activePage,
+  defaultDocument,
+  type LabelDocument,
+  type LabelElement,
+  type ShapeElement,
+} from '../../src/model/model.js';
 import { transformFromMm } from '../../src/model/units.js';
 
 /**
@@ -40,12 +47,13 @@ function routes(document: LabelDocument, carry: V5Carry) {
   expect(page(document, carry)).toEqual(module);
   return module;
 }
-const without = (document: LabelDocument, id: string): LabelDocument => ({
-  ...document,
-  elements: document.elements.filter((element) => element.id !== id),
-});
+const without = (document: LabelDocument, id: string): LabelDocument =>
+  withPageElements(
+    document,
+    activePage(document).elements.filter((element) => element.id !== id),
+  );
 const shape = (document: LabelDocument, id: string) =>
-  document.elements.find((element) => element.id === id) as ShapeElement;
+  activePage(document).elements.find((element) => element.id === id) as ShapeElement;
 /** The drawing the module receives for element `id`, as text. */
 function drawing(document: LabelDocument, carry: V5Carry, id: string): string {
   const thermal = toThermalDocument(document, carry) as unknown as {
@@ -113,7 +121,9 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
       const { document, carry } = open();
       const command = booleanElements([id, 'other'], 'union');
       const united = command.apply(document);
-      const result = united.elements.find((element) => !document.elements.some((old) => old.id === element.id));
+      const result = activePage(united).elements.find(
+        (element) => !activePage(document).elements.some((old) => old.id === element.id),
+      );
       expect((result as unknown as ShapeElement).stroke).toBeUndefined();
       routes(united, carry);
     }
@@ -154,21 +164,21 @@ describe('a line or an unfilled shape without an outline (story E3-11)', () => {
       locked: false,
       transform: transformFromMm({ x: 2, y: 2, width: 20, height: 10, rotation: 0 }),
     };
-    document.elements = [
+    activePage(document).elements = [
       { ...base, id: 'bare', name: 'Bare', type: 'rectangle' },
       { ...base, id: 'thin', name: 'Thin', type: 'ellipse', stroke: { paint: solidPaint('#000000'), width: 0 } },
       { ...base, id: 'line', name: 'Line', type: 'line', stroke: { paint: solidPaint('#000000'), width: 0 } },
       // A line never fills, but its fill does not make v5 accept it.
       { ...base, id: 'filled-line', name: 'Filled line', type: 'line', fill: solidPaint('#000000') },
     ] as LabelElement[];
-    const blank = page({ ...document, elements: [] }, emptyCarry());
+    const blank = page(withPageElements(document, []), emptyCarry());
     expect(routes(document, emptyCarry())).toEqual(blank);
     const written = toSdkDocument(document, emptyCarry()).elements;
     expect(written.map((element) => element.type)).toEqual(['svg', 'svg', 'svg', 'svg']);
     // Reopened, each prints what it printed: a stroke 0 wide without a colour is none, as the converter reads it.
     const carry = emptyCarry();
     const reopened = parseDocument(await serializeDocument(document, emptyCarry()), carry);
-    expect(reopened.elements.map((element) => [element.type, (element as ShapeElement).stroke])).toEqual([
+    expect(activePage(reopened).elements.map((element) => [element.type, (element as ShapeElement).stroke])).toEqual([
       ['rectangle', undefined],
       ['ellipse', undefined],
       ['line', { paint: solidPaint('#000000'), width: 0 }],

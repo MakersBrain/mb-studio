@@ -1151,9 +1151,9 @@ test(
       ctx.fillRect(260, 110, 460, 360);
       const png = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
       const label = await imageDocument(png, 'Logo', { width: 30, height: 20, dpi: 203 });
-      const logo = label.elements[0];
+      const logo = label.pages[0].elements[0];
       logo.fit = 'contain';
-      logo.dither = { algorithm: 'threshold', threshold: 128 };
+      logo.rasterHint = { dither: 'threshold', threshold: 128 };
       logo.transform = { x: 2_000, y: 1_000, width: 12_750, height: 7_250, rotation: 0 };
       const printer = (await sdk.printerDefinitions()).find((p: { id: string }) => p.id === 'm110s');
       let renders = 0;
@@ -1169,7 +1169,7 @@ test(
       const matches = [];
       for (const copies of [1, 2]) {
         const source = structuredClone(label);
-        source.elements.push({
+        source.pages[0].elements.push({
           id: 'qr',
           name: 'Code',
           type: 'qr-code',

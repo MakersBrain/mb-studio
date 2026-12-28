@@ -20,7 +20,14 @@ import { FontTable } from '../src/core/text/faces.js';
 import { mergeText } from '../src/core/template/materialize.js';
 import { setStoryText } from '../src/core/commands.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
-import { defaultDocument, downgradeSdkDocument, exportSvg, fromSdkDocument, toSdkDocument } from '../src/index.js';
+import {
+  activePage,
+  defaultDocument,
+  downgradeSdkDocument,
+  exportSvg,
+  fromSdkDocument,
+  toSdkDocument,
+} from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
 
@@ -85,7 +92,7 @@ const label = (story: Story): LabelDocument => {
     bold,
     ...[sans, sansBold, interBuiltin].filter((font) => JSON.stringify(story).includes(`"${font.id}"`)),
   ];
-  document.elements = [structuredClone(frame)];
+  activePage(document).elements = [structuredClone(frame)];
   document.stories = [story];
   return document;
 };

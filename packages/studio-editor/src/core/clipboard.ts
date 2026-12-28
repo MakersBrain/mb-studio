@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { storyOf, uuid, type Font, type LabelDocument, type LabelElement, type Story } from '../model/model.js';
+import {
+  activePage,
+  storyOf,
+  uuid,
+  type Font,
+  type LabelDocument,
+  type LabelElement,
+  type Story,
+} from '../model/model.js';
 import { fromMicrometres, toMicrometres } from '../model/units.js';
 import { namedFonts } from './text/faces.js';
 import { carryEntries, copyCarryEntries, type V5Carry, type V5ElementCarry } from './v5-carry.js';
@@ -20,11 +28,12 @@ export interface PastedElements {
  * text frames among them with the fonts these name, and their entries in `carry`, the carry kept beside the document.
  */
 export function copyElements(
-  document: Pick<LabelDocument, 'elements' | 'stories' | 'fonts'>,
+  document: Pick<LabelDocument, 'pages' | 'stories' | 'fonts'>,
   ids: Iterable<string>,
   carry?: V5Carry,
 ) {
-  const byId = new Map(document.elements.map((item) => [item.id, item]));
+  const elements = activePage(document).elements;
+  const byId = new Map(elements.map((item) => [item.id, item]));
   const selected = new Set<string>();
   const include = (id: string) => {
     const item = byId.get(id);
@@ -33,7 +42,7 @@ export function copyElements(
     if (item.type === 'group') item.children.forEach(include);
   };
   for (const id of ids) include(id);
-  clipboard = structuredClone(document.elements.filter((item) => selected.has(item.id)));
+  clipboard = structuredClone(elements.filter((item) => selected.has(item.id)));
   stories = structuredClone(clipboard.flatMap((item) => (item.type === 'text' ? (storyOf(document, item) ?? []) : [])));
   const named = namedFonts(stories);
   fonts = structuredClone(document.fonts.filter((font) => named.has(font.id)));

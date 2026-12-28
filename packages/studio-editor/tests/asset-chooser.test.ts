@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import {
+  activePage,
   appendHits,
   applyFontContent,
   assetKey,
@@ -233,7 +234,7 @@ describe('asset chooser insertion', () => {
     ]);
     expect(first?.id).not.toBe(second?.id);
     expect([first?.name, second?.name]).toEqual(['logo.svg', 'logo copy.svg']);
-    expect(editor.document.elements.map((element) => element.name)).toEqual(['logo.svg', 'logo copy.svg']);
+    expect(activePage(editor.document).elements.map((element) => element.name)).toEqual(['logo.svg', 'logo copy.svg']);
   });
 
   it('applies a font to the selected text, or adds a text box set in it', () => {
@@ -245,7 +246,7 @@ describe('asset chooser insertion', () => {
     expect(font).toMatchObject({ family: 'Lato', weight: 400, style: 'normal', source: { resource: face.sha256 } });
     const { dataBase64: _face, ...faceMetadata } = face;
     expect(editor.document.resources).toEqual([faceMetadata]);
-    const text = editor.document.elements.find((element) => element.id === first.added);
+    const text = activePage(editor.document).elements.find((element) => element.id === first.added);
     expect(text).toMatchObject({ type: 'text', story: first.added });
     expect(editor.document.stories).toEqual([
       expect.objectContaining({ id: first.added, text: 'Lato', defaults: expect.objectContaining({ font: font.id }) }),
@@ -270,6 +271,7 @@ describe('asset chooser insertion', () => {
     const copy = templateDocument(source, 'Price tag');
     expect(copy.id).not.toBe(source.id);
     expect(copy.title).toBe('Price tag');
-    expect(copy.media).toEqual(source.media);
+    expect(copy.pages).toEqual(source.pages);
+    expect(copy.outputs).toEqual(source.outputs);
   });
 });

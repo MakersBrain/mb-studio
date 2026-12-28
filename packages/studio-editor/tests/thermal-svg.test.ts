@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from 'vitest';
-import { defaultDocument } from '../src/model/model.js';
+import { activePage, defaultDocument, pageBleedMm, safeAreaMm, type LabelElement } from '../src/model/model.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
+import { setPage } from './helpers/page.js';
 
 it('lowers editable star shapes to hashed SVG resources and restores them', () => {
   const document = defaultDocument();
-  document.elements = [
+  activePage(document).elements = [
     {
       id: 'star',
       name: 'Star',
@@ -29,12 +30,12 @@ it('lowers editable star shapes to hashed SVG resources and restores them', () =
   expect(sdk.resources[0].sha256).toMatch(/^[0-9a-f]{64}$/);
   expect(atob(sdk.resources[0].dataBase64)).toContain('<polygon');
 
-  expect(fromSdkDocument(sdk).elements[0]).toMatchObject({ type: 'star', points: 7, innerRadius: 350 });
+  expect(activePage(fromSdkDocument(sdk)).elements[0]).toMatchObject({ type: 'star', points: 7, innerRadius: 350 });
 });
 
 it('keeps editable gradients in thermal SVG fallbacks', () => {
   const document = defaultDocument();
-  document.elements = [
+  activePage(document).elements = [
     {
       id: 'path',
       name: 'Gradient path',
@@ -68,7 +69,7 @@ it('keeps editable gradients in thermal SVG fallbacks', () => {
 
 it('renders generated box faces with separate fills in thermal SVG', () => {
   const document = defaultDocument();
-  document.elements = [
+  activePage(document).elements = [
     {
       id: 'box',
       name: 'Box',
@@ -107,7 +108,7 @@ it('renders generated box faces with separate fills in thermal SVG', () => {
 
 it('restores gradients on native shape elements through SDK metadata', () => {
   const document = defaultDocument();
-  document.elements = [
+  activePage(document).elements = [
     {
       id: 'rectangle',
       name: 'Gradient rectangle',
@@ -126,7 +127,7 @@ it('restores gradients on native shape elements through SDK metadata', () => {
     },
   ];
   const restored = fromSdkDocument(toSdkDocument(document, emptyCarry()));
-  expect(restored.elements[0]).toMatchObject({
+  expect(activePage(restored).elements[0]).toMatchObject({
     fill: {
       type: 'radial',
       stops: [
@@ -138,21 +139,20 @@ it('restores gradients on native shape elements through SDK metadata', () => {
 });
 
 it('round-trips bleed, safe area, and trim-line preferences through SDK metadata', () => {
-  const document = defaultDocument();
-  document.media.bleedMm = 2;
-  document.media.safeArea = { x: 3, y: 4, width: 44, height: 22 };
-  document.media.showCutLine = true;
-  const restored = fromSdkDocument(toSdkDocument(document, emptyCarry()));
-  expect(restored.media).toMatchObject({
-    bleedMm: 2,
-    safeArea: { x: 3, y: 4, width: 44, height: 22 },
-    showCutLine: true,
-  });
+  const document = setPage(defaultDocument(), { bleedMm: 2, safeArea: { x: 3, y: 4, width: 44, height: 22 } });
+  // Show cut line is a view setting since story E3-14, which the carry keeps for the file.
+  const carry = emptyCarry();
+  carry.document.showCutLine = true;
+  const read = emptyCarry();
+  const restored = fromSdkDocument(toSdkDocument(document, carry), read);
+  expect(pageBleedMm(restored)).toBe(2);
+  expect(safeAreaMm(restored)).toEqual({ x: 3, y: 4, width: 44, height: 22 });
+  expect(read.document.showCutLine).toBe(true);
 });
 
 it('keeps built-in patterns in thermal SVG fallbacks', () => {
   const document = defaultDocument();
-  document.elements = [
+  activePage(document).elements = [
     {
       id: 'path-pattern',
       name: 'Pattern path',
@@ -188,7 +188,7 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
     locked: false,
     ...extra,
   });
-  document.elements = [
+  activePage(document).elements = [
     shape('plain', 'rectangle', { fill: { type: 'solid', color: '#336699' }, opacity: 500 }),
     shape('rounded', 'rectangle', { fill: { type: 'solid', color: '#336699' }, cornerRadius: 2000, opacity: 500 }),
     shape('gradient', 'ellipse', {
@@ -202,7 +202,7 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
       },
     }),
     shape('dashed', 'line', { stroke: { paint: { type: 'solid', color: '#ff0000' }, width: 400, dash: 'dashed' } }),
-  ] as typeof document.elements;
+  ] as LabelElement[];
 
   const sdk = toSdkDocument(document, emptyCarry());
   expect(sdk.elements[0]).toMatchObject({ type: 'rectangle', fillColor: '#336699', opacityPermille: 500 });
@@ -214,5 +214,5 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
   expect(drawing('rounded')).toMatch(/<rect [^>]*rx="2"[^>]*opacity="0.5"/);
   expect(drawing('gradient')).toContain('<linearGradient');
   expect(drawing('dashed')).toMatch(/<line [^>]*fill="none" stroke="#ff0000"[^>]*stroke-dasharray="3 2"/);
-  expect(fromSdkDocument(JSON.parse(JSON.stringify(sdk))).elements).toEqual(document.elements);
+  expect(activePage(fromSdkDocument(JSON.parse(JSON.stringify(sdk)))).elements).toEqual(activePage(document).elements);
 });

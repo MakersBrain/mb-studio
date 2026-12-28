@@ -5,7 +5,7 @@
   import { materializeRecord } from '../../core/template/materialize.js';
   import { reviewQuantities } from '../../output/print/quantities.js';
   import { exportSvg } from '../../formats/svg-export.js';
-  import type { LabelDocument } from '../../model/model.js';
+  import { activePage, pageSizeMm, type LabelDocument } from '../../model/model.js';
   import type { DataTable } from '../../data/source.js';
   import {
     prepareDraft,
@@ -35,7 +35,7 @@
     onExclude: (ids: number[]) => void;
     allowRemember: boolean;
   } = $props();
-  const blank = $derived(!layout.elements.length);
+  const blank = $derived(!activePage(layout).elements.length);
   const free = $derived(!documentInputs(layout).fields.length);
   const columns = $derived(starterBindings(table.fields, layout));
   const mapping = $state<FieldMapping>(untrack(() => suggestMapping(layout, table.fields, saved)));
@@ -193,11 +193,11 @@
       <div class="paper">
         {#if picture}<img
             src={picture}
-            style:aspect-ratio={layout.media.width / layout.media.height}
+            style:aspect-ratio={pageSizeMm(layout).width / pageSizeMm(layout).height}
             alt="Mapped label"
           />{:else}<span>{warning || 'Preview unavailable'}</span>{/if}
       </div>
-      <p>{layout.media.width} × {layout.media.height} mm · Source row {sourceRow(ids[index])}</p>
+      <p>{pageSizeMm(layout).width} × {pageSizeMm(layout).height} mm · Source row {sourceRow(ids[index])}</p>
       <div class="pager">
         <button disabled={!index} onclick={() => index--}>Previous</button>
         <span>{index + 1} / {ids.length}</span>

@@ -12,7 +12,7 @@
  * That writer rounded rotations and opacities with `Math.round`, which differs only on a negative half: a rotation of
  * exactly -0.0005 degrees was saved as 0 and is now -1 millidegree. Opacities are never negative.
  */
-import type { Millimetres, Transform } from './model.js';
+import type { Bounds, BoundsUm, Millimetres, Transform } from './model.js';
 
 /** Whole micrometres, the unit of v6 lengths (`um`). */
 export type Micrometres = number;
@@ -73,5 +73,25 @@ export function transformFromMm(transform: TransformMm): Transform {
     width: toMicrometres(transform.width),
     height: toMicrometres(transform.height),
     rotation: toMillidegrees(transform.rotation),
+  };
+}
+
+/** A box in whole micrometres (a page's safe area, a zone's bounds, printable bounds) in millimetres, exactly. */
+export function boundsInMm(bounds: BoundsUm): Bounds {
+  return {
+    x: fromMicrometres(bounds.x),
+    y: fromMicrometres(bounds.y),
+    width: fromMicrometres(bounds.width),
+    height: fromMicrometres(bounds.height),
+  };
+}
+
+/** A box in millimetres as the model stores it (story E3-14), each value rounded once. */
+export function boundsFromMm(bounds: Bounds): BoundsUm {
+  return {
+    x: toMicrometres(bounds.x),
+    y: toMicrometres(bounds.y),
+    width: toMicrometres(bounds.width),
+    height: toMicrometres(bounds.height),
   };
 }

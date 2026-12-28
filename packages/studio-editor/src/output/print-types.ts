@@ -3,7 +3,7 @@
  * Print jobs as the editor runs them: the routes, requests, progress and outcomes, and the check of continuous
  * print options against a printer. The printer SDK's own contract stays in engine/sdk-types.ts.
  */
-import type { LabelDocument } from '../model/model.js';
+import { pageShape, pageSizeMm, type LabelDocument } from '../model/model.js';
 import { ContinuousMediaError } from '../core/continuous.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import type { ContinuousPrintOptions, PrinterDefinition, PrinterStatus } from '../engine/sdk-types.js';
@@ -27,7 +27,7 @@ export function validateContinuousPrintOptions(
   printer: PrinterDefinition,
   options: ContinuousPrintOptions | undefined,
 ): void {
-  if (document.media.shape !== 'continuous') {
+  if (pageShape(document) !== 'continuous') {
     if (options)
       throw new ContinuousPrintError(
         'continuous.unsupported_printer',
@@ -42,9 +42,9 @@ export function validateContinuousPrintOptions(
       `This design uses continuous media, which is unsupported for ${printer.displayName}. For separate stickers, choose rectangle under Label → Media & zones → Shape.`,
     );
   if (
-    !Number.isFinite(document.media.height) ||
-    document.media.height < capability.minimumLengthMm ||
-    document.media.height > capability.maximumLengthMm
+    !Number.isFinite(pageSizeMm(document).height) ||
+    pageSizeMm(document).height < capability.minimumLengthMm ||
+    pageSizeMm(document).height > capability.maximumLengthMm
   )
     throw new ContinuousMediaError(
       'continuous.invalid_fixed_length',
