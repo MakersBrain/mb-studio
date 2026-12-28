@@ -98,7 +98,7 @@ export function v4PrintsAsSvg(element: { type: string } & Partial<V4Paint> & V4S
   return (
     (!!element.filled && (!!element.fillPattern || (element.fillGradient?.stops.length ?? 0) >= 2)) ||
     (element.strokeDash !== undefined && element.strokeDash !== 'solid') ||
-    (element.type === 'rectangle' && (element.cornerRadius ?? 0) > 0) ||
+    (element.type === 'rectangle' && writerMicrometres(element.cornerRadius) >= 1) ||
     (element.type === 'line' && element.strokeCap !== undefined && element.strokeCap !== 'butt') ||
     v5RefusesOutline(element)
   );
@@ -111,9 +111,17 @@ export function v4PrintsAsSvg(element: { type: string } & Partial<V4Paint> & V4S
  * it, as the projection hides it (`project.rs`). The model gives one when a shape loses its fill and has no stroke.
  */
 function v5RefusesOutline(element: { type: string } & Partial<V4Paint>): boolean {
-  const width = finite(element.strokeWidth) ? element.strokeWidth : 0;
-  const micrometres = Math.sign(width) * Math.floor(Math.abs(width) * 1000 + 0.5);
-  return (element.type === 'line' || !element.filled) && micrometres < 1;
+  return (element.type === 'line' || !element.filled) && writerMicrometres(element.strokeWidth) < 1;
+}
+
+/**
+ * A length in millimetres as the v5 writer rounds it to micrometres (`mm`, `engine/sdk-document.ts`): half away from
+ * zero, 0 when absent or not a number. A corner radius under half a micrometre is no radius: the model holds it as 0,
+ * the shape is the SDK's own on both routes, as v6 holds it (story E3-11).
+ */
+function writerMicrometres(millimetres: unknown): number {
+  const value = finite(millimetres) ? millimetres : 0;
+  return Math.sign(value) * Math.floor(Math.abs(value) * 1000 + 0.5);
 }
 
 /**

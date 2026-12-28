@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { cssColour, hexColour, opaqueHex, colourAlpha, sdkColour, svgPaint } from '../../src/core/colour.js';
 import { generatorFromEditor, generatorToEditor, strokeWidthFrom, strokeWith } from '../../src/core/paint.js';
-import { fromV4Painted, toV4Painted, type V4Painted } from '../../src/core/v5-paint.js';
+import { fromV4Painted, toV4Painted, v4PrintsAsSvg, type V4Painted } from '../../src/core/v5-paint.js';
 import type { PathElement, ShapeElement } from '../../src/model/model.js';
 
 /**
@@ -253,6 +253,21 @@ describe('the stroke the inspector edits', () => {
     expect(strokeWith({}, { dash: 'dashed' }, 300)).toEqual({ paint: solid('#000000'), width: 300, dash: 'dashed' });
     const stroke = { paint: solid('#ff0000'), width: 200, cap: 'round' as const };
     expect(strokeWith({ stroke }, { width: 400 }, 300)).toEqual({ ...stroke, width: 400 });
+  });
+});
+
+describe('where a v4 shape prints', () => {
+  it('takes a corner radius under half a micrometre as none, as the model and the writer round it', () => {
+    const rounded = (cornerRadius: number) =>
+      v4PrintsAsSvg({ type: 'rectangle', filled: true, fillColor: '#cccccc', strokeWidth: 0.3, cornerRadius });
+    expect(rounded(0.0004)).toBe(false);
+    expect(rounded(0.0005)).toBe(true);
+    expect(rounded(-0.0004)).toBe(false);
+    const { element } = fromV4Painted(
+      { ...base, type: 'rectangle', filled: true, fillColor: '#cccccc', strokeWidth: 0.3, cornerRadius: 0.0004 },
+      false,
+    );
+    expect((element as ShapeElement).cornerRadius ?? 0).toBe(0);
   });
 });
 
