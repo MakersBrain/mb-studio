@@ -3369,4 +3369,3 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   reads the blob store (`blobStoreResources`); the Sheets dialog still does
   not listen to `onBlocked`, and nothing opens the older tab's draft that a
   blocked tab did not open.
-||||||| 49abda9
