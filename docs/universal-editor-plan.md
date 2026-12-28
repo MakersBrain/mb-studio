@@ -3097,8 +3097,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   Library panel 10 more, and now Home makes 5 (the recovered autosave) and
   the opens none. Where the browser refuses to store a `Blob` in IndexedDB,
   the write that meets the refusal stores its entry with its bytes instead,
-  as before E3-19, and so does every later write of that `EditorDatabase`,
-  with a console warning. A write stores the entry and the blobs the store
+  as before E3-19, and so does every later write of every `EditorDatabase`
+  of the page (since E3-11's merge of E3-20: WebKit at times never ended a
+  second database's try), with a console warning. A write stores the entry and the blobs the store
   lacks in one transaction over its store and `blobs`; the writes of one
   `EditorDatabase` land in call order, so E3-07's write-back ordering holds
   per instance (the app's autosave and the Library's saves use different
@@ -3576,5 +3577,11 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   waits for the owner, and a line whose box has a height prints its box's
   diagonal when the SDK draws it, a line at mid-height when drawn, and shows
   at the top of its box on the canvas, which E3-52 takes; a triangle,
-  polygon or star with a gradient shows its first stop's colour on the
-  canvas, as before.
+  polygon or star with a gradient shows its first stop's colour on the canvas,
+  as before. Found after merging E3-20, and fixed: a label opened after
+  another took the height of the one before until the preview caught up, so a
+  pointer aimed at its first box missed (`Canvas.svelte` takes the preview's
+  height only for a continuous label); and a save in Playwright's WebKit at
+  times hung with the Library's list, as each `EditorDatabase` tried a Blob
+  once and WebKit at times never ended a second try (`database.ts` keeps the
+  refusal per page; the CI failures of PR 131).

@@ -70,6 +70,15 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   prints as before; a drawing whose gradient offsets, pattern scale or
   polygon fractions are finer than permille prints them rounded in the
   preview, print and export, a few dots apart, as a converted file will.
+- **A label opened after another is drawn at its own size at once**: for a
+  moment after it opened, the page took the height of the label before,
+  until the preview caught up. Only a continuous label's length comes from
+  the preview.
+- **A save in a browser that refuses to store Blobs no longer hangs**, as
+  one in Playwright's WebKit at times did, with the Library's list: once
+  the browser refuses a Blob, every write of the page stores the bytes in
+  its entry, where each of its databases tried once, and WebKit at times
+  never ended a second try, which held up the reads and writes after it.
 - **The editor holds resources as metadata, and their bytes once per page,
   by hash** (story E3-20). Breaking changes to the package's API: `Resource`
   no longer has `dataBase64`; the new `ResourceFile`, and `FontFile`, now
