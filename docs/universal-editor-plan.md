@@ -1232,7 +1232,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E1 v6 schema and contracts | 1 | 1.0 | S1 | written: [stories/e1-v6-schema.md](stories/e1-v6-schema.md); its twelve questions decided |
 | E2 SDK split and engine | 2 | 1.0 | S3, C1 | written: [stories/e2-sdk-split.md](stories/e2-sdk-split.md); its fifteen questions decided |
 | E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fifteen questions decided |
-| E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | after S2 and S4 |
+| E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | written: [stories/e4-scene-backends.md](stories/e4-scene-backends.md) |
 | E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | written: [stories/e5-registries.md](stories/e5-registries.md); its nine questions decided |
 | E6a Outputs: system print, imposition | 6 | 1.0 | E3, E4, E5 (U4 and U5 decided) | written: [stories/e6a-outputs.md](stories/e6a-outputs.md); its ten questions decided |
 | E6b Outputs: ZPL and TSPL, print-and-cut | 6 | 1.1 | S8, S9, S10, C2, C5 | after those items |
@@ -3635,3 +3635,21 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   3 GiB. PR 133 fixed two bugs found merging E3-20 into E3-11: a label
   opened after another took the height of the one before for a moment, and
   a save in Playwright's WebKit at times hung.
+- 2026-12-28 — The E4 stories are written
+  ([stories/e4-scene-backends.md](stories/e4-scene-backends.md)): 46
+  stories, 6 S, 29 M and 11 L, about 57 to 97 days, checked against
+  mb-studio ac891d1, mb-studio-sdk e1d7730, mb-printer-sdk d7d1a3b and the
+  MakersBrain parley fork at 29fd529, which E4-01 pins through the
+  workspace `[patch.crates-io]`. The scene's dots backend takes v5's drawing
+  rules, shared with v5 until C2, so thermal bytes hold except in one
+  re-baseline (E4-22) that ships with the canvas's engine lines (E4-37).
+  Dithering moves to the printer module for the editor through a new
+  `prepare` export (E4-20), but v5's copy stays until C2 for mb-printer-cli,
+  the agent and the cloud; `svg-export.ts`, `print-image.ts` and
+  `batch-pdf.ts` go, and `text-runs-svg.ts` stays until C2 unless question
+  2 is answered yes. MakersBrain/krilla does not exist yet: creating it is
+  an owner step. Seven questions are open with recommended answers, among
+  them the engine-driven text editor (7 to 12 days, after a mid-range phone
+  run and an input spike) and which other canvas and print differences join
+  the one re-baseline. Can start now: E4-01 to E4-04, E4-16, E4-20, the
+  phone run and the input spike; every mb-studio story waits for E3.
