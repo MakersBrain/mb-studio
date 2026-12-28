@@ -3756,12 +3756,15 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   the engine worker's too: an unedited file saves, previews, prints, exports
   and measures as before (`check:v5-corpus`, 18 files; the module's raster
   equals the carried one for every corpus file, and media-continuous-fit
-  resolves to 23.146 mm, `tests/pure/v5-corpus.test.ts`). As E4 decision 4
-  amends the story, any change to a line, its paint or name included, writes
-  a box of no height through the middle of the box the model holds, drawn
-  lines too. A native line then prints the diagonal drawn about its middle
-  with the outline's own width: the 12 by 12 mm review line prints 374 dots
-  where its box's diagonal printed 484 (390 once moved 1 mm,
+  resolves to 23.146 mm, `tests/pure/v5-corpus.test.ts`); only Export SVG,
+  which draws the canvas, draws such a line along its box's diagonal, where
+  it prints, where it drew it level across the box's middle (the review line
+  from (2, 2) to (14, 14) mm, not from (2, 8) to (14, 8) mm). As E4 decision
+  4 amends the story, any change to a line, its paint or name included,
+  writes a box of no height through the middle of the box the model holds,
+  drawn lines too. A native line then prints the diagonal drawn about its
+  middle with the outline's own width: the 12 by 12 mm review line prints
+  374 dots where its box's diagonal printed 484 (390 once moved 1 mm,
   `tests/line-box.test.ts`), and with every line edited `colours` prints
   28,193 black dots for 28,220 (293 dots differ), `elements` 64,166 for
   64,188 (148), `media-continuous-fit` 3,175 for 3,185 (226), its length
