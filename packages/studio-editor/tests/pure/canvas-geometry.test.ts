@@ -80,6 +80,12 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
   };
   expect(hitTestElement(line, { x: 15, y: 10.25 }, 0.4)).toBe(true);
   expect(hitTestElement(line, { x: 15, y: 8 }, 0.4)).toBe(false);
+  // A level line from 10 to 20 mm, in a box of no height (story E3-52): hit along it and at its ends, not beyond.
+  const level = { ...line, transform: transformFromMm({ x: 10, y: 9.999, width: 10, height: 0.002, rotation: 0 }) };
+  expect(hitTestElement(level, { x: 19.9, y: 10.1 }, 0.4)).toBe(true);
+  expect(hitTestElement(level, { x: 20.3, y: 10 }, 0.4)).toBe(true);
+  expect(hitTestElement(level, { x: 25, y: 10 }, 0.4)).toBe(false);
+  expect(hitTestElement(level, { x: 5, y: 10 }, 0.4)).toBe(false);
   const path = {
     ...base,
     type: 'path' as const,

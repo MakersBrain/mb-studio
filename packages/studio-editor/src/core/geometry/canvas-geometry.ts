@@ -233,8 +233,11 @@ export function hitTestElement(element: LabelElement, point: Point, toleranceMm:
     y: -Math.sin(angle) * dx + Math.cos(angle) * dy + t.height / 2,
   };
   const inside = local.x >= 0 && local.x <= t.width && local.y >= 0 && local.y <= t.height;
-  if (element.type === 'line')
-    return Math.abs(local.y - t.height / 2) <= Math.max(toleranceMm, strokeWidthMm(element) / 2);
+  if (element.type === 'line') {
+    // The segment across the middle of the box (story E3-52), its ends included within the tolerance.
+    const reach = Math.max(toleranceMm, strokeWidthMm(element) / 2);
+    return local.x >= -toleranceMm && local.x <= t.width + toleranceMm && Math.abs(local.y - t.height / 2) <= reach;
+  }
   if (element.type === 'path') {
     const points: Point[] = [];
     let previous: Point | undefined;
