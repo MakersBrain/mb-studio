@@ -6,6 +6,27 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A line shows where it prints** (story E3-52). A line of a v5 file whose
+  box has a height, which the SDK prints along the box's diagonal, opens as
+  that diagonal: as long and as turned as it, about the same centre, in a
+  box of no height, so the canvas, the selection handles and the
+  inspector's Width and Rotation show the line that prints. Saved
+  unedited, the file keeps its bytes and its print. Once the line is
+  changed in any way, it is saved in a box of no height and prints the line
+  the canvas shows, as the preview, print and exports already do for
+  the unedited file: the diagonal drawn about its middle, up to a few dots
+  apart from the box's diagonal (27 dots of the corpus's `colours` label,
+  110 of a 12 by 12 mm box with a 0.3 mm outline). A dashed, dotted or
+  round- or square-ended line, which prints as a drawing, is drawn across
+  the middle of its box as before, and a box of no height is saved as tall
+  as its outline. The canvas draws a line across the middle of its box and
+  turns it about the box's centre, where it drew the line along the top,
+  and still takes clicks a few screen pixels either side of it. The Line
+  tool and the Line button make a line in a box of no height, and a Height
+  typed for a line grows its box about it. A line drawn with the Line tool
+  before, in a 0.5 mm box, opens as its box's diagonal: a 20 mm line is
+  20.006 mm long, turned 1.432 degrees, with its ends a quarter millimetre
+  from where the canvas showed them, and prints as before.
 - **Shapes and paths hold v6's paints** (story E3-11): a `fill` paint and a
   `stroke`, colours as `#RRGGBB` or `#RRGGBBAA`, as a file prints them. A
   filled rectangle, ellipse or triangle with no outline colour of its own no

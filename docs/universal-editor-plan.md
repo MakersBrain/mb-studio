@@ -3585,3 +3585,38 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   times hung with the Library's list, as each `EditorDatabase` tried a Blob
   once and WebKit at times never ended a second try (`database.ts` keeps the
   refusal per page; the CI failures of PR 131).
+- 2026-12-28 — E3-52 is done in mb-studio, after mb-studio-sdk's half
+  (`tools/convert-v5` and `project.rs`), with the Studio SDK to be pinned at
+  that merge. A native line whose box has a height reads as the diagonal the
+  SDK prints (`diagonalLine`, `core/geometry/line-geometry.ts`): as long and
+  as turned as it, about the same centre, in a box of no height, which is 2
+  µm (1 µm for an odd height) since v5 and v6 refuse 0. The carry keeps the
+  file's box with the line as read (`lineBox`, `core/v5-line.ts`), so an
+  unedited file saves and prints byte for byte (`check:v5-corpus`, 18
+  files), and any change to the line, its paint or name included, writes the
+  box of no height, which both routes print alike (the 12 by 12 mm review
+  line: 484 dots unedited, then 390 on both routes once moved 1 mm, 178 once
+  dashed, `tests/line-box.test.ts`). A drawn line in a box of no height is
+  written as tall as its outline, so its drawing is not cut to one row. The
+  module route prints the line the model holds even unedited: the preview of
+  `colours`, `elements` and `media-continuous-fit` loses 27, 22 and 10 dots
+  and equals the converter's new v6 records
+  (`tests/pure/v5-corpus.test.ts`), whose goldens hold the editor's
+  transforms. The canvas draws a line across the middle of its box, moved
+  there by its transform (`--mb-middle`), and in Chromium at 200% every
+  corpus line lies within one screen pixel of the thermal preview, as does
+  the review line unedited and turned about its centre, with the click strip
+  kept and the rest of a tall box letting clicks through
+  (`inspector-sections.spec.ts`). The Line tool and the Line button make
+  boxes of no height, and a Height typed for a line grows the box about it.
+  For users: an older file's line shows where it prints, a 20 mm Line-tool
+  line of before (0.5 mm box) opens 20.006 mm long and turned 1.432 degrees
+  with its print unchanged, and the preview of an unedited file with such a
+  line differs from its saved print by a few dots. Left open: the v5 writer
+  keeps no typed height on a line the SDK draws, which saves and reopens as
+  a box of no height on the same line; a thick outline in a thin drawn box
+  with a height is still cut to the box; the diagonal's angle uses
+  `Math.atan2`, which matched Rust's on 737,000 boxes in V8, but another
+  engine's last bit could round a half millidegree the other way; the re-pin
+  also runs `npm run generate:model-types` and
+  `scripts/package-reference.sh`, which stamp the pin.

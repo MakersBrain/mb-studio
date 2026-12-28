@@ -171,6 +171,12 @@ rectangle, ellipse, text or line at that size, and Escape puts the tool away.
 Double-click a text element to edit it in place; Ctrl+Enter commits and Escape
 cancels.
 
+A line runs across the middle of its box and turns about its centre. A line
+from an older file whose box is taller than its outline shows where it prints:
+along the box's diagonal, or across its middle when it is dashed, dotted or
+has rounded or square ends. Such a file prints as before until the line is
+changed.
+
 The layer list shows an icon per element kind and a short description taken
 from the content (the text, the barcode value, the image name or the group
 size) beside the element's name. Double-click a name or press F2 to rename it,
