@@ -4250,3 +4250,61 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   E4-16 and the E4-04 follow-up) moves only the commit that the model types
   and the package reference name, and `tests/pure/v5-corpus.test.ts` reads
   the new goldens and records there; the printer pin stays at `13fe0f7`.
+- 2026-12-28 — E3-15 is done: the model is the v6 document. An element's
+  `constraints` is v6's `{ preserveAspect?, zone? }`; `inside-media` and
+  `min-size` ride in the carry as the exact form of the editor state's
+  list (`core/v5-constraints.ts`), which an edit changes only in the entries
+  it edits and a duplicate or paste copies with its entry. The template is
+  `LabelDocument.data` (`LabelData`: `fields` as `{ key, label? }`,
+  `derived`, `quantityField`, `records`, `previewRecord`), the v4 template a
+  file held riding in the carry (`core/v5-data.ts`); the browser's
+  `templates` store writes `data` and reads both forms
+  (`EditorDatabase.templates()`, `storedData`). The document has `format`,
+  `version: 6`, `display`, and `extensions` of other programs only (W14), the
+  editor's keys riding in the carry with the order of all of them; it has no
+  `coordinateSystem`. One step gives the model of a v5 file
+  (`toV6Model`, `core/v5-model.ts`), at the end of `fromSdkDocument` and as
+  step 10 of a stored entry: it replaces each element or story id outside
+  v6's pattern as the converter does (`v5-` and 32 hex digits of its
+  SHA-256), cuts a title or name past 256 characters, takes out groups
+  without children, a text path that names no path and a constraint's zone
+  the page lacks, reads an outlined path's `outlinedText` and an image's
+  crop in permille, and leaves out a resource origin of an unknown source;
+  the carry keeps each, and the writer puts the file's ids and groups back
+  (`fileForm`), so `check:v5-corpus` stays byte for byte, `common` included
+  (12 `inside-media` and 12 `min-size`, the long title and name, the id
+  `élément 1`). The types of `model.ts` are the generated ones, or those with
+  optional fields the model always holds made present (`Held`), and
+  `check:model-types` compiles a check that 41 of them are assignable to
+  their generated types (both ways for the exact aliases); the corpus
+  coverage walker reads such intersections. `assertStudioDocument` checks
+  the format, the version, unique ids and every reference of rules 1 and 2;
+  the v5 reader and writer check the ids and not the references, as before,
+  so a file naming a missing resource still opens. `emptyLayout` builds C3's
+  copy (pages and the stories they show, resources by hash without origins,
+  data without records, the default profile's raster set to `printRaster`,
+  a new id), and `emptyLayoutCarry` leaves the source's template and
+  extensions out of the copy's file. `tests/pure/studio-document.test.ts`
+  passes `defaultDocument()` and the 18 corpus files as read to a function
+  typed with the generated `StudioDocument`, and the engine's `validate`
+  accepts each as a package's `document.json`; `empty-layout.test.ts` checks
+  C3's items; `tests/pure/v5-model.test.ts` edits and saves the corpus
+  files. Merged with E3-52: `lineBoxes` stays on the document, which v6 has
+  no place for, under the model's ids (the reader re-keys it with a replaced
+  id, `fileForm` back), and is the one field the validation test leaves out.
+  For E3-16: write `data` and the model's fields as they are, leave out
+  `lineBoxes`, and drop or refuse a group without children, which
+  `createGroup` and deleting a group's last child still make; a duplicate's
+  name gains " copy", which can pass 256 characters. For E3-21: the profile's
+  `raster` is the label's own dither, and `printRaster` the one it prints
+  with; the data is `document.data`. For E3-22: `data.fields` with labels,
+  `derived` without labels, `quantityField` and `previewRecord`, read with
+  `fieldKeys`, `fieldLabel` and `withFieldKeys`. Left open: zone, font, page
+  and profile ids outside v6's pattern are not replaced (the corpus has
+  none); a barcode's `humanReadable` stays held; the generated types stay
+  internal and the editor's names stay until E3-26, where `StudioDocument`
+  is already the generated type's name; `assertV4Document` stays a
+  deprecated alias; the visual baselines were not run here and none should
+  change. For users: a title or layer name longer than 256 characters shows
+  cut, and is saved as the file held it until edited; a computed column shows
+  its name where it showed a label the file gave it.
