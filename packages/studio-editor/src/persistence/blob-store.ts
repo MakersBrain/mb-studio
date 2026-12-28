@@ -12,10 +12,11 @@ const SHA256 = /^[0-9a-f]{64}$/;
 
 /**
  * The blobs whose bytes this page has checked against their SHA-256, as `<sha256>:<byte length>`, so that each is
- * hashed at most once per page load. A key of the blob store is only ever put when the store lacks it, and only from
- * bytes checked against it (`EditorDatabase`'s writes, in this tab and in every other), so the bytes under a key once
- * checked stay those bytes: a clean-up may delete them, and a later write puts the same bytes again. A blob of the
- * same hash and length is therefore the blob that was checked.
+ * hashed at most once per page load. A key of the blob store is only ever put from bytes checked against it
+ * (`EditorDatabase`'s writes, in this tab and in every other), where the store lacks it or holds a blob this page has
+ * not checked, so the bytes under a key once checked stay those bytes: a clean-up may delete them, and a later write
+ * puts the same bytes again. A blob of the same hash and length is therefore the blob that was checked; a write marks
+ * its bytes checked once the store holds them.
  */
 const checkedBlobs = new Set<string>();
 const blobKey = (sha256: string, byteLength: number) => `${sha256}:${byteLength}`;
@@ -40,6 +41,11 @@ export async function blobChecked(sha256: string, blob: Blob): Promise<boolean |
   if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== sha256) return false;
   checkedBlobs.add(key);
   return true;
+}
+
+/** Whether this page checked a blob of `byteLength` under `sha256`, read without its bytes. */
+export function wasChecked(sha256: string, byteLength: number): boolean {
+  return checkedBlobs.has(blobKey(sha256, byteLength));
 }
 
 /** Records that bytes of `byteLength` were checked against `sha256`, as a write of the index's checked bytes has. */

@@ -389,6 +389,60 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(detachedResources(await database.get('documents', other.id))).toEqual([other.resources[0].sha256]);
   });
 
+  it('replaces a damaged blob once the same image is inserted again, in this page and in the next', async () => {
+    const image = await resource('again.png', someBytes(51, 4096));
+    const damaged = someBytes(52, 4096);
+    const document = design('Damaged blob', [image]);
+    const { data, database } = tab();
+    // A damaged profile: other bytes of the same length under the image's hash.
+    await storeElsewhere(database, document, damaged);
+    const opened = (await database.getDocument(document.id))!;
+    expect(opened.missing).toEqual([image.sha256]);
+    // The user inserts the same image file again, as the notice asks, and the design is saved: the good bytes replace
+    // the damaged ones.
+    adoptResource(image, data);
+    await database.saveDocument(opened.document, opened.carry);
+    expect(await blobBytes(database, image.sha256)).toEqual(someBytes(51, 4096));
+    // The design is closed and opened again in this page, which takes the blob as checked, and in another.
+    letGo(data);
+    expect(data.has(image.sha256)).toBe(false);
+    const reopened = (await database.getDocument(document.id))!;
+    expect(reopened.missing).toEqual([]);
+    expect(new Uint8Array(await data.blob(image.sha256)!.arrayBuffer())).toEqual(someBytes(51, 4096));
+    expect((await tab().database.getDocument(document.id))!.missing).toEqual([]);
+  });
+
+  it('marks checked only the blobs a write stored, once it ends', async () => {
+    const image = await resource('refused.png', someBytes(53, 4096));
+    const document = design('Damaged elsewhere', [image]);
+    const { data, database } = tab();
+    // Another tab's entry names the image's blob, which holds other bytes of the same length.
+    await storeElsewhere(database, document, someBytes(54, 4096));
+    // This page saves another design with the image, and the browser refuses the blob: the damaged one stays.
+    adoptResource(image, data);
+    const original = IDBObjectStore.prototype.put;
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (value instanceof Blob) throw new DOMException('Blobs are refused here', 'DataCloneError');
+      return original.call(this, value, key);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await database.saveDocument({ ...design('Saved here', [image]), id: 'saved-here' }, emptyCarry());
+    } finally {
+      put.mockRestore();
+      warn.mockRestore();
+    }
+    expect(await blobBytes(database, image.sha256)).toEqual(someBytes(54, 4096));
+    // The page did not store those bytes, so it does not take the damaged blob for them.
+    letGo(data);
+    expect((await database.getDocument(document.id))!.missing).toEqual([image.sha256]);
+    expect(data.has(image.sha256)).toBe(false);
+  });
+
   it('keeps the check when the editor opens the design, so its next autosave hashes nothing', async () => {
     const { data, database } = tab();
     const document = design('Opened', [await resource('opened.png', someBytes(19, 4096))]);

@@ -5,7 +5,7 @@ import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
 import { adoptDocument, resourceData, type ResourceData } from '../core/resource-data.js';
 import { usedFaces } from '../core/template/layout.js';
-import { blobChecked, markChecked } from './blob-store.js';
+import { blobChecked, markChecked, wasChecked } from './blob-store.js';
 import { COLLECT_LOCK, leasedHashes, leasesOf, pageLocks, withLock, type BlobLocks } from './blob-leases.js';
 
 const DB_NAME = 'makersbrain-studio';
@@ -409,7 +409,8 @@ export class EditorDatabase {
   /**
    * Stores `wrap` of `document`'s value under its id in `store` (story E3-19): the value without the bytes of each
    * resource whose bytes the page's index holds checked against its SHA-256 (`ResourceData.check`, story E3-20), and,
-   * in the same transaction, each of those blobs that the store does not hold yet. A stored entry therefore never names
+   * in the same transaction, each of those blobs that the store does not hold yet, or holds without this page having
+   * checked it, as a damaged blob the user replaced by inserting the image again. A stored entry therefore never names
    * a blob the store lacks (see `collectBlobs`), and an autosave after the first one writes only the blobs that are
    * new. Any other resource the index holds, as base64 a file held that is not canonical or bytes that fail their
    * check, keeps its base64 in the entry, as every resource did before E3-19; a resource the index holds no bytes of,
@@ -439,7 +440,6 @@ export class EditorDatabase {
           if (texts.has(sha256)) continue;
           const blob = this.#data.blob(sha256);
           if (!this.#blobsRefused && blob && (await this.#data.check(sha256))) {
-            markChecked(sha256, blob.size);
             texts.set(sha256, null);
             stored.set(sha256, blob);
           } else texts.set(sha256, (await this.#data.text(sha256)) ?? (used.has(sha256) ? null : undefined));
@@ -450,12 +450,17 @@ export class EditorDatabase {
         const done = transactionComplete(transaction);
         const blobs = transaction.objectStore('blobs');
         let refused = false;
+        const put: [string, Blob][] = [];
         for (const [sha256, blob] of stored) {
-          const present = blobs.getKey(sha256);
+          // A blob this page checked stays; one it did not, which may hold other bytes, as in a damaged profile, gives
+          // way to the checked bytes. Reading a stored Blob reads none of its bytes.
+          const present = blobs.get(sha256);
           present.onsuccess = () => {
-            if (present.result !== undefined) return;
+            const value = present.result as unknown;
+            if (value instanceof Blob && wasChecked(sha256, value.size)) return;
             try {
               blobs.put(blob, sha256).onerror = () => (refused = true);
+              put.push([sha256, blob]);
             } catch {
               refused = true;
               transaction.abort();
@@ -465,6 +470,8 @@ export class EditorDatabase {
         transaction.objectStore(store).put(entry, document.id);
         try {
           await done;
+          // Only bytes the store now holds count as checked there.
+          for (const [sha256, blob] of put) markChecked(sha256, blob.size);
         } catch (error) {
           if (!refused) throw error;
           // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
