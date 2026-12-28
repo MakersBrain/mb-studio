@@ -21,11 +21,13 @@
  *   keeps the file's value as an exact form (`paint`, `core/v5-carry.ts`), by v4 key, with the model value it depends
  *   on: the fill for `filled`, `fillColor`, `fillGradient` and `fillPattern`; the stroke's paint for `strokeColor`, its
  *   width, dash, cap and join for theirs; and the field itself for the others. So an unedited colour saves its text,
- *   and an edited one what the editor writes for the new colour. The fields of a paint the shape lacks depend on where
- *   it stands instead, filled or not and drawn or not (`lacking`): a filled shape's outline width without a colour is
- *   written while the shape stays filled and the SDK's own, and once it is unfilled or drawn, the shape has no outline,
- *   as the canvas shows it. A line or an unfilled shape left without an outline is drawn, which prints nothing, since
- *   v5 refuses it (`v5RefusesOutline`).
+ *   and an edited one what the editor writes for the new colour. A colour's text also depends on where it was read
+ *   (`colourAt`): `aliceblue` or `#cccccc80` reads as black on a shape the SDK drew and as itself in a drawing, so the
+ *   text is written only while the shape prints the same way, and the model's hex once it is drawn, made the SDK's own,
+ *   or filled or unfilled under such an outline. The fields of a paint the shape lacks depend on whether the shape is
+ *   drawn instead (`lacking`): a filled shape's outline width without a colour is written while the shape stays the
+ *   SDK's own, and once it is unfilled or drawn, the shape has no outline, as the canvas shows it. A line or an
+ *   unfilled shape left without an outline is drawn, which prints nothing, since v5 refuses it (`v5RefusesOutline`).
  * - **Writing** (`toV4Painted`) gives the v4 form: each exact form while the model still holds its value, otherwise the
  *   model's value in the v4 units, its colours as hex. A black stroke is written without a colour, as the editor wrote
  *   a new shape, where that prints the same: on a line, an unfilled shape or a drawing. On a filled shape the SDK
@@ -134,13 +136,34 @@ function modelPrintsAsSvg(element: Painted): boolean {
 
 /**
  * The model value a v4 stroke field stands for while the shape has no stroke, or a fill field while it has no fill:
- * where the shape stands (`lacks`), whether it is filled and whether it prints as a drawing. The v4 fields of a paint
- * that printed nothing print nothing only there: a filled rectangle v5 drew with an outline 0.3 mm wide and no colour
- * prints none, but the same fields print a black outline once the shape is unfilled or drawn. So their exact forms are
- * written only while the shape stays as it was read (story E3-11).
+ * where the shape stands (`lacks`), whether it prints as a drawing. The v4 fields of a paint that printed nothing print
+ * nothing only there: a filled rectangle v5 drew with an outline 0.3 mm wide and no colour prints none, but the same
+ * fields print a black outline once the shape is drawn, or unfilled, which draws it too, since it then has neither
+ * fill nor outline (`v5RefusesOutline`). So their exact forms are written only while the shape stays as it was read
+ * (story E3-11). Whether it is filled adds nothing: a rectangle, ellipse or triangle without a stroke is the SDK's own
+ * only while filled, and a drawing's stroke fields without a stroke print nothing filled or not.
  */
-function lacking(element: Painted): { lacks: { filled: boolean; drawn: boolean } } {
-  return { lacks: { filled: element.fill !== undefined, drawn: modelPrintsAsSvg(element) } };
+function lacking(element: Painted): { lacks: { drawn: boolean } } {
+  return { lacks: { drawn: modelPrintsAsSvg(element) } };
+}
+
+/** Where a shape prints, or a file printed it: as a drawing or as the SDK's own shape, filled or not. */
+interface PrintContext {
+  drawn: boolean;
+  filled: boolean;
+}
+/** The v4 colour fields, whose text the SDK and a drawing can read as different colours. */
+const colourKeys = new Set<string>(['strokeColor', 'fillColor', 'fillGradient', 'fillPattern']);
+/**
+ * Where a colour of `key` is read, which decides what it is: in a drawing, as svgtypes reads it (`svgPaint`), or by
+ * the SDK (`sdkColour`), which also outlines a shape whose outline colour it cannot read only while the shape is
+ * unfilled. The exact form of a colour holds where the file printed it (`at`), and is written only where the shape
+ * prints the same way (story E3-11): once a shape is drawn, made the SDK's own, or filled or unfilled under such an
+ * outline, the writer writes the model's hex, which prints there as the canvas shows it. `aliceblue` is a fill on a
+ * drawing but black on a shape the SDK drew; `transparent` is no fill on a drawing and black for the SDK.
+ */
+function colourAt(key: V4Key, at: PrintContext): { drawn: boolean; filled?: boolean } {
+  return at.drawn ? { drawn: true } : key === 'strokeColor' ? { drawn: false, filled: at.filled } : { drawn: false };
 }
 
 /** The v4 keys this module converts, in the order a new element's v4 form lists the paint ones. */
@@ -161,16 +184,16 @@ const paintKeys = new Set<string>([...strokeKeys, ...fillKeys]);
 
 /**
  * The model value each v4 key is written from, which its exact form is compared with. A paint the shape lacks gives
- * where the shape stands instead (`lacking`).
+ * where the shape stands instead (`lacking`), and a colour comes with where it prints (`at`, `colourAt`).
  */
-function modelValue(element: Painted, key: V4Key): unknown {
+function modelValue(element: Painted, key: V4Key, at: PrintContext): unknown {
   const shape = element as ShapeElement;
   const stroke = element.stroke;
   switch (key) {
     case 'strokeWidth':
       return stroke ? stroke.width : lacking(element);
     case 'strokeColor':
-      return stroke ? stroke.paint : lacking(element);
+      return stroke ? { paint: stroke.paint, at: colourAt(key, at) } : lacking(element);
     case 'strokeDash':
       return stroke ? stroke.dash : lacking(element);
     case 'strokeCap':
@@ -178,10 +201,11 @@ function modelValue(element: Painted, key: V4Key): unknown {
     case 'strokeJoin':
       return stroke ? stroke.join : lacking(element);
     case 'filled':
+      return element.fill ?? lacking(element);
     case 'fillColor':
     case 'fillGradient':
     case 'fillPattern':
-      return element.fill ?? lacking(element);
+      return element.fill ? { fill: element.fill, at: colourAt(key, at) } : lacking(element);
     case 'sides':
       return element.type === 'star' ? shape.points : shape.sides;
     case 'generator':
@@ -339,9 +363,10 @@ export function fromV4Painted(
   const written = toV4Painted(model, undefined, element) as unknown as Record<string, unknown>;
   const held = element as unknown as Record<string, unknown>;
   const forms: Partial<Record<V4Key, ExactForm>> = {};
+  const read: PrintContext = { drawn, filled: !!element.filled };
   for (const key of v4Keys)
     if (JSON.stringify(written[key]) !== JSON.stringify(held[key]))
-      forms[key] = { value: structuredClone(modelValue(model, key)), exact: structuredClone(held[key]) };
+      forms[key] = { value: structuredClone(modelValue(model, key, read)), exact: structuredClone(held[key]) };
   return { element: model, forms: Object.keys(forms).length ? forms : undefined };
 }
 
@@ -441,19 +466,28 @@ function strokeColour(type: string, stroke: Stroke | undefined, rest: Partial<V4
  */
 export function toV4Painted(element: Painted, entry: V5ElementCarry | undefined, held?: V4Painted): V4Painted {
   const forms = entry?.paint;
-  const value = (key: V4Key) => {
-    const written = writtenValue(element, key);
+  let printed: PrintContext = { drawn: false, filled: false };
+  const value = (key: V4Key, written: unknown) => {
     const form = forms?.[key];
-    return form ? exactValue(form, modelValue(element, key), written) : written;
+    return form ? exactValue(form, modelValue(element, key, printed), written) : written;
   };
   const values: Partial<Record<V4Key, unknown>> = {};
-  for (const key of v4Keys) if (key !== 'strokeColor') values[key] = value(key);
+  for (const key of v4Keys) if (!colourKeys.has(key)) values[key] = value(key, writtenValue(element, key));
+  // Where the shape prints, from the fields that decide it, so each colour's exact form is written only there.
+  const fill = element.fill;
+  printed = {
+    drawn: v4PrintsAsSvg({
+      ...(values as Partial<V4Paint> & V4ShapeFields),
+      type: element.type,
+      ...(fill?.type === 'pattern' ? { fillPattern: v4Pattern(fill) } : {}),
+      ...(fill?.type === 'linear' || fill?.type === 'radial' ? { fillGradient: v4Gradient(fill) } : {}),
+    }),
+    filled: !!values.filled,
+  };
+  for (const key of ['fillColor', 'fillGradient', 'fillPattern'] as const)
+    values[key] = value(key, writtenValue(element, key));
   const context = (held ?? values) as Partial<V4Paint> & V4ShapeFields;
-  const strokeColorForm = forms?.strokeColor;
-  const writtenColour = strokeColour(element.type, element.stroke, context);
-  values.strokeColor = strokeColorForm
-    ? exactValue(strokeColorForm, modelValue(element, 'strokeColor'), writtenColour)
-    : writtenColour;
+  values.strokeColor = value('strokeColor', strokeColour(element.type, element.stroke, context));
   const result: Record<string, unknown> = {};
   const put = (key: V4Key) => {
     if (values[key] !== undefined && !Object.hasOwn(result, key)) result[key] = values[key];

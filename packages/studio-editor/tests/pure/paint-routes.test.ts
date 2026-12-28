@@ -166,3 +166,86 @@ describe('a line or an unfilled shape without an outline (story E3-11)', () => {
     ]);
   });
 });
+
+/**
+ * A v5 file as the build before story E3-11 saved it, with colours the SDK and a drawing read differently: fills
+ * `#cccccc80` (alpha), `transparent` and `rebeccapurple` (a name the SDK does not know) on filled rectangles with a
+ * black outline, outlines `transparent` and `garbage` on unfilled rectangles, and an outline `transparent` on a filled
+ * ellipse. v5 drew them as the SDK's own shapes, which print each such colour as black or as none.
+ */
+const colours = readFileSync(new URL('../fixtures/older-colours.mbs.json', import.meta.url), 'utf8');
+
+describe('an older file’s colours, once its shape prints another way (story E3-11)', () => {
+  function openColours() {
+    const carry = emptyCarry();
+    return { document: parseDocument(colours, carry), carry };
+  }
+  const ids = ['alpha-fill', 'clear-fill', 'named-fill', 'clear-stroke', 'garbage-stroke', 'clear-ring'];
+  const edits: [string, (element: ShapeElement) => Partial<ShapeElement>][] = [
+    ['rounded corners', () => ({ cornerRadius: 1000 })],
+    ['a dashed outline', (element) => ({ stroke: strokeWith(element, { dash: 'dashed' }, 300) })],
+    ['a fill', () => ({ fill: solidPaint('#ffffff') })],
+    ['no fill', () => ({ fill: undefined })],
+    [
+      'a gradient',
+      () => ({
+        fill: {
+          type: 'linear',
+          angle: 0,
+          stops: [
+            { offset: 0, color: '#000000' },
+            { offset: 1000, color: '#ffffff' },
+          ],
+        },
+      }),
+    ],
+  ];
+
+  it('saves its bytes and prints the same on both routes while unedited', () => {
+    const { document, carry } = openColours();
+    expect(serializeDocument(document, carry)).toBe(colours);
+    routes(document, carry);
+  });
+
+  it.each(ids.flatMap((id) => edits.map(([name, edit]) => [id, name, edit] as const)))(
+    'prints %s the same on both routes, and reopened, after %s',
+    (id, _name, edit) => {
+      const { document, carry } = openColours();
+      const edited = patchElement(id, edit(shape(document, id)) as Partial<LabelElement>).apply(document);
+      const printed = routes(edited, carry);
+      const reopenedCarry = emptyCarry();
+      const reopened = parseDocument(serializeDocument(edited, carry), reopenedCarry);
+      expect(routes(reopened, reopenedCarry)).toEqual(printed);
+    },
+  );
+
+  it('writes the colour’s text only where the shape prints as it did, the model’s hex elsewhere', () => {
+    const { document, carry } = openColours();
+    const written = (edited: LabelDocument, id: string) =>
+      toSdkDocument(edited, carry).elements.find((element) => element.id === id) as unknown as Record<string, unknown>;
+    const fill = (edited: LabelDocument, id: string) =>
+      (
+        toSdkDocument(edited, carry).extensions?.['makersbrain.editor:state'] as {
+          elements: Record<string, { paint?: Record<string, unknown> }>;
+        }
+      ).elements[id].paint;
+    // Unedited, the editor state keeps the text; moved, the shape still prints as it did, so it keeps it too.
+    expect(fill(document, 'named-fill')).toMatchObject({ fillColor: 'rebeccapurple' });
+    const moved = patchElement('named-fill', {
+      transform: { ...shape(document, 'named-fill').transform, x: 1000 },
+    } as Partial<LabelElement>).apply(document);
+    expect(fill(moved, 'named-fill')).toMatchObject({ fillColor: 'rebeccapurple' });
+    // Rounded, it is drawn: SVG reads `rebeccapurple` as a colour where the SDK read black, so the hex is written.
+    const hex = shape(document, 'named-fill').fill;
+    expect(hex).toEqual(solidPaint('#000000'));
+    for (const id of ['alpha-fill', 'clear-fill', 'named-fill']) {
+      const rounded = patchElement(id, { cornerRadius: 1000 } as Partial<LabelElement>).apply(document);
+      expect(fill(rounded, id)?.fillColor).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    // Filled, an unfilled shape's outline that the SDK read as black is written as black, which prints the same.
+    const ticked = patchElement('garbage-stroke', { fill: solidPaint('#ffffff') } as Partial<LabelElement>).apply(
+      document,
+    );
+    expect(written(ticked, 'garbage-stroke')).toMatchObject({ fill: true, strokeColor: '#000000' });
+  });
+});

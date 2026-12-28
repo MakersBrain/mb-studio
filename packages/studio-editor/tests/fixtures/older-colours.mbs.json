@@ -1,0 +1,218 @@
+{
+  "version": 5,
+  "name": "Untitled label",
+  "media": {
+    "width": 50000,
+    "height": 30000,
+    "unit": "micrometre",
+    "dpi": 203,
+    "orientation": "landscape",
+    "printableBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 50000,
+      "height": 30000
+    },
+    "shape": "rectangle",
+    "continuous": false,
+    "zones": []
+  },
+  "coordinateSystem": {
+    "unit": "micrometre",
+    "origin": "top-left",
+    "rounding": "half-away-from-zero"
+  },
+  "elements": [
+    {
+      "id": "alpha-fill",
+      "transform": {
+        "x": 2000,
+        "y": 2000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 0,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": true,
+      "fillColor": "#cccccc",
+      "strokeColor": "#000000"
+    },
+    {
+      "id": "clear-fill",
+      "transform": {
+        "x": 18000,
+        "y": 2000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 1,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": true,
+      "strokeColor": "#000000"
+    },
+    {
+      "id": "named-fill",
+      "transform": {
+        "x": 34000,
+        "y": 2000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 2,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": true,
+      "strokeColor": "#000000"
+    },
+    {
+      "id": "clear-stroke",
+      "transform": {
+        "x": 2000,
+        "y": 14000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 3,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 400,
+      "fill": false
+    },
+    {
+      "id": "garbage-stroke",
+      "transform": {
+        "x": 18000,
+        "y": 14000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 4,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 400,
+      "fill": false
+    },
+    {
+      "id": "clear-ring",
+      "transform": {
+        "x": 34000,
+        "y": 14000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 5,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "ellipse",
+      "strokeWidth": 400,
+      "fill": true,
+      "fillColor": "#ffffff"
+    }
+  ],
+  "resources": [],
+  "fields": [],
+  "extensions": {
+    "makersbrain.render:dither": {
+      "algorithm": "auto",
+      "threshold": 128
+    },
+    "makersbrain.editor:state": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-28T00:00:00Z",
+      "modifiedAt": "2026-12-28T00:00:00Z",
+      "mediaLayout": {
+        "safeArea": {
+          "x": 0,
+          "y": 0,
+          "width": 50,
+          "height": 30
+        },
+        "showCutLine": false
+      },
+      "fonts": [],
+      "resourceNames": {},
+      "elements": {
+        "alpha-fill": {
+          "name": "alpha-fill",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#cccccc80",
+            "strokeColor": "#000000"
+          }
+        },
+        "clear-fill": {
+          "name": "clear-fill",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "transparent",
+            "strokeColor": "#000000"
+          }
+        },
+        "named-fill": {
+          "name": "named-fill",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "rebeccapurple",
+            "strokeColor": "#000000"
+          }
+        },
+        "clear-stroke": {
+          "name": "clear-stroke",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "strokeColor": "transparent"
+          }
+        },
+        "garbage-stroke": {
+          "name": "garbage-stroke",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "strokeColor": "garbage"
+          }
+        },
+        "clear-ring": {
+          "name": "clear-ring",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#ffffff",
+            "strokeColor": "transparent"
+          }
+        }
+      }
+    }
+  }
+}

@@ -154,9 +154,10 @@ describe('a v4 shape read into the model', () => {
       points: 5,
       innerRadius: 450,
     });
+    // Each colour's form holds where it was read: in a drawing.
     expect(forms).toEqual({
-      strokeColor: { value: solid('#ff0000'), exact: 'rgb(255, 0, 0)' },
-      fillColor: { value: solid('#000000'), exact: 'not-a-colour' },
+      strokeColor: { value: { paint: solid('#ff0000'), at: { drawn: true } }, exact: 'rgb(255, 0, 0)' },
+      fillColor: { value: { fill: solid('#000000'), at: { drawn: true } }, exact: 'not-a-colour' },
     });
     expect(toV4Painted(element, { paint: forms })).toEqual(held);
     // An edit of the fill writes its hex and keeps the stroke's text; an edit of the stroke's width keeps both texts.

@@ -237,8 +237,11 @@ describe('entries stored before E3-07 with paints in the v4 form (story E3-11)',
     expect(carry.elements.badge.fallbackKeys).toEqual(Object.keys(before.elements[0]));
     expect(carry.elements.badge.transform).toEqual({ value: badge.transform, exact: before.elements[0].transform });
     expect(carry.elements.badge.paint).toEqual({
-      strokeColor: { value: { type: 'solid', color: '#ff0000' }, exact: 'rgb(255, 0, 0)' },
-      fillColor: { value: { type: 'solid', color: '#000080' }, exact: 'navy' },
+      strokeColor: {
+        value: { paint: { type: 'solid', color: '#ff0000' }, at: { drawn: true } },
+        exact: 'rgb(255, 0, 0)',
+      },
+      fillColor: { value: { fill: { type: 'solid', color: '#000080' }, at: { drawn: true } }, exact: 'navy' },
     });
   });
 
@@ -276,7 +279,7 @@ describe('entries stored before E3-07 with paints in the v4 form (story E3-11)',
     expect(native.stroke).toBeUndefined();
     // The width the file held stays in the carry, written while the shape stays filled and the SDK's own.
     expect(carry.elements.native.paint?.strokeWidth).toEqual({
-      value: { lacks: { filled: true, drawn: false } },
+      value: { lacks: { drawn: false } },
       exact: 0.5,
     });
   });
