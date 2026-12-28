@@ -114,3 +114,35 @@ test('an empty label switched to fit its content is as long as its margins, and 
   const box = (await page.locator('.media').boundingBox())!;
   expect(box.width / box.height).toBeCloseTo(50 / 4, 1);
 });
+
+test('Show cut line draws the trim line, takes no undo step, and is saved with the file', async ({ page }) => {
+  // Story E3-14: a view setting, which the file's editor state keeps as it did when the media held it.
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeDisabled();
+  await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
+  await page.getByRole('button', { name: 'Media & zones…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Media & zones' });
+  await expect(dialog.getByLabel('Width (mm)')).toHaveValue('50');
+  await expect(dialog.getByLabel('Height (mm)')).toHaveValue('30');
+  const show = dialog.getByLabel('Show cut line');
+  await expect(show).not.toBeChecked();
+  await show.check();
+  await dialog.getByRole('button', { name: 'Close Media & zones' }).click();
+  await expect(page.getByLabel('Trim line')).toBeVisible();
+  await expect(undo).toBeDisabled();
+  const download = page.waitForEvent('download');
+  await page.getByText('File', { exact: true }).click();
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  const file = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
+    extensions: Record<string, { mediaLayout?: { showCutLine?: boolean } }>;
+  };
+  expect(file.extensions['makersbrain.editor:state'].mediaLayout?.showCutLine).toBe(true);
+  // A change to the page itself still is one.
+  await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
+  await page.getByRole('button', { name: 'Media & zones…' }).click();
+  await dialog.getByLabel('Bleed (mm)').fill('1');
+  await dialog.getByLabel('Bleed (mm)').press('Tab');
+  await expect(undo).toBeEnabled();
+});

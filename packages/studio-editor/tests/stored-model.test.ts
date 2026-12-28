@@ -4,6 +4,7 @@ import { activePage, type ShapeElement } from '../src/model/model.js';
 import { storedDefault } from './helpers/stored.js';
 import { storedDocuments } from '../src/formats/files.js';
 import { readStoredEntry } from '../src/formats/stored-model.js';
+import { toSdkDocument } from '../src/engine/sdk-document.js';
 
 /**
  * A document as a build before story E3-07 stored it in IndexedDB: the in-memory model of version 4, whose code
@@ -297,5 +298,163 @@ describe('entries stored before E3-07 with paints in the v4 form (story E3-11)',
     expect(Object.keys(fallback)).toEqual(Object.keys(entry.elements[0]));
     const drawing = atob(file.resources.find((resource) => resource.id === 'thermal-svg-badge')!.dataBase64);
     expect(drawing).toContain('fill="navy" stroke="rgb(255, 0, 0)"');
+  });
+});
+
+/**
+ * An entry whose media held what story E3-14 splits: a continuous roll with its settings, a bleed, a safe area, Show
+ * cut line, registration marks, paper and background colours and zones, in millimetres; the dither of another program's
+ * file in its extensions; and an image with its own dither and inversion.
+ */
+function mediaEntry() {
+  const stored = storedDefault('2030-01-01T00:00:00Z');
+  return {
+    ...stored,
+    media: {
+      ...stored.media,
+      width: 62,
+      height: 40.0004,
+      dpi: 300,
+      orientation: 'portrait' as const,
+      shape: 'continuous' as const,
+      printableBounds: { x: 1, y: 0, width: 60, height: 40.0004 },
+      safeArea: { x: 2, y: 2, width: 58, height: 36.0004 },
+      bleedMm: 0.5,
+      showCutLine: true,
+      registrationMarks: false,
+      paperColor: 'ivory',
+      background: '#f5f0e6',
+      zones: [{ id: 'left', name: 'Left', x: 0, y: 0, width: 31, height: 40 }],
+      continuousSettings: {
+        version: 1 as const,
+        lengthMode: 'fit-content' as const,
+        fixedLengthMm: 40,
+        leadingMarginMm: 3,
+        trailingMarginMm: 4,
+        batchLengthMode: 'uniform-longest' as const,
+      },
+    },
+    elements: [
+      {
+        id: 'photo',
+        name: 'Photo',
+        type: 'image',
+        zIndex: 0,
+        visible: true,
+        locked: false,
+        transform: { x: 1, y: 1, width: 20, height: 20, rotation: 0 },
+        resourceId: 'r1',
+        fit: 'contain',
+        dither: { algorithm: 'atkinson', threshold: 90 },
+        invert: true,
+      },
+    ],
+    resources: [{ id: 'r1', name: 'a.png', mimeType: 'image/png', sha256: 'f'.repeat(64), data: 'AAAA' }],
+    extensions: {
+      'vendor:first': 1,
+      'makersbrain.render:dither': { algorithm: 'bayer', threshold: 117, mode: 'other' },
+      'vendor:last': 2,
+    },
+  };
+}
+
+describe('entries stored before E3-07 with the media of version 4 (story E3-14)', () => {
+  it('read into the first page and a thermal profile, the rest in the carry, and the entry unchanged', () => {
+    const entry = mediaEntry();
+    const before = structuredClone(entry);
+    const { document, carry } = readStoredEntry(entry);
+    expect(entry).toEqual(before);
+    expect(document).not.toHaveProperty('media');
+    expect(document).not.toHaveProperty('elements');
+    expect(document.extensions).toEqual({ 'vendor:first': 1, 'vendor:last': 2 });
+    const { elements, ...page } = activePage(document);
+    expect(page).toEqual({
+      id: 'page-1',
+      size: { width: 62_000, height: 40_000 },
+      bleed: 500,
+      safeArea: { x: 2_000, y: 2_000, width: 58_000, height: 36_000 },
+      background: { type: 'solid', color: '#f5f0e6' },
+      zones: [{ id: 'left', name: 'Left', bounds: { x: 0, y: 0, width: 31_000, height: 40_000 } }],
+    });
+    expect(elements[0]).toMatchObject({
+      type: 'image',
+      rasterHint: { dither: 'atkinson', threshold: 90, invert: true },
+    });
+    expect(elements[0]).not.toHaveProperty('dither');
+    expect(elements[0]).not.toHaveProperty('invert');
+    expect(document.outputs).toEqual([
+      {
+        id: 'thermal',
+        name: 'Thermal 62 × 40 mm, 300 dpi',
+        kind: 'thermal',
+        colour: { space: 'mono' },
+        dpi: 300,
+        raster: { dither: 'bayer', threshold: 117 },
+        media: {
+          printableBounds: { x: 1_000, y: 0, width: 60_000, height: 40_000 },
+          continuous: {
+            lengthMode: 'fit-content',
+            fixedLength: 40_000,
+            leadingMargin: 3_000,
+            trailingMargin: 4_000,
+            batchLength: 'uniform-longest',
+          },
+        },
+        marks: { registration: 'none' },
+      },
+    ]);
+    // What v6 has no place for, and what it holds rounded, the carry keeps for the next save.
+    expect(carry.document).toMatchObject({ orientation: 'portrait', showCutLine: true });
+    expect(carry.document.exact?.safeArea?.exact).toEqual({ x: 2, y: 2, width: 58, height: 36.0004 });
+    // A paper colour v6 cannot hold, a CSS name, is the carry's alone; the canvas shows it (`shownPaperColour`).
+    expect(carry.document.exact?.paperColor?.exact).toBe('ivory');
+    expect(carry.document.exact?.dither?.exact).toEqual({ algorithm: 'bayer', threshold: 117, mode: 'other' });
+  });
+
+  it('convert to the v5 file the writer before E3-14 wrote, whose media the next save writes again', () => {
+    const { document, upgraded, carry } = storedDocuments.decode(mediaEntry());
+    const file = upgraded as {
+      media: Record<string, unknown>;
+      extensions: Record<string, Record<string, unknown>>;
+    };
+    expect(file.media).toMatchObject({
+      width: 62_000,
+      height: 40_000,
+      dpi: 300,
+      orientation: 'portrait',
+      shape: 'rectangle',
+      continuous: true,
+      printableBounds: { x: 1_000, y: 0, width: 60_000, height: 40_000 },
+      background: '#f5f0e6',
+      zones: [{ id: 'left', bounds: { x: 0, y: 0, width: 31_000, height: 40_000 } }],
+    });
+    const state = file.extensions['makersbrain.editor:state'];
+    expect(state.mediaLayout).toEqual({
+      bleedMm: 0.5,
+      safeArea: { x: 2, y: 2, width: 58, height: 36.0004 },
+      showCutLine: true,
+      registrationMarks: false,
+      paperColor: 'ivory',
+    });
+    expect(state.continuousSettings).toEqual(mediaEntry().media.continuousSettings);
+    // The dither stays where the entry held it among the extensions.
+    expect(Object.keys(file.extensions)).toEqual([
+      'vendor:first',
+      'makersbrain.render:dither',
+      'vendor:last',
+      'makersbrain.render:images',
+      'makersbrain.editor:state',
+    ]);
+    // The image's dither over the file's, whose other keys stay, as the writer has always merged them.
+    expect(file.extensions['makersbrain.render:dither']).toEqual({
+      algorithm: 'atkinson',
+      threshold: 90,
+      mode: 'other',
+    });
+    const again = toSdkDocument(document, carry, () => 'AAAA');
+    const againState = again.extensions['makersbrain.editor:state'] as Record<string, unknown>;
+    expect(JSON.stringify(again.media)).toBe(JSON.stringify(file.media));
+    expect(JSON.stringify(againState.mediaLayout)).toBe(JSON.stringify(state.mediaLayout));
+    expect(JSON.stringify(againState.continuousSettings)).toBe(JSON.stringify(state.continuousSettings));
   });
 });
