@@ -580,6 +580,47 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     }
   });
 
+  it('tries a Blob once per page where the browser refuses them, whichever of its databases writes', async () => {
+    // WebKit at times never ends a write that tries a Blob again after refusing one, which holds up every later read
+    // and write of its stores: the app's autosaves and a Library panel's saves, through databases of their own.
+    const { data, database } = tab();
+    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const image = await resource('once.png', someBytes(57, 4096));
+    const document = design('Refused once', [image], [], data);
+    const put = IDBObjectStore.prototype.put;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let tried = 0;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (!(args[0] instanceof Blob)) return put.apply(this, args);
+      tried += 1;
+      throw new DOMException('Blobs are not supported here.', 'DataCloneError');
+    });
+    try {
+      await database.autosave(document, emptyCarry());
+      await library.saveDocument({ ...document, title: 'Saved from the library' }, emptyCarry());
+      await new EditorDatabase(storedDocuments, { resources: data, locks: null }).saveDocument(
+        { ...document, id: 'another', title: 'Saved from the next library' },
+        emptyCarry(),
+      );
+      expect(tried).toBe(1);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+    expect(detachedResources(await database.get('documents', document.id))).toEqual([]);
+    expect(detachedResources(await database.get('documents', 'another'))).toEqual([]);
+    expect(await blobKeys(database)).toEqual([]);
+    // Another page tries again: the refusal is its browser's, which may store Blobs now.
+    const other = tab();
+    const next = design('Stored as a blob', [await resource('next.png', someBytes(58, 4096))], [], other.data);
+    await other.database.saveDocument(next, emptyCarry());
+    expect(detachedResources(await other.database.get('documents', next.id))).toEqual([next.resources[0].sha256]);
+  });
+
   it('stores writes in the order they were made, even when the first checks new bytes', async () => {
     const { data, database } = tab();
     const document = design('First', [await resource('big.png', someBytes(10, 1 << 20))], [], data);
