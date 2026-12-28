@@ -28,20 +28,24 @@
  *
  * The v6 methods of story E3-04 take the document as an object, as the v5 methods do, so that its resources cross to
  * the worker's store once (`resource-store.ts`); the worker sends the module the bytes of its JSON, cut by
- * `boundDocument` where they are longer than 16 MiB, before they enter the module's memory.
+ * `boundDocument` where they are longer than 16 MiB, before they enter the module's memory. Those of story E3-05 do
+ * the same, and the PDF of an import crosses cut there too, at the 16 MiB the PDF module reads. A v6 print goes in
+ * parts as a v5 one does (`V6PrintPlanner`: `renderPrintPartV6`, `planPrintPartV6`, `dropPrintV6`), so `planPrintV6`
+ * is the page's too.
  */
-import type { PrintPlanner, StudioMethods } from './printer-sdk-adapter.js';
+import type { PrintPlanner, StudioMethods, V6PrintPlanner } from './printer-sdk-adapter.js';
 import type { SdkCall } from './sdk-types.js';
 
-/** What the engine worker serves: the Studio module's methods and the print, which also holds the printer module. */
-type WorkerMethods = StudioMethods & PrintPlanner;
+/** What the engine worker serves: the Studio module's methods and the prints, which also hold the printer module. */
+type WorkerMethods = StudioMethods & PrintPlanner & V6PrintPlanner;
 
 /**
  * The methods that take a document, a file or pages and run in the worker: the `BrowserSdk` methods of the Studio
  * module in the order the type lists them, then the print's (story E2-45a), then the v6 `Engine.validate`
- * (`validateV6`, story E2-40), `Engine.retainResources` (story E2-47) and the v6 methods of story E3-04 (`renderPage`,
+ * (`validateV6`, story E2-40), `Engine.retainResources` (story E2-47), the v6 methods of story E3-04 (`renderPage`,
  * `measureV6`, `materialize`, `planZoneBatchV6`, `materializeZoneBatchV6`, and `fields` and `resolveRecord` for a page
- * without an inline host), which E3 moves to the `Engine`.
+ * without an inline host), and those of story E3-05 (`exportDocument`, `planSheetV6`, `importPdf`, `importLaPoste`,
+ * story E3-06's `projectForPrint`, and the parts of a v6 print), which E3 moves to the `Engine`.
  */
 export const DOCUMENT_METHODS = [
   'validateCanonical',
@@ -71,6 +75,14 @@ export const DOCUMENT_METHODS = [
   'materializeZoneBatchV6',
   'fields',
   'resolveRecord',
+  'exportDocument',
+  'planSheetV6',
+  'importPdf',
+  'importLaPoste',
+  'projectForPrint',
+  'renderPrintPartV6',
+  'planPrintPartV6',
+  'dropPrintV6',
 ] as const satisfies readonly (keyof WorkerMethods)[];
 export type DocumentMethod = (typeof DOCUMENT_METHODS)[number];
 
@@ -95,6 +107,13 @@ export const CALL_PARAMETERS = {
   materializeZoneBatchV6: 2,
   fields: 1,
   resolveRecord: 3,
+  exportDocument: 2,
+  planSheetV6: 1,
+  importPdf: 2,
+  importLaPoste: 2,
+  projectForPrint: 3,
+  renderPrintPartV6: 3,
+  planPrintPartV6: 5,
 } as const satisfies Partial<Record<DocumentMethod, number>>;
 
 /** The most bytes a v6 document may have: `MAX_DOCUMENT_BYTES` of `mb_studio_render::model` (16 MiB). */
@@ -104,7 +123,8 @@ export const MAX_DOCUMENT_BYTES = 16 * 1024 * 1024;
  * The bytes of a document `validateV6` is given, cut to one byte over `MAX_DOCUMENT_BYTES` where they are longer: the
  * module refuses them with the same `document.too_large` result, and the rest is never copied into the worker or the
  * module's memory, which never shrinks (story E2-40). The v6 methods of story E3-04 cut the bytes of their document's
- * JSON the same way, in the worker, and the module refuses them with `request.too_large`. `copy` gives a copy of the first bytes, as the page posts to the
+ * JSON the same way, in the worker, and the module refuses them with `request.too_large`; so do the v6 imports of story
+ * E3-05 a PDF, on the page and again in the adapter, since the PDF module reads at most 16 MiB of it too. `copy` gives a copy of the first bytes, as the page posts to the
  * worker, since the structured clone of a view copies its whole buffer; without it, a view of them, as the adapter
  * passes to the module, whose binding copies the view's bytes alone.
  */

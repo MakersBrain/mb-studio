@@ -274,7 +274,7 @@ describe("the worker's renderPage gives each converted golden its thermal record
   });
 });
 
-describe("the worker's v6 calls give what the module gives natively (E3-04)", () => {
+describe("the worker's v6 calls give what the module gives natively (E3-04, and E3-06's projectForPrint)", () => {
   /** A call's arguments: the document as an object, the JSON forms as values, other strings as they are. */
   const argsOf = (args: unknown[]) =>
     args.map((arg) => {
@@ -293,6 +293,8 @@ describe("the worker's v6 calls give what the module gives natively (E3-04)", ()
     materializeZoneBatchV6: 'materializeZoneBatchV6',
     fields: 'fields',
     resolveRecord: 'resolveRecord',
+    // Story E3-06's print form for the agent and the cloud, until C2.
+    projectForPrint: 'projectForPrint',
   };
   /** The module's own call, with the arguments as the worker passes them: the document's bytes and JSON text. */
   const moduleCall = (name: string, args: unknown[]) =>
@@ -320,7 +322,7 @@ describe("the worker's v6 calls give what the module gives natively (E3-04)", ()
     // The worker passes today's date where a call that fills records names none.
     const dated = ['materialize', 'materializeZoneBatchV6'].includes(test.export)
       ? args.map((arg, index) => (index === 1 ? { currentDate: hostToday(), ...(arg as Json) } : arg))
-      : test.export === 'renderPage'
+      : ['renderPage', 'projectForPrint'].includes(test.export)
         ? args.map((arg, index) => (index === 2 ? { currentDate: hostToday(), ...(arg as Json) } : arg))
         : args;
     const expected = moduleCall(test.export, dated);

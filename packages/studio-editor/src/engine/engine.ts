@@ -31,7 +31,8 @@
  * runs on the inline host (`inline-host.ts`, E2-39) and `Engine.validate` in the engine worker, as `validateV6` of the
  * worker SDK (`worker-sdk.ts`, E2-40); since story E3-04 so do `fields` and `resolveRecord` on the inline host, and
  * `renderPage`, `measure`, `materialize`, `planZoneBatch` and `materializeZoneBatch` in the worker, on the same
- * bridge (`StudioValidator`); no object implements `Engine` or `PrinterClient` as a whole yet, and the
+ * bridge (`StudioValidator`), and since story E3-05 `export`, `planSheet`, `importPdf`, `importLaPoste`, `planPrint`
+ * and E3-06's `projectForPrint`; no object implements `Engine` or `PrinterClient` as a whole yet, and the
  * printer adapter keeps today's `PrinterSdk` shape (see `PrinterClient`). Besides the model and core types, the file
  * reuses the printer, plan and sheet types of `sdk-types.ts` and `materialization.ts`, which hold no document.
  * `EvaluationContext` comes from `core/template/context.ts`, apart from the TypeScript evaluator
@@ -326,7 +327,12 @@ export interface RgbaImage {
   media: PageMedia;
 }
 
-/** What `export` writes: pdf, svg, png or a cut file, with its pages, records and copies (plan 3.3). */
+/**
+ * What `export` writes: pdf, svg, png or a cut file, with its pages, records and copies (plan 3.3). Since story E3-05
+ * the engine writes `pdf`, through a `label-sheet` profile onto its sheets and through any other profile one page per
+ * label at its physical size, and `png`, both at the profile's `dpi`, else 300; `svg` and `cut` are refused with
+ * `export.unsupported` ("This export format is not available yet.") until E4 and E6b.
+ */
 export interface ExportRequest {
   format: 'pdf' | 'svg' | 'png' | 'cut';
   /** The output profile: colour, marks, imposition for a label sheet, dpi for a raster. */
@@ -335,12 +341,25 @@ export interface ExportRequest {
   pages?: Id[];
   /** Absent: the document as stored. Each record repeats the pages; `png` and `svg` take one record. */
   records?: RecordSelection;
-  /** Copies of each record. Absent: 1. */
+  /**
+   * Copies of each record, every record alike. Absent: 1. A record's own copies (`MaterializedRecord.copies`, from the
+   * document's `quantityField`) are the caller's to apply: it exports records of different counts apart.
+   */
   copies?: number;
-  /** `png` only. Absent: the profile's dpi. */
+  /** `png` only. Absent: the profile's dpi, else 300. */
   dpi?: number;
   /** A `label-sheet` profile: the first free slot of the first sheet, overriding the profile's `firstSlot`. */
   firstSlot?: number;
+  /**
+   * As `MaterializeRequest.locale`: the locale that fills `records`. The engine worker passes the browser's language,
+   * else `en`, when it is absent (story E3-05).
+   */
+  locale?: string;
+  /**
+   * As `MaterializeRequest.currentDate`: the `{{@date}}` value that fills `records`, `YYYY-MM-DD`. The engine worker
+   * passes today's date when it is absent (story E3-05).
+   */
+  currentDate?: string;
 }
 
 export interface MaterializeRequest {
@@ -375,13 +394,18 @@ export interface ZoneBatchMaterializeRequest extends MaterializeRequest {
   zones: Id[];
 }
 
-/** A sheet plan for the preview: where each item lands on which sheet (`planSheet`). */
+/**
+ * A sheet plan for the preview: where each item lands on which sheet (`planSheet`). Since story E3-05 the plan's
+ * `layout.id` is the sheet's kind, `grid` or `explicit`, as an imposition has no layout id.
+ */
 export interface SheetPlanRequest {
   itemCount: number;
   /** Size of one item, the page being imposed. */
   label: Size;
-  /** The `label-sheet` profile's imposition. */
+  /** The `label-sheet` profile's imposition. A preset sheet is refused (`request.invalid_json`): send its geometry. */
   imposition: NonNullable<OutputProfile['imposition']>;
+  /** The dpi of the sheets, which the raster limits read: the profile's `dpi`. Absent: 300 (story E3-05). */
+  dpi?: number;
 }
 
 export interface PdfImportOptions {
@@ -427,6 +451,41 @@ export interface LaPosteStamp {
   slot: number;
   size: Size;
   image: ImportedResource;
+}
+
+/**
+ * The limits of the service a print job goes to, in bytes of JSON (story E3-06): `requestBytes` for the documents
+ * together, written as one JSON array, and `documentBytes` for each. Each from 1 byte to 128 MiB; absent, 6 MiB, the
+ * local agent's default `max_document_bytes`, which it holds a whole `/v1/jobs` body to, and a cloud job's request.
+ * The caller passes the route's own limits, less what its request adds around the documents.
+ */
+export interface PrintLimits {
+  requestBytes?: number;
+  documentBytes?: number;
+}
+/** What `projectForPrint` takes besides the document and the profile (story E3-06). */
+export interface PrintProjectionRequest {
+  /** The records that fill the document, as `materialize` fills them. Absent: the pages as written. */
+  records?: RecordSelection;
+  limits?: PrintLimits;
+  /** As `MaterializeRequest.locale`. The engine worker passes the browser's language, else `en`, when it is absent. */
+  locale?: string;
+  /** As `MaterializeRequest.currentDate`. The engine worker passes today's date when it is absent. */
+  currentDate?: string;
+}
+/**
+ * One document of a print job for the local agent or the cloud (`projectForPrint`, story E3-06): a page of the profile
+ * projected as a v5 document, the form of today's `toSdkDocument`, with every resource's `dataBase64` written.
+ */
+export interface ProjectedDocument {
+  /** The v5 document, as JSON values. */
+  document: Record<string, unknown>;
+  /** The record's copies from the document's `quantityField`, as `MaterializedRecord.copies` gives them. */
+  copies?: number | 'invalid';
+  /** The record's index in the request; absent without records. */
+  record?: number;
+  /** The id of the v6 page this document is. */
+  page: Id;
 }
 
 /** A derived column of `data.derived`: its name and its `{{field}}` expression. */
@@ -541,8 +600,14 @@ export interface Engine {
   /**
    * Renders the pages of one job and plans them on `model`, in the worker, which holds both modules (E2-45a). The
    * pages never leave the worker; the plan's writes are transferred to the page. Rejects with an `EngineError`: those
-   * of the Studio module's `materialize_record` and `render_mono_page` and of the printer module's `plan`, and the
-   * host's.
+   * of the Studio module's `renderMonoPageV6` and of the printer module's `plan`, and the host's.
+   *
+   * Each document prints through its thermal profile (story E3-05): the one `defaultOutput` names when it is
+   * `thermal`, else its first `thermal` profile; a document without one is refused with `request.invalid_json`. Its
+   * pages are the profile's, every page when it lists none, drawn at the profile's dpi as `renderPage` draws them and
+   * planned in order: document by document, or record by record for a template, each record filling the template as
+   * `materialize` fills it, with the browser's language and today's date. `options.copies` are the copies of every
+   * page; a record's own copies (`quantityField`) are the caller's to apply, as for `export`.
    *
    * Rendering goes in chunks, and the call stops between two of them once `call.signal` fires, so a call made
    * meanwhile, a preview's, runs after the chunk in progress. The plan step is one synchronous call of the printer
@@ -550,6 +615,20 @@ export interface Engine {
    * source over the 50 ms budget: a large batch goes as its template and records, or in parts.
    */
   planPrint(source: PrintSource, model: string, options: JobOptions, call?: EngineCall): Promise<ProtocolPlan>;
+  /**
+   * Until C2, which deletes it with `print.too_large` (story E3-06): the v5 documents of a print job for the local
+   * agent and the cloud, which take whole documents over HTTP. For each record, in the request's order (or once
+   * without records), each page of `profile` (every page when it lists none) projected as a v5 document with every
+   * resource's `dataBase64` written from the store, with the record's copies. A job over `request.limits` is refused
+   * with `print.too_large` (`details.limit`, `bytes`, `limitBytes`, and `item` for one document) before any document
+   * is written. `profile` must have a `dpi`.
+   */
+  projectForPrint(
+    document: StudioDocument,
+    profile: Id,
+    request: PrintProjectionRequest,
+    call?: EngineCall,
+  ): Promise<ProjectedDocument[]>;
 }
 
 /** The documents of one print job: each document, or a template and the records that fill it (E2-45a). */
@@ -621,6 +700,11 @@ export interface JobOptions {
   extraFeedAfter?: Um;
   /** How `plan` prepares grey and colour pages. Absent: the schema's defaults for an output profile's `raster`. */
   raster?: RasterSettings;
+  /**
+   * Plans the pages as one batch job, as today's `planBatch` and the v5 `PrintJobOptions.batch` do: a Brother printer
+   * prints them as one job of variable rasters (story E3-05). Absent: false.
+   */
+  batch?: boolean;
 }
 
 /**

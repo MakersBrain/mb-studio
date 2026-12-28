@@ -4,7 +4,10 @@
  * `materialize`, `planZoneBatch` and `materializeZoneBatch`, which the engine worker serves on the bridge of the v5
  * method table (`StudioValidator`, as `renderPage`, `measureV6`, `materialize`, `planZoneBatchV6` and
  * `materializeZoneBatchV6`), and `fields` and `resolveRecord`, which the inline host runs synchronously and the worker
- * also answers, for a page without an inline host.
+ * also answers, for a page without an inline host. Story E3-05 adds `export`, `planSheet` and the pages of `planPrint`
+ * over the Studio module (as `exportDocument`, `planSheetV6` and `v6PrintPages`, which the print's planner in
+ * `printer-sdk-adapter.ts` plans), `importPdf` and `importLaPoste` over the PDF module, and story E3-06's
+ * `projectForPrint`.
  *
  * Each function of the module takes the document as the UTF-8 bytes of its JSON, which the call cuts to one byte over
  * the 16 MiB of a document (`boundDocument`), so the module refuses a longer one with `request.too_large` without the
@@ -19,27 +22,42 @@
  * `engine.unknown` for anything else it throws; a trap is rethrown as it is, as `validateV6` and the inline host rethrow
  * it, for the worker to count. A cancelled call rejects with `engine.cancelled` before it runs.
  */
-import type { StudioDocument } from '../model/generated.js';
+import type { OutputProfile, StudioDocument } from '../model/generated.js';
 import { boundDocument } from './document-methods.js';
 import {
   isEngineError,
   type DataRecord,
   type DocumentFields,
   type EngineCall,
+  type EngineError,
   type MaterializedRecord,
   type MeasureResult,
+  type PrintSource,
+  type ProjectedDocument,
   type ResolveOptions,
   type RgbaImage,
 } from './engine.js';
 import { cancelledError, isTrap, unknownError } from './host.js';
 import type { ZoneBatchPlan } from './materialization.js';
-import type { StudioSdkWasm, StudioValidator } from './printer-sdk-adapter.js';
+import type { PdfSdkWasm, SdkMonoPage, StudioSdkWasm, StudioValidator } from './printer-sdk-adapter.js';
+import type { SheetPlan } from './sdk-types.js';
 
 /** The functions of the Studio module that the v6 methods call. */
 export type StudioV6Module = Pick<
   StudioSdkWasm,
-  'renderPage' | 'measure' | 'materialize' | 'planZoneBatchV6' | 'materializeZoneBatchV6' | 'fields' | 'resolveRecord'
+  | 'renderPage'
+  | 'measure'
+  | 'materialize'
+  | 'planZoneBatchV6'
+  | 'materializeZoneBatchV6'
+  | 'fields'
+  | 'resolveRecord'
+  | 'exportDocument'
+  | 'planSheetV6'
+  | 'projectForPrint'
 >;
+/** The functions of the PDF module that the v6 imports call (story E3-05). */
+export type PdfV6Module = Pick<PdfSdkWasm, 'importPdf' | 'importLaPoste'>;
 
 /** The v6 methods on the bridge of the v5 method table, which `createV6Methods` makes. */
 export type V6Methods = Omit<StudioValidator, 'validateV6' | 'retainResources'>;
@@ -112,21 +130,92 @@ export function hostLocale(): string {
 }
 
 /**
- * The v6 methods over `module`, for the engine worker (and a host that holds the module itself, `createPrinterSdk`).
- * A call that fills records (`renderPage`, `materialize`, `materializeZoneBatchV6`) without `locale` gets the host's
- * language (`hostLocale`), and without `currentDate` today's date in the host's time zone (`hostToday`), as the v5
- * adapter fills them; the module's own defaults, `en` and `1970-01-01`, are never reached through the worker.
- * `resolveRecord` keeps those defaults, as the TypeScript `resolveRecord` does.
+ * `request` with the host's language (`hostLocale`) and today's date in its time zone (`hostToday`) where it names
+ * none, as the v5 adapter fills a record's: what the worker sends a function that fills records.
  */
-export function createV6Methods(module: StudioV6Module): V6Methods {
+export function dated<T extends { locale?: string; currentDate?: string }>(request: T): T {
+  return { ...request, locale: request.locale ?? hostLocale(), currentDate: request.currentDate ?? hostToday() };
+}
+
+/**
+ * The module's `request.invalid_json`, with its fixed message, as the module gives it for a page or a profile a
+ * document lacks: for a document a print cannot print, which has no thermal profile (story E3-05).
+ */
+export function invalidRequestError(field?: string): EngineError {
+  return {
+    version: 1,
+    code: 'request.invalid_json',
+    message: 'The request is not JSON of the form the label engine reads.',
+    ...(field && { details: { field } }),
+  };
+}
+
+/**
+ * The profile a document prints through on a label printer (story E3-05): the profile `defaultOutput` names when it
+ * is `thermal`, else the document's first `thermal` profile, else none. The schema gives every thermal profile a dpi.
+ */
+export function printProfile(document: StudioDocument): OutputProfile | undefined {
+  const outputs = document.outputs ?? [];
+  const named = outputs.find((profile) => profile.id === document.defaultOutput);
+  return named?.kind === 'thermal' ? named : outputs.find((profile) => profile.kind === 'thermal');
+}
+
+/**
+ * The pages of one part of a v6 print (story E3-05), as the printer module plans them: for each document, or for
+ * each record of a template in the selection's order, each page of its print profile (`printProfile`; every page when
+ * the profile lists none) drawn by the Studio module's `renderMonoPageV6` at the profile's dpi, as `renderPage` draws
+ * it. A record fills the template as `materialize` fills it, with the host's language and today's date (`dated`).
+ * Each document's bytes are written once for the part. A document without a print profile is `request.invalid_json`
+ * with the field `/outputs`; the module's errors and a trap are thrown as they are, anything else as `engine.unknown`.
+ */
+export function v6PrintPages(module: Pick<StudioSdkWasm, 'renderMonoPageV6'>, part: PrintSource): SdkMonoPage[] {
+  return engineCall(() => {
+    const pages: SdkMonoPage[] = [];
+    // One language and one date for the whole part.
+    const day = dated({});
+    const draw = (document: StudioDocument, records: (number | DataRecord | undefined)[]) => {
+      const profile = printProfile(document);
+      if (!profile) throw invalidRequestError('/outputs');
+      const ids = profile.pages ?? document.pages.map((page) => page.id);
+      const bytes = documentBytes(document);
+      for (const record of records)
+        for (const page of ids) {
+          const options = { dpi: profile.dpi, profile: profile.id };
+          const filled = record === undefined ? options : { ...options, record, ...day };
+          pages.push(module.renderMonoPageV6(bytes, page, JSON.stringify(filled)));
+        }
+    };
+    if ('documents' in part) for (const document of part.documents) draw(document, [undefined]);
+    else draw(part.template, 'indices' in part.records ? part.records.indices : part.records.rows);
+    return pages;
+  });
+}
+
+/**
+ * The v6 methods over `module`, for the engine worker (and a host that holds the module itself, `createPrinterSdk`).
+ * A call that fills records (`renderPage`, `materialize`, `materializeZoneBatchV6`, `exportDocument` and
+ * `projectForPrint`) without `locale` gets the host's language (`hostLocale`), and without `currentDate` today's date in
+ * the host's time zone (`hostToday`), as the v5 adapter fills them; the module's own defaults, `en` and `1970-01-01`,
+ * are never reached through the worker. `resolveRecord` keeps those defaults, as the TypeScript `resolveRecord` does.
+ *
+ * The imports run in the PDF module, which `loadPdf` gives, loaded on the first import (story E2-38). Each PDF is cut
+ * to one byte over 16 MiB (`boundDocument`), the input limit of both imports, so the module refuses a larger one with
+ * `request.too_large` without the rest entering its memory. Without `loadPdf`, or where it fails with anything but an
+ * `EngineError`, an import rejects with `engine.unknown`.
+ */
+export function createV6Methods(module: StudioV6Module, loadPdf?: () => Promise<PdfV6Module>): V6Methods {
   const started = (call: EngineCall | undefined) => {
     if (call?.signal?.aborted) throw cancelledError();
   };
-  const dated = <T extends { locale?: string; currentDate?: string }>(request: T): T => ({
-    ...request,
-    locale: request.locale ?? hostLocale(),
-    currentDate: request.currentDate ?? hostToday(),
-  });
+  const pdf = async (): Promise<PdfV6Module> => {
+    if (!loadPdf) throw unknownError();
+    try {
+      return await loadPdf();
+    } catch (error) {
+      if (isTrap(error) || isEngineError(error)) throw error;
+      throw unknownError();
+    }
+  };
   return {
     async renderPage(document, page, options, call) {
       started(call);
@@ -171,6 +260,33 @@ export function createV6Methods(module: StudioV6Module): V6Methods {
     async resolveRecord(document, record, options, call) {
       started(call);
       return v6ResolveRecord(module, document, record, options);
+    },
+    async exportDocument(document, request, call) {
+      started(call);
+      return engineCall(() => module.exportDocument(documentBytes(document), JSON.stringify(dated(request))));
+    },
+    async planSheetV6(request, call) {
+      started(call);
+      return engineCall(() => JSON.parse(module.planSheetV6(JSON.stringify(request))) as SheetPlan);
+    },
+    async importPdf(bytes, options, call) {
+      started(call);
+      const functions = await pdf();
+      return engineCall(() => functions.importPdf(boundDocument(bytes, false), JSON.stringify(options)));
+    },
+    async importLaPoste(bytes, options, call) {
+      started(call);
+      const functions = await pdf();
+      return engineCall(() => functions.importLaPoste(boundDocument(bytes, false), JSON.stringify(options)));
+    },
+    async projectForPrint(document, profile, request, call) {
+      started(call);
+      return engineCall(
+        () =>
+          JSON.parse(
+            module.projectForPrint(documentBytes(document), profile, JSON.stringify(dated(request))),
+          ) as ProjectedDocument[],
+      );
     },
   };
 }

@@ -113,6 +113,12 @@ function counting<E extends HostEndpoint>(port: MessagePort, sizes: number[], ed
   } as unknown as E;
 }
 
+/** The v6 imports of a PDF module stub, which these tests never call (story E3-05). */
+const pdfStubs: Pick<PdfSdkWasm, 'importPdf' | 'importLaPoste'> = {
+  importPdf: () => ({ pages: [], resources: [] }),
+  importLaPoste: () => [],
+};
+
 /**
  * The page's SDK and the worker's, counted; `module` is the Studio module the worker loads, and `pdf` the PDF module
  * it loads on the first import (E2-38).
@@ -120,7 +126,7 @@ function counting<E extends HostEndpoint>(port: MessagePort, sizes: number[], ed
 function connect(
   module: StudioSdkWasm = wasm,
   edit?: (message: unknown) => unknown,
-  pdf: PdfSdkWasm = { normalizePdf: () => [], extractLaPostePdf: () => [] },
+  pdf: PdfSdkWasm = { ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] },
 ) {
   const traffic: Traffic = { sent: [], received: [] };
   const { port1, port2 } = new MessageChannel();
@@ -523,7 +529,7 @@ describe('resources sent to the engine worker once', () => {
   }, 120_000);
 
   it('sends a La Poste PDF once for its inspection and every slot', async () => {
-    const module = spied<PdfSdkWasm>({ normalizePdf: () => [], extractLaPostePdf: () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const pdf = new Uint8Array(200_000).map((_, index) => index % 251);
     await sdk.inspectLaPoste(pdf, 'L24A');
@@ -585,7 +591,7 @@ describe('resources sent again', () => {
   });
 
   it('shares the bytes a La Poste call was made with, whatever the caller changes later', async () => {
-    const module = spied<PdfSdkWasm>({ normalizePdf: () => [], extractLaPostePdf: () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const original = new Uint8Array(200_000).map((_, index) => index % 251);
     const pdf = original.slice();
@@ -601,7 +607,7 @@ describe('resources sent again', () => {
   });
 
   it('copies the bytes of a one-off PDF import instead of keeping them in the store', async () => {
-    const module = spied<PdfSdkWasm>({ normalizePdf: () => [], extractLaPostePdf: () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const pdf = new Uint8Array(200_000).map((_, index) => index % 251);
     for (let call = 0; call < 2; call++) await sdk.importFirstPdfPage(pdf, 203).catch(() => undefined);
