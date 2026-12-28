@@ -3752,6 +3752,13 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   margin, where it was the minimum length (0.1 mm with no printer selected,
   1 mm on most printers); the minimum and maximum still hold, so a QL
   printer keeps 25.4 mm and margins of 0 keep the minimum
-  (`continuous-media.ts`). Every output shares the resolver, and the Media
-  dialog shows its information notices. This closes the "Cut at 0.10 mm"
-  item that PR 135 left open.
+  (`continuous-media.ts`), and margins longer than the maximum are refused
+  as such. Every output shares the resolver, a Match longest batch with an
+  empty record is as long as its margins at least, and the Media dialog says
+  why an empty label is as long as it is, as a status. This closes the
+  "Cut at 0.10 mm" item that PR 135 left open. Left open: the Google Sheets
+  preview resolves with generic limits, which predates this change, so on a
+  QL printer it shows an empty row 4 mm long where print makes it 25.4 mm;
+  and v6 defaults both margins to 0, where the editor defaults them to 2 mm,
+  so once E3-14 moves the settings into the output profile an empty label
+  without margins keeps the minimum.

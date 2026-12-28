@@ -102,7 +102,8 @@ Rules:
 - Resolve zone-local elements into label coordinates before measuring.
 - Preserve each element's authored Y position; do not silently move artwork.
 - Show the leading safe margin as a guide and warn when content crosses it.
-- Resolve an empty label to its minimum length.
+- Resolve an empty label to its leading and trailing margins together, and
+  never shorter than the minimum length.
 - Never clamp content downward to the maximum; doing so would silently clip it.
 - Reject output when natural length exceeds the effective maximum length.
 
