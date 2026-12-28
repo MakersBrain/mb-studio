@@ -3300,11 +3300,15 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   holds the bytes of each hash once, the first form put winning: canonical
   base64 as a `Blob`, any other text exactly as the file gave it, so a save
   writes `dataBase64` back byte for byte (`check:v5-corpus` passes). It
-  checks a hash's bytes at most once per page. Every reader asks it, and
+  checks a hash's bytes at most once per page; where a second file brings
+  another form of an unchecked hash, the first is checked and the form
+  whose bytes match is kept, so a damaged copy opened first does not
+  damage a good file saved after it. Every reader asks it, and
   awaits it: the canvas draws images from object URLs made when first drawn
   and revoked when the index lets the hash go; the engine worker's resource
   sender (E2-35) sends the index's `Blob` once; `exportSvg`,
-  `printImageSvg`, text outlines and fit, the Drive asset code, the Sheets
+  `printImageSvg` (which takes a font's own bytes first), text outlines and
+  fit, the Drive asset code, the Sheets
   logo and thermal path, and direct, local-agent and cloud prints read
   their bytes through it (`documentTexts`); Save, Export JSON and the
   library fill `dataBase64` from it (`serializeDocument` is now async);
@@ -3314,7 +3318,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   engine's list plus each open document's undo and redo history and the
   documents being replaced, and those a write or the Sheets review pins;
   the blob store's clean-up keeps the same hashes, so undo never brings
-  back an image whose bytes were deleted. Across tabs, each page holds a
+  back an image whose bytes were deleted. The Sheets editor's copy is an
+  open document of the retainer while it is edited, and the review pins
+  the template and draft it shows before that copy closes. Across tabs, each page holds a
   shared Web Lock `makersbrain-studio:blob:<sha256>` for each hash its index
   holds (`persistence/blob-leases.ts`); the clean-up runs under the
   exclusive lock `makersbrain-studio:blobs` and keeps every hash an entry
@@ -3327,16 +3333,20 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   design whose blob is missing or fails its check now opens with that
   resource left without bytes: the canvas shows "Missing asset", the status
   says "Some images or fonts of {title} could not be read from this browser.
-  Replace or delete them before printing or exporting.", a print or a save
-  to a file that uses it fails with `ResourceDataMissingError` ("Some
-  images or fonts of this design could not be read from this browser.
-  Replace or delete them first."), the SVG, PNG and PDF exports leave such
-  an image out as they left out any image without bytes, and the library
-  and autosave keep naming the blob while the design uses it and leave it
-  out once it does not, as files do. Lists read no blob bytes
-  (Home, the Library, the asset chooser, the Sheets template picker), and
-  the Sheets review reads a library template with `getDocument` before it
-  renders or prints it when the index lacks its bytes. A browser that
+  Replace or delete them before printing or exporting.", and every output
+  refuses it alike with `ResourceDataMissingError` ("Some images or fonts
+  of this design could not be read from this browser. Replace or delete
+  them first."): Export JSON, PNG, PDF, SVG and print PNG, the thermal
+  preview, prints and batches, which start from `outputDocument`, and Save
+  to a file, which writes through `documentTexts`; the library and
+  autosave keep naming the blob while the
+  design uses it and leave it out once it does not, as files do. Inserting
+  the same image again replaces a damaged blob: a write puts the checked
+  bytes over a blob this page has not checked, and counts as checked only
+  the blobs its transaction stored. Lists read no blob bytes (Home, the
+  Library, the asset chooser, the Sheets template picker), and the Sheets
+  review reads the bytes its index lacks from the stored design each hash
+  comes from, for a draft laid out from a template too. A browser that
   refuses to store a `Blob` (Playwright's WebKit) keeps the bytes in the
   index in memory and writes them into each entry, as before E3-19.
   `EditorDatabase` takes `{ resources, locks }`, and `getDocument` and
@@ -3350,9 +3360,13 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   Docker) and should not change, since the canvas draws the same bytes from
   object URLs instead of data URLs. The browser tests ran in Chromium only;
   CI's engines job runs `blob-store.spec.ts`, with its three new tests (two
-  pages of one origin, a design opened from Home, and a missing blob), in
-  Firefox and WebKit; they block the app's service worker, which otherwise
-  answers the blank second tab with the app. `fromSdkDocument` now gives a
+  pages of one origin, a design opened from Home, which fails on an effect
+  loop, and a missing blob, which tries every output), in Firefox and
+  WebKit; they block the app's service worker, which otherwise answers the
+  blank second tab with the app. `google-sheets.spec.ts` gains two tests
+  (a library template's image in a page of its own, and an image added in
+  Studio while the review shows the draft), and `output-bytes.test.ts`
+  checks that each print route sends the index's bytes. `fromSdkDocument` now gives a
   file's bytes only to the map it is passed: a caller outside the editor
   keeps them in the page's index (`adoptTexts`) or on its resources, as the
   engine specs now do. For
@@ -3360,12 +3374,16 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   whose stored image or font is missing opens with a notice instead of not
   opening. Open: a tab of E3-19's build holds no leases, so its clean-up can
   delete a blob that a newer tab holds, which that tab writes again at its
-  next save; two files that hold the same bytes in different base64 forms
-  and are open in one page both save the first form, as E3-13 already wrote
-  them within one file; the asset chooser's template insertion and the
-  Sheets template picker say nothing when a template's blob is missing (its
-  print then fails with the error above); E3-23's flat and package writers
-  can take the index's blobs with `resourceBlobs`; the package writer still
-  reads the blob store (`blobStoreResources`); the Sheets dialog still does
-  not listen to `onBlocked`, and nothing opens the older tab's draft that a
-  blocked tab did not open.
+  next save; two files that hold the same bytes in different valid base64
+  forms and are open in one page both save the first form, as E3-13
+  already wrote them within one file; while a second form is checked, the
+  index's synchronous readers (the canvas's object URL, the engine sender)
+  can use the first for a few milliseconds, which the canvas then redraws
+  and the engine refuses if its hash does not match; the asset chooser's
+  template insertion and the Sheets template picker say nothing when a
+  template's blob is missing (its outputs then refuse it as above); E3-23's
+  flat and package writers can take the index's blobs with
+  `resourceBlobs`; the package writer still reads the blob store
+  (`blobStoreResources`); the Sheets dialog still does not listen to
+  `onBlocked`, and nothing opens the older tab's draft that a blocked tab
+  did not open.
