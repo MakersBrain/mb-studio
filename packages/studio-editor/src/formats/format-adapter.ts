@@ -20,7 +20,8 @@
  *   from IndexedDB is a handle that is read only when an adapter asks for its bytes.
  * - `fidelity` says how a file's content arrives, and is shown to the user before an import. An adapter that opens
  *   or imports content must declare it; the font adapter and an adapter that only exports cannot (`FormatAdapter`
- *   is the union of the three kinds).
+ *   is the union of the three kinds). A content adapter also declares the copy of the import notice (`notice`, story
+ *   E5-25), which `import-notice.ts` decides on and `ui/components/ImportNotice.svelte` shows.
  * - An adapter that exports also declares what the export dialog of E7-13a and E7-13b draws (E5-06): its `label`,
  *   `description` and `badge`, its options in the subset of `options-schema.ts`, the output profile kinds it takes
  *   settings from, and how a profile sets its options and its options a profile (`optionsFromProfile`,
@@ -349,12 +350,52 @@ export type OpenRangeMethod = (
 /** The file's content is placed on the current page. */
 export type ImportMethod = (file: File, options: ReadOptions, context: FormatContext) => Promise<ImportResult>;
 
+/** The list of the import notice a notice code is shown in: "Changes" or "Is left out". */
+export type ImportNoticeSection = 'changes' | 'left-out';
+
+/**
+ * What the import notice of design review U6 shows for a content adapter (story E5-25), in English. Each format's
+ * story writes its own lines, only for what its reader does, so the notice never promises more.
+ */
+export interface ImportNoticeCopy {
+  /** One line under the badge, such as "Shapes and Inkscape layers become groups you can edit." */
+  readonly summary: string;
+  /**
+   * The line under the badge when the file is placed on the page, where it differs from `summary`, such as an image's
+   * "Placed on this page as an image." against "Opens as a new design with one page the size of the image." Absent:
+   * `summary`. A read placed whole shows the notice's own line instead.
+   */
+  readonly placeSummary?: string;
+  /** "Stays editable": what arrives as it was. */
+  readonly keeps: readonly string[];
+  /** "Changes": what arrives changed. */
+  readonly changes: readonly string[];
+  /** "Is left out": what never arrives. */
+  readonly leavesOut: readonly string[];
+  /**
+   * Whether the editor may place the file on the page. False for a file that opens as a new design only (PDF and
+   * PowerPoint, U6 decision 6): the editor then offers Open only. True, for an adapter whose fidelity is above
+   * `placed` and that also opens the file (an SVG's tree), gives the choice "How to bring it in" in the editor.
+   */
+  readonly place: boolean;
+  /**
+   * The list each notice code the adapter returns is shown in. A code it does not list is shown under "Is left out",
+   * because a notice is what the reader did not keep.
+   */
+  readonly codes: Readonly<Record<string, ImportNoticeSection>>;
+}
+
 /** What a content adapter declares besides its methods. */
 export interface ContentAdapterInfo extends FormatAdapterInfo {
   /** The best fidelity the adapter reads at, shown before an import. */
   readonly fidelity: Fidelity;
   /** Opens a file read in parts, such as a package in Drive: only `mbs`, which also has `open`. */
   openRange?: OpenRangeMethod;
+  /**
+   * What the import notice says about the adapter (E5-25). Absent: the notice shows only what the read returned, its
+   * badge and its notices, and the editor never offers the choice "How to bring it in".
+   */
+  readonly notice?: ImportNoticeCopy;
 }
 /** An adapter that opens or imports content, or both, and may also export. It must say how faithfully. */
 export type ContentAdapter = ContentAdapterInfo &

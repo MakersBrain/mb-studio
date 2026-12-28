@@ -2215,7 +2215,7 @@ test('inserting the same kind twice cascades the second element by one grid step
   const firstX = Number(await page.getByLabel('X (mm)').inputValue());
   const firstY = Number(await page.getByLabel('Y (mm)').inputValue());
   await tools.getByRole('button', { name: 'QR', exact: true }).click();
-  await expect(page.locator('.element.qr')).toHaveCount(2);
+  await expect(page.locator('.element.qr-code')).toHaveCount(2);
   expect(Number(await page.getByLabel('X (mm)').inputValue())).toBeCloseTo(firstX + 1, 6);
   expect(Number(await page.getByLabel('Y (mm)').inputValue())).toBeCloseTo(firstY + 1, 6);
   await tools.getByRole('button', { name: 'Barcode', exact: true }).click();
@@ -2226,6 +2226,10 @@ test('inserting the same kind twice cascades the second element by one grid step
     expect(box.x).toBeGreaterThanOrEqual(media.x - 1);
     expect(box.y).toBeGreaterThanOrEqual(media.y - 1);
   }
+  // A QR code's layer row keeps the title `qr` it had before the v6 name `qr-code` (story E3-08).
+  await openPanel(page, 'Layers');
+  await expect(page.locator('aside ol > li .type[title="qr"]')).toHaveCount(2);
+  await expect(page.locator('aside ol > li .type[title="barcode"]')).toHaveCount(1);
 });
 
 test('layers can be renamed inline, reordered from the keyboard and duplicated from their menu', async ({ page }) => {
@@ -2456,6 +2460,29 @@ test('dialogs move focus inside, trap Tab and hand focus back on close', async (
   expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+});
+
+test('keys pressed in an open dialog leave the selection behind it alone', async ({ page }) => {
+  await page.goto('/');
+  await drawShape(page, 'Rectangle');
+  const selected = page.locator('.element.rectangle.selected');
+  await expect(selected).toHaveCount(1);
+  const before = await selected.boundingBox();
+  await page.getByText('Help', { exact: true }).click();
+  await page.getByRole('button', { name: 'Keyboard shortcuts…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect.poll(async () => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  for (const key of ['Delete', 'Backspace', 'Control+x', 'ArrowRight', 'r']) await page.keyboard.press(key);
+  await expect(dialog).toBeVisible();
+  await expect(selected).toHaveCount(1);
+  expect(await selected.boundingBox()).toEqual(before);
+  const tools = page.getByRole('navigation', { name: 'Drawing tools' });
+  await expect(tools.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  // Back in the editor, the same key acts on the selection the dialog left as it was.
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.element.rectangle')).toHaveCount(0);
 });
 
 test("the data tab can start from the label's fields and dock the sheet beside the label", async ({ page }) => {

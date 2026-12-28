@@ -31,6 +31,50 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   v6 drops, go to the carry (`V5Carry.resources`), and a font of the editor
   state that is unchanged is written as the file wrote it. Nothing changes
   for users.
+- **Code elements use the v6 names** (story E3-08, W9). In the model a QR
+  code is a `'qr-code'` element (`QrElement.type`), barcodes and QR codes
+  keep their content in `data` instead of `value`, UPC-A is `'upc-a'`
+  instead of `'upca'`, and `BarcodeElement.showText` is `humanReadable`.
+  The `InsertType`, `LayerIcon` and `Icon` name `'qr'` is `'qr-code'`
+  (`insertLabels['qr-code']` is still "QR"), `encodeBarcode` takes
+  `'upc-a'`, and `ImportedSvgElement` has the new names. A QR code on the
+  canvas has the class `element qr-code` instead of `element qr`, and
+  inserting one records the history label `Add qr-code` instead of
+  `Add qr`, which `EditorStore.undoLabel` reads and nothing shows; a QR
+  code's layer row keeps the title `qr` (`layerTypeTitle`, new). The v5
+  files, the thermal input and exported SVGs, which keep `data-mb="qr"` and
+  `data-mb-symbology="upca"`, do not change, and an entry an earlier build
+  stored in the browser still converts to the file it was. Nothing changes
+  for users.
+- **Keys pressed in a dialog no longer change the design behind it.** With
+  a dialog open, such as Keyboard shortcuts, Delete or Backspace on one of
+  its buttons removed the selected element, and the other shortcuts acted on
+  the design under the dialog. A dialog now keeps every key pressed in it; ?
+  no longer closes the shortcut list while it has the focus, which Escape
+  does.
+- **The engine can read Studio packages (`.mbs`)** (story E3-17), though
+  nothing opens one yet: E3-23 adds opening. The reader follows
+  mb-studio-sdk's package contract in its reading order, with no zip library:
+  it inflates with the browser's `DecompressionStream`, reads the file in
+  ranges, and in its lazy mode reads each image only when a page needs it.
+  Its refusals and notices are the contract's codes with their fixed
+  messages, and never repeat a name or byte of the package. The engine worker
+  checks once when it starts that the browser refuses bytes after a deflate
+  stream; where it does not, packages are refused with "This browser cannot
+  open Studio designs (.mbs) safely. Update it, or open a .mbs.json file."
+  It holds no more than it uses: no read but the end of the file and the
+  central directory is longer than 8 MiB, data that no such read holds is
+  read in pieces of 1 MiB as it is inflated, and each image goes on in a
+  buffer of its own. The `/engine` exports gain `openPackage` with `OpenPackageOptions`,
+  `OpenedPackage`, `PackageEntry`, `PackageEntryRole`, `PackageResource`,
+  `PackageSinks` and `PackageValidator`; the sources `blobSource`,
+  `bytesSource` and `fileHandleSource` with `PackageSource` and
+  `BlobPackageSource`; `PackageError`, `isPackageError`, `packageMessage`,
+  `packageOpenMessage`, `PACKAGE_REFUSALS`, `PACKAGE_NOTICES`,
+  `PACKAGE_UNSUPPORTED_BROWSER` and its message, with the code and wire
+  types; `checkDeflateFloor`; and `PACKAGE_MIMETYPE`, `PACKAGE_LIMITS`,
+  `DEFAULT_MERGE_GAP`, `DEFAULT_MERGE_LIMIT`, `DEFAULT_READ_CHUNK` and
+  `DEFAULT_TAIL`.
 - **The browser stores documents as their v5 file** (story E3-07). The
   library, the autosaves and Sheets library templates in IndexedDB hold the
   value of the document's `.mbs.json` file instead of the in-memory model.

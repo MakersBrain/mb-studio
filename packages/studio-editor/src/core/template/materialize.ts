@@ -20,8 +20,8 @@ export function materializeRecord(
       element.text = merged.text;
       if (merged.runs) element.runs = merged.runs;
       else delete element.runs;
-    } else if (element.type === 'barcode' || element.type === 'qr')
-      element.value = evaluateTemplate(element.value, { record, ...options });
+    } else if (element.type === 'barcode' || element.type === 'qr-code')
+      element.data = evaluateTemplate(element.data, { record, ...options });
   });
   delete result.template;
   return result;

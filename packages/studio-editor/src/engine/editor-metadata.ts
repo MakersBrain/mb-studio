@@ -197,7 +197,7 @@ export function encodeEditorMetadata(
               }
             : {}),
           ...(element.type === 'image' ? { fit: element.fit, dither: element.dither, invert: element.invert } : {}),
-          ...(element.type === 'qr' && element.fitToBox ? { fitToBox: true } : {}),
+          ...(element.type === 'qr-code' && element.fitToBox ? { fitToBox: true } : {}),
           ...('fillGradient' in element && element.fillGradient
             ? { fillGradient: structuredClone(element.fillGradient) }
             : {}),

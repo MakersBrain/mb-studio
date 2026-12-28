@@ -213,7 +213,7 @@ function checksum(value: string): number {
 }
 const checkDigit = (value: string) => (10 - checksum(value)) % 10;
 
-export function encodeBarcode(value: string, symbology: 'code128' | 'ean13' | 'upca' | 'code39'): BarcodeEncoding {
+export function encodeBarcode(value: string, symbology: 'code128' | 'ean13' | 'upc-a' | 'code39'): BarcodeEncoding {
   if (symbology === 'code128') {
     if (!value || [...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) > 126))
       throw new Error('Code 128 supports printable ASCII values only.');
@@ -238,12 +238,12 @@ export function encodeBarcode(value: string, symbology: 'code128' | 'ean13' | 'u
     throw new Error(
       `${symbology === 'ean13' ? 'EAN-13' : 'UPC-A'} requires ${length - 1} digits plus an optional check digit.`,
     );
-  const body = symbology === 'upca' ? `0${digits}` : digits;
+  const body = symbology === 'upc-a' ? `0${digits}` : digits;
   const full = body.length === 12 ? `${body}${checkDigit(body)}` : body;
   if (checkDigit(full.slice(0, -1)) !== Number(full.at(-1)))
     throw new Error(`Invalid ${symbology === 'ean13' ? 'EAN-13' : 'UPC-A'} check digit.`);
   const parity = EAN_PARITY[Number(full[0])];
   const left = full.slice(1, 7);
   const pattern = `101${[...left].map((digit, index) => (parity[index] === 'G' ? EAN_G : EAN_L)[Number(digit)]).join('')}01010${[...full.slice(7)].map((digit) => EAN_R[Number(digit)]).join('')}101`;
-  return { pattern, text: symbology === 'upca' ? full.slice(1) : full };
+  return { pattern, text: symbology === 'upc-a' ? full.slice(1) : full };
 }

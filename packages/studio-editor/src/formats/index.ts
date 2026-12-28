@@ -10,6 +10,7 @@ export * from './files.js';
 export * from './format-adapter.js';
 export * from './format-errors.js';
 export * from './format-worker.js';
+export * from './import-notice.js';
 export * from './imports.js';
 export * from './options-schema.js';
 export * from './registry.js';

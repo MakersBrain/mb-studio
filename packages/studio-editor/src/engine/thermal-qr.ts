@@ -14,7 +14,7 @@ function solidInk(colour: string | undefined): string {
 
 /** Match the CLI's nearest-neighbour scaling without blurring individual modules. */
 export function thermalQrResource(element: QrElement, dots: number): Resource {
-  const { size, data } = encodeQr(element.value, element.errorCorrection);
+  const { size, data } = encodeQr(element.data, element.errorCorrection);
   const margin = element.quietZone ?? DEFAULT_QR_QUIET_ZONE;
   const total = size + 2 * margin;
   if (dots < total) {

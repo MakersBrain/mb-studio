@@ -20,7 +20,9 @@ import type { V5Carry } from '../core/v5-carry.js';
  * ids: read as `fromSdkDocument` reads the v5 file the editor wrote for it then, with `carry` receiving the ids, so
  * that `toSdkDocument` with that carry writes that file (`storedDocuments`, `formats/files.ts`).
  */
-export function liftStoredResources(value: StoredResources, carry: V5Carry): LabelDocument {
+export function liftStoredResources(entry: object, carry: V5Carry): LabelDocument {
+  // Only the input is typed, by the frozen types below, as in `readStoredModel` (stored-model.ts).
+  const value = entry as StoredResources;
   const plain: V5Resource[] = value.resources.map((resource) => ({
     id: resource.id,
     name: resource.name,

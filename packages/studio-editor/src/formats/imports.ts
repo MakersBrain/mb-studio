@@ -13,9 +13,16 @@ const base64 = (bytes: Uint8Array) => {
 const bytes = (buffer: ArrayBuffer) => new Uint8Array(buffer.slice(0));
 const nativeImageTypes = ['image/png', 'image/jpeg', 'image/svg+xml'];
 export type ImportedSvgElement =
-  | Pick<QrElement, 'type' | 'value' | 'errorCorrection' | 'quietZone' | 'fitToBox'>
-  | Pick<BarcodeElement, 'type' | 'value' | 'symbology' | 'showText'>
+  | Pick<QrElement, 'type' | 'data' | 'errorCorrection' | 'quietZone' | 'fitToBox'>
+  | Pick<BarcodeElement, 'type' | 'data' | 'symbology' | 'humanReadable'>
   | { type: 'path'; commands: PathCommand[] };
+/** A barcode's symbology by the name an exported SVG gives it (svg-export.ts), which keeps the v4 name `upca`. */
+const svgSymbologies = new Map<string | undefined, BarcodeElement['symbology']>([
+  ['code128', 'code128'],
+  ['ean13', 'ean13'],
+  ['upca', 'upc-a'],
+  ['code39', 'code39'],
+]);
 /** Decodes any format the browser understands and re-encodes it as PNG, optionally as a 1-bit halftone. */
 async function toPng(data: Uint8Array, mimeType: string, halftone: boolean): Promise<Uint8Array> {
   if (typeof createImageBitmap !== 'function') throw new Error(`Unsupported asset type: ${mimeType}`);
@@ -281,8 +288,8 @@ export function importedSvgElementFromSvg(source: string): ImportedSvgElement | 
     if (errorCorrection === 'L' || errorCorrection === 'M' || errorCorrection === 'Q' || errorCorrection === 'H') {
       const quietZone = Number(attributes['data-mb-quiet-zone']);
       return {
-        type: 'qr',
-        value,
+        type: 'qr-code',
+        data: value,
         errorCorrection,
         ...(Number.isInteger(quietZone) && quietZone >= 0 && quietZone <= 16 ? { quietZone } : {}),
         ...(attributes['data-mb-fit-to-box'] === 'true' ? { fitToBox: true } : {}),
@@ -290,15 +297,15 @@ export function importedSvgElementFromSvg(source: string): ImportedSvgElement | 
     }
   }
   if (attributes['data-mb'] === 'barcode') {
-    const symbology = attributes['data-mb-symbology'];
-    const showText = attributes['data-mb-human-readable'] === 'true';
-    if (children.length !== (showText ? 2 : 1)) return undefined;
-    if (symbology === 'code128' || symbology === 'ean13' || symbology === 'upca' || symbology === 'code39') {
+    const symbology = svgSymbologies.get(attributes['data-mb-symbology']);
+    const humanReadable = attributes['data-mb-human-readable'] === 'true';
+    if (children.length !== (humanReadable ? 2 : 1)) return undefined;
+    if (symbology) {
       try {
         const encoded = encodeBarcode(value, symbology);
-        if (showText && (label.name !== 'text' || label.children.length || label.text !== encoded.text))
+        if (humanReadable && (label.name !== 'text' || label.children.length || label.text !== encoded.text))
           return undefined;
-        return { type: 'barcode', value, symbology, showText };
+        return { type: 'barcode', data: value, symbology, humanReadable };
       } catch {
         return undefined;
       }
