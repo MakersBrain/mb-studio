@@ -16,11 +16,11 @@ import {
   type LabelDocument,
   type LabelElement,
   type Point,
-  type Resource,
+  type ResourceFile,
   type ResourceOrigin,
   type V5Carry,
 } from '@makersbrain/studio-editor';
-import { fontOf, resourceOf } from '@makersbrain/studio-editor/core';
+import { fontOf, resourceBytes, resourceData, resourceOf } from '@makersbrain/studio-editor/core';
 import { fromMicrometres, transformFromMm } from '@makersbrain/studio-editor/model';
 import { DriveError } from './google.js';
 import { invalid, type StorageFile } from './storage.js';
@@ -190,20 +190,34 @@ export async function validateAsset(input: File, metadata?: StorageFile): Promis
   const file = typed(svg ? 'image/svg+xml' : rasterType(bytes));
   return { file, kind, digest, ...(await imageSize(file)) };
 }
-export function resourceFile(resource: Pick<Resource, 'name' | 'mediaType' | 'dataBase64'>) {
+/** The file of a resource that carries its bytes, as a saved asset does. */
+export function resourceFile(resource: Pick<ResourceFile, 'name' | 'mediaType' | 'dataBase64'>) {
   const bytes = Uint8Array.from(atob(resource.dataBase64), (char) => char.charCodeAt(0));
   return new File([bytes], resource.name, { type: resource.mediaType });
 }
-/** Checks every resource the document embeds, its images, SVGs and font files, against its hash and the limits. */
+/**
+ * Checks every resource the document embeds, its images, SVGs and font files, against its hash and the limits. The
+ * bytes are those the page's index holds (story E3-20): a resource without any is refused.
+ */
 export async function checkEmbedded(document: LabelDocument) {
   for (const resource of document.resources) {
-    const asset = await validateAsset(resourceFile(resource));
+    const bytes = await resourceBytes(resource);
+    if (!bytes) throw invalid();
+    const asset = await validateAsset(new File([bytes], resource.name, { type: resource.mediaType }));
     if (resource.sha256 !== asset.digest || asset.link) throw invalid();
   }
 }
-/** Whether `document`, written with its carry (story E3-07), stays within the Drive label limit. */
+/**
+ * Whether `document`, written with its carry (story E3-07), stays within the Drive label limit. The bytes are counted,
+ * not written: each resource's base64 has the length the page's index gives it (story E3-20).
+ */
 function fits(document: LabelDocument, carry: V5Carry) {
-  return new Blob([JSON.stringify(toSdkDocument(document, carry), null, 2), '\n']).size <= labelLimit;
+  let data = 0;
+  const empty = toSdkDocument(document, carry, (resource) => {
+    data += resourceData.textLength(resource.sha256) ?? 0;
+    return '';
+  });
+  return new Blob([JSON.stringify(empty, null, 2), '\n']).size + data <= labelLimit;
 }
 async function smaller(file: File) {
   const bitmap = await createImageBitmap(file);
@@ -230,7 +244,7 @@ export async function placeAsset(
   const { media } = doc;
   const name = asset.link?.title ?? asset.file.name;
   const role = asset.kind;
-  let resource: Resource | undefined;
+  let resource: ResourceFile | undefined;
   const base = (type: 'text' | 'qr-code' | 'svg' | 'image', ratio: number) => {
     const width = Math.min(30, media.width * 0.8, media.height * 0.8 * ratio);
     const height = width / ratio;

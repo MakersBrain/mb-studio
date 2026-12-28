@@ -37,6 +37,7 @@
     type Preview,
   } from './preview.js';
   import { sheetRenderer } from './thermal.js';
+  import { resourceData } from '@makersbrain/studio-editor/core';
   import { reviewDraft, startDraft, type SheetDraft } from './editing.js';
 
   let {
@@ -55,6 +56,11 @@
    * so that label's carry applies to it, to its records and to a draft laid out from it.
    */
   const carries: Record<string, V5Carry> = {};
+  /**
+   * The stored design each layout of the library was made from, by the layout's id. The list reads no bytes (story
+   * E3-20): the template the review renders is read with them, into the page's index (`templateBytes`).
+   */
+  const sources: Record<string, string> = {};
   let generation = 0;
   let drivePending = $state(false);
   let library = $state.raw<LabelDocument[]>([]);
@@ -182,6 +188,7 @@
       library = saved.map(({ document, carry }) => {
         const layout = emptyLayout(document);
         carries[layout.id] = emptyLayoutCarry(layout, carry);
+        sources[layout.id] = document.id;
         return layout;
       });
       if (printing && request === generation) {
@@ -345,6 +352,19 @@
     }
   }
 
+  /** Reads the bytes of a library template whose bytes the page's index lacks, as opening the design would. */
+  async function templateBytes(layout: LabelDocument) {
+    const source = sources[layout.id];
+    if (source && layout.resources.some((resource) => !resourceData.has(resource.sha256)))
+      await database.getDocument(source);
+  }
+  // The page's index keeps the bytes of the template and of a draft laid out from it while the review shows them, as
+  // it keeps an open document's (story E3-20).
+  $effect(() => {
+    const resources = [...(template?.resources ?? []), ...(edited?.document.resources ?? [])];
+    return resourceData.pin(resources.map((resource) => resource.sha256));
+  });
+
   $effect(() => {
     const layout = printLayout;
     const carry = templateCarry();
@@ -363,6 +383,7 @@
       async () => {
         try {
           const sdk = await loadPrinterSdk();
+          await templateBytes(layout);
           if (signal.aborted) return;
           const renderer = { ...sdk, renderForPrint: sheetRenderer(sdk, input.printable.length) };
           const result = await preparePreviews(layout, input, renderer, signal, printer, {

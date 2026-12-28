@@ -18,7 +18,7 @@ import type { LabelDocument } from '../../model/model.js';
 import type { JobJournal } from '../jobs.js';
 import { assertDocumentReadyForOutput } from '../continuous-media.js';
 import { batchJobs } from '../../engine/batch-jobs.js';
-import { toSdkDocument } from '../../engine/sdk-document.js';
+import { documentTexts, toSdkDocument } from '../../engine/sdk-document.js';
 import { printLock, sharedOutput } from './print-lock.js';
 
 export interface DirectTransport {
@@ -116,10 +116,10 @@ export class DirectPrintRoute implements PrintRoute {
     return await this.executePrint(
       request.document,
       request.printer,
-      () => ({
+      async () => ({
         kind: 'direct-print',
         request: {
-          document: toSdkDocument(request.document, request.carry),
+          document: toSdkDocument(request.document, request.carry, await documentTexts(request.document)),
           printerId: request.printer.id,
           copies: request.copies,
           density: request.density,
@@ -175,10 +175,14 @@ export class DirectPrintRoute implements PrintRoute {
     return await this.executePrint(
       request.documents[0],
       request.printer,
-      () => ({
+      async () => ({
         kind: 'direct-print-batch',
         request: {
-          documents: request.documents.map((document) => toSdkDocument(document, request.carry)),
+          documents: await Promise.all(
+            request.documents.map(async (document) =>
+              toSdkDocument(document, request.carry, await documentTexts(document)),
+            ),
+          ),
           printerId: request.printer.id,
           copies: request.copies,
           continuous: request.continuous,
@@ -218,7 +222,8 @@ export class DirectPrintRoute implements PrintRoute {
   private async executePrint(
     document: LabelDocument,
     printer: PrinterDefinition,
-    details: () => unknown,
+    /** The request the journal keeps, bytes included (story E3-20: read from the page's index). */
+    details: () => Promise<unknown>,
     planFactory: () => Promise<ProtocolPlan>,
     signal?: AbortSignal,
     onProgress?: (progress: PrintProgress, plan: ProtocolPlan, state: ProtocolExecutionProgress) => void,
@@ -231,7 +236,7 @@ export class DirectPrintRoute implements PrintRoute {
         error:
           'Automatic retry is prohibited after an ambiguous direct-print outcome. Inspect the printer and start a new explicit job.',
       };
-    const persisted = await this.journal?.begin(document, this.id, undefined, details());
+    const persisted = this.journal && (await this.journal.begin(document, this.id, undefined, await details()));
     let transport: DirectTransport | undefined;
     let transient = false;
     let bytesSent = 0;

@@ -500,7 +500,8 @@ function fontResources(value: unknown): V5StateFont[] {
         typeof font.name === 'string' &&
         typeof font.mimeType === 'string' &&
         typeof font.sha256 === 'string' &&
-        typeof font.data === 'string' &&
+        // `null` in a document the browser stores, whose bytes the blob store keeps (story E3-19).
+        (typeof font.data === 'string' || font.data === null) &&
         typeof font.family === 'string' &&
         Number.isFinite(font.weight) &&
         (font.style === 'normal' || font.style === 'italic'),

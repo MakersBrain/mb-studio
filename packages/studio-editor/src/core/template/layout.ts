@@ -102,8 +102,11 @@ function emptyTemplate({ fields, fieldLabels, quantityField, derived }: Template
   };
 }
 
-/** Templates include only artwork and faces still referenced by the layout, including hidden layers. */
-export function emptyLayout(document: LabelDocument): LabelDocument {
+/**
+ * The fonts (by id) and resources (by SHA-256) the elements of `document` use: the artwork of images and SVGs, the faces
+ * of text, its runs included, and the font a path was outlined from, with each used font's file.
+ */
+export function usedFaces(document: LabelDocument): { fonts: Set<Id>; resources: Set<string> } {
   const used = new Set<Id>();
   const usedResources = new Set<string>();
   for (const element of document.elements) {
@@ -116,8 +119,15 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
         usedResources.add(id);
       }
   }
+  for (const font of document.fonts)
+    if (used.has(font.id) && 'resource' in font.source) usedResources.add(font.source.resource);
+  return { fonts: used, resources: usedResources };
+}
+
+/** Templates include only artwork and faces still referenced by the layout, including hidden layers. */
+export function emptyLayout(document: LabelDocument): LabelDocument {
+  const { fonts: used, resources: usedResources } = usedFaces(document);
   const fonts = document.fonts.filter(({ id }) => used.has(id));
-  for (const font of fonts) if ('resource' in font.source) usedResources.add(font.source.resource);
   // The SDK regenerates editor state and per-image settings from the elements.
   // Only the global dither hint needs to survive from imported extensions.
   const { extensions, template } = document;
@@ -128,7 +138,7 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
     elements: document.elements.map(layoutElement),
     resources: document.resources
       .filter(({ sha256 }) => usedResources.has(sha256))
-      .map((resource) => pick(resource, 'sha256', 'name', 'mediaType', 'byteLength', 'dataBase64')),
+      .map((resource) => pick(resource, 'sha256', 'name', 'mediaType', 'byteLength')),
     fonts: fonts.map((font) => structuredClone(pick(font, 'id', 'family', 'weight', 'style', 'source'))),
     ...(template && { template: emptyTemplate(template) }),
     ...(dither && { extensions: { 'makersbrain.render:dither': dither } }),

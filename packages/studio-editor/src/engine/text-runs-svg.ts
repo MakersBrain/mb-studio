@@ -43,8 +43,8 @@ const mm = (micrometres: number) => micrometres / 1000;
  */
 export function runsDrawing(
   element: Record<string, unknown>,
-  resources: { id: string; dataBase64: string }[],
-): V5Resource | undefined {
+  resources: { id: string; dataBase64: string | null }[],
+): (V5Resource & { dataBase64: string }) | undefined {
   const runs = element.runs as SdkRun[] | undefined;
   if (!runs?.length) return undefined;
   const faces = new Map<string, Font | undefined>();
@@ -53,7 +53,7 @@ export function runsDrawing(
     if (!faces.has(id)) {
       const resource = resources.find((item) => item.id === id);
       try {
-        faces.set(id, resource ? parseFont(bytes(resource.dataBase64).buffer as ArrayBuffer) : undefined);
+        faces.set(id, resource?.dataBase64 ? parseFont(bytes(resource.dataBase64).buffer as ArrayBuffer) : undefined);
       } catch {
         faces.set(id, undefined);
       }

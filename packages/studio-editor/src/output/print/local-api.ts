@@ -7,7 +7,7 @@ import {
   type PrintResult,
   type PrintRoute,
 } from '../print-types.js';
-import { downgradeSdkDocument, toSdkDocument } from '../../engine/sdk-document.js';
+import { documentTexts, downgradeSdkDocument, toSdkDocument } from '../../engine/sdk-document.js';
 import { moduleCarry, type V5Carry } from '../../core/v5-carry.js';
 import type { JobJournal } from '../jobs.js';
 import type { PersistedJob } from '../../persistence/database.js';
@@ -212,7 +212,7 @@ export class LocalApiPrintRoute implements PrintRoute {
       method: 'POST',
       headers: this.headers(true, true),
       // The agent's check reads no editor state, as the Studio module's does not (`moduleCarry`).
-      body: JSON.stringify(this.sdk(document, moduleCarry())),
+      body: JSON.stringify(await this.sdk(document, moduleCarry())),
     });
     if (!response.ok) throw new Error(await actionableResponse(response));
     return (await response.json()) as { valid: boolean; errors: string[] };
@@ -328,12 +328,13 @@ export class LocalApiPrintRoute implements PrintRoute {
     return (await response.json()) as LocalApiBrotherWifiConfigureResult;
   }
 
-  private sdk(document: PrintRequest['document'], carry: V5Carry) {
-    const sdk = toSdkDocument(document, carry);
+  /** The document the agent reads, with its bytes from the page's index (story E3-20). */
+  private async sdk(document: PrintRequest['document'], carry: V5Carry) {
+    const sdk = toSdkDocument(document, carry, await documentTexts(document));
     return this.supportsDocumentV5 ? sdk : downgradeSdkDocument(sdk);
   }
 
-  private prepare(request: PrintRequest) {
+  private async prepare(request: PrintRequest) {
     assertDocumentReadyForOutput(request.document);
     validateContinuousPrintOptions(request.document, request.printer, request.continuous);
     const connection = this.options.connection?.();
@@ -349,7 +350,7 @@ export class LocalApiPrintRoute implements PrintRoute {
     const idempotencyKey =
       globalThis.crypto?.randomUUID?.() ?? `mb-editor-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const requestBody = JSON.stringify({
-      document: this.sdk(request.document, request.carry),
+      document: await this.sdk(request.document, request.carry),
       printerId: request.printer.id,
       connectionId: connection.id,
       copies: request.copies,
@@ -359,7 +360,7 @@ export class LocalApiPrintRoute implements PrintRoute {
     return { idempotencyKey, requestBody };
   }
 
-  private prepareBatch(request: Parameters<NonNullable<PrintRoute['printBatch']>>[0]) {
+  private async prepareBatch(request: Parameters<NonNullable<PrintRoute['printBatch']>>[0]) {
     if (!request.documents.length) throw new Error('Batch printing requires at least one document.');
     request.documents.forEach((document) => {
       assertDocumentReadyForOutput(document);
@@ -378,7 +379,7 @@ export class LocalApiPrintRoute implements PrintRoute {
     const idempotencyKey =
       globalThis.crypto?.randomUUID?.() ?? `mb-editor-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const requestBody = JSON.stringify({
-      documents: request.documents.map((document) => this.sdk(document, request.carry)),
+      documents: await Promise.all(request.documents.map((document) => this.sdk(document, request.carry))),
       printerId: request.printer.id,
       connectionId: connection.id,
       copies: request.copies,
@@ -403,7 +404,7 @@ export class LocalApiPrintRoute implements PrintRoute {
   }
 
   async submit(request: PrintRequest): Promise<LocalApiJob> {
-    const prepared = this.prepare(request);
+    const prepared = await this.prepare(request);
     return await this.submitPrepared(prepared.idempotencyKey, prepared.requestBody, request.signal);
   }
 
@@ -477,7 +478,7 @@ export class LocalApiPrintRoute implements PrintRoute {
         lastCompletedAction: -1,
         error: 'Cut after job requires negotiated native batch support from the local printer service.',
       };
-    const prepared = this.prepare(request);
+    const prepared = await this.prepare(request);
     return sharedOutput(() => this.printPrepared(request.document.id, prepared, request.signal, request.onProgress));
   }
 
@@ -496,7 +497,7 @@ export class LocalApiPrintRoute implements PrintRoute {
         lastCompletedAction: -1,
         error: 'The local printer service has not negotiated native batch support. Update it and reconnect.',
       };
-    const prepared = this.prepareBatch(request);
+    const prepared = await this.prepareBatch(request);
     return sharedOutput(() =>
       this.printPrepared(request.documents[0]?.id ?? 'batch', prepared, request.signal, undefined, (job) =>
         request.onProgress?.({

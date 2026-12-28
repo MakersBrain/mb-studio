@@ -8,7 +8,8 @@ import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { evaluateTemplate } from '../../core/template/evaluate.js';
 import { mergeText } from '../../core/template/materialize.js';
 import { elementRuns, resolveRun, runLines } from '../../core/text/text-runs.js';
-import type { FontFile, LabelElement, TextElement, TextRun } from '../../model/model.js';
+import type { FaceResource, LabelElement, TextElement, TextRun } from '../../model/model.js';
+import { resourceData } from '../../core/resource-data.js';
 import { fromMicrometres, transformInMm } from '../../model/units.js';
 import { fontStack } from '../../sources/fonts/fonts.js';
 
@@ -127,9 +128,10 @@ export function createTextFit(options: { record(): Record<string, string> | unde
   }
   /**
    * An embedded face is only a byte array until it is registered, so the canvas would otherwise preview
-   * every label in the fallback font. `onregistered` runs each time a face has loaded.
+   * every label in the fallback font. `onregistered` runs each time a face has loaded. The bytes come from the page's
+   * index (story E3-20); a face whose bytes it lacks is tried again on the next call.
    */
-  async function registerFonts(fonts: FontFile[], onregistered: () => void) {
+  async function registerFonts(fonts: FaceResource[], onregistered: () => void) {
     if (typeof FontFace !== 'function' || typeof document === 'undefined') return;
     for (const font of fonts) {
       // One face per file and face: two fonts may share a file in different styles.
@@ -137,7 +139,9 @@ export function createTextFit(options: { record(): Record<string, string> | unde
       if (registeredFonts.has(key)) continue;
       registeredFonts.add(key);
       try {
-        const face = new FontFace(font.family, `url(data:${font.mediaType};base64,${font.dataBase64})`, {
+        const bytes = await resourceData.bytes(font.sha256);
+        if (!bytes) throw new Error('The face has no bytes.');
+        const face = new FontFace(font.family, bytes, {
           weight: String(font.weight),
           style: font.style,
         });

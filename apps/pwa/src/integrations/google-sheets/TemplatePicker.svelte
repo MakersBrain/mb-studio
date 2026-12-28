@@ -50,7 +50,7 @@
     busy = true;
     try {
       if (source === 'library') {
-        // The list reads the designs without checking their bytes (story E3-19): the one chosen is read as stored.
+        // The list reads no bytes (stories E3-19 and E3-20): the one chosen is read as stored, with its bytes.
         const listed = library.find(({ document }) => document.id === browserId);
         const stored = listed && (await db.getDocument(listed.document.id));
         if (stored) choice = { ref: describeLayout(stored.document), layout: stored.document, carry: stored.carry };

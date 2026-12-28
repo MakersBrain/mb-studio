@@ -26,7 +26,8 @@ import { parseDocument, serializeDocument, storedDocuments } from '../../package
 import type { StoredDocumentCodec } from '../../packages/studio-editor/src/persistence/database.js';
 import { documentsEqual, type LabelDocument } from '../../packages/studio-editor/src/model/model.js';
 import { fromMicrometres } from '../../packages/studio-editor/src/model/units.js';
-import { toThermalDocument } from '../../packages/studio-editor/src/engine/sdk-document.js';
+import { documentTexts, toThermalDocument } from '../../packages/studio-editor/src/engine/sdk-document.js';
+import { ResourceData } from '../../packages/studio-editor/src/core/resource-data.js';
 import { decodeEditorMetadata } from '../../packages/studio-editor/src/engine/editor-metadata.js';
 import { emptyCarry, type V5Carry } from '../../packages/studio-editor/src/core/v5-carry.js';
 import { continuousSettings, isResolvedLabelDocument } from '../../packages/studio-editor/src/core/continuous.js';
@@ -195,20 +196,26 @@ function boxMeasurement(document: LabelDocument): DocumentMeasurement {
       })),
   };
 }
-/** Saves as the editor does; a fit-content label is resolved first, as the editor resolves it before saving. */
-function save(document: LabelDocument, carry: V5Carry): string {
+/**
+ * Saves as the editor does; a fit-content label is resolved first, as the editor resolves it before saving. The bytes
+ * come from `data`, the index the file was opened into (story E3-20).
+ */
+function save(document: LabelDocument, carry: V5Carry, data: ResourceData): Promise<string> {
   const ready =
     document.media.shape === 'continuous' &&
     continuousSettings(document).lengthMode === 'fit-content' &&
     !isResolvedLabelDocument(document)
       ? resolveContinuousDocument(document, boxMeasurement(document)).document
       : document;
-  return serializeDocument(ready, carry);
+  return serializeDocument(ready, carry, data);
 }
-/** Opens a file as the editor does, with the carry the open fills. */
-function open(text: string) {
+/**
+ * Opens a file as the editor does, with the carry the open fills, its bytes in `data`: each file is checked in an
+ * index of its own, as in a page that opened only it.
+ */
+function open(text: string, data: ResourceData) {
   const carry = emptyCarry();
-  return { document: parseDocument(text, carry), carry };
+  return { document: parseDocument(text, carry, data), carry };
 }
 
 /** The corpus names: every `<name>.mbs.json` of the committed corpus. */
@@ -219,7 +226,7 @@ export const corpusNames = (corpus: CommittedCorpus) =>
  * The problems of opening, saving and printing every committed corpus file with today's editor, as the header
  * describes: empty when the editor writes every v5 file and thermal input byte for byte.
  */
-export function checkFiles(corpus: CommittedCorpus): string[] {
+export async function checkFiles(corpus: CommittedCorpus): Promise<string[]> {
   const problems: string[] = [];
   const names = corpusNames(corpus);
   if (!names.length) problems.push(`${corpus.source} holds no corpus file`);
@@ -228,20 +235,21 @@ export function checkFiles(corpus: CommittedCorpus): string[] {
   for (const name of names) {
     const text = corpus.files.get(`${name}.mbs.json`)!;
     const known = KNOWN_FILES[name];
+    const data = new ResourceData();
     let opened: ReturnType<typeof open>;
     try {
-      opened = open(text);
+      opened = open(text, data);
     } catch (error) {
       problems.push(`${name}: the editor cannot open it: ${(error as Error).message}`);
       continue;
     }
     const { document, carry } = opened;
-    const again = save(document, carry);
+    const again = await save(document, carry, data);
     if (known) {
       if (readFileSync(new URL(known, root), 'utf8') !== text)
         problems.push(`${name}: ${known} differs from ${name}.mbs.json in ${corpus.source}`);
       // Opens and saves back to an equal document, then keeps the bytes of that save.
-      const reopened = open(again);
+      const reopened = open(again, data);
       if (!documentsEqual(document, reopened.document)) {
         const changed = differences(document, reopened.document);
         const allowed = FIRST_SAVE_CHANGES[name] ?? [];
@@ -249,9 +257,10 @@ export function checkFiles(corpus: CommittedCorpus): string[] {
           problems.push(`${name}: saving it changes ${changed.join(', ')}`);
       } else if (FIRST_SAVE_CHANGES[name]) problems.push(`${name}: no longer changes on its first save`);
       // From the second save on, the file keeps its bytes.
-      const second = save(reopened.document, reopened.carry);
-      const third = open(second);
-      if (save(third.document, third.carry) !== second) problems.push(`${name}: saving it again changes its bytes`);
+      const second = await save(reopened.document, reopened.carry, data);
+      const third = open(second, data);
+      if ((await save(third.document, third.carry, data)) !== second)
+        problems.push(`${name}: saving it again changes its bytes`);
     } else if (again !== text) problems.push(`${name}.mbs.json: the editor no longer saves it byte for byte`);
     const saved = decodeEditorMetadata(
       (JSON.parse(text) as { extensions?: Record<string, unknown> }).extensions?.['makersbrain.editor:state'],
@@ -260,7 +269,7 @@ export function checkFiles(corpus: CommittedCorpus): string[] {
     const printed = { ...document, ...Object.fromEntries(invented.map((key) => [key, INVENTED[key]])) };
     const thermal = corpus.files.get(`${name}.thermal-input.json`);
     if (thermal === undefined) problems.push(`${name}.thermal-input.json is not in ${corpus.source}`);
-    else if (json(toThermalDocument(printed, carry)) !== thermal)
+    else if (json(toThermalDocument(printed, carry, await documentTexts(printed, data))) !== thermal)
       problems.push(`${name}.thermal-input.json: the editor no longer prints it byte for byte`);
   }
   return problems;

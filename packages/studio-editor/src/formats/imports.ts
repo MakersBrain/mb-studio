@@ -2,7 +2,13 @@
 import { SaxesParser } from 'saxes';
 import { encodeBarcode } from '../core/codes/encoders.js';
 import { sha256 } from './files.js';
-import { type BarcodeElement, type FontFile, type PathCommand, type QrElement, type Resource } from '../model/model.js';
+import {
+  type BarcodeElement,
+  type FontFile,
+  type PathCommand,
+  type QrElement,
+  type ResourceFile,
+} from '../model/model.js';
 import type { PrinterSdk } from '../engine/sdk-types.js';
 const base64 = (bytes: Uint8Array) => {
   let binary = '';
@@ -81,7 +87,8 @@ export async function importAsset(
   dpi = 300,
   options?: { halftone?: boolean; preserveSvg?: boolean },
 ): Promise<{
-  resource: Resource;
+  /** With its bytes, which `addResource` keeps in the page's index (story E3-20). */
+  resource: ResourceFile;
   widthMm?: number;
   heightMm?: number;
   editablePath?: PathCommand[];

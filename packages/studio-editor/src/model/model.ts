@@ -82,8 +82,9 @@ export interface ResourceOrigin {
 /**
  * A resource as v6 keeps it (decision W6, story E3-13): keyed by the SHA-256 of its bytes, with no other id. The same
  * bytes inserted twice are one entry, with the name and origin of the first insert; each element keeps its own name.
- * Images and SVGs name a resource by its `sha256`, and a font by its `source`. The bytes stay in the document, in
- * base64 as a flat file holds them, until E3-19 and E3-20 move them to the blob store.
+ * Images and SVGs name a resource by its `sha256`, and a font by its `source`. Since story E3-20 the document holds no
+ * bytes: the in-memory index of `core/resource-data.ts` keeps them by SHA-256, as blobs of the browser's blob store
+ * where it has one, and every reader of the bytes asks it.
  */
 export interface Resource {
   sha256: string;
@@ -93,8 +94,23 @@ export interface Resource {
   byteLength: number;
   /** Absent for files imported from disk and for documents saved before asset sources existed. */
   origin?: ResourceOrigin;
+}
+/**
+ * A resource with its bytes, in base64 as a flat file holds them: what an import, an asset source, the browser's
+ * assets store or the engine worker hands over. Adding it to a document (`addResource`, `addFont`) moves the bytes into
+ * the index of `core/resource-data.ts` (story E3-20); the document keeps the `Resource`.
+ */
+export interface ResourceFile extends Resource {
   dataBase64: string;
 }
+/** The face a font file holds. */
+export interface Face {
+  family: string;
+  weight: number;
+  style: 'normal' | 'italic';
+}
+/** A document resource that holds a font face, with that face, and without bytes (`fontFile`, core/resources.ts). */
+export type FaceResource = Resource & Face;
 /**
  * A face text prints in, as v6 keeps it (decision W7, story E3-13): `source` names the resource that holds its bytes,
  * or the SDK's built-in 8x8 bitmap face, which needs none. Text names a font by its `id` (`fontResourceId`).
@@ -104,11 +120,7 @@ export type Font = StudioFont;
  * A font file as an import, an asset source or the browser's assets store hands it over: the resource that holds its
  * bytes and the face they are. Embedding it adds the resource and a `Font` whose `source` names it (`addFont`).
  */
-export interface FontFile extends Resource {
-  family: string;
-  weight: number;
-  style: 'normal' | 'italic';
-}
+export interface FontFile extends ResourceFile, Face {}
 /**
  * @deprecated A font file, as `FontFile`; the document's fonts are `Font` since story E3-13. The root entry keeps the
  * name until the v6 major release (E3-26).

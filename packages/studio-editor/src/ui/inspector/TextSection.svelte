@@ -33,7 +33,8 @@
     type LocalFontData,
   } from '../../sources/fonts/fonts.js';
   import { bundledFace, embedBundledFont } from '../../sources/fonts/bundled-fonts.js';
-  import { outlineTextElement } from '../../core/text/text-outline.js';
+  import { outlineTextElement, type OutlineFont } from '../../core/text/text-outline.js';
+  import { resourceData } from '../../core/resource-data.js';
   import { sdkColour } from '../../core/colour.js';
   import { defaultInk, number } from './fields.js';
   /**
@@ -108,13 +109,25 @@
   });
   /** Keeps the canvas selection while a style button is pressed. */
   const keepFocus = (event: MouseEvent) => event.preventDefault();
-  /** A document font with its bytes, which the outliner reads; undefined for a face without a file. */
-  function outlineFont(id: string | undefined) {
-    const font = fontById(editor.document, id);
-    const file = fontFile(editor.document, font);
-    return font && file ? { id: font.id, dataBase64: file.dataBase64 } : undefined;
+  /**
+   * The document's fonts with their bytes, which the outliner reads: a face without a file, or whose bytes the page's
+   * index lacks (story E3-20), is left out.
+   */
+  async function outlineFonts(): Promise<OutlineFont[]> {
+    const fonts: OutlineFont[] = [];
+    for (const font of editor.document.fonts) {
+      const file = fontFile(editor.document, font);
+      const bytes = file && (await resourceData.bytes(file.sha256));
+      if (bytes) fonts.push({ id: font.id, bytes });
+    }
+    return fonts;
   }
   async function convertToOutline(element: TextElement) {
+    const fonts = await outlineFonts();
+    const outlineFont = (id: string | undefined) => {
+      const font = fontById(editor.document, id);
+      return font && fonts.find((item) => item.id === font.id);
+    };
     const font = outlineFont(element.fontResourceId);
     if (!font) {
       fontStatus = 'Embed a font in this label before converting text to outlines.';

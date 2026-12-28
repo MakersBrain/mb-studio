@@ -2,7 +2,7 @@
 import { SvelteDate, SvelteSet } from 'svelte/reactivity';
 import { readStoredAsset, type EditorDatabase } from '../../persistence/database.js';
 import type { CatalogueAsset } from '../../sources/catalogue.js';
-import type { Resource } from '../../model/model.js';
+import type { ResourceFile } from '../../model/model.js';
 import type { ExternalAsset, ExternalFont } from '../../sources/external-resources/types.js';
 import type { AssetLibrary } from '../../sources/library.js';
 
@@ -14,7 +14,7 @@ export function createAssetLibrary(
   database: Pick<EditorDatabase, 'entries' | 'get' | 'put' | 'delete' | 'saveRecent' | 'saveAsset'>,
 ) {
   let privateAssets = $state.raw<CatalogueAsset[]>([]);
-  let savedResources = $state.raw<Resource[]>([]);
+  let savedResources = $state.raw<ResourceFile[]>([]);
   let favorites = $state.raw(new SvelteSet<string>());
   let recents = $state.raw<string[]>([]);
   let remoteFavorites: { assets: Record<string, ExternalAsset>; fonts: Record<string, ExternalFont> } = {
@@ -64,7 +64,7 @@ export function createAssetLibrary(
         : { ...remoteFavorites, fonts: bucket as Record<string, ExternalFont> };
     await database.put('preferences', 'asset-remote-favorites', remoteFavorites);
   }
-  async function saveResource(resource: Resource) {
+  async function saveResource(resource: ResourceFile) {
     await database.saveAsset(resource);
     savedResources = [resource, ...savedResources.filter((value) => value.sha256 !== resource.sha256)];
   }

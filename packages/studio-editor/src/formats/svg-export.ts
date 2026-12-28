@@ -4,7 +4,7 @@ import {
   isEffectivelyVisible,
   type LabelDocument,
   type LabelElement,
-  type Resource,
+  type ResourceFile,
 } from '../model/model.js';
 import { encodeBarcode, encodeQr } from '../core/codes/encoders.js';
 import { elementRootBounds } from '../core/geometry/zones.js';
@@ -13,9 +13,14 @@ import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
 import { elementRuns, resolveRun, runLines } from '../core/text/text-runs.js';
 import type { Bounds, TextElement, TextRun } from '../model/model.js';
 import { fromMillidegrees, fromPermille } from '../model/units.js';
+import { resourceTexts } from '../core/resource-data.js';
 
-/** Builds a self-contained, physical-size SVG from an editor document. */
-export function exportSvg(
+/**
+ * Builds a self-contained, physical-size SVG from an editor document, each image with its bytes as a data URL, read
+ * from the page's index (story E3-20). An image whose bytes the index lacks is left out, as one whose resource the
+ * document lacks.
+ */
+export async function exportSvg(
   document: LabelDocument,
   options: {
     templateSource?: LabelDocument;
@@ -26,7 +31,7 @@ export function exportSvg(
     /** Style sheet of the file, such as the faces its text uses. Written as is. */
     css?: string;
   } = {},
-): Uint8Array {
+): Promise<Uint8Array> {
   const bleed = Math.max(0, options.bleed ?? 0);
   const page = {
     x: -bleed,
@@ -35,7 +40,13 @@ export function exportSvg(
     height: document.media.height + bleed * 2,
   };
   const pageRect = `${bleed ? ` x="${n(page.x)}" y="${n(page.y)}"` : ''} width="${n(page.width)}" height="${n(page.height)}"`;
-  const resources = new Map(document.resources.map((resource) => [resource.sha256, resource]));
+  const texts = await resourceTexts(document.resources);
+  const resources = new Map(
+    document.resources.flatMap((resource) => {
+      const dataBase64 = texts.get(resource.sha256);
+      return dataBase64 === undefined ? [] : [[resource.sha256, { ...resource, dataBase64 }] as const];
+    }),
+  );
   const sourceById = new Map((options.templateSource?.elements ?? []).map((element) => [element.id, element]));
   // The list is the paint order (story E3-09).
   const visible = document.elements.filter(
@@ -59,7 +70,7 @@ export function exportSvg(
 function renderElement(
   document: LabelDocument,
   element: Exclude<LabelElement, { type: 'group' }>,
-  resources: Map<string, Resource>,
+  resources: Map<string, ResourceFile>,
   source?: LabelElement,
   drawText?: (element: TextElement, box: Bounds) => string,
 ): string {
