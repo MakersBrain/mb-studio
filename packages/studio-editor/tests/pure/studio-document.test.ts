@@ -39,7 +39,8 @@ describe('the in-memory document is a v6 StudioDocument (story E3-15)', () => {
     expect(await refused(document)).toEqual([]);
   });
 
-  it('reads all 18 files of the corpus, and validates', async () => {
+  it('refuses a document as the model held it before E3-15, with its template', async () => {
+    // The corpus the next test reads, one file each.
     expect(corpus).toHaveLength(18);
     // The check refuses what v6 does not allow: the template the model held before E3-15, for one.
     const before = { ...defaultDocument(), template: { fields: [], records: [], currentRecord: 0 } };
