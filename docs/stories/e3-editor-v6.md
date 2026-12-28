@@ -1472,7 +1472,14 @@ bytes, so that large designs do not fill memory with base64 (plan 5.1).
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E3-19.
-- **English copy:** none.
+- **English copy:** the status when a design opens, from the library or as
+  the recovered autosave, without the bytes of a blob the browser no
+  longer has: "Some images or fonts of {title} could not be read from this
+  browser. Replace or delete them before printing or exporting."; and the
+  error of a print or export of a design that still uses them: "Some
+  images or fonts of this design could not be read from this browser.
+  Replace or delete them first." The canvas shows such an image as the
+  existing "Missing asset".
 
 ### E3-21 Preview, export and print through the v6 engine
 
@@ -3092,6 +3099,7 @@ French it replaces is given, so the batch can start from it.
 | E3-16 | {name} uses an older Studio format and cannot be opened. / {name} is not a Studio file. / {name} is not a valid Studio document. / {name} is larger than 16 MiB, the limit for a .mbs.json file. | |
 | E3-17 | Could not open {name}: and the contract's fixed messages / This browser cannot open Studio designs (.mbs) safely. Update it, or open a .mbs.json file. | |
 | E3-19 | Close the other Studio tabs to finish updating. Your changes here are saved once they close. / Kept the changes made here; the autosave from {time} was not opened | |
+| E3-20 | Some images or fonts of {title} could not be read from this browser. Replace or delete them before printing or exporting. / Some images or fonts of this design could not be read from this browser. Replace or delete them first. | |
 | E3-23 | MakersBrain Studio design / MakersBrain Studio flat file / Export flat JSON / Export flat JSON with records / Exported flat JSON. / the two 16 MiB messages / Showing page 1 of {n}. The other pages are kept and saved with the design. / This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet. | (English only today: "Export JSON", "Export JSON with records", `App.svelte:645`, `:785`) |
 | E3-24 | Studio now uses a new file format. ... Your assets and settings are still here. | |
 | E3-28 | Choose a .mbs or .mbs.json file in Drive. | Choisissez un fichier .mbs.json dans Drive. (`session.svelte.ts:169`) |
