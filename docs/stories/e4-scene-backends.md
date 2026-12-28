@@ -69,8 +69,10 @@ so whichever of E3-46 and E4-16 lands second changes one path.
   records are records of v5 (`fixtures/v6/converted/README.md`: they "never
   change, because they record v5"), and v5 does not change in E4. So the
   v5 records stay as they are; E4 adds records of the scene path, and the
-  re-baseline is the list of records where the scene path differs from v5
-  ("Thermal records", below).
+  re-baseline is the list of records where the scene path differs from its
+  reference: the v5 record, or, for the two goldens that print their `v6`
+  raster on purpose (`images` and `image-crop-small`), that raster and its
+  18 plans in `fixtures/engine-print.json` ("Thermal records", below).
 - **parley, carried in a MakersBrain fork.** S2 chose parley 0.14. The owner
   decided on 2026-12-28 (plan 9) that E4 pins a MakersBrain fork branch,
   linebender/parley#999's head plus the one-line first-opportunity fix and
@@ -141,15 +143,19 @@ These apply to every E4 story, in addition to its own criteria:
    plan records, `fixtures/thermal-plan/records.json`, and the corpus's
    `.thermal.json`) are not changed by E4. Thermal printing through Web
    Bluetooth, WebUSB, Web Serial, the local agent and the cloud gives the
-   plan bytes of those records, except the records `fixtures/rebaseline-e4.json`
-   lists, which give the scene records of `fixtures/engine-scene.json`
-   ("Thermal records", below). La Poste printing, label sheets, data
-   batches and the Google Sheets pages work as before.
+   plan bytes of those records (for the 18 records of `images` and
+   `image-crop-small`, which print their `v6` raster on purpose, those of
+   `fixtures/engine-print.json`), except the records
+   `fixtures/rebaseline-e4.json` lists, which give the scene records of
+   `fixtures/engine-scene.json` ("Thermal records", below). La Poste
+   printing, label sheets, data batches and the Google Sheets pages work as
+   before.
 2. CI of every repository the story touches passes as it runs today.
    mb-studio: `npm test`, `npm run check`, lint with the warning cap not
    raised, `npm run format:check`, `npm run test:package`,
    `npm run check:workflows`, the browser suite, the `engines` job and the
-   visual baselines. mb-studio-sdk: `rust-and-packages` and
+   visual baselines. mb-studio-sdk: the required checks `rust-and-packages`
+   (which collects `rust-tests` and `rust-checks-and-packages`) and
    `npm-wasm-runtime`, with the crate boundary check, and the archive job
    (`cargo package`, then the tests in the unpacked archive) passes or is
    skipped with the skip named (question 8). mb-printer-sdk: `ci.yml`,
@@ -209,7 +215,7 @@ These apply to every E4 story, in addition to its own criteria:
 | Dots, RGBA, PDF and SVG backends | `src/backend/{dots,raster,pdf,svg}` | E4-17, E4-18, E4-23 to E4-30 |
 | Grey pages with raster hint regions | `PrinterPage` in `engine.ts:675-682`; `raster::prepare` in mb-printer-core; `prepare` in mb-printer-wasm | E4-19, E4-20, E4-21 |
 | The grey conversion | one function in mb-studio-render and one in mb-printer-core, held equal by a shared test vector (`fixtures/grey-vector.json` in both SDKs) | E4-19, E4-20 |
-| Thermal byte identity | the v5 records (E2-02's and the corpus's `.thermal.json`, unchanged), the scene records `fixtures/engine-scene.json` and the list `fixtures/rebaseline-e4.json` ("Thermal records") | E4-16, E4-22 |
+| Thermal byte identity | the v5 records (E2-02's and the corpus's `.thermal.json`) and `fixtures/engine-print.json`, all unchanged, the scene records `fixtures/engine-scene.json` and the list `fixtures/rebaseline-e4.json` ("Thermal records") | E4-16, E4-22 |
 | Module size ceilings | `scripts/wasm-size-ceilings.json` in mb-studio-sdk | E4-03 |
 | Parley and krilla forks | the workspace `[patch.crates-io]` of mb-studio-sdk; Appendix B | E4-01, E4-02 |
 
@@ -220,15 +226,15 @@ does to it. Paths are mb-studio-sdk's unless marked.
 
 | Fixture | What it guards | E4 |
 | --- | --- | --- |
-| `fixtures/thermal-plan/records.json` (397 records) | v5 documents through the v5 renderer and the plan (`crates/mb-studio-render/tests/thermal_plan.rs`, reading `tools/convert-v5/fixtures/v5/`, `:96-108`) | Unchanged. E4-16 compares the scene path with the 284 records whose documents all have a v6 conversion (the 18 corpus files). The other 113 name v5-only documents (6 render goldens `golden/*`, 2 labels `thermal-plan/*`, 7 `derived/*`); `thermal_plan.rs` keeps guarding them on v5 and E4 does not compare them. |
+| `fixtures/thermal-plan/records.json` (397 records) | v5 documents through the v5 renderer and the plan (`crates/mb-studio-render/tests/thermal_plan.rs`, reading `tools/convert-v5/fixtures/v5/`, `:96-108`) | Unchanged. Of the 284 records whose documents all have a v6 conversion (the 18 corpus files), E4-16 compares 266 with this file; the 18 that name `v5/images` or `v5/image-crop-small` it compares with `fixtures/engine-print.json`, since the v6 path prints those goldens' `v6` raster on purpose and 13 of their 18 plans differ from this file. The other 113 name v5-only documents (6 render goldens `golden/*`, 2 labels `thermal-plan/*`, 7 `derived/*`); `thermal_plan.rs` keeps guarding them on v5 and E4 does not compare them. |
 | `tools/convert-v5/fixtures/expected/*.thermal.json` (18; `fixtures/v6/corpus/` after E3-46) | v5 rasters: `editor`, `saved`, `editorDrawings`, and a `v6` raster for `images` and `image-crop-small` (`tools/convert-v5/tests/thermal_records.rs`, `projection.rs`; `crates/mb-studio-render/tests/project.rs`) | Unchanged (the ellipse fix re-records them only because it changes v5). E4-16 compares the scene path with `editor`, or `v6` for those two. |
 | `fixtures/v6/converted/*.thermal.json` (4 copies) | the same records; the README says they never change | Unchanged. |
 | `fixtures/wasm/render-goldens.json` (6 cases) | the v5 renderer | Unchanged. |
 | `fixtures/engine-v6.json` | the Studio module's v6 functions, `renderPage` of each golden held to its thermal record (`crates/mb-studio-wasm/tests/engine_v6.rs`, the Node and Chromium equivalence runs) | E4-22 re-records the `pages` entries whose scene output differs; the test holds `renderPage` to `engine-scene.json` instead of the v5 record. |
-| `fixtures/engine-print.json` (18 records) | `renderMonoPageV6` and the plan for `images` and `image-crop-small` (`engine_print.rs`) | E4-22 re-records them through the scene path where they differ. |
+| `fixtures/engine-print.json` (18 records) | `renderMonoPageV6` and the plan for `images` and `image-crop-small` (`crates/mb-studio-wasm/tests/engine_print.rs`; plans or error texts only, no head raster) | Unchanged: it is E4-16's reference for those 18 records, as `records.json` is for the other 266. When E4-34 removes `renderMonoPageV6`, `engine_print.rs` goes and the file stays as that reference. |
 | `fixtures/engine-outputs.json`, `engine-outputs-today.json` | exports byte-equal to today's v5 PDF and PNG (`engine_outputs.rs`) | E4-25 and E4-28 re-record the exports they change (a vector PDF; a mono PDF if its writer changes). |
-| `fixtures/engine-scene.json` (new) | the scene path: for each corpus page and each of the 284 records, the dots (dither, width, height, black dots, SHA-256) and the plan's length and SHA-256 | Written by E4-16, completed by E4-22; byte-identical from then on. |
-| `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from v5, each with its cause (question 3) and dot count | Starts empty in E4-16; E4-22 fills it. |
+| `fixtures/engine-scene.json` (new) | the scene path: for each corpus page, its dots (dither, width, height, black dots, SHA-256); for each of the 284 records, its head rasters and plan as `records.json` holds them, or the error text | Written by E4-16, completed by E4-22; byte-identical from then on. |
+| `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from its reference (`records.json`, or `engine-print.json` for the 18), each with its cause (question 3) and dot count | Starts empty in E4-16; E4-22 fills it. |
 | mb-studio `npm run check:v6-corpus` (E3-21 task 6) | `renderPage` and `planPrint` of each golden against the pinned SDK's thermal and plan records | E4-22 makes it read `engine-scene.json` from the pinned commit; E3-46 changes where the goldens are. |
 | mb-studio `packages/studio-editor/tests/print-through-pages.test.ts:158` | the corpus's plans (v5 inputs until E3-46, then the v6 corpus through `planPrint`) | E4-22 holds it to `engine-scene.json`'s plans. |
 
@@ -243,11 +249,13 @@ Track B, text                 E4-01 -> E4-09 -> E4-10 -> E4-12 -> E4-13
 Track C, printer module       E4-20 (now)
 (mb-printer-sdk)
 Track D, files                E4-47 -> E4-02 -> E4-23 (needs E4-05 to E4-07) -> E4-24 (needs E4-12)
-(mb-studio-sdk)               E4-23 -> E4-25 (needs E4-21) -> E4-26 -> E4-27 -> E4-28
+(mb-studio-sdk)               E4-23 -> E4-25 (needs E4-19), E4-26; E4-24 -> E4-27
+                              E4-24 + E4-25 + E4-26 + E4-27 -> E4-28
                               E4-29 (needs E4-05 to E4-08) -> E4-30 (needs E4-12, E4-24)
 Track E, editor               E4-36 (owner, now); E4-40 (spike, now); E4-49 (after question 9)
 (mb-studio)                   after E3: E4-15, E4-21 -> E4-22 + E4-37 (one release)
-                              E4-37 -> E4-38, E4-39; E4-33 -> E4-31; E4-32, E4-34, E4-35
+                              E4-21 -> E4-25's worker half; E4-28 -> E4-32
+                              E4-37 -> E4-38, E4-39; E4-33 -> E4-31; E4-34, E4-35
                               E4-36 + E4-40 + question 1 -> E4-41 -> E4-42 -> E4-48, E4-43, E4-44
 Closing                       E4-03 (first); E4-45 and E4-46 last
 ```
@@ -258,15 +266,23 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
   rebase notes), E4-20, E4-47's CI half, E4-36 (the owner's phone run),
   E4-40 (a spike on a kept branch), and E4-49 once question 9 is answered.
   Then, inside the SDK tracks, E4-05 to E4-14, E4-17 to E4-19 and E4-23 to
-  E4-30 as their E4 predecessors land. E4-05 rebases on the ellipse fix and
-  E3-52's line rule, both in progress.
-- **Waits for E3:** every other mb-studio story. E4-15 and E4-37 need the
-  editor to hold v6 text frames and stories (E3-12) and to evaluate
-  templates in the engine (E3-22); E4-21, E4-22, E4-31 and E4-32 need the
-  previews, exports and prints to go through the v6 engine (E3-21) and the
-  switch to v6 files (E3-23); E4-33 needs E3-29 and E3-35; E4-35 needs
-  E3-06's mb-studio half. E3-46 moves the corpus E4-16 and E4-22 read;
-  neither waits for it (each states its rebase).
+  E4-30 as their E4 predecessors land, with their mb-studio halves:
+  E4-19's `greyOf`, E4-24's notice, E4-27's attachment from E3-18's
+  writer (merged), E4-28's offline export and E4-30's request type. Of
+  these, only two parts need an E3 story still being built: E4-05 rebases
+  on E3-52's line rule (and on the ellipse fix, also in progress), and
+  E4-25's mb-studio half, the worker's mono export, needs E4-21 and so
+  E3-21. Track D, the vector PDF export E4-28 included, does not wait for
+  E3.
+- **Waits for E3:** E4-15 and E4-37 need the editor to hold v6 text frames
+  and stories (E3-12) and to evaluate templates in the engine (E3-22),
+  E4-37 also the switch to v6 files (E3-23); E4-38, E4-39, E4-41 to E4-45
+  and E4-48 follow E4-37. E4-21, E4-22, E4-31, E4-32 and E4-25's worker
+  half need the previews, exports and prints to go through the v6 engine
+  (E3-21), E4-22 and E4-31 also E3-23; E4-33 needs E3-29 and E3-35; E4-34
+  follows E4-22 and E4-31; E4-35 needs E3-06's mb-studio half; E4-46 comes
+  last. E3-46 moves the corpus E4-16 and E4-22 read; neither waits for it
+  (each states its rebase).
 - **One release for print and canvas.** The canvas and the print must
   break the same lines, so E4-22, which prints outline text through the
   engine, and E4-37, which draws it on the canvas from the engine's lines,
@@ -386,7 +402,7 @@ below.
      `push_overprint`.
 - **Acceptance criteria:**
   - `cargo tree -i krilla --features pdf` shows the fork at `cff03cf`.
-  - The `tiffsep` test passes in the `rust-and-packages` job and fails
+  - The `tiffsep` test passes in the `rust-tests` job and fails
     with the `push_overprint` call removed.
   - The archive job passes, or is skipped and the skip is named.
   - Appendix B's row names the timebox: keep the fork if upstream has not
@@ -627,7 +643,8 @@ every output.
   4. Barcode and QR groups carry their kind and data on the scene item,
      for the SVG backend's `data-mb` markers (E4-29).
 - **Acceptance criteria:**
-  - Every corpus QR code has the matrix of `R/fixtures/qr/npm-qrcode.json`
+  - Every corpus QR code has the matrix of
+    `crates/mb-studio-render/fixtures/qr/npm-qrcode.json`
     for its data.
   - The `atelier-products` fitted QR code prints the same bytes as its
     record.
@@ -903,41 +920,62 @@ inline host, so that the canvas can lay out a frame within one keystroke.
 ### E4-16 Guard thermal bytes through any print path
 
 As the Studio developer, I want one test that prints every corpus label
-through the current print path and compares the bytes with the v5 records,
+through the current print path and compares the bytes with today's records,
 so that E4 changes thermal output only where the re-baseline list says.
 
 - **Repository:** mb-studio-sdk.
 - **Serves:** labels unchanged.
 - **Tasks:**
-  1. `crates/mb-studio-render/tests/thermal_identity.rs` prints through one
-     function, `print_page(document, page, profile, record)`, the 18
-     converted goldens (compared with their `.thermal.json` `editor`
-     raster, or `v6` for `images` and `image-crop-small`) and the 284 E2-02
-     plan records whose documents all have a v6 conversion (compared with
-     `fixtures/thermal-plan/records.json`). Today `print_page` is the
-     projection and v5; E4-17 points it at the scene. The other 113 records
+  1. `crates/mb-studio-render/tests/thermal_identity.rs` draws each page
+     through one function, `thermal_page(document, page)`, which returns
+     the packed mono page or the error text. Today it is the v6 path: the
+     projection and v5, and the `v6` raster for `images` and
+     `image-crop-small`; E4-17 points it at the scene. The test compares
+     the 18 converted goldens' pages with their `.thermal.json` `editor`
+     raster, or `v6` for those two.
+  2. It replays the 284 E2-02 plan records whose documents all have a v6
+     conversion as `thermal_plan.rs` plays them: each record's model, its
+     options text and its call, `single` or `batch` (38 batch records, 20
+     of them with two documents), with the pages from `thermal_page`,
+     fitted to the head and planned through
+     `mb_printer_core::page::plan_pages` with the printer module's limits
+     and error texts. `thermal_plan.rs`'s case list and planning step move
+     to `tests/support/`, so both tests run the same code. Each record's
+     head rasters and plan are compared, or, for the 140 records that hold
+     an error (127 of the 266 and 13 of the 18), the error text.
+  3. The reference for 266 of those records is
+     `fixtures/thermal-plan/records.json`. For the 18 that name
+     `v5/images` or `v5/image-crop-small` it is `fixtures/engine-print.json`
+     (the plan or its error text; that file holds no head raster),
+     because the v6 path prints those goldens' `v6` raster on purpose (E1
+     question 4) and 13 of the 18 plans differ from `records.json`
+     (`image-crop-small` on the M02 Pro is "canvas is too large" there and
+     a 23,153-byte plan in `engine-print.json`). The other 113 records
      name v5-only documents (render goldens, two `thermal-plan` labels and
-     seven derived documents); `thermal_plan.rs` keeps guarding them on v5,
-     and this test names them as not compared.
-  2. It writes what `print_page` gives to `fixtures/engine-scene.json`
-     (`UPDATE_SCENE_RECORDS=1`): dots as dither, width, height, black dots
-     and SHA-256, and each plan's length and SHA-256. The v5 records are
-     never written by it.
-  3. `fixtures/rebaseline-e4.json` lists the records allowed to differ from
-     v5, each with its cause (question 3) and its dot count. It starts
-     empty; E4-22 fills it.
-  4. While both paths exist, the test also runs the projection path and,
+     seven derived documents); `thermal_plan.rs` keeps guarding them on
+     v5, and this test names them as not compared.
+  4. It writes what the current path gives to `fixtures/engine-scene.json`
+     (`UPDATE_SCENE_RECORDS=1`): each page's dots as dither, width, height,
+     black dots and SHA-256, and each record's head rasters and plan in
+     `records.json`'s form, or its error text. It never writes
+     `records.json`, the `.thermal.json` files or `engine-print.json`.
+  5. `fixtures/rebaseline-e4.json` lists the records allowed to differ from
+     their reference, each with its cause (question 3) and its dot count.
+     It starts empty; E4-22 fills it.
+  6. While both paths exist, the test also runs the projection path and,
      for each record that differs, names the element kinds on the page and
      writes a before and after PNG under `target/`.
-  5. The corpus is read through one helper, today `tools/convert-v5/fixtures/`,
+  7. The corpus is read through one helper, today `tools/convert-v5/fixtures/`,
      so E3-46's move to `fixtures/v6/corpus/` changes one path, in whichever
      lands second. The test is left out of the archive like the other
      tests that need mb-printer-core (`Cargo.toml:22`).
 - **Acceptance criteria:**
-  - On today's code every compared record passes, the list is empty and
-    `engine-scene.json` equals the v5 records it was compared with.
-  - Changing one dot of one golden's output fails the test with the
-    record's name.
+  - On today's code all 284 compared records pass, 266 against
+    `records.json` and 18 against `engine-print.json`, the error records
+    with the same error text; the list is empty, and `engine-scene.json`
+    equals the references it was compared with.
+  - Changing one dot of one golden's output, or one record's model or
+    call, fails the test with the record's name.
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** none. It rebases on the ellipse fix (`fix/ellipse-outline`,
@@ -987,7 +1025,7 @@ shapes v5 could not draw print sharp at the printer's resolution.
      hint's `dither` and `threshold`. `invert` is applied in the grey
      render (E6a Appendix C). The Studio module does not dither on this
      path.
-  7. `print_page` (E4-16) now draws through the scene and dithers with
+  7. `thermal_page` (E4-16) now draws through the scene and dithers with
      mb-printer-core's `raster::prepare` (E4-20); until E4-20 merges, with
      the v5 copy, whose bits are the same (`tests/dither_copies.rs`).
 - **Acceptance criteria:**
@@ -1016,8 +1054,9 @@ and transparent where my design is, so that they look like the canvas.
   1. `backend::raster` draws a scene into RGBA, sRGB with straight alpha,
      rows top to bottom without padding (the `RgbaImage` contract,
      `engine.ts:321-328`), anti-aliased, with tiny-skia 0.11: shapes,
-     gradients, patterns, dashes, images, glyph runs, bitmap cells,
-     opacity groups and clips.
+     gradients, patterns, dashes, images, glyph runs, bitmap cells and
+     clips, each item drawn with its multiplied alpha (E4-04, question 9),
+     never as an isolated group.
   2. Where nothing is drawn the pixels are transparent; `paperColor` is
      never drawn, since the schema says it is "never printed", and the
      caller shows it.
@@ -1027,8 +1066,9 @@ and transparent where my design is, so that they look like the canvas.
      varnish, foil, score, perforation, engrave), `omit` leaves every spot
      out, and `separate` draws each spot in its swatch's `color` for the
      screen.
-  4. A `grey` profile is drawn in RGBA and converted with the shared grey
-     conversion (E4-19).
+  4. A `grey` profile is drawn in RGBA and converted with v5's
+     `rec709_luma`, which E4-19 makes the grey conversion shared with the
+     printer module.
 - **Acceptance criteria:**
   - Each corpus page's render at 4 px per mm has a reviewed PNG fixture,
     compared within a tolerance of 1 in 255 per channel.
@@ -1159,18 +1199,20 @@ so that the text I see is the text that prints.
      longer calls the projection's thermal form (`renderMonoPageV6` and
      `project_page` for print).
   2. The one re-baseline, in the scene records only: every compared record
-     whose scene output differs from v5 (outline-font text, and question
-     3's causes) is listed in `fixtures/rebaseline-e4.json` with its cause
+     whose scene output differs from its reference (v5's record, or
+     `engine-print.json` for the 18; outline-font text, and question 3's
+     causes) is listed in `fixtures/rebaseline-e4.json` with its cause
      and dot count, and its scene output is kept in
      `fixtures/engine-scene.json`. Each gets a before and after PNG in the
      PR. The v5 records (`fixtures/thermal-plan/records.json`, the
      corpus's `.thermal.json`, `fixtures/v6/converted/`,
      `fixtures/wasm/render-goldens.json`) are not touched, since v5 does
-     not change.
-  3. The engine fixtures that guard the engine path are re-recorded where
-     the scene changes them: the `pages` of `fixtures/engine-v6.json`, with
-     `engine_v6.rs` holding `renderPage` to `engine-scene.json`, and
-     `fixtures/engine-print.json` (table "Thermal records").
+     not change, and nor is `fixtures/engine-print.json`, E4-16's
+     reference for the 18.
+  3. The engine fixture that guards the engine path is re-recorded where
+     the scene changes it: the `pages` of `fixtures/engine-v6.json`, with
+     `engine_v6.rs` holding `renderPage` to `engine-scene.json` (table
+     "Thermal records").
   4. mb-studio: pin; `npm run check:v6-corpus` (E3-21 task 6) reads
      `engine-scene.json` from the pinned commit for the rasters and plans
      it compares; `packages/studio-editor/tests/print-through-pages.test.ts:158` holds its plans
@@ -1182,9 +1224,10 @@ so that the text I see is the text that prints.
      `mb_studio_render::v5` until C2 (`Cargo.toml:41`, `src/raster.rs`).
 - **Acceptance criteria:**
   - E4-16's test passes with the list; every compared record outside it is
-    byte-identical to v5, the bitmap face and the shapes v5 drew natively
-    among them.
-  - `git diff` of the PR shows no change to a v5 record.
+    byte-identical to its reference, the bitmap face and the shapes v5
+    drew natively among them.
+  - `git diff` of the PR shows no change to a v5 record or to
+    `engine-print.json`.
   - The emulator prints every golden byte for byte as its scene record.
   - The plan's handoff line gives the number of records re-baselined for
     each cause.
@@ -1286,22 +1329,30 @@ label's PDF to show the dots it prints, so that the PDF is what I get.
      equals the preview's.
   2. A `mono` profile (every thermal profile) writes each page as its
      prepared dots, one 1-bit image at the profile's dpi, as today's
-     raster PDF does (`v5/export.rs:171-222`). The engine worker composes
-     it (E4-21): grey page, `prepare`, then a new Studio export,
-     `writeMonoPdf(pages, options)` (Rust `backend::pdf::mono_pages`),
-     which writes the packed pages at their physical size, with its row in
-     mb-studio-sdk's `docs/engine-api.md`. E6a-04b calls the same export
-     for mono sheets (E6a Appendix C). If its writer is krilla rather than
-     today's, `fixtures/engine-outputs.json` is re-recorded for it.
+     raster PDF does (`v5/export.rs:171-222`). mb-studio-sdk: a new Studio
+     export, `writeMonoPdf(pages, options)` (Rust
+     `backend::pdf::mono_pages`), writes packed pages at their physical
+     size, with its row in `docs/engine-api.md`. E6a-04b calls the same
+     export for mono sheets (E6a Appendix C). If its writer is krilla
+     rather than today's, `fixtures/engine-outputs.json` is re-recorded
+     for it.
   3. A `cmyk` profile is refused with a typed error until E9, a new code
      if none fits (shared criterion 4).
+  4. mb-studio: the engine worker composes a mono export (E4-21): grey
+     page, `prepare`, then `writeMonoPdf`.
 - **Acceptance criteria:**
-  - A thermal golden's mono PDF holds images equal to its records.
+  - `writeMonoPdf` of a thermal golden's packed pages (E4-16's
+    `thermal_page`) holds images equal to its records.
   - A grey PDF's poppler render equals E4-18's grey render within a
     tolerance of 1 in 255.
+  - In mb-studio, each golden's mono export through the worker holds the
+    same images.
 - **Test level:** unit, contract.
 - **Size:** M.
-- **Depends on:** E4-23, E4-21.
+- **Depends on:** the SDK half (tasks 1 to 3) on E4-23 and on E4-19 for
+  the grey conversion; `writeMonoPdf` itself needs only E4-23. The
+  mb-studio half (task 4) on E4-21, and through it on E3-21. E4-28 needs
+  only the SDK half.
 - **English copy:** none.
 
 ### E4-26 Keep spot channels on their own plates
@@ -1358,7 +1409,9 @@ editable, so that the PDF is the only file I need to keep.
     validator; a manual veraPDF run is recorded once in the PR.
 - **Test level:** unit, contract, manual.
 - **Size:** M.
-- **Depends on:** E4-24; E3-18; question 5.
+- **Depends on:** E4-24; question 5. Its mb-studio half passes E3-18's
+  package writer's bytes (`writePackage`, merged:
+  `packages/studio-editor/src/engine/package/writer.ts`).
 - **English copy:** none.
 
 ### E4-28 Export a PDF of any length
@@ -1399,7 +1452,7 @@ one go with a progress bar I can cancel, so that I do not have to split it.
     10-page export.
 - **Test level:** unit, contract, browser, perf.
 - **Size:** L.
-- **Depends on:** E4-24, E4-25, E4-26, E4-27.
+- **Depends on:** E4-24, E4-25's SDK half, E4-26, E4-27.
 - **English copy:** none.
 
 ### E4-29 Write SVG pages
@@ -1415,7 +1468,10 @@ elsewhere and bring it back.
      "Editable vector files, one per page.", `single-inspector.html`),
      sized in millimetres.
   2. Shapes as SVG elements with fills, strokes and dashes; gradients and
-     patterns in `<defs>`; clips and opacity groups.
+     patterns in `<defs>`; clips. Each item's multiplied alpha (E4-04,
+     question 9) is its `fill-opacity` and `stroke-opacity`, or `opacity`
+     on an `<image>`, never `<g opacity>`, which composites a group's
+     children in isolation.
   3. Images as `<image>` with a data URL of their bytes, the crop as a
      nested viewport; a placed SVG as an `<image>` data URL or a
      re-serialised usvg tree, never its markup inline (E5-15).
@@ -1531,7 +1587,14 @@ export, so that it does not take seconds of merging in the browser.
      `stored-documents`, `google-sheets` and `editor`), so it moves from `dependencies` to `devDependencies` of
      `packages/studio-editor/package.json` (`:150`), and its notices leave
      `packages/studio-editor/THIRD_PARTY_NOTICES.md:24-26` and the root
-     `THIRD_PARTY_NOTICES.md:25-27`.
+     `THIRD_PARTY_NOTICES.md`: `pdf-lib` and its two packages (`:25-27`),
+     and `pako` (`:28`) with its zlib sentence (`:57`), since only pdf-lib
+     pulls `pako` in (`package-lock.json`).
+  4. The asset-catalog prototype also imports pdf-lib
+     (`integrations/asset-catalog/inspector-output.mjs:2`,
+     `test-inspector.mjs:9`). It is not deployed and keeps working with
+     pdf-lib as a dev dependency, so it is left as it is; the PR names
+     it.
 - **Acceptance criteria:**
   - A 1,000-record batch exports as one PDF with rising progress.
   - `npm ls pdf-lib --omit=dev` finds nothing, and the production build
@@ -1575,7 +1638,10 @@ removed, so that no one keeps a path the engine no longer takes.
   1. The engine's calls into the projection's thermal form go
      (`renderMonoPageV6` and the print use of `project_page`); its form
      for the agent and the cloud stays until C2 (E3-06,
-     `docs/engine-api.md:252`, "The print form until C2").
+     `docs/engine-api.md:252`, "The print form until C2"). With
+     `renderMonoPageV6`, `crates/mb-studio-wasm/tests/engine_print.rs` and
+     the equivalence run's check of `fixtures/engine-print.json` go; the
+     file stays as E4-16's reference for its 18 records.
   2. E3-21 task 7's code, for a design that is valid but cannot be
      previewed until E4 draws it, is no longer returned: it leaves
      `fixtures/engine-errors.json` and `STUDIO_ERROR_CODES`, and the
@@ -1946,14 +2012,17 @@ the dev shell.
      `pdfinfo`, `pdffonts`, `pdftotext`, `pdftoppm` or `pdfimages` (each
      `command -v` fails in `nix develop`), `qpdf` comes only from the
      host's PATH, and the SDK's CI installs none of them.
-  2. The SDK's `rust-and-packages` job installs `ghostscript`,
-     `poppler-utils` and `qpdf` and runs the PDF tests (E4-02, E4-23 to
-     E4-28) there.
+  2. The SDK's `rust-tests` job (`ci.yml:28`), whose
+     `cargo test --workspace --all-features --locked` (`:68`) runs the PDF
+     tests (E4-02, E4-23 to E4-28), installs `ghostscript`,
+     `poppler-utils` and `qpdf` first. `rust-and-packages`
+     (`:185-201`) only collects the two Rust jobs' outcomes, so it is not
+     changed.
   3. With the owner's agreement, the `makersbrain` shell gains
      `ghostscript`, `poppler_utils` and `qpdf`; otherwise the PDF tests
      run locally in a shell the story names.
 - **Acceptance criteria:**
-  - `rust-and-packages` runs a test that calls each tool and passes.
+  - `rust-tests` runs a test that calls each tool and passes.
   - The tools run inside `nix develop` in the shell question 13 decides.
 - **Test level:** contract.
 - **Size:** S.
@@ -1979,8 +2048,14 @@ that I can type my language there.
      browser where E4-40 found they cannot, they are turned off and the
      record says so.
 - **Acceptance criteria:**
-  - A composition in a desktop IME commits the right text, with the
-    candidate window within one line of the caret.
+  - A browser test drives a composition (CDP's `Input.imeSetComposition`
+    in Chromium, composition events on the `textarea` in Firefox and
+    WebKit) and checks the committed text, and that the bounds given to
+    `EditContext` (`updateControlBounds`, `updateSelectionBounds`), or the
+    `textarea`'s position, lie within one line of the caret.
+  - Playwright cannot see the candidate window itself: in a desktop IME
+    (ibus or fcitx) and on the owner's phone it opens within one line of
+    the caret (manual).
   - On the owner's phone, an autocorrected word replaces the typed one
     (manual).
 - **Test level:** browser, engines, manual.
@@ -2039,10 +2114,10 @@ it prints, so that what I see matches the print.
 | E4-22 | Print through the scene, and re-baseline once | mb-studio-sdk, mb-studio | L | E4-17, E4-21; E3-21, E3-23; question 3 |
 | E4-23 | Write PDF pages with krilla | mb-studio-sdk | L | E4-02, E4-05 to E4-07, E4-47; question 9 |
 | E4-24 | Embed fonts in the PDF, or draw them as outlines | mb-studio-sdk, mb-studio | M | E4-23, E4-12 |
-| E4-25 | Write PDFs in sRGB, grey and mono | mb-studio-sdk, mb-studio | M | E4-23, E4-21 |
+| E4-25 | Write PDFs in sRGB, grey and mono | mb-studio-sdk, mb-studio | M | SDK half: E4-23, E4-19; mb-studio half: E4-21 (E3-21) |
 | E4-26 | Keep spot channels on their own plates | mb-studio-sdk | M | E4-23, E4-02, E4-47 |
-| E4-27 | Attach the Studio package to the PDF | mb-studio-sdk, mb-studio | M | E4-24; E3-18; question 5 |
-| E4-28 | Export a PDF of any length | mb-studio-sdk, mb-studio | L | E4-24 to E4-27 |
+| E4-27 | Attach the Studio package to the PDF | mb-studio-sdk, mb-studio | M | E4-24 (E3-18, merged); question 5 |
+| E4-28 | Export a PDF of any length | mb-studio-sdk, mb-studio | L | E4-24, E4-25's SDK half, E4-26, E4-27 |
 | E4-29 | Write SVG pages | mb-studio-sdk | M | E4-05 to E4-08 |
 | E4-30 | Keep text in SVG, or convert it to outlines | mb-studio-sdk, mb-studio | M | E4-29, E4-12, E4-24; question 6 |
 | E4-31 | Export SVG, print images and the mapping preview through the engine | mb-studio | M | E4-19, E4-29, E4-30, E4-33; E3-21, E3-23 |
@@ -2084,21 +2159,30 @@ three; E4-20 is mb-printer-sdk's alone and E4-21 takes it into mb-studio;
 E4-47 may also change the shared dev shells. No story changes mb-printer-cli
 (Appendix D, P1).
 
-The longest chain in the SDK is E4-01, E4-09, E4-10, E4-12, E4-17, E4-18,
-E4-19, E4-21 and E4-22 (1 S, 4 M and 4 L), about 13 to 21 days, with E4-37
-shipping beside E4-22. With the engine-driven editor, the longest chain is
-E4-01, E4-09, E4-10, E4-14, E4-15, E4-37, E4-41, E4-42, E4-48 and E4-45 (1
-S, 4 M and 5 L), about 15 to 24 days, and from E4-15 on it waits for E3-12,
-E3-22 and E3-23. Tracks A, C and D (scene and dots, printer module, files)
-fit beside it, with three agents in the SDKs and one on track E.
+The chains below follow each story's own dependencies, counting E4-25's SDK
+half for E4-28. The longest chain that needs nothing from E3 is E4-01, E4-09,
+E4-10, E4-11 or E4-12, E4-17, E4-18, E4-19, E4-25 and E4-28 (1 S, 4 M and 4
+L), about 13 to 21 days, ending in the vector PDF export; E4-32 or E4-45
+after it makes 14 to 23 days, and both wait for E3 (E4-32 for E3-21, E4-45
+for E4-37). The print path's chain is the same up to E4-19, then E4-21 and
+E4-22, also 13 to 21 days, and from E4-21 on it waits for E3-21; E4-37 ships
+beside E4-22. With the engine-driven editor, the longest chain is E4-01,
+E4-09, E4-10, E4-14, E4-15, E4-37, E4-41, E4-42, E4-48 and E4-45 (1 S, 4 M
+and 5 L), about 15 to 24 days, and from E4-15 on it waits for E3-12, E3-22
+and E3-23. Without it (question 1 answered no), the longest chains are 14 to
+23 days: the PDF chain with E4-32 or E4-45, and the print path's chain with
+E4-35. Tracks A, C and D (scene and dots, printer module, files) fit beside
+the editor, with three agents in the SDKs and one on track E.
 
 **Can start now:** E4-01, E4-02, E4-03, E4-04, E4-16, E4-20, E4-47's CI
 half, E4-36 (owner) and E4-40 (spike); E4-49 once question 9 is answered.
 E4-01's and E4-02's archive task waits for question 8. E4-05 to E4-14,
 E4-17 to E4-19 and E4-23 to E4-30 follow inside the SDKs as their E4
-predecessors land; none needs an E3 story still being built except E4-05,
-which rebases on the ellipse fix and E3-52. Every other mb-studio story
-waits for E3 (see Order).
+predecessors land, with their mb-studio halves (E4-27's on E3-18's merged
+writer). Only two parts need an E3 story still being built: E4-05, which
+rebases on E3-52 (and on the ellipse fix), and E4-25's mb-studio half,
+which needs E4-21 and so E3-21. E4-49 waits only for question 9. The other
+mb-studio stories wait for E3 (see Order).
 
 ## Appendix A: what the plan left for E4, and where each went
 
@@ -2158,7 +2242,7 @@ list (`universal-editor-plan.md:1329` onwards) and of section 9:
 | wuff 0.2.9 | already a dependency | WOFF and WOFF2 for the font store (E4-09) |
 | rustybuzz 0.20.1, fontdue 0.9.4, font8x8 0.3.1, qrcode 0.14.1, barcoders 2 | already, for v5 | stay until C2; the scene uses v5's barcode encoders and font8x8 (E4-08, E4-11) and, as question 3 decides, the npm-identical QR port (`project/qr.rs`) instead of `qrcode`'s own masks |
 | mb-printer-core as a dev-dependency | `crates/mb-studio-render/Cargo.toml:124`, `crates/mb-studio-wasm/Cargo.toml:71`, `tools/convert-v5/Cargo.toml:54`, at `fb3c2e7` | moves to the commit that adds `raster::prepare` (E4-20) for E4-16 and E4-17; `scripts/check_printer_core_revision.py` checks it is on mb-printer-sdk's `main` |
-| Ghostscript, poppler's tools, qpdf | not in the `makersbrain` or `web` shell (qpdf only on the host's PATH), not in the SDK's CI | E4-47 adds them to `rust-and-packages` and, if the owner agrees, to the shell (question 13) |
+| Ghostscript, poppler's tools, qpdf | not in the `makersbrain` or `web` shell (qpdf only on the host's PATH), not in the SDK's CI | E4-47 adds them to the `rust-tests` job and, if the owner agrees, to the shell (question 13) |
 | S2 harness | mb-printer-sdk `spike/s2-text-layout` at `3398782` (`spikes/s2/textlayout/`, `spikes/s2/web/run.mjs`, `run-phone.mjs`, `phone-run.sh`), built on crates.io's parley 0.14.0 | E4-09's line fixture, E4-36, E4-40 |
 | S2 soft hyphen evidence | mb-printer-sdk `spike/s2-soft-hyphen` at `ce49ea3` (`outputs/src/shy.rs`) | E4-01's tests |
 | S4 spike | mb-printer-sdk `spike/s4-pdf-backend` at `064af98` (`spikes/s4/common/src/lib.rs`, with its `fsType` check, and `spikes/s4/with-krilla/`) | E4-02, E4-23, E4-24, E4-26 |

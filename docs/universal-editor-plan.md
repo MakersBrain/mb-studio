@@ -3644,17 +3644,21 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   patched in, the crate archive is tested without text layout and PDF
   export (question 8). The scene's dots backend takes v5's drawing rules,
   shared with v5 until C2. The thermal records record v5 and stay as they
-  are; E4 adds scene records, and the one re-baseline (E4-22) lists where
-  the scene differs from v5, shipping with the canvas's engine lines
-  (E4-37). Dithering moves to the printer module for the editor through a
-  new `prepare` export (E4-20), but v5's copy stays until C2 for
-  mb-printer-cli, the agent and the cloud; `svg-export.ts`,
-  `print-image.ts` and `batch-pdf.ts` go, pdf-lib becomes a test
-  dependency, and `text-runs-svg.ts` stays until C2 unless question 2 is
-  answered yes. Thirteen questions are open with recommended answers,
+  are, as does `fixtures/engine-print.json` for the two goldens that print
+  their v6 raster on purpose; E4 adds scene records, and the one
+  re-baseline (E4-22) lists where the scene differs from them, shipping
+  with the canvas's engine lines (E4-37). Dithering moves to the printer
+  module for the editor through a new `prepare` export (E4-20), but v5's
+  copy stays until C2 for mb-printer-cli, the agent and the cloud;
+  `svg-export.ts`, `print-image.ts` and `batch-pdf.ts` go, pdf-lib becomes
+  a test dependency, and `text-runs-svg.ts` stays until C2 unless question
+  2 is answered yes. Thirteen questions are open with recommended answers,
   among them the engine-driven text editor (9 to 15 days, after a
   mid-range phone run and an input spike), which differences between v5
   and the scene join the re-baseline (unfitted QR codes, 96 dpi drawings,
   `cover` and crops), and multiplying group opacity. Can start now: E4-01
   to E4-04, E4-16, E4-20, E4-47's CI half, the phone run and the input
-  spike; every other mb-studio story waits for E3.
+  spike, and E4-49 once question 9 is answered. The SDK tracks, the vector
+  PDF export (E4-28, 13 to 21 days down its chain) among them, need
+  nothing from E3; E4-21, E4-22, E4-25's worker half, the canvas's engine
+  lines (E4-37) and the stories after them wait for it.
