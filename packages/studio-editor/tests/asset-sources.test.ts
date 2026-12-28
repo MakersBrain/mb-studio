@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it, vi } from 'vitest';
 import {
+  activePage,
   assetKey,
   catalogConnectionId,
   createAssetPlacement,
@@ -579,7 +580,7 @@ describe('inserted asset origin', () => {
     });
     const [item] = (await source.search({ kind: 'graphic' })).items;
     placement.insert(await source.load(item), { x: 10, y: 10 });
-    expect(editor.document.elements).toHaveLength(1);
+    expect(activePage(editor.document).elements).toHaveLength(1);
     expect(editor.document.resources[0].origin).toEqual({ key: item.key, source: 'browser' });
     const saved = await serializeDocument(editor.document, emptyCarry());
     expect(JSON.parse(saved).resources[0].dataBase64).toBe(svgBase64);

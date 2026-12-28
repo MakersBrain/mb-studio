@@ -11,7 +11,7 @@
   import { JobJournal } from '../../output/jobs.js';
   import type { LocalApiConnection, LocalApiPrintRoute } from '../../output/print/local-api.js';
   import type { EditorDatabase } from '../../persistence/database.js';
-  import type { LabelDocument } from '../../model/model.js';
+  import { documentDpi, pageShape, pageSizeMm, type LabelDocument } from '../../model/model.js';
   import type { DocumentMaterializer } from '../../engine/materialization.js';
   import { prepareDocumentForOutput } from '../../output/output-preparation.js';
   import type {
@@ -126,9 +126,9 @@
     route === 'local' ? localMediaDescription(localConnection, document) : mediaDescription(printerStatus, document),
   );
   const m110Design = $derived(route !== 'local' && printer?.protocols[0] === 'm110');
-  const rollCapabilities = $derived(document.media.shape === 'continuous' ? printer?.continuousMedia : undefined);
+  const rollCapabilities = $derived(pageShape(document) === 'continuous' ? printer?.continuousMedia : undefined);
   const continuousPrinterUnsupported = $derived(
-    document.media.shape === 'continuous' && !printer?.continuousMedia?.supported,
+    pageShape(document) === 'continuous' && !printer?.continuousMedia?.supported,
   );
   const activeRoute = $derived(route === 'local' ? localRoute : active);
   const availableCutModes = $derived(
@@ -338,26 +338,26 @@
     // Without a roll the printer reports a width of 0, which is no size for the label.
     if (!width) return;
     const continuous = found ? found.shape === 'continuous' : printerStatus.mediaType === 'continuous';
-    const height = found?.heightMm || printerStatus.mediaLengthMm || document.media.height;
+    const height = found?.heightMm || printerStatus.mediaLengthMm || pageSizeMm(document).height;
     onMedia?.({ width, height, shape: found?.shape === 'round' ? 'round' : continuous ? 'continuous' : 'rectangle' });
     message = `Connected · label set to ${found?.name ?? `${width} × ${height} mm`}`;
   }
   function mediaDescription(value: PrinterStatus | undefined, doc: LabelDocument) {
     const preset = value?.media;
-    const width = preset?.widthMm ?? (value?.mediaWidthMm || doc.media.width);
-    const length = preset?.heightMm || value?.mediaLengthMm || doc.media.height;
-    const kind = preset?.shape ?? value?.mediaType ?? doc.media.shape;
+    const width = preset?.widthMm ?? (value?.mediaWidthMm || pageSizeMm(doc).width);
+    const length = preset?.heightMm || value?.mediaLengthMm || pageSizeMm(doc).height;
+    const kind = preset?.shape ?? value?.mediaType ?? pageShape(doc);
     return { name: preset?.name, width, length, kind };
   }
   function localMediaDescription(value: LocalApiConnection | undefined, doc: LabelDocument) {
     const media = value?.media && typeof value.media === 'object' ? (value.media as Record<string, unknown>) : {};
-    const width = typeof media.widthMm === 'number' ? media.widthMm : doc.media.width;
-    const length = typeof media.lengthMm === 'number' && media.lengthMm > 0 ? media.lengthMm : doc.media.height;
+    const width = typeof media.widthMm === 'number' ? media.widthMm : pageSizeMm(doc).width;
+    const length = typeof media.lengthMm === 'number' && media.lengthMm > 0 ? media.lengthMm : pageSizeMm(doc).height;
     return {
       name: typeof media.keyword === 'string' ? media.keyword : undefined,
       width,
       length,
-      kind: media.lengthMm === 0 ? 'continuous' : doc.media.shape,
+      kind: media.lengthMm === 0 ? 'continuous' : pageShape(doc),
     };
   }
   function describeLocal(value: LocalApiConnection) {
@@ -388,9 +388,9 @@
   <div class="media-summary">
     <span>{m110Design ? 'Design' : 'Media'}</span><strong>{reportedMedia.width} × {reportedMedia.length} mm</strong>
     <small
-      >{reportedMedia.name ?? reportedMedia.kind}{m110Design && document.media.shape !== 'continuous'
+      >{reportedMedia.name ?? reportedMedia.kind}{m110Design && pageShape(document) !== 'continuous'
         ? ' · gap sensing'
-        : ''} · {printer?.dpi ?? document.media.dpi} dpi</small
+        : ''} · {printer?.dpi ?? documentDpi(document)} dpi</small
     >
   </div>
   {#if m110Design && continuousPrinterUnsupported}
@@ -399,7 +399,8 @@
     </p>
     {#if onMedia}
       <button
-        onclick={() => onMedia?.({ width: document.media.width, height: document.media.height, shape: 'rectangle' })}
+        onclick={() =>
+          onMedia?.({ width: pageSizeMm(document).width, height: pageSizeMm(document).height, shape: 'rectangle' })}
         >Use rectangular labels</button
       >
     {/if}

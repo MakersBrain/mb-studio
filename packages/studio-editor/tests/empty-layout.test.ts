@@ -2,6 +2,8 @@
 import { expect, it } from 'vitest';
 import fixture from './fixtures/sdk-v5-text.mbs.json';
 import {
+  defaultProfile,
+  activePage,
   emptyLayout,
   fromSdkDocument,
   parseDocument,
@@ -11,6 +13,7 @@ import {
   type LabelDocument,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { emptyLayoutCarry } from '../src/core/template/layout.js';
 import { adoptResource } from '../src/core/resource-data.js';
 import { FontTable } from '../src/core/text/faces.js';
 
@@ -43,9 +46,15 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
     cache: 'private-rows',
   };
   document.template = data;
-  document.extensions = {
-    'vendor:source': { rows: data.records },
-    'makersbrain.render:dither': { algorithm: 'threshold', threshold: 119, extra: 'private-source' },
+  document.extensions = { 'vendor:source': { rows: data.records } };
+  // Another program's dither is the profile's raster, and the carry keeps the file's own value (story E3-14).
+  defaultProfile(document).raster = { dither: 'threshold', threshold: 119 };
+  const carry = emptyCarry();
+  carry.document.exact = {
+    dither: {
+      value: { dither: 'threshold', threshold: 119 },
+      exact: { algorithm: 'threshold', threshold: 119, extra: 'private-source' },
+    },
   };
   document.fonts = [];
   addFont(document, 'unused-font');
@@ -53,29 +62,32 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
     document.resources.push(
       adoptResource({ sha256: id, name: id, mediaType: 'image/svg+xml', byteLength: 1, dataBase64: btoa(id) }),
     );
-    document.elements.push({
+    activePage(document).elements.push({
       type: 'svg',
       id,
       name: id,
       resource: id,
-      transform: document.elements[0].transform,
+      transform: activePage(document).elements[0].transform,
       visible: true,
       locked: false,
     });
   }
   const source = removeElements(['removed']).apply(document);
-  const before = await serializeDocument(source, emptyCarry());
+  const before = await serializeDocument(source, carry);
   const layout = emptyLayout(source);
-  const encoded = await serializeDocument(layout, emptyCarry());
+  const encoded = await serializeDocument(layout, emptyLayoutCarry(layout, carry));
   for (const value of ['private-', 'vendor:source', 'removed', btoa('removed'), 'unused-font', btoa('unused-font')]) {
     expect(before).toContain(value);
     expect(JSON.stringify(layout)).not.toContain(value);
     expect(encoded).not.toContain(value);
   }
-  expect(await serializeDocument(source, emptyCarry())).toBe(before);
+  expect(await serializeDocument(source, carry)).toBe(before);
   expect(layout.id).not.toBe(source.id);
-  expect(layout.extensions).toEqual({
-    'makersbrain.render:dither': { algorithm: 'threshold', threshold: 119 },
+  expect(layout.extensions).toBeUndefined();
+  expect(defaultProfile(layout).raster).toEqual({ dither: 'threshold', threshold: 119 });
+  expect(JSON.parse(encoded).extensions['makersbrain.render:dither']).toEqual({
+    algorithm: 'threshold',
+    threshold: 119,
   });
   const reopened = parseDocument(encoded);
   expect(reopened.resources.map((item) => item.sha256)).toEqual(['kept']);
@@ -92,7 +104,7 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
 
 it('keeps canonical, implicit and outlined font references and regenerates vector fallbacks once', async () => {
   const doc = fromSdkDocument(fixture);
-  const text = doc.elements[0];
+  const text = activePage(doc).elements[0];
   if (text.type !== 'text') throw new Error('Expected text fixture');
   doc.resources = [];
   doc.fonts = [];
@@ -105,7 +117,7 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
     { ...story, defaults: { ...story.defaults, font: 'explicit' } },
     { ...story, id: 'hidden', defaults: { ...story.defaults, font: implicit.id } },
   ];
-  doc.elements.push(
+  activePage(doc).elements.push(
     { ...text, id: 'hidden', story: 'hidden', visible: false },
     {
       type: 'path',

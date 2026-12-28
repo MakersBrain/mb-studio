@@ -6,6 +6,43 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The page and the output profile** (story E3-14). In the model, a
+  breaking change: `LabelDocument.media` and `elements` become `pages`,
+  one `LabelPage` (v6's page with the editor's elements: its size, bleed,
+  safe area, round trim, background, paper colour and zones, in
+  micrometres), and `outputs` with `defaultOutput`, one thermal
+  `OutputProfile` as the converter maps a v5 file (its dpi, its printable
+  bounds and roll settings, `media.continuous`, in micrometres, the
+  registration marks as `marks.registration`, and the label's dither as
+  `raster`). `ImageElement.dither` and `invert` become `rasterHint`. `Zone`
+  is v6's zone, its bounds in micrometres; `ZoneMm` and `Media` are
+  deprecated. The orientation and Show cut line, which v6 has no place
+  for, and the exact forms of the bleed, safe area, paper colour, roll
+  settings and another program's dither go to the carry
+  (`V5DocumentCarry`). The root exports gain `activePage`,
+  `defaultProfile`, `documentDpi` (300 for a profile without a dpi),
+  `pageShape`, `pageSizeMm`, `printableBoundsMm`, `safeAreaMm`,
+  `pageBleedMm`, `pageBackground`, `registrationMarks`, `pageZones`,
+  `zoneBoundsMm`, `withPage`, `withPageElements`, `withProfile`,
+  `thermalProfileName`, `PAGE_ID`, `THERMAL_PROFILE_ID`,
+  `DEFAULT_PROFILE_DPI`, `DEFAULT_RASTER`, `withPageSetup` and the command
+  `updatePageSetup`, with the types `LabelPage`, `OutputProfile`,
+  `ContinuousMedia`, `RasterHint`, `BoundsUm` and `PageSetup`;
+  `printableBoundsForResizedMedia` and `safeAreaForResizedMedia` take the
+  document instead of its media, and move from the `/output` exports to
+  `core/page-setup.ts`: the root keeps them, and `/output` no longer has
+  them. `ViewState.showCutLine` and `setShowCutLine` hold Show cut line,
+  `ResolutionStamp` gains `pageId` and `profileId`, `DocumentHistory`
+  takes an optional state kept beside the documents that undo and redo
+  restore with them (the editor's carry), and `createAutosaver`'s
+  `onSaved` gets the carry it wrote with. The `/core` exports gain
+  `core/page-setup.ts`, `core/raster.ts`, `core/v5-media.ts`, `sameValue`,
+  `defaultContinuousMedia`, `continuousMediaFromSettings` and
+  `continuousSettingsFromMedia`. The v5 files, the editor state and the
+  thermal input do not change, and a continuous label without roll
+  settings of its own still prints with margins of 2 mm. For users:
+  switching Show cut line is no longer an undo step; the label shows
+  unsaved changes and the autosave keeps it.
 - **A translucent group looks translucent on the canvas** (story E4-49,
   decision 9). Groups are not drawn, and each element showed its own
   opacity only, where the thermal print multiplies it by its groups'. The

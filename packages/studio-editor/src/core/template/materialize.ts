@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { cloneDocument, type LabelDocument, type Story } from '../../model/model.js';
+import { activePage, cloneDocument, type LabelDocument, type Story } from '../../model/model.js';
 import type { EvaluationContext } from './context.js';
 import { evaluateTemplate, templateExpressions } from './evaluate.js';
 import { mergeRuns, normalizeRuns, storyRuns, withRuns } from '../text/text-runs.js';
@@ -13,12 +13,14 @@ export function materializeRecord(
   if (!raw) throw new Error(`Unknown template record ${recordIndex}`);
   const record = resolveRecord(document.template, raw, options);
   const result = cloneDocument(document);
-  result.elements.forEach((element) => {
+  activePage(result).elements.forEach((element) => {
     if (element.type === 'barcode' || element.type === 'qr-code')
       element.data = evaluateTemplate(element.data, { record, ...options });
   });
   // The text of each story a frame shows, merged (story E3-12).
-  const shown = new Set(result.elements.flatMap((element) => (element.type === 'text' ? [element.story] : [])));
+  const shown = new Set(
+    activePage(result).elements.flatMap((element) => (element.type === 'text' ? [element.story] : [])),
+  );
   result.stories = result.stories.map((story) => {
     if (!shown.has(story.id)) return story;
     const merged = mergeText(story, { record, ...options });

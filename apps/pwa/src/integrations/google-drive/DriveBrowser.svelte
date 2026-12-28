@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import {
+    documentDpi,
     importAsset,
     importFont,
     uuid,
@@ -74,7 +75,7 @@
       const asset = await library.asset(file, signal);
       const resource = asset.font
         ? await importFont(asset.file, asset.font)
-        : (await importAsset(asset.file, undefined, editor.document.media.dpi, { preserveSvg: true })).resource;
+        : (await importAsset(asset.file, undefined, documentDpi(editor.document), { preserveSvg: true })).resource;
       signal.throwIfAborted();
       await context.keep({
         id: 'local-copy-' + uuid(),

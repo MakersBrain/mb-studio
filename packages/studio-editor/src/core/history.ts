@@ -2,6 +2,7 @@
 import type { Command } from './commands.js';
 import type { LabelDocument } from '../model/model.js';
 import { cloneDocument, freezeDocument } from '../model/model.js';
+import { sameValue } from './same-value.js';
 
 export interface HistoryState {
   document: LabelDocument;
@@ -16,21 +17,30 @@ interface Entry {
   coalesceKey?: string;
   before: LabelDocument;
   after: LabelDocument;
+  /** The state beside the documents before and after, when the step changed it. */
+  side?: { before: unknown; after: unknown };
 }
 /**
  * Documents held by the history are immutable: commands return a new document
  * (or the same one when nothing changed) and readers get the stored object
  * without a defensive clone.
+ *
+ * `side`, when given, is state kept beside the documents that a command may change as it applies and that undo and
+ * redo restore with them: the editor's is the document values of the v5 carry (`EditorStore`, story E3-14). `read`
+ * returns a snapshot, which `restore` takes back; a step that changes only that state is a step too.
  */
 export class DocumentHistory {
   #document: LabelDocument;
   #undo: Entry[] = [];
   #redo: Entry[] = [];
+  readonly #side: { read(): unknown; restore(state: unknown): void } | undefined;
   constructor(
     document: LabelDocument,
     readonly limit = 100,
+    side?: { read(): unknown; restore(state: unknown): void },
   ) {
     this.#document = freezeDocument(cloneDocument(document));
+    this.#side = side;
   }
   get document() {
     return this.#document;
@@ -46,15 +56,19 @@ export class DocumentHistory {
   }
   execute(command: Command) {
     const before = this.#document;
+    const sideBefore = this.#side?.read();
     const after = command.apply(before);
-    if (after === before) return this.state;
+    const sideAfter = this.#side?.read();
+    const side = this.#side && !sameValue(sideBefore, sideAfter) ? { before: sideBefore, after: sideAfter } : undefined;
+    if (after === before && !side) return this.state;
     freezeDocument(after);
     const previous = this.#undo.at(-1);
     if (command.coalesceKey && previous?.coalesceKey === command.coalesceKey && this.#redo.length === 0) {
       previous.after = after;
       previous.label = command.label;
+      if (side) previous.side = { before: previous.side ? previous.side.before : side.before, after: side.after };
     } else {
-      this.#undo.push({ label: command.label, coalesceKey: command.coalesceKey, before, after });
+      this.#undo.push({ label: command.label, coalesceKey: command.coalesceKey, before, after, ...(side && { side }) });
       if (this.#undo.length > this.limit) this.#undo.shift();
     }
     this.#redo = [];
@@ -66,6 +80,7 @@ export class DocumentHistory {
     if (entry) {
       this.#redo.push(entry);
       this.#document = entry.before;
+      if (entry.side) this.#side?.restore(entry.side.before);
     }
     return this.state;
   }
@@ -74,6 +89,7 @@ export class DocumentHistory {
     if (entry) {
       this.#undo.push(entry);
       this.#document = entry.after;
+      if (entry.side) this.#side?.restore(entry.side.after);
     }
     return this.state;
   }

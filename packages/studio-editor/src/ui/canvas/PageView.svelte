@@ -6,9 +6,12 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { pageBackground, pageBleedMm, pageShape, pageSizeMm } from '../../model/model.js';
   import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
-  import { continuousSettings, safeAreaForResizedMedia } from '../../output/continuous-media.js';
+  import { continuousSettings } from '../../output/continuous-media.js';
+  import { safeAreaForResizedMedia } from '../../core/page-setup.js';
   import { assetDrag } from '../assets/asset-drag.svelte.js';
+  import { shownPaperColour } from '../../core/v5-media.js';
   import type { EditorStore } from '../store.svelte.js';
   interface Props {
     editor: EditorStore;
@@ -22,8 +25,9 @@
   let { editor, displayHeight, element = $bindable(), children }: Props = $props();
   const pxPerMm = CANVAS_PX_PER_MM;
   const rollSettings = $derived(continuousSettings(editor.document));
+  const paperColor = $derived(shownPaperColour(editor.document, editor.carry));
   const mediaSafeArea = $derived(
-    safeAreaForResizedMedia(editor.document.media, editor.document.media.width, displayHeight),
+    safeAreaForResizedMedia(editor.document, pageSizeMm(editor.document).width, displayHeight),
   );
   /** Assets dragged from the browser drop at the pointer's label position. */
   function assetDragOver(event: DragEvent) {
@@ -44,9 +48,9 @@
 </script>
 
 <!-- Painted before the label so it sits behind it without a negative z-index. -->
-{#if editor.document.media.shape === 'continuous'}<div
+{#if pageShape(editor.document) === 'continuous'}<div
     class="roll-continuation"
-    style={`top:${displayHeight * pxPerMm}px;width:${editor.document.media.width * pxPerMm}px`}
+    style={`top:${displayHeight * pxPerMm}px;width:${pageSizeMm(editor.document).width * pxPerMm}px`}
     aria-hidden="true"
   >
     <span>continuous roll</span>
@@ -58,25 +62,25 @@
   ondragover={assetDragOver}
   ondrop={assetDrop}
   class:grid={editor.view.showGrid}
-  class:continuous={editor.document.media.shape === 'continuous'}
-  class:round={editor.document.media.shape === 'round'}
-  class:has-bleed={(editor.document.media.bleedMm ?? 0) > 0}
+  class:continuous={pageShape(editor.document) === 'continuous'}
+  class:round={pageShape(editor.document) === 'round'}
+  class:has-bleed={(pageBleedMm(editor.document) ?? 0) > 0}
   class="media"
-  style={`width:${editor.document.media.width * pxPerMm}px;height:${displayHeight * pxPerMm}px;--grid:${editor.view.gridSize * pxPerMm}px;--bleed-size:${(editor.document.media.bleedMm ?? 0) * pxPerMm}px`}
-  style:background={editor.document.media.background ?? editor.document.media.paperColor}
+  style={`width:${pageSizeMm(editor.document).width * pxPerMm}px;height:${displayHeight * pxPerMm}px;--grid:${editor.view.gridSize * pxPerMm}px;--bleed-size:${(pageBleedMm(editor.document) ?? 0) * pxPerMm}px`}
+  style:background={pageBackground(editor.document) ?? paperColor}
 >
-  {#if (editor.document.media.bleedMm ?? 0) > 0}<div
+  {#if (pageBleedMm(editor.document) ?? 0) > 0}<div
       class="bleed-boundary"
-      style={`inset:-${(editor.document.media.bleedMm ?? 0) * pxPerMm}px`}
-      aria-label={`Bleed ${editor.document.media.bleedMm} mm`}
+      style={`inset:-${(pageBleedMm(editor.document) ?? 0) * pxPerMm}px`}
+      aria-label={`Bleed ${pageBleedMm(editor.document)} mm`}
     ></div>{/if}
-  {#if editor.document.media.showCutLine}<div class="trim-boundary" aria-label="Trim line"></div>{/if}
+  {#if editor.view.showCutLine}<div class="trim-boundary" aria-label="Trim line"></div>{/if}
   <div
     class="safe-area-boundary"
     style={`left:${mediaSafeArea.x * pxPerMm}px;top:${mediaSafeArea.y * pxPerMm}px;width:${mediaSafeArea.width * pxPerMm}px;height:${mediaSafeArea.height * pxPerMm}px`}
     aria-label="Safe area"
   ></div>
-  {#if editor.document.media.shape === 'continuous'}<div
+  {#if pageShape(editor.document) === 'continuous'}<div
       class="safe-margin leading"
       style={`height:${rollSettings.leadingMarginMm * pxPerMm}px`}
     ></div>

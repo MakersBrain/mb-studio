@@ -2,6 +2,7 @@
 import bundledFonts from '../../../assets/fonts/bundled-fonts.json';
 import { importFont } from '../../formats/imports.js';
 import {
+  activePage,
   storyOf,
   type Font,
   type FontFile,
@@ -104,7 +105,7 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
     !embedded.some((item) => item.family === font.family && item.weight === font.weight);
   /** The template's story of each frame, whose font the rows' stories may have lost. */
   const styles = new Map(
-    template.elements.flatMap((frame) => {
+    activePage(template).elements.flatMap((frame) => {
       const story = frame.type === 'text' ? storyOf(template, frame) : undefined;
       return story ? [[frame.id, story] as const] : [];
     }),
@@ -118,7 +119,7 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
   const runKeys = new Set<string>();
   for (const doc of rows) {
     const byId = new Map(doc.fonts.map((font) => [font.id, font]));
-    for (const element of doc.elements) {
+    for (const element of activePage(doc).elements) {
       const story = element.type === 'text' ? storyOf(doc, element) : undefined;
       if (!story) continue;
       for (const run of story.runs ?? []) {
@@ -159,7 +160,7 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
       return font.id;
     };
     const stories = new Map<string, Story>();
-    for (const element of doc.elements) {
+    for (const element of activePage(doc).elements) {
       let story = element.type === 'text' ? storyOf(doc, element) : undefined;
       if (element.type !== 'text' || !story) continue;
       const own = ids.has(element.id) && isBuiltinFont(byId.get(story.defaults.font));

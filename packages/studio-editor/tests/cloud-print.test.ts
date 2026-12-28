@@ -8,6 +8,7 @@ import { EditorDatabase } from '../src/persistence/database.js';
 import { JobJournal } from '../src/output/jobs.js';
 import { defaultDocument } from '../src/model/model.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { setPage } from './helpers/page.js';
 
 const printer: CloudPrinter = {
   id: '4b066d0c-1f58-4149-a802-018714a606dd',
@@ -219,9 +220,7 @@ describe('cloud print OpenAPI client and route', () => {
       journal: new JobJournal(new EditorDatabase()),
       controller: new CloudPrintJobController(client, 0),
     });
-    const second = defaultDocument();
-    second.media.height = 45;
-    second.media.printableBounds.height = 45;
+    const second = setPage(defaultDocument(), { height: 45 });
     const result = await route.printBatch!({
       carry: emptyCarry(),
       documents: [defaultDocument(), second],

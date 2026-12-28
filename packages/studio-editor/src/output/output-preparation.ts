@@ -13,7 +13,7 @@ import {
 import { resolveRecord } from '../core/template/derived.js';
 import type { DocumentMaterializer } from '../engine/materialization.js';
 import { outputDocument } from '../engine/sdk-document.js';
-import type { LabelDocument } from '../model/model.js';
+import { pageShape, type LabelDocument } from '../model/model.js';
 
 export interface OutputPreparationServices {
   materializer?: Pick<DocumentMaterializer, 'materializeRecord'>;
@@ -69,7 +69,7 @@ export async function prepareDocumentForOutput(
     });
     materialized = true;
   }
-  const continuous = document.media.shape === 'continuous';
+  const continuous = pageShape(document) === 'continuous';
   const fitContent = continuous && continuousSettings(document).lengthMode === 'fit-content';
   const measurement =
     continuous && services.measurer

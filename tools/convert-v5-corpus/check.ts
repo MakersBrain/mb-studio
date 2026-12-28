@@ -24,7 +24,12 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { parseDocument, serializeDocument, storedDocuments } from '../../packages/studio-editor/src/formats/files.js';
 import type { StoredDocumentCodec } from '../../packages/studio-editor/src/persistence/database.js';
-import { documentsEqual, type LabelDocument } from '../../packages/studio-editor/src/model/model.js';
+import {
+  activePage,
+  documentsEqual,
+  pageShape,
+  type LabelDocument,
+} from '../../packages/studio-editor/src/model/model.js';
 import { fromMicrometres } from '../../packages/studio-editor/src/model/units.js';
 import { documentTexts, toThermalDocument } from '../../packages/studio-editor/src/engine/sdk-document.js';
 import { ResourceData } from '../../packages/studio-editor/src/core/resource-data.js';
@@ -78,7 +83,12 @@ const EXEMPT = new Map([
  * fields in the model names their new paths here.
  */
 const FIRST_SAVE_CHANGES: Record<string, string[]> = {
-  'product-label': ['elements[1].constraints', 'elements[1].dither'],
+  // Story E3-14 moved the elements to the first page and an image's dither into its `rasterHint`.
+  'product-label': [
+    'pages[0].elements[1].constraints',
+    'pages[0].elements[1].rasterHint.dither',
+    'pages[0].elements[1].rasterHint.threshold',
+  ],
 };
 
 /**
@@ -182,8 +192,8 @@ function valueDifferences(a: unknown, b: unknown, path = ''): string[] {
 function boxMeasurement(document: LabelDocument): DocumentMeasurement {
   return {
     layoutVersion: 'corpus-element-boxes',
-    elements: document.elements
-      .filter((element) => element.type !== 'group')
+    elements: activePage(document)
+      .elements.filter((element) => element.type !== 'group')
       .map((element) => ({
         instanceId: element.id,
         sourceElementId: element.id,
@@ -202,7 +212,7 @@ function boxMeasurement(document: LabelDocument): DocumentMeasurement {
  */
 function save(document: LabelDocument, carry: V5Carry, data: ResourceData): Promise<string> {
   const ready =
-    document.media.shape === 'continuous' &&
+    pageShape(document) === 'continuous' &&
     continuousSettings(document).lengthMode === 'fit-content' &&
     !isResolvedLabelDocument(document)
       ? resolveContinuousDocument(document, boxMeasurement(document)).document

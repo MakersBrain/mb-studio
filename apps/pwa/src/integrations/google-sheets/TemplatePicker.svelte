@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import {
+    documentDpi,
     EditorDatabase,
     storedDocuments,
     type LabelDocument,
@@ -131,7 +132,7 @@
   </p>
   {#if choice}
     <h2>{choice.ref.title}</h2>
-    <span>{mediaSize(choice.layout)} · {choice.layout.media.dpi} dpi</span>
+    <span>{mediaSize(choice.layout)} · {documentDpi(choice.layout)} dpi</span>
     <p>
       {choice.ref.fields.join(' · ') ||
         tr(

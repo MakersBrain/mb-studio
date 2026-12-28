@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  withPageElements,
   DirectPrintRoute,
   EditorDatabase,
   JobJournal,
@@ -15,6 +16,7 @@ import {
   sdkPlanExecutor,
   type DirectTransport,
   type LabelDocument,
+  type LabelElement,
   type PrinterDefinition,
   type PrinterSdk,
   type ResourceFile,
@@ -55,25 +57,20 @@ function svgFile(text = svgText): ResourceFile {
 /** A design showing `file`, whose bytes only `data`, the page's index unless given, holds. */
 function design(file = svgFile(), data: ResourceData = resourceData): LabelDocument {
   const document = defaultDocument('2030-01-01T00:00:00.000Z');
-  return {
-    ...document,
-    title: 'Index bytes',
-    resources: [adoptResource(file, data)],
-    elements: [
-      {
-        id: 'mark',
-        name: 'Mark',
-        type: 'svg',
-        visible: true,
-        locked: false,
-        transform: { x: 1000, y: 1000, width: 12_000, height: 8_000, rotation: 0 },
-        resource: file.sha256,
-      } as LabelDocument['elements'][number],
-    ],
-  };
+  return withPageElements({ ...document, title: 'Index bytes', resources: [adoptResource(file, data)] }, [
+    {
+      id: 'mark',
+      name: 'Mark',
+      type: 'svg',
+      visible: true,
+      locked: false,
+      transform: { x: 1000, y: 1000, width: 12_000, height: 8_000, rotation: 0 },
+      resource: file.sha256,
+    } as LabelElement,
+  ]);
 }
 /** `design` without its element: the resource is in the document, and nothing uses it. */
-const unused = (document: LabelDocument): LabelDocument => ({ ...document, elements: [] });
+const unused = (document: LabelDocument): LabelDocument => withPageElements(document, []);
 /** The design, its bytes missing from the index, as when its blob could not be read back. */
 function missing(): LabelDocument {
   return design(svgFile(), new ResourceData());

@@ -10,7 +10,13 @@ import {
   rotateSelection,
 } from '../../src/core/commands.js';
 import { snapMove } from '../../src/core/geometry/snapping.js';
-import { defaultDocument, type LabelDocument, type LabelElement } from '../../src/model/model.js';
+import {
+  withPageElements,
+  activePage,
+  defaultDocument,
+  type LabelDocument,
+  type LabelElement,
+} from '../../src/model/model.js';
 import {
   fromMicrometres,
   fromMillidegrees,
@@ -36,9 +42,9 @@ const shape = (id: string, x: number, y: number, width = 5, height = 5): LabelEl
   locked: false,
   stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
 });
-const label = (...elements: LabelElement[]): LabelDocument => ({ ...defaultDocument(), elements });
+const label = (...elements: LabelElement[]): LabelDocument => withPageElements(defaultDocument(), elements);
 const transformOf = (document: LabelDocument, id: string) =>
-  document.elements.find((element) => element.id === id)!.transform;
+  activePage(document).elements.find((element) => element.id === id)!.transform;
 
 describe('model units (story E3-10)', () => {
   it('rounds half away from zero to whole micrometres, millidegrees and permille', () => {
@@ -96,7 +102,7 @@ describe('commands round once into whole micrometres (story E3-10)', () => {
     document = moveElements(['a'], { x: 1.23456789, y: -4.0004999 }).apply(document);
     expect(transformOf(document, 'a')).toMatchObject({ x: savedBefore(1 + 1.23456789), y: savedBefore(2 - 4.0004999) });
     document = resizeElements(['a', 'b'], { x: 0.5, y: 0.25, width: 20.0004, height: 7.77777 }).apply(document);
-    for (const element of document.elements)
+    for (const element of activePage(document).elements)
       expect(Object.values(element.transform).every((value) => Number.isInteger(value))).toBe(true);
     document = rotateElements(['a'], 375.5555).apply(document);
     // The same arithmetic as before: the turn wrapped in degrees, then rounded once.
@@ -128,10 +134,10 @@ describe('commands round once into whole micrometres (story E3-10)', () => {
     expect(transformOf(document, 'a').x).toBe(savedBefore(0 + (50.0003 - 30.001) / 2 - 0));
     // Thirds of a millimetre between three boxes.
     document = distributeElements(['a', 'b', 'c'], 'horizontal').apply(document);
-    for (const element of document.elements)
+    for (const element of activePage(document).elements)
       expect(Object.values(element.transform).every((value) => Number.isInteger(value))).toBe(true);
     const snapped = snapMove(
-      document.elements,
+      activePage(document).elements,
       new Set(['c']),
       { x: -0.4321, y: 0.1234 },
       { x: 0, y: 0, width: 50, height: 30 },

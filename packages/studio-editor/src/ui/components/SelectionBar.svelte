@@ -8,7 +8,7 @@
     reorderElement,
     type Alignment,
   } from '../../core/commands.js';
-  import type { Bounds, Point } from '../../model/model.js';
+  import { pageSizeMm, pageZones, zoneBoundsMm, type Bounds, type Point } from '../../model/model.js';
   import type { EditorStore } from '../store.svelte.js';
   import Icon from './Icon.svelte';
 
@@ -56,8 +56,8 @@
     ['bottom', 'Bottom'],
   ];
   function targetBounds(): Bounds {
-    const zone = editor.document.media.zones?.find((item) => item.id === alignmentTarget);
-    return zone ?? { x: 0, y: 0, width: editor.document.media.width, height: editor.document.media.height };
+    const zone = pageZones(editor.document).find((item) => item.id === alignmentTarget);
+    return zone ? zoneBoundsMm(zone) : { x: 0, y: 0, ...pageSizeMm(editor.document) };
   }
   function align(alignment: Alignment) {
     editor.execute(alignElementsToBounds(editor.selection, alignment, targetBounds()));
@@ -144,8 +144,8 @@
     <div class="group align-tools" aria-label="Align selection inside">
       <label
         >Align to<select bind:value={alignmentTarget}
-          ><option value="root">Label</option>{#each editor.document.media.zones ?? [] as zone (zone.id)}<option
-              value={zone.id}>{zone.name}</option
+          ><option value="root">Label</option>{#each pageZones(editor.document) as zone (zone.id)}<option
+              value={zone.id}>{zone.name ?? zone.id}</option
             >{/each}</select
         ></label
       >

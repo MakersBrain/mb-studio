@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { changed, type CreatedElementCommand } from '../commands.js';
 import {
+  activePage,
   parentGroup,
   uuid,
   type Bounds,
@@ -28,7 +29,7 @@ export function booleanElements(ids: Iterable<string>, operation: BooleanOperati
     createdId,
     apply: (document: LabelDocument) =>
       changed(document, (copy) => {
-        const elements = selected.map((id) => copy.elements.find((item) => item.id === id));
+        const elements = selected.map((id) => activePage(copy).elements.find((item) => item.id === id));
         if (elements.some((item) => !item || !isBooleanShape(item)))
           throw new Error(
             'Boolean operations support rectangles, ellipses, triangles, polygons, stars, and simple paths.',
@@ -60,9 +61,9 @@ export function booleanElements(ids: Iterable<string>, operation: BooleanOperati
         }
         const commands = contours.flatMap((points) => contourCommands(points, bounds));
         // The path takes the place of the upper shape in the paint order (story E3-09).
-        const top = Math.max(copy.elements.indexOf(first), copy.elements.indexOf(second)) - 1;
-        copy.elements = copy.elements.filter((item) => !selected.includes(item.id));
-        copy.elements.splice(top, 0, {
+        const top = Math.max(activePage(copy).elements.indexOf(first), activePage(copy).elements.indexOf(second)) - 1;
+        activePage(copy).elements = activePage(copy).elements.filter((item) => !selected.includes(item.id));
+        activePage(copy).elements.splice(top, 0, {
           id: createdId,
           name: `${operation[0].toUpperCase()}${operation.slice(1)} path`,
           type: 'path',

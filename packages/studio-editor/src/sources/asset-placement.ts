@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { addElement, addResource } from '../core/commands.js';
 import { fontMimeType, importAsset, importFont, type ImportedSvgElement } from '../formats/imports.js';
-import { uuid, type FaceResource, type Point, type Resource, type ResourceFile } from '../model/model.js';
+import { documentDpi, uuid, type FaceResource, type Point, type Resource, type ResourceFile } from '../model/model.js';
 import { transformFromMm } from '../model/units.js';
 import { fontByHash } from '../core/resources.js';
 import { embedFontFile } from './fonts/fonts.js';
@@ -53,12 +53,12 @@ export function createAssetPlacement(options: {
       visible: true,
       locked: false,
     };
-    const dither =
+    const rasterHint =
       options.profile === 'photo'
-        ? { algorithm: 'floyd-steinberg' as const, threshold: 128 }
+        ? { dither: 'floyd-steinberg' as const, threshold: 128 }
         : options.profile === 'logo'
-          ? { algorithm: 'bayer' as const, threshold: 128 }
-          : { algorithm: 'threshold' as const, threshold: 150 };
+          ? { dither: 'bayer' as const, threshold: 128 }
+          : { dither: 'threshold' as const, threshold: 150 };
     options.editor.execute(
       addElement(
         editableElement?.type === 'path'
@@ -82,7 +82,7 @@ export function createAssetPlacement(options: {
                 }
               : resource.mediaType === 'image/svg+xml'
                 ? { ...base, type: 'svg', resource: resource.sha256 }
-                : { ...base, type: 'image', resource: resource.sha256, fit: 'contain', dither },
+                : { ...base, type: 'image', resource: resource.sha256, fit: 'contain', rasterHint },
       ),
     );
   }
@@ -144,7 +144,9 @@ export function createAssetPlacement(options: {
         embedFontFile(options.editor, imported);
         await saveResource(imported);
       } else {
-        const imported = await importAsset(file, options.sdk, options.editor.document.media.dpi, { preserveSvg: true });
+        const imported = await importAsset(file, options.sdk, documentDpi(options.editor.document), {
+          preserveSvg: true,
+        });
         const resource = { ...imported.resource, origin };
         place(resource, imported.widthMm ?? 20, imported.heightMm ?? 20, at);
         await saveResource(resource);
@@ -207,7 +209,7 @@ export function createAssetPlacement(options: {
   }
   async function asset(file: File) {
     try {
-      const imported = await importAsset(file, options.sdk, options.editor.document.media.dpi);
+      const imported = await importAsset(file, options.sdk, documentDpi(options.editor.document));
       place(imported.resource, imported.widthMm ?? 20, imported.heightMm ?? 20, undefined, imported.editableElement);
       await saveResource(imported.resource);
       options.status(`Imported and placed ${file.name}`);

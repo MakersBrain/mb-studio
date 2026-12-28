@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { downloadBytes } from './browser-files.js';
-import type { LabelDocument } from '../model/model.js';
+import { pageShape, type LabelDocument } from '../model/model.js';
 import { documentTexts, fromSdkDocument, toSdkDocument } from '../engine/sdk-document.js';
 import { ContinuousMediaError, continuousSettings, isResolvedLabelDocument } from '../core/continuous.js';
 import { emptyCarry, type V5Carry } from '../core/v5-carry.js';
@@ -24,7 +24,7 @@ interface PickerWindow extends Window {
  */
 export async function serializeDocument(document: LabelDocument, carry: V5Carry, data = resourceData) {
   if (
-    document.media.shape === 'continuous' &&
+    pageShape(document) === 'continuous' &&
     continuousSettings(document).lengthMode === 'fit-content' &&
     !isResolvedLabelDocument(document)
   )

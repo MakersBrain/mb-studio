@@ -1,15 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import fixtureJson from './fixtures/sdk-v5-text.mbs.json';
-import { defaultDocument, fromSdkDocument, toSdkDocument, type ResourceFile, type SdkDocument } from '../src/index.js';
+import {
+  defaultProfile,
+  activePage,
+  defaultDocument,
+  fromSdkDocument,
+  pageSizeMm,
+  pageZones,
+  toSdkDocument,
+  type ResourceFile,
+  type SdkDocument,
+} from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 describe('mb-printer-sdk document compatibility', () => {
   it('reads canonical micrometres and writes them without geometry drift', () => {
     const fixture = fixtureJson as unknown as SdkDocument;
     const editor = fromSdkDocument(fixture);
-    expect(editor.media).toMatchObject({ width: 63.5, height: 33.9, unit: 'mm' });
+    expect(pageSizeMm(editor)).toEqual({ width: 63.5, height: 33.9 });
+    expect(activePage(editor).size).toEqual({ width: 63_500, height: 33_900 });
     // The model holds v5's micrometres and millidegrees as they are (story E3-10).
-    expect(editor.elements[0].transform).toMatchObject({
+    expect(activePage(editor).elements[0].transform).toMatchObject({
       x: 1_250,
       y: 2_500,
       width: 30_000,
@@ -34,15 +45,14 @@ describe('image rendering metadata', () => {
       dataBase64: 'AA==',
     };
     document.resources = [photo];
-    document.elements = [
+    activePage(document).elements = [
       {
         id: 'picture',
         name: 'Picture',
         type: 'image',
         resource: 'hash',
         fit: 'contain',
-        invert: true,
-        dither: { algorithm: 'atkinson', threshold: 128 },
+        rasterHint: { dither: 'atkinson', threshold: 128, invert: true },
         transform: { x: 0, y: 0, width: 20_000, height: 20_000, rotation: 0 },
         visible: true,
         locked: false,
@@ -51,7 +61,11 @@ describe('image rendering metadata', () => {
     const encoded = toSdkDocument(document, emptyCarry());
     expect(encoded.extensions['makersbrain.render:images']).toEqual({ picture: { invert: true } });
     const decoded = fromSdkDocument(encoded);
-    expect(decoded.elements[0]).toMatchObject({ id: 'picture', type: 'image', invert: true });
+    expect(activePage(decoded).elements[0]).toMatchObject({
+      id: 'picture',
+      type: 'image',
+      rasterHint: { invert: true },
+    });
     expect(decoded.extensions).toBeUndefined();
   });
 });
@@ -90,22 +104,25 @@ it('preserves external canonical fonts, fields, and render policy without editor
   const texts = new Map<string, string>();
   const decoded = fromSdkDocument(fixture, carry, texts);
   // A font resource no font of the editor state is: E3-12 gives it a font under the resource's id, which text names.
-  expect(decoded.elements[0]).toMatchObject({ type: 'text', story: decoded.stories[0].id });
+  expect(activePage(decoded).elements[0]).toMatchObject({ type: 'text', story: decoded.stories[0].id });
   expect(decoded.stories[0].defaults.font).toBe('font');
   expect(decoded.fonts).toContainEqual(expect.objectContaining({ id: 'font', source: { resource: 'hash' } }));
-  expect(decoded.elements[1]).toMatchObject({
+  expect(activePage(decoded).elements[1]).toMatchObject({
     type: 'image',
     resource: 'photo-hash',
-    invert: true,
-    dither: { algorithm: 'bayer', threshold: 117 },
+    rasterHint: { dither: 'bayer', threshold: 117, invert: true },
     constraints: [{ kind: 'aspect' }, { kind: 'zone', value: 'right' }],
   });
-  expect(decoded.media.zones).toEqual([
-    { id: 'left', name: 'left', x: 0, y: 0, width: 30, height: 33.9 },
-    { id: 'right', name: 'right', x: 33.5, y: 0, width: 30, height: 33.9, cloneOf: 'left' },
+  // The page holds v6 zones, their bounds in micrometres (story E3-14).
+  expect(pageZones(decoded)).toEqual([
+    { id: 'left', name: 'left', bounds: { x: 0, y: 0, width: 30_000, height: 33_900 } },
+    { id: 'right', name: 'right', bounds: { x: 33_500, y: 0, width: 30_000, height: 33_900 }, cloneOf: 'left' },
   ]);
   expect(decoded.template).toMatchObject({ fields: ['name'], fieldLabels: { name: 'Customer name' }, records: [] });
-  expect(decoded.extensions).toEqual(fixture.extensions);
+  // The file's dither is the profile's raster, its own value in the carry for the next save (story E3-14).
+  const { 'makersbrain.render:dither': _dither, ...others } = fixture.extensions;
+  expect(decoded.extensions).toEqual(others);
+  expect(defaultProfile(decoded).raster).toEqual({ dither: 'bayer', threshold: 117 });
   const encoded = toSdkDocument(decoded, carry, (resource) => texts.get(resource.sha256)!);
   expect(encoded.elements[0].fontResource).toBe('font');
   expect(encoded.fields).toEqual(fixture.fields);
@@ -120,8 +137,32 @@ it('preserves external canonical fonts, fields, and render policy without editor
     picture: { invert: true, futureMode: 'preserve-me' },
   });
   expect(encoded.extensions['fixture:source']).toEqual({ producer: 'sdk', revision: 4 });
-  if (decoded.elements[1].type !== 'image') throw new Error('expected image');
-  decoded.elements[1].invert = false;
+  // The dither, the profile's raster since story E3-14, is written back where the file held it.
+  expect(Object.keys(encoded.extensions)).toEqual([
+    'makersbrain.render:dither',
+    'makersbrain.render:images',
+    'fixture:source',
+    'makersbrain.editor:state',
+  ]);
+  const moved = structuredClone(fixture);
+  moved.extensions = {
+    'fixture:source': fixture.extensions['fixture:source'],
+    'makersbrain.render:dither': fixture.extensions['makersbrain.render:dither'],
+    'vendor:other': true,
+  };
+  const movedCarry = emptyCarry();
+  const movedTexts = new Map<string, string>();
+  const reread = fromSdkDocument(moved, movedCarry, movedTexts);
+  const rewritten = toSdkDocument(reread, movedCarry, (resource) => movedTexts.get(resource.sha256)!);
+  expect(Object.keys(rewritten.extensions)).toEqual([
+    'fixture:source',
+    'makersbrain.render:dither',
+    'vendor:other',
+    'makersbrain.editor:state',
+  ]);
+  const picture = activePage(decoded).elements[1];
+  if (picture.type !== 'image') throw new Error('expected image');
+  picture.rasterHint = { ...picture.rasterHint, invert: false };
   expect(
     toSdkDocument(decoded, emptyCarry(), (resource) => texts.get(resource.sha256)!).extensions[
       'makersbrain.render:images'
@@ -147,7 +188,7 @@ it('carries a QR quiet zone only when it is set', () => {
     visible: true,
     locked: false,
   };
-  editor.elements = [
+  activePage(editor).elements = [
     { ...base, id: 'q1', type: 'qr-code', data: 'x', errorCorrection: 'M' } as never,
     { ...base, id: 'q2', type: 'qr-code', data: 'y', errorCorrection: 'L', quietZone: 1 } as never,
   ];
@@ -155,14 +196,14 @@ it('carries a QR quiet zone only when it is set', () => {
   expect(sdk.elements[0]).not.toHaveProperty('quietZone');
   expect(sdk.elements[1]).toMatchObject({ type: 'qr-code', quietZone: 1 });
   const back = fromSdkDocument(sdk as unknown as SdkDocument);
-  expect(back.elements[0]).not.toHaveProperty('quietZone');
-  expect(back.elements[1]).toMatchObject({ type: 'qr-code', quietZone: 1 });
+  expect(activePage(back).elements[0]).not.toHaveProperty('quietZone');
+  expect(activePage(back).elements[1]).toMatchObject({ type: 'qr-code', quietZone: 1 });
 });
 
 it('restores child visibility and locks independently of their parent group', () => {
   const document = defaultDocument();
   const base = { transform: { x: 0, y: 0, width: 10_000, height: 10_000, rotation: 0 } };
-  document.elements = [
+  activePage(document).elements = [
     { ...base, id: 'group', name: 'Group', type: 'group', children: ['child'], visible: false, locked: true },
     {
       ...base,
@@ -177,9 +218,9 @@ it('restores child visibility and locks independently of their parent group', ()
   const encoded = toSdkDocument(document, emptyCarry());
   expect(encoded.elements[1]).toMatchObject({ visible: false, locked: true });
   const restored = fromSdkDocument(encoded);
-  expect(restored.elements[0]).toMatchObject({ visible: false, locked: true });
-  expect(restored.elements[1]).toMatchObject({ visible: true, locked: false });
-  restored.elements[0].visible = true;
-  restored.elements[0].locked = false;
+  expect(activePage(restored).elements[0]).toMatchObject({ visible: false, locked: true });
+  expect(activePage(restored).elements[1]).toMatchObject({ visible: true, locked: false });
+  activePage(restored).elements[0].visible = true;
+  activePage(restored).elements[0].locked = false;
   expect(toSdkDocument(restored, emptyCarry()).elements[1]).toMatchObject({ visible: true, locked: false });
 });

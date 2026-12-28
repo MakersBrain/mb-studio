@@ -24,7 +24,7 @@ import { createResourceSender, createResourceStore } from '../src/engine/resourc
 import { hostToday } from '../src/engine/v6-methods.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import type { StudioDocument } from '../src/model/generated.js';
-import type { LabelDocument } from '../src/model/model.js';
+import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { pagesPackage } from './helpers/package/cases.js';
 import { sdkFolder } from './helpers/package/sdk.js';
 import { withElements } from './helpers/text.js';
@@ -87,8 +87,11 @@ function editorForm(value: unknown): LabelDocument {
     const { value: data, ...rest } = renamed;
     return { ...rest, data };
   });
-  // The recorded model holds text as v4 did: a frame and its story since story E3-12.
-  return withElements({ fonts: [], ...document } as unknown as LabelDocument, document.elements as never);
+  // The recorded model holds text as v4 did: a frame and its story since story E3-12. Its elements are the page's
+  // since story E3-14, which the fields and records do not read.
+  const { media: _media, elements, ...rest } = document as typeof document & { media?: unknown };
+  const { pages, outputs } = defaultDocument();
+  return withElements({ fonts: [], ...rest, pages, outputs } as unknown as LabelDocument, elements as never);
 }
 
 /**

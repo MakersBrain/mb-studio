@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type LabelElement } from '../src/model/model.js';
+import { activePage, defaultDocument, type LabelElement } from '../src/model/model.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { importedSvgElementFromSvg } from '../src/formats/imports.js';
 import { machineReadableWarnings } from '../src/core/codes/machine-readable.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
+import { setPage } from './helpers/page.js';
 
 describe('SVG export', () => {
   it('reports advisory machine-readable production warnings without blocking export', () => {
@@ -42,9 +43,7 @@ describe('SVG export', () => {
     ).toEqual(expect.arrayContaining([expect.stringContaining('under 10 mm'), expect.stringContaining('quiet zone')]));
   });
   it('exports physical dimensions, vector shapes, text, and embedded assets', async () => {
-    const document = defaultDocument();
-    document.media.width = 62;
-    document.media.height = 29;
+    const document = setPage(defaultDocument(), { width: 62, height: 29 });
     withElements(document, [
       {
         id: 'rect',
@@ -83,7 +82,7 @@ describe('SVG export', () => {
 
   it('exports generated box faces with independent fills', async () => {
     const document = defaultDocument();
-    document.elements = [
+    activePage(document).elements = [
       {
         id: 'box',
         name: 'Box',
@@ -119,7 +118,7 @@ describe('SVG export', () => {
 
   it('exports linear and radial fills as reusable SVG gradients', async () => {
     const document = defaultDocument();
-    document.elements = [
+    activePage(document).elements = [
       {
         id: 'linear',
         name: 'Linear',
@@ -164,7 +163,7 @@ describe('SVG export', () => {
 
   it('exports deterministic built-in pattern fills', async () => {
     const document = defaultDocument();
-    document.elements = [
+    activePage(document).elements = [
       {
         id: 'pattern',
         name: 'Pattern',
@@ -183,8 +182,7 @@ describe('SVG export', () => {
   });
 
   it('exports optional registration marks outside the editable element list', async () => {
-    const document = defaultDocument();
-    document.media.registrationMarks = true;
+    const document = setPage(defaultDocument(), { registrationMarks: true });
     const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('data-mb="registration-marks"');
     expect(svg).toContain('M0 1.2V0H1.2');
@@ -201,11 +199,11 @@ describe('SVG export', () => {
       opacity,
     });
     const document = defaultDocument();
-    document.elements = [
+    withElements(document, [
       { ...box('child', 1, 500), type: 'rectangle', fill: { type: 'solid', color: '#000000' } },
       { ...box('alone', 10, 500), type: 'ellipse', fill: { type: 'solid', color: '#000000' } },
       { ...box('group', 1, 500), type: 'group', children: ['child'] },
-    ];
+    ]);
     const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toMatch(/opacity="0\.25" ><rect /);
     expect(svg).toMatch(/opacity="0\.5" ><ellipse /);
@@ -303,7 +301,7 @@ describe('SVG export', () => {
 
   it('exports QR modules as a path with configurable quiet zone and metadata', async () => {
     const document = defaultDocument();
-    document.elements = [
+    activePage(document).elements = [
       {
         id: 'q',
         name: 'QR',
@@ -339,7 +337,7 @@ describe('SVG export', () => {
           : symbology === 'code39'
             ? 'ABC-123'
             : 'ABC123';
-    document.elements = [
+    activePage(document).elements = [
       {
         id: 'b',
         name: 'Barcode',
@@ -361,7 +359,7 @@ describe('SVG export', () => {
 
   it('rejects invalid EAN and UPC values and keeps template metadata', async () => {
     const document = defaultDocument();
-    document.elements = [
+    activePage(document).elements = [
       {
         id: 'b',
         name: 'Barcode',
@@ -375,9 +373,9 @@ describe('SVG export', () => {
       },
     ];
     await expect(exportSvg(document)).rejects.toThrow('check digit');
-    (document.elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '5901234123457';
+    (activePage(document).elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '5901234123457';
     const source = structuredClone(document);
-    (source.elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '{{ean}}';
+    (activePage(source).elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '{{ean}}';
     const svg = new TextDecoder().decode(await exportSvg(document, { templateSource: source }));
     expect(svg).toContain('data-mb-template="{{ean}}"');
   });

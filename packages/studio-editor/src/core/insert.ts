@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { addElement } from './commands.js';
 import {
+  activePage,
+  pageSizeMm,
   uuid,
   type Bounds,
   type LabelElement,
@@ -212,10 +214,10 @@ export function insertElement(
   const at =
     options.at ??
     insertPlacement(
-      editor.document.elements,
+      activePage(editor.document).elements,
       type,
       size,
-      visibleLabelArea(editor.view, editor.document.media),
+      visibleLabelArea(editor.view, pageSizeMm(editor.document)),
       editor.view.gridSize,
     );
   const base = {

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import {
+  activePage,
   defaultDocument,
   effectiveOpacity,
   isEffectivelyVisible,
+  withPageElements,
   type GroupElement,
   type LabelDocument,
   type LabelElement,
@@ -25,14 +27,12 @@ const group = (id: string, children: string[], opacity?: number): GroupElement =
   children,
 });
 function documentOf(elements: LabelElement[]): LabelDocument {
-  const document = defaultDocument();
-  document.elements = elements;
-  return document;
+  return withPageElements(defaultDocument(), elements);
 }
 const opacityOf = (document: LabelDocument, id: string) =>
   effectiveOpacity(
     document,
-    document.elements.find((element) => element.id === id)!,
+    activePage(document).elements.find((element) => element.id === id)!,
   );
 
 /**
@@ -88,7 +88,7 @@ describe('effectiveOpacity', () => {
 
   it('leaves visibility to isEffectivelyVisible: a hidden group hides its elements and keeps their opacity', () => {
     const document = documentOf([rectangle('child', 500), { ...group('hidden', ['child'], 500), visible: false }]);
-    const child = document.elements[0];
+    const child = activePage(document).elements[0];
     expect(isEffectivelyVisible(document, child)).toBe(false);
     // Shown again, the group's elements are at the opacity they had.
     expect(effectiveOpacity(document, child)).toBe(250);

@@ -2,6 +2,7 @@
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import { describe, expect, it } from 'vitest';
 import {
+  activePage,
   ContinuousMediaError,
   continuousLimitsForPrinter,
   continuousSettings,
@@ -22,7 +23,17 @@ import {
   type DocumentMeasurement,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { updatePageSetup } from '../src/core/page-setup.js';
+import {
+  defaultProfile,
+  pageSizeMm,
+  printableBoundsMm,
+  withPageElements,
+  withProfile,
+  type ContinuousMediaSettingsV1,
+} from '../src/model/model.js';
 import { withElements } from './helpers/text.js';
+import { setPage } from './helpers/page.js';
 import { createPrinterMethods, type PrinterSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 
 const measurement = (bottom: number, top = 3): DocumentMeasurement => ({
@@ -32,40 +43,40 @@ const measurement = (bottom: number, top = 3): DocumentMeasurement => ({
   ],
 });
 
-function continuous() {
-  const document = defaultDocument('2026-01-01T00:00:00Z');
-  document.media.shape = 'continuous';
-  document.media.continuousSettings = {
-    version: 1,
-    lengthMode: 'fit-content',
-    fixedLengthMm: 30,
-    leadingMarginMm: 2,
-    trailingMarginMm: 3,
-    batchLengthMode: 'per-record',
-  };
-  return document;
+const fitContent: ContinuousMediaSettingsV1 = {
+  version: 1,
+  lengthMode: 'fit-content',
+  fixedLengthMm: 30,
+  leadingMarginMm: 2,
+  trailingMarginMm: 3,
+  batchLengthMode: 'per-record',
+};
+function continuous(settings: ContinuousMediaSettingsV1 = fitContent) {
+  return setPage(defaultDocument('2026-01-01T00:00:00Z'), { shape: 'continuous', continuous: settings });
 }
 
 describe('canvas safe area', () => {
   it('repairs the guide on an older resized label without modifying its printable bounds', () => {
-    const media = defaultDocument().media;
-    media.width = 40;
-    media.height = 30;
-    media.bleedMm = 0;
-    media.registrationMarks = false;
-    media.printableBounds = { x: 0, y: 0, width: 30, height: 20 };
-    media.safeArea = { ...media.printableBounds };
-    expect(safeAreaForResizedMedia(media, 40, 30)).toEqual({ x: 0, y: 0, width: 40, height: 30 });
-    expect(media.printableBounds).toEqual({ x: 0, y: 0, width: 30, height: 20 });
+    const document = setPage(defaultDocument(), {
+      width: 40,
+      height: 30,
+      bleedMm: 0,
+      registrationMarks: false,
+      printableBounds: { x: 0, y: 0, width: 30, height: 20 },
+      safeArea: { x: 0, y: 0, width: 30, height: 20 },
+    });
+    expect(safeAreaForResizedMedia(document, 40, 30)).toEqual({ x: 0, y: 0, width: 40, height: 30 });
+    expect(printableBoundsMm(document)).toEqual({ x: 0, y: 0, width: 30, height: 20 });
   });
 
   it('preserves independent safe margins and falls back to printer insets when no guide was authored', () => {
-    const media = defaultDocument().media;
-    media.printableBounds = { x: 0, y: 0, width: 48, height: 28 };
-    media.safeArea = { x: 2, y: 3, width: 44, height: 22 };
-    expect(safeAreaForResizedMedia(media, 40, 60)).toEqual({ x: 2, y: 3, width: 34, height: 52 });
-    delete media.safeArea;
-    expect(safeAreaForResizedMedia(media, 40, 60)).toEqual({ x: 0, y: 0, width: 38, height: 58 });
+    const document = setPage(defaultDocument(), {
+      printableBounds: { x: 0, y: 0, width: 48, height: 28 },
+      safeArea: { x: 2, y: 3, width: 44, height: 22 },
+    });
+    expect(safeAreaForResizedMedia(document, 40, 60)).toEqual({ x: 2, y: 3, width: 34, height: 52 });
+    delete document.pages[0].safeArea;
+    expect(safeAreaForResizedMedia(document, 40, 60)).toEqual({ x: 0, y: 0, width: 38, height: 58 });
   });
 });
 
@@ -79,35 +90,38 @@ describe('continuous media resolution', () => {
       printerModel: 'test',
     });
     expect(result.resolvedLengthMm).toBe(23);
-    expect(result.document.media.height).toBe(23);
-    expect(result.document.media.printableBounds.height).toBe(23);
-    expect(source.media.height).toBe(30);
+    expect(pageSizeMm(result.document).height).toBe(23);
+    expect(printableBoundsMm(result.document).height).toBe(23);
+    expect(pageSizeMm(source).height).toBe(30);
     expect(isResolvedLabelDocument(result.document)).toBe(true);
+    // The stamp names the page and the profile it was resolved for (story E3-14).
     expect(resolutionStamp(result.document)).toMatchObject({
       layoutVersion: 'test-layout-v1',
       qualifiedPrinterModel: 'test',
+      pageId: 'page-1',
+      profileId: 'thermal',
     });
     expect(isResolvedLabelDocument(structuredClone(result.document))).toBe(false);
   });
 
   it('preserves printable top and bottom insets', () => {
-    const source = continuous();
-    source.media.printableBounds = { x: 1, y: 2, width: 48, height: 25 };
+    const source = setPage(continuous(), { printableBounds: { x: 1, y: 2, width: 48, height: 25 } });
     const result = resolveContinuousDocument(source, measurement(20), {
       minimumLengthMm: 10,
       maximumLengthMm: 100,
       source: 'printer',
     });
-    expect(result.document.media.printableBounds).toEqual({ x: 1, y: 2, width: 48, height: 18 });
+    expect(printableBoundsMm(result.document)).toEqual({ x: 1, y: 2, width: 48, height: 18 });
   });
 
   it('preserves every printable inset when authored media is resized', () => {
-    const source = continuous();
-    source.media.width = 50;
-    source.media.height = 30;
-    source.media.printableBounds = { x: 1, y: 2, width: 46, height: 23 };
+    const source = setPage(continuous(), {
+      width: 50,
+      height: 30,
+      printableBounds: { x: 1, y: 2, width: 46, height: 23 },
+    });
 
-    expect(printableBoundsForResizedMedia(source.media, 60, 40)).toEqual({
+    expect(printableBoundsForResizedMedia(source, 60, 40)).toEqual({
       x: 1,
       y: 2,
       width: 56,
@@ -129,9 +143,7 @@ describe('continuous media resolution', () => {
   });
 
   it('uses the effective preferred range and minimum for empty content', () => {
-    const source = continuous();
-    source.media.continuousSettings!.preferredMinimumLengthMm = 15;
-    source.media.continuousSettings!.preferredMaximumLengthMm = 80;
+    const source = continuous({ ...fitContent, preferredMinimumLengthMm: 15, preferredMaximumLengthMm: 80 });
     const result = resolveContinuousDocument(
       source,
       { layoutVersion: 'test', elements: [] },
@@ -143,14 +155,12 @@ describe('continuous media resolution', () => {
 
   /** An empty fit-content label with the margins `leading` and `trailing`, 2 and 2 mm by default. */
   function emptyLabel(leading?: number, trailing?: number) {
-    const source = continuous();
-    const settings = { ...defaultContinuousSettings(source), lengthMode: 'fit-content' as const };
-    source.media.continuousSettings = {
+    const settings = { ...defaultContinuousSettings(defaultDocument()), lengthMode: 'fit-content' as const };
+    return continuous({
       ...settings,
       leadingMarginMm: leading ?? settings.leadingMarginMm,
       trailingMarginMm: trailing ?? settings.trailingMarginMm,
-    };
-    return source;
+    });
   }
   const nothing: DocumentMeasurement = { layoutVersion: 'test', elements: [] };
 
@@ -159,7 +169,7 @@ describe('continuous media resolution', () => {
     const result = resolveContinuousDocument(emptyLabel(), nothing);
     expect(result.naturalLengthMm).toBe(4);
     expect(result.resolvedLengthMm).toBe(4);
-    expect(result.document.media.height).toBe(4);
+    expect(pageSizeMm(result.document).height).toBe(4);
     expect(result.warnings).toContainEqual({
       code: 'continuous.empty_content',
       severity: 'information',
@@ -190,8 +200,9 @@ describe('continuous media resolution', () => {
   });
 
   it('refuses an empty label whose margins are longer than the maximum, naming the margins', () => {
-    const short = emptyLabel();
-    short.media.continuousSettings!.preferredMaximumLengthMm = 3;
+    const short = setPage(emptyLabel(), {
+      continuous: { ...continuousSettings(emptyLabel()), preferredMaximumLengthMm: 3 },
+    });
     expect(() => resolveContinuousDocument(short, nothing)).toThrowError(
       expect.objectContaining({
         code: 'continuous.content_exceeds_maximum',
@@ -225,9 +236,7 @@ describe('continuous media resolution', () => {
   });
 
   it('warns instead of expanding fixed labels whose content crosses the cut line', () => {
-    const source = continuous();
-    source.media.continuousSettings!.lengthMode = 'fixed';
-    source.media.continuousSettings!.fixedLengthMm = 30;
+    const source = continuous({ ...fitContent, lengthMode: 'fixed', fixedLengthMm: 30 });
     const result = resolveContinuousDocument(source, measurement(35), {
       minimumLengthMm: 10,
       maximumLengthMm: 100,
@@ -253,13 +262,13 @@ describe('continuous media resolution', () => {
       limits,
     );
     expect(uniform.map((item) => item.resolvedLengthMm)).toEqual([33, 33]);
-    expect(uniform.every((item) => item.document.media.continuousSettings?.lengthMode === 'fit-content')).toBe(true);
+    expect(uniform.every((item) => continuousSettings(item.document).lengthMode === 'fit-content')).toBe(true);
   });
 
   it('keeps canonical Y as feed direction in portrait and landscape', () => {
-    const lengths = (['portrait', 'landscape'] as const).map((orientation) => {
-      const source = continuous();
-      source.media.orientation = orientation;
+    // v6 has no orientation (story E3-14): a portrait page is taller than wide.
+    const lengths = ([30, 60] as const).map((width) => {
+      const source = setPage(continuous(), { width });
       return resolveContinuousDocument(source, measurement(20), {
         minimumLengthMm: 10,
         maximumLengthMm: 100,
@@ -285,10 +294,77 @@ describe('continuous media resolution', () => {
     expect(validateContinuousMedia(source, { minimumLengthMm: 10, maximumLengthMm: 100, source: 'printer' })).toEqual(
       [],
     );
-    source.media.width = 0;
+    source.pages[0].size.width = 0;
     expect(() => validateContinuousMedia(source)).toThrowError(
       expect.objectContaining({ code: 'continuous.invalid_width' }),
     );
+  });
+});
+
+/**
+ * PR 137 made an empty fit-content label as long as its margins. v6 defaults both margins to 0 where the editor has
+ * always given a label 2 mm each, so the profile holds both margins of every label the editor reads or makes
+ * continuous (story E3-14): existing files and new labels keep their lengths, and only a v6 file can leave them out.
+ */
+describe('the margins of an empty continuous label', () => {
+  const nothing: DocumentMeasurement = { layoutVersion: 'test', elements: [] };
+  const fit = (document: ReturnType<typeof defaultDocument>, carry = emptyCarry()) =>
+    updatePageSetup({ continuous: { ...continuousSettings(document), lengthMode: 'fit-content' } }, carry).apply(
+      document,
+    );
+
+  it('keeps the margins of a v5 file', () => {
+    const carry = emptyCarry();
+    const read = fromSdkDocument(JSON.parse(JSON.stringify(toSdkDocument(continuous(), emptyCarry()))), carry);
+    expect(defaultProfile(read).media?.continuous).toMatchObject({ leadingMargin: 2_000, trailingMargin: 3_000 });
+    expect(resolveContinuousDocument(read, nothing).resolvedLengthMm).toBe(5);
+  });
+
+  it('gives a continuous v5 file without roll settings margins of 2 mm, and writes none back', () => {
+    const file = JSON.parse(JSON.stringify(toSdkDocument(continuous(), emptyCarry())));
+    delete file.extensions['makersbrain.editor:state'].continuousSettings;
+    const carry = emptyCarry();
+    const read = fromSdkDocument(file, carry);
+    expect(continuousSettings(read)).toEqual({ ...defaultContinuousSettings(read), fixedLengthMm: 30 });
+    expect(defaultProfile(read).media?.continuous).toMatchObject({ leadingMargin: 2_000, trailingMargin: 2_000 });
+    expect(carry.document.rollDefaults).toBe(true);
+    // Saved unedited, the file still has no roll settings; resolved, it is written with those it printed with.
+    const state = (document: typeof read) =>
+      toSdkDocument(document, carry).extensions['makersbrain.editor:state'] as { continuousSettings?: unknown };
+    expect(state(read).continuousSettings).toBeUndefined();
+    const resolved = resolveContinuousDocument(read, measurement(20));
+    expect(state(resolved.document).continuousSettings).toEqual(defaultContinuousSettings(read));
+    // Its defaults follow its height, as they did, and switched to fit content it is as long as its margins.
+    const taller = updatePageSetup({ height: 40 }, carry).apply(read);
+    expect(continuousSettings(taller).fixedLengthMm).toBe(40);
+    expect(state(taller).continuousSettings).toBeUndefined();
+    expect(resolveContinuousDocument(fit(read, carry), nothing).resolvedLengthMm).toBe(4);
+  });
+
+  it('gives a new label made continuous margins of 2 mm', () => {
+    const made = updatePageSetup({ shape: 'continuous' }, emptyCarry()).apply(defaultDocument());
+    expect(defaultProfile(made).media?.continuous).toEqual({
+      lengthMode: 'fixed',
+      fixedLength: 30_000,
+      leadingMargin: 2_000,
+      trailingMargin: 2_000,
+      batchLength: 'per-record',
+    });
+    expect(resolveContinuousDocument(fit(made), nothing).resolvedLengthMm).toBe(4);
+    // As Home and the printer panels make one: without roll settings of its own, the same margins.
+    const carry = emptyCarry();
+    const home = updatePageSetup({ shape: 'continuous', rollDefaults: true }, carry).apply(defaultDocument());
+    expect(carry.document.rollDefaults).toBe(true);
+    expect(defaultProfile(home).media?.continuous).toEqual(defaultProfile(made).media?.continuous);
+    expect(resolveContinuousDocument(fit(home, carry), nothing).resolvedLengthMm).toBe(4);
+  });
+
+  it('takes v6 margins of 0 from a profile that leaves them out', () => {
+    const bare = withProfile(continuous(), {
+      media: { continuous: { lengthMode: 'fit-content', batchLength: 'per-record' } },
+    });
+    expect(continuousSettings(bare)).toMatchObject({ leadingMarginMm: 0, trailingMarginMm: 0 });
+    expect(resolveContinuousDocument(bare, nothing).resolvedLengthMm).toBe(0.1);
   });
 });
 
@@ -299,8 +375,11 @@ describe('continuous settings serialization', () => {
     expect(canonical.media).not.toHaveProperty('continuousSettings');
     expect(
       (canonical.extensions['makersbrain.editor:state'] as { continuousSettings?: unknown }).continuousSettings,
-    ).toEqual(source.media.continuousSettings);
-    expect(fromSdkDocument(canonical).media.continuousSettings).toEqual(source.media.continuousSettings);
+    ).toEqual(fitContent);
+    expect(continuousSettings(fromSdkDocument(canonical))).toEqual(fitContent);
+    expect(defaultProfile(fromSdkDocument(canonical)).media?.continuous).toEqual(
+      defaultProfile(source).media?.continuous,
+    );
   });
 
   it('rejects unresolved fit-content JSON and serializes a prepared document', async () => {
@@ -356,7 +435,7 @@ describe('continuous settings serialization', () => {
     expect(measuredText).toBe('long');
     expect(prepared.document.stories[0]).toMatchObject({ text: '{{name}}' });
     expect(prepared.document.template?.records).toHaveLength(2);
-    expect(prepared.document.media.height).toBe(28);
+    expect(pageSizeMm(prepared.document).height).toBe(28);
     await expect(serializeDocument(prepared.document, emptyCarry())).resolves.toBeTypeOf('string');
   });
 
@@ -457,7 +536,7 @@ describe('cancelled output preparation (E2-30)', () => {
 describe('layout fingerprint', () => {
   it('is stable across key order and memoised settings, and changes when layout changes', () => {
     const base = defaultDocument('2026-01-01T00:00:00Z');
-    base.elements = [
+    activePage(base).elements = [
       {
         id: 'a',
         name: 'a',
@@ -471,21 +550,29 @@ describe('layout fingerprint', () => {
     const reordered = JSON.parse(
       JSON.stringify({
         ...base,
-        elements: base.elements.map((item) => ({
-          id: item.id,
-          transform: item.transform,
-          name: item.name,
-          type: item.type,
-          visible: item.visible,
-          locked: item.locked,
-          stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
-        })),
+        pages: [
+          {
+            ...activePage(base),
+            elements: activePage(base).elements.map((item) => ({
+              id: item.id,
+              transform: item.transform,
+              name: item.name,
+              type: item.type,
+              visible: item.visible,
+              locked: item.locked,
+              stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+            })),
+          },
+        ],
       }),
     ) as typeof base;
     expect(documentLayoutFingerprint(reordered)).toBe(documentLayoutFingerprint(base));
     expect(documentLayoutFingerprint(base)).toMatch(/^[0-9a-f]{16}$/);
-    const moved = { ...base, elements: [{ ...base.elements[0], transform: { ...base.elements[0].transform, x: 2 } }] };
+    const element = activePage(base).elements[0];
+    const moved = withPageElements(base, [{ ...element, transform: { ...element.transform, x: 2 } }]);
     expect(documentLayoutFingerprint(moved)).not.toBe(documentLayoutFingerprint(base));
+    // The default profile is part of the layout: its dpi and roll settings change what is laid out.
+    expect(documentLayoutFingerprint(withProfile(base, { dpi: 300 }))).not.toBe(documentLayoutFingerprint(base));
     expect(continuousSettings(base)).toBe(continuousSettings(base));
   });
 });

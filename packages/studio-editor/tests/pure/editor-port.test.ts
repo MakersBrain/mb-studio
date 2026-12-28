@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditorPort } from '../../src/core/editor-port.js';
 import { defaultToolDefaults, insertElement } from '../../src/core/insert.js';
 import { executeSelectionRequest } from '../../src/core/selection-operations.js';
-import { defaultDocument, type Id } from '../../src/model/model.js';
+import { pageSizeMm, activePage, defaultDocument, type Id } from '../../src/model/model.js';
 import { toMicrometres } from '../../src/model/units.js';
 
 /** An editor without Svelte: plain fields, a Set for the selection and commands applied in place. */
@@ -15,7 +15,7 @@ function plainEditor(): EditorPort {
       return document;
     },
     get selectedElements() {
-      return document.elements.filter((element) => selection.has(element.id));
+      return activePage(document).elements.filter((element) => selection.has(element.id));
     },
     view: { zoom: 1, pan: { x: 0, y: 0 }, viewport: { width: 0, height: 0 }, gridSize: 1 },
     toolDefaults: defaultToolDefaults(),
@@ -35,9 +35,9 @@ function plainEditor(): EditorPort {
 describe('EditorPort', () => {
   it('inserts a shape through a plain object, centred on the label and selected', () => {
     const editor = plainEditor();
-    const { width, height } = editor.document.media;
+    const { width, height } = pageSizeMm(editor.document);
     const added = insertElement(editor, 'rectangle');
-    expect(editor.document.elements).toEqual([added]);
+    expect(activePage(editor.document).elements).toEqual([added]);
     expect(editor.selectedElements).toEqual([added]);
     // A black outline the tool's width in micrometres, and no fill (story E3-11).
     expect(added).toMatchObject({

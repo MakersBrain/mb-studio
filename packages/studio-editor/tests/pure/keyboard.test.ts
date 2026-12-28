@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { addElement } from '../../src/core/commands.js';
 import { defaultToolDefaults, insertElement, type InsertType } from '../../src/core/insert.js';
 import { ZOOM_STEP } from '../../src/core/view.js';
-import { defaultDocument, type Id, type PathElement } from '../../src/model/model.js';
+import { activePage, defaultDocument, type Id, type PathElement } from '../../src/model/model.js';
 import { transformFromMm } from '../../src/model/units.js';
 import { createEditorKeys, type KeyboardEditor } from '../../src/ui/shell/keyboard.js';
 
@@ -28,7 +28,7 @@ function plainEditor() {
     },
     selection,
     get selectedElements() {
-      return document.elements.filter((element) => selection.has(element.id));
+      return activePage(document).elements.filter((element) => selection.has(element.id));
     },
     nodeSelection: { keys: new Set<string>() } as { pathId?: Id; keys: Set<string> },
     tool: undefined as InsertType | undefined,
@@ -116,7 +116,7 @@ function addPath(editor: ReturnType<typeof plainEditor>) {
   return path;
 }
 const pathOf = (editor: ReturnType<typeof plainEditor>) =>
-  editor.document.elements.find((element) => element.id === 'path') as PathElement;
+  activePage(editor.document).elements.find((element) => element.id === 'path') as PathElement;
 
 describe('editor keys: guards', () => {
   it('ignores every key while the editor is hidden, for example behind Review', () => {
@@ -137,7 +137,7 @@ describe('editor keys: guards', () => {
       const { editor, keys, a } = setup(root);
       editor.select([a.id]);
       expect(press(keys, 'Delete').defaultPrevented).toBe(true);
-      expect(editor.document.elements.map((element) => element.id)).not.toContain(a.id);
+      expect(activePage(editor.document).elements.map((element) => element.id)).not.toContain(a.id);
     }
   });
 
@@ -155,7 +155,7 @@ describe('editor keys: guards', () => {
       for (const key of ['Delete', 'Backspace', 'ArrowLeft', 'r', '?', ']'])
         expect(press(keys, key, { target }).defaultPrevented, `${target.tagName} ${key}`).toBe(false);
       expect(press(keys, 'a', { ctrlKey: true, target }).defaultPrevented).toBe(false);
-      expect(editor.document.elements).toHaveLength(2);
+      expect(activePage(editor.document).elements).toHaveLength(2);
       expect(editor.selection).toEqual(new Set([a.id]));
       expect(editor.tool).toBeUndefined();
       expect(toggleShortcuts).not.toHaveBeenCalled();
@@ -180,14 +180,14 @@ describe('editor keys: guards', () => {
     expect(toggleShortcuts).not.toHaveBeenCalled();
     // Outside the dialog the same key acts.
     expect(press(keys, 'Delete', { target: { tagName: 'BUTTON', closest: () => null } }).defaultPrevented).toBe(true);
-    expect(editor.document.elements).toHaveLength(1);
+    expect(activePage(editor.document).elements).toHaveLength(1);
   });
 
   it('acts on keys from buttons and other elements that are not form fields', () => {
     const { editor, keys, a } = setup();
     editor.select([a.id]);
     expect(press(keys, 'Delete', { target: { tagName: 'BUTTON' } }).defaultPrevented).toBe(true);
-    expect(editor.document.elements).toHaveLength(1);
+    expect(activePage(editor.document).elements).toHaveLength(1);
   });
 
   it('leaves unclaimed keys to the browser', () => {
@@ -237,7 +237,7 @@ describe('editor keys: shortcuts', () => {
     press(keys, 'c', { ctrlKey: true });
     expect(press(keys, 'v', { metaKey: true }).defaultPrevented).toBe(true);
     const [copy] = editor.selectedElements;
-    expect(editor.document.elements).toHaveLength(3);
+    expect(activePage(editor.document).elements).toHaveLength(3);
     expect(copy).toMatchObject({ name: `${a.name} copy`, type: 'rectangle' });
     expect(copy.id).not.toBe(a.id);
     expect(copy.transform.x).toBe(a.transform.x + 1000);
@@ -251,7 +251,7 @@ describe('editor keys: shortcuts', () => {
     const executed = editor.executed.length;
     press(keys, 'v', { ctrlKey: true });
     expect(editor.executed.slice(executed)).toEqual(['Add elements']);
-    expect(editor.document.elements).toHaveLength(6);
+    expect(activePage(editor.document).elements).toHaveLength(6);
   });
 
   it('groups with Mod+G and ungroups with Mod+Shift+G', () => {
@@ -260,7 +260,7 @@ describe('editor keys: shortcuts', () => {
     press(keys, 'g', { ctrlKey: true });
     expect(editor.selectedElements).toMatchObject([{ type: 'group', children: [a.id, b.id] }]);
     press(keys, 'G', { ctrlKey: true, shiftKey: true });
-    expect(editor.document.elements.some((element) => element.type === 'group')).toBe(false);
+    expect(activePage(editor.document).elements.some((element) => element.type === 'group')).toBe(false);
     expect(editor.executed.slice(-2)).toEqual(['Group elements', 'Ungroup elements']);
   });
 
@@ -313,7 +313,7 @@ describe('editor keys: shortcuts', () => {
     const { editor, keys, a, b } = setup();
     editor.select([a.id]);
     press(keys, 'Backspace');
-    expect(editor.document.elements.map((element) => element.id)).toEqual([b.id]);
+    expect(activePage(editor.document).elements.map((element) => element.id)).toEqual([b.id]);
     expect(editor.selection.size).toBe(0);
   });
 

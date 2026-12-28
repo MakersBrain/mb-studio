@@ -11,7 +11,7 @@
   import { elementRootBounds } from '../../../core/geometry/zones.js';
   import { deletePathNode, patchElement, updateGeneratedPath } from '../../../core/commands.js';
   import { labelToScreen } from '../../../core/view.js';
-  import type { LabelElement, Point } from '../../../model/model.js';
+  import { activePage, pageSizeMm, type LabelElement, type Point } from '../../../model/model.js';
   import { fromMicrometres, fromThousandths, toThousandths, transformInMm } from '../../../model/units.js';
   import type { EditorStore } from '../../store.svelte.js';
   import { insertPathNodeAt, pathHandles, pathNodes, pathPoint, type PathHandle, type PathNode } from './path-nodes.js';
@@ -50,7 +50,7 @@
   const pathEditorStyle = (element: PathElement) => {
     const bounds = elementRootBounds(editor.document, element);
     const origin = labelToScreen({ x: bounds.x, y: bounds.y }, editor.view, {
-      width: editor.document.media.width,
+      width: pageSizeMm(editor.document).width,
       height: displayHeight,
     });
     const box = transformInMm(element.transform);
@@ -79,7 +79,7 @@
   }
   function moveBoxHandle(event: PointerEvent) {
     if (!boxHandleDrag || boxHandleDrag.pointerId !== event.pointerId) return;
-    const element = editor.document.elements.find((item) => item.id === boxHandleDrag!.elementId);
+    const element = activePage(editor.document).elements.find((item) => item.id === boxHandleDrag!.elementId);
     if (!element || element.type !== 'path' || element.generator?.kind !== 'box3d') return;
     const point = pathPoint(editor, media, event, element);
     // The point in thousandths of the box, as the model holds it (story E3-11).
@@ -139,7 +139,7 @@
   function movePathNode(event: PointerEvent) {
     if (!pathDrag || event.pointerId !== pathDrag.pointerId) return;
     event.stopPropagation();
-    const element = editor.document.elements.find((item) => item.id === pathDrag!.elementId);
+    const element = activePage(editor.document).elements.find((item) => item.id === pathDrag!.elementId);
     if (!element || element.type !== 'path') return;
     const point = pathPoint(editor, media, event, element);
     const commands = structuredClone(element.commands);
@@ -169,7 +169,7 @@
   function movePathHandle(event: PointerEvent) {
     if (!handleDrag || handleDrag.pointerId !== event.pointerId) return;
     event.stopPropagation();
-    const element = editor.document.elements.find((item) => item.id === handleDrag!.elementId);
+    const element = activePage(editor.document).elements.find((item) => item.id === handleDrag!.elementId);
     if (!element || element.type !== 'path') return;
     const point = pathPoint(editor, media, event, element);
     const commands = structuredClone(element.commands);

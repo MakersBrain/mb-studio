@@ -490,7 +490,7 @@ export function readTexts(
   fonts: readonly Font[],
   faces: V4Faces,
   carry: V5Carry | undefined,
-): Pick<LabelDocument, 'elements' | 'stories' | 'fonts'> {
+): { elements: LabelElement[]; stories: LabelDocument['stories']; fonts: LabelDocument['fonts'] } {
   const table = new FontTable(fonts);
   const stories: Story[] = [];
   const read = elements.map((element) => {

@@ -18,7 +18,7 @@
   import TextEditOverlay from '../canvas/overlays/TextEditOverlay.svelte';
   import { insertPathNodeAt } from '../canvas/overlays/path-nodes.js';
   import type { PrinterDefinition, PrinterSdk } from '../../engine/sdk-types.js';
-  import type { LabelDocument, Point } from '../../model/model.js';
+  import { activePage, pageShape, pageSizeMm, type LabelDocument, type Point } from '../../model/model.js';
   import type { InsertType } from '../../core/insert.js';
   interface Props {
     editor: EditorStore;
@@ -138,7 +138,7 @@
   let editingText = $state<string | undefined>();
   /** Screen anchors for the informational chrome, which is not scaled with the label. */
   const chromeAt = $derived((point: { x: number; y: number }) =>
-    labelToScreen(point, editor.view, { width: editor.document.media.width, height: displayHeight }),
+    labelToScreen(point, editor.view, { width: pageSizeMm(editor.document).width, height: displayHeight }),
   );
 </script>
 
@@ -191,8 +191,8 @@
           style={`left:${Math.min(marquee.at.x, marquee.current.x)}px;top:${Math.min(marquee.at.y, marquee.current.y)}px;width:${Math.abs(marquee.current.x - marquee.at.x)}px;height:${Math.abs(marquee.current.y - marquee.at.y)}px`}
         ></span>{/if}
       <DrawPreview {editor} {interactions} />
-      {#if editor.document.media.shape === 'continuous'}
-        {@const cut = chromeAt({ x: editor.document.media.width, y: displayHeight })}
+      {#if pageShape(editor.document) === 'continuous'}
+        {@const cut = chromeAt({ x: pageSizeMm(editor.document).width, y: displayHeight })}
         <span class="cut-label" style={`left:${cut.x}px;top:${cut.y}px`}>Cut at {displayHeight.toFixed(2)} mm</span>
       {/if}
       {#if editor.document.template?.records.length}
@@ -215,7 +215,7 @@
         >
       {/if}
       {#if previewError && !previewDocument}
-        {@const corner = chromeAt({ x: editor.document.media.width, y: displayHeight })}
+        {@const corner = chromeAt({ x: pageSizeMm(editor.document).width, y: displayHeight })}
         <span
           class="preview-error"
           role="alert"
@@ -224,7 +224,7 @@
           >Fit preview unavailable: {previewError.length > 90 ? `${previewError.slice(0, 89)}…` : previewError}</span
         >
       {/if}
-      {#if !editor.document.elements.length}
+      {#if !activePage(editor.document).elements.length}
         <p class="empty-hint">Add text or a shape from the tools on the left, or drop an asset here.</p>
       {/if}
       <TextEditOverlay {editor} {displayHeight} bind:editingText />

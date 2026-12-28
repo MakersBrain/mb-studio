@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
+  import { pageSizeMm } from '../../model/model.js';
   import { fitToView, labelToScreen, rulerTicks, RULER_SIZE } from '../../core/view.js';
   import type { EditorStore } from '../store.svelte.js';
   import ZoomControl from '../components/ZoomControl.svelte';
@@ -94,7 +95,7 @@
     if (editor.view.zoomMode !== 'fit') return;
     const viewport = editor.view.viewport;
     if (!viewport.width || !viewport.height) return;
-    const next = fitToView({ width: editor.document.media.width, height: displayHeight }, viewport, {
+    const next = fitToView({ width: pageSizeMm(editor.document).width, height: displayHeight }, viewport, {
       rulerInset: editor.view.showRulers ? RULER_SIZE : 0,
     });
     untrack(() => {
@@ -104,7 +105,7 @@
   });
   /** Ruler ticks follow the pan and zoom so the scale stays honest; the label origin is where the media's top-left lands on screen. */
   const rulerOrigin = $derived(
-    labelToScreen({ x: 0, y: 0 }, editor.view, { width: editor.document.media.width, height: displayHeight }),
+    labelToScreen({ x: 0, y: 0 }, editor.view, { width: pageSizeMm(editor.document).width, height: displayHeight }),
   );
   const horizontalTicks = $derived(
     rulerTicks(editor.view.zoom, rulerOrigin.x - RULER_SIZE, Math.max(0, editor.view.viewport.width - RULER_SIZE)),

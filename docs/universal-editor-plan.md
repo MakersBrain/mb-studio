@@ -3854,3 +3854,52 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   decision 9's isolated group compositing waits for the story that adds a
   group opacity field (E4-49 task 2); and E4-37's comparison should cover
   the `groups` golden once it exists.
+- 2026-12-28 — E3-14 is done: `LabelDocument.media` and `elements` are
+  `pages` (one v6 page holding the elements, its size, bleed, safe area,
+  round trim, background, paper colour and zones in micrometres) and
+  `outputs` (one thermal profile as the converter maps a v5 file: the dpi,
+  the printable bounds and roll settings in micrometres, the registration
+  marks as `marks.registration`, and the label's own dither as `raster`);
+  an image's dither and inversion are its `rasterHint`. Every reader goes
+  through `activePage` and `defaultProfile` (`model.ts`), the document's
+  dpi is the default profile's or 300, and a resolution stamp names the
+  page and the profile it resolved. The v5 media is read and written in one
+  place, `core/v5-media.ts`, and the page and profile change through
+  `updatePageSetup` (`core/page-setup.ts`); the orientation, Show cut line,
+  the roll settings of a label that is not continuous, and the exact forms
+  of the bleed, safe area, paper colour, roll settings and another
+  program's dither (with its place among the extensions) ride in the carry,
+  whose document values but Show cut line undo and redo restore with the
+  document (`DocumentHistory`'s side state, which `EditorStore` gives), so
+  `check:v5-corpus` stays byte for byte, the four `media-*` files
+  included, and stored `version: 4` entries convert through a step 8 in
+  `formats/stored-model.ts`. A bleed, safe area, paper colour or roll
+  settings the dialog gives are written as given, finer than a micrometre
+  included, a roll field left alone keeps the file's exact form, and a
+  resized safe area keeps its insets' exact form. The writer still writes
+  one dither per label, the first image's that v5 prefers (`printRaster`):
+  the profile's `raster` is the label's own dither, so E3-15's
+  `emptyLayout` copy and E3-21's engine document must take `printRaster`,
+  or image-dithered labels print with auto at 128 (both stories say so).
+  PR 137's open point: v6 defaults both roll margins to 0, so the profile
+  holds both margins explicitly for every label the editor reads or makes
+  continuous: a v5 file's settings as written, and for a continuous file
+  without settings or a new continuous label the editor's defaults
+  (2 mm), which follow the page's height until the dialog gives the label
+  roll settings or the continuous shape, and are left out of the file
+  until then, as before; only a v6 file can leave them out and get 0
+  (`continuous-media.test.ts`, "the margins of an empty continuous
+  label"; `page-profile.test.ts`, "the page setup, undo and the carry").
+  For users: switching Show cut line is a view setting, no longer an undo
+  step; it marks the label unsaved and the autosave and the saved file
+  keep it. Left open: a page size typed finer than a micrometre is held to
+  the micrometre, as the v5 file holds it, so such a label resolves to the
+  micrometre (the editor before E3-14 resolved the typed length once and
+  the rounded one after reopening); a roll field typed again as the
+  rounded value the dialog shows keeps the file's finer value; a paper
+  colour that is not hex, such as a CSS name, is the carry's alone, as the
+  page holds hex; zone names are optional in v6 and show as the zone's id
+  when absent; the local browser run of `local-api-process.spec.ts` needs
+  the `mb-printer-cli` checkout and cargo, and the browser test of an asset
+  dropped from the chooser fails the same way on main in the local dev
+  shell, so both are left to CI.
