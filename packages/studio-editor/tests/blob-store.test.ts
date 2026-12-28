@@ -389,6 +389,24 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(detachedResources(await database.get('documents', other.id))).toEqual([other.resources[0].sha256]);
   });
 
+  it('stores the good bytes of a hash saved at once after a second file brings them over a damaged first form', async () => {
+    // Large enough that checking the forms takes a while: the write and the file come before it ends.
+    const image = await resource('second.png', someBytes(61, 1 << 20));
+    const damaged = someBytes(62, 1 << 20);
+    const { data, database } = tab();
+    data.putText(image.sha256, Buffer.from(damaged).toString('base64'), 'image/png');
+    const document = design('Second form', [image]);
+    data.putText(image.sha256, textOf.get(image.sha256)!, 'image/png');
+    const [, file] = await Promise.all([
+      database.saveDocument(document, emptyCarry()),
+      serializeDocument(document, emptyCarry(), data),
+    ]);
+    expect(await blobBytes(database, image.sha256)).toEqual(someBytes(61, 1 << 20));
+    expect((JSON.parse(file) as { resources: { dataBase64: string }[] }).resources[0].dataBase64).toBe(
+      textOf.get(image.sha256),
+    );
+  });
+
   it('replaces a damaged blob once the same image is inserted again, in this page and in the next', async () => {
     const image = await resource('again.png', someBytes(51, 4096));
     const damaged = someBytes(52, 4096);

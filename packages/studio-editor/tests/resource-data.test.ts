@@ -105,6 +105,14 @@ describe('the forms of the bytes', () => {
     expect(await data.text(damaged.sha256)).toBe(damaged.dataBase64);
   });
 
+  it("gives a second file's bytes once their form is weighed, when asked for them first", async () => {
+    const data = new ResourceData();
+    const image = file(16);
+    data.putText(image.sha256, base64(bytesOf(17)), image.mediaType);
+    data.putText(image.sha256, image.dataBase64, image.mediaType);
+    expect(await data.bytes(image.sha256)).toEqual(bytesOf(16));
+  });
+
   it("keeps a second file's form of a hash where the first file's bytes fail their check", async () => {
     // A damaged copy opened first: canonical base64 of other bytes, kept under the hash unchecked.
     const data = new ResourceData();
