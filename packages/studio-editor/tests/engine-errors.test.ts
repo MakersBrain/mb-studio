@@ -14,6 +14,7 @@ import { DocumentMaterializationError, structuredMaterializationError } from '..
 import {
   createPrinterMethods,
   parseBuildInfo,
+  type PdfCallOptions,
   type PdfSdkWasm,
   type PrinterSdkWasm,
   type StudioSdkWasm,
@@ -21,6 +22,7 @@ import {
 import { resourceMissingError } from '../src/engine/resource-store.js';
 import type { SheetDiagnostic } from '../src/engine/sdk-types.js';
 import { STUDIO_ERROR_CODES, StudioSdkError, studioError, withStudioErrors } from '../src/engine/studio-errors.js';
+import { createV6Methods, type PdfV6Module, type StudioV6Module } from '../src/engine/v6-methods.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { withElements } from './helpers/text.js';
@@ -239,6 +241,53 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
     expect(studioError({ version: 1, code: 'pdf.invalid', message: 'x', extra: true })).not.toBeInstanceOf(
       StudioSdkError,
     );
+  });
+});
+
+describe("the v6 imports give the importer's rejections as engine errors (E3-51)", () => {
+  const sheet = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+  const tooLarge: EngineError = {
+    version: 1,
+    code: 'pdf.too_large',
+    message: messages.get('pdf.too_large')!,
+    details: { limit: 'memory' },
+  };
+  /** The v6 methods, on no Studio module (the imports never reach it), whose PDF importer runs `answer` for each call. */
+  const methods = (answer: (options: PdfCallOptions) => Promise<never>) => {
+    const importer: PdfV6Module = {
+      importPdf: (_bytes, _options, options = {}) => answer(options),
+      importLaPoste: (_bytes, _options, options = {}) => answer(options),
+    };
+    return createV6Methods({} as StudioV6Module, async () => importer);
+  };
+  const imports = (v6: ReturnType<typeof methods>) => [
+    (call?: { signal: AbortSignal }) => v6.importPdf(sheet, { dpi: 72 }, call),
+    (call?: { signal: AbortSignal }) => v6.importLaPoste(sheet, { format: 'L24A' }, call),
+  ];
+
+  it('rejects with engine.unknown where the importer rejects with an Error, and with its wire error as it is', async () => {
+    for (const run of imports(methods(() => Promise.reject(new Error('The worker could not start.')))))
+      await expect(run()).rejects.toEqual(unknownError());
+    for (const run of imports(methods(() => Promise.reject(tooLarge)))) await expect(run()).rejects.toBe(tooLarge);
+  });
+
+  it('passes the call its signal, and rejects with engine.cancelled once it fires, whatever the importer rejects with', async () => {
+    const given: PdfCallOptions[] = [];
+    const v6 = methods((options) => {
+      given.push(options);
+      // The importer rejects with the signal's reason, an AbortError, as it terminates the call's worker.
+      return new Promise<never>((_resolve, reject) =>
+        options.signal?.addEventListener('abort', () => reject(options.signal!.reason)),
+      );
+    });
+    for (const run of imports(v6)) {
+      const controller = new AbortController();
+      const pending = run({ signal: controller.signal });
+      await vi.waitFor(() => expect(given.at(-1)?.signal).toBe(controller.signal));
+      controller.abort();
+      await expect(pending).rejects.toEqual(cancelledError());
+    }
+    expect(given).toHaveLength(2);
   });
 });
 
