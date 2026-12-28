@@ -2957,12 +2957,22 @@ print route, so that a line does not move when I print it.
      centre. It keeps the click strip E3-11 gave it.
   4. `tools/convert-v5` converts these lines the same way, so E3-23's switch
      keeps them where they print.
+  5. Amended by E4 decision 4 (2026-12-28): the editor writes every line it
+     edits with a box of no height, drawn lines (dashed or round-capped)
+     included. A native line goes along its old box's diagonal (task 1); a
+     drawn line runs through the middle of its old box, its length the box's
+     width, keeping its rotation and centre. An unedited line keeps its box
+     (the carry). The schema's `line` description says writers write lines
+     with no height and gives the height rule as a reading of older data
+     (E4-05).
 - **Acceptance criteria:**
   - The 12 by 12 mm line prints the same dots on the module route and the
     carried route after any edit, and an unedited file keeps its bytes.
   - At 200% the canvas shows each corpus line within one screen pixel of
     its thermal preview.
   - The converter's records for these lines match the editor's.
+  - A dashed line in a 12 by 12 mm box, once edited, saves with a box of
+    no height through the middle of its old box and prints where it did.
 - **Test level:** unit, contract, browser.
 - **Size:** M.
 - **Depends on:** E3-11.
