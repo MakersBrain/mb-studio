@@ -7,12 +7,12 @@
 #
 # It writes the packages to a folder, reads each with the reference reader at the pin
 # (crates/mb-studio-render/tests/package_support), and has the test compare the editor's reader
-# with those results and record them. mb-studio-sdk has no test over a folder of packages yet, so
-# the reference reader runs from a crate of its own in a temporary folder, beside a copy of the
-# SDK at the pin; once the SDK has that test (tests/package_folder.rs, proposed with E3-17), it
-# replaces this crate. Needs Node and Rust, and mb-studio-sdk beside this repository (or
-# MB_STUDIO_SDK_DIR) with the pinned commit fetched. MB_CARGO names the cargo command (default:
-# cargo).
+# with those results and record them. The reader runs in a copy of the SDK at the pin, in a
+# temporary folder: with the SDK's own test over a folder, tests/package_folder.rs (added for
+# E3-18), when the pin has it; at an older pin, from a crate of its own beside that copy, which
+# goes once the pin has the test. Needs Node and Rust, and mb-studio-sdk beside this repository
+# (or MB_STUDIO_SDK_DIR) with the pinned commit fetched. MB_CARGO names the cargo command
+# (default: cargo).
 #
 #   scripts/package-reference.sh            # the differential test's reference results
 #   scripts/package-reference.sh <folder>   # the reference reader's result for each .mbs file of
@@ -88,14 +88,25 @@ fn main() {
     }
 }
 EOF
+# The reference reader's line for each .mbs file of the folder $1, on stdout.
+read_folder() {
+  if git -C "$sdk" cat-file -e "$pin:crates/mb-studio-render/tests/package_folder.rs" 2>/dev/null; then
+    # shellcheck disable=SC2086 # MB_CARGO may hold a command and its arguments.
+    MB_PACKAGE_FOLDER="$1" MB_PACKAGE_RESULTS="$work/results.jsonl" ${MB_CARGO:-cargo} test --release \
+      --quiet --locked --manifest-path "$work/sdk/Cargo.toml" -p mb-studio-render --features model \
+      --test package_folder >&2
+    cat "$work/results.jsonl"
+  else
+    # shellcheck disable=SC2086 # MB_CARGO may hold a command and its arguments.
+    ${MB_CARGO:-cargo} run --release --quiet --manifest-path "$work/reader/Cargo.toml" -- "$1"
+  fi
+}
 if [ -n "$folder" ]; then
-  # shellcheck disable=SC2086 # MB_CARGO may hold a command and its arguments.
-  ${MB_CARGO:-cargo} run --release --quiet --manifest-path "$work/reader/Cargo.toml" -- "$folder"
+  read_folder "$folder"
   exit 0
 fi
 cd packages/studio-editor
 MB_PACKAGE_CASES_DIR="$work/cases" npx vitest run tests/package-differential.test.ts
-# shellcheck disable=SC2086 # MB_CARGO may hold a command and its arguments.
-${MB_CARGO:-cargo} run --release --quiet --manifest-path "$work/reader/Cargo.toml" -- "$work/cases" >"$work/reference.jsonl"
+read_folder "$work/cases" >"$work/reference.jsonl"
 MB_PACKAGE_REFERENCE="$work/reference.jsonl" npx vitest run tests/package-differential.test.ts
 echo "Wrote packages/studio-editor/tests/fixtures/package-reference.json at mb-studio-sdk $pin"
