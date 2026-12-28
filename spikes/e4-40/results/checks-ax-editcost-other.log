@@ -1,0 +1,160 @@
+2.61 7.49 12.21 2/4005 3999380
+chromium editcontext pass proxy in use
+chromium editcontext pass type
+chromium editcontext pass bounds within one line of the caret after typing
+chromium editcontext pass Backspace
+chromium editcontext pass ArrowLeft then Delete
+chromium editcontext pass Ctrl+Backspace deletes the word
+chromium editcontext pass events seen (typing)
+chromium editcontext pass Enter starts a paragraph
+chromium editcontext pass Ctrl+Z undoes the last burst
+chromium editcontext pass Ctrl+Z three times returns to the start
+chromium editcontext pass Ctrl+Shift+Z redoes
+chromium editcontext pass Ctrl+Y redoes
+chromium editcontext pass events seen (undo)
+chromium editcontext pass (synthetic) dead key as a composition (Linux, macOS)
+chromium editcontext pass (synthetic) dead key as a key without text (Windows)
+chromium editcontext pass (synthetic) composition is drawn underlined while composing
+chromium editcontext pass (synthetic) bounds within one line of the caret while composing
+chromium editcontext pass (synthetic) composition commits the chosen text
+chromium editcontext pass (synthetic) one undo removes the committed composition
+chromium editcontext pass (synthetic) events seen (composition)
+chromium editcontext pass (synthetic) Latin words composed as Gboard does commit once each
+chromium editcontext pass (synthetic) a replacement range rewrites the typed word (autocorrect)
+chromium editcontext pass (synthetic) text inserted over a selected word replaces it
+chromium editcontext pass shrink-to-fit search: at most 11 layouts a keystroke, and the text fits
+chromium editcontext pass shrink-to-fit fallback: one layout a keystroke, a search when typing pauses
+chromium editcontext pass a click at a glyph edge puts the caret at that cluster boundary
+chromium editcontext pass a double click selects the word
+chromium editcontext pass ArrowDown moves to the next engine line at the same x
+chromium editcontext pass Shift+ArrowRight extends by clusters
+chromium editcontext-a11y pass proxy in use
+chromium editcontext-a11y pass type
+chromium editcontext-a11y pass bounds within one line of the caret after typing
+chromium editcontext-a11y pass Backspace
+chromium editcontext-a11y pass ArrowLeft then Delete
+chromium editcontext-a11y pass Ctrl+Backspace deletes the word
+chromium editcontext-a11y pass the DOM selection in the hidden copy follows the story
+chromium editcontext-a11y pass events seen (typing)
+chromium editcontext-a11y pass Enter starts a paragraph
+chromium editcontext-a11y pass Ctrl+Z undoes the last burst
+chromium editcontext-a11y pass Ctrl+Z three times returns to the start
+chromium editcontext-a11y pass Ctrl+Shift+Z redoes
+chromium editcontext-a11y pass Ctrl+Y redoes
+chromium editcontext-a11y pass events seen (undo)
+chromium editcontext-a11y pass (synthetic) dead key as a composition (Linux, macOS)
+chromium editcontext-a11y pass (synthetic) dead key as a key without text (Windows)
+chromium editcontext-a11y pass (synthetic) composition is drawn underlined while composing
+chromium editcontext-a11y pass (synthetic) bounds within one line of the caret while composing
+chromium editcontext-a11y pass (synthetic) composition commits the chosen text
+chromium editcontext-a11y pass (synthetic) one undo removes the committed composition
+chromium editcontext-a11y pass (synthetic) events seen (composition)
+chromium editcontext-a11y pass (synthetic) Latin words composed as Gboard does commit once each
+chromium editcontext-a11y pass (synthetic) a replacement range rewrites the typed word (autocorrect)
+chromium editcontext-a11y pass (synthetic) text inserted over a selected word replaces it
+chromium editcontext-a11y pass shrink-to-fit search: at most 11 layouts a keystroke, and the text fits
+chromium editcontext-a11y pass shrink-to-fit fallback: one layout a keystroke, a search when typing pauses
+chromium editcontext-a11y pass a click at a glyph edge puts the caret at that cluster boundary
+chromium editcontext-a11y pass a double click selects the word
+chromium editcontext-a11y pass ArrowDown moves to the next engine line at the same x
+chromium editcontext-a11y pass Shift+ArrowRight extends by clusters
+chromium textarea    pass proxy in use
+chromium textarea    pass type
+chromium textarea    pass bounds within one line of the caret after typing
+chromium textarea    pass Backspace
+chromium textarea    pass ArrowLeft then Delete
+chromium textarea    pass Ctrl+Backspace deletes the word
+chromium textarea    pass events seen (typing)
+chromium textarea    pass Enter starts a paragraph
+chromium textarea    pass Ctrl+Z undoes the last burst
+chromium textarea    pass Ctrl+Z three times returns to the start
+chromium textarea    pass Ctrl+Shift+Z redoes
+chromium textarea    pass Ctrl+Y redoes
+chromium textarea    pass events seen (undo)
+chromium textarea    pass (synthetic) dead key as a composition (Linux, macOS)
+chromium textarea    pass (synthetic) dead key as a key without text (Windows)
+chromium textarea    pass (synthetic) composition is drawn underlined while composing
+chromium textarea    pass (synthetic) bounds within one line of the caret while composing
+chromium textarea    pass (synthetic) composition commits the chosen text
+chromium textarea    pass (synthetic) one undo removes the committed composition
+chromium textarea    pass (synthetic) events seen (composition)
+chromium textarea    pass (synthetic) Latin words composed as Gboard does commit once each
+chromium textarea    pass (synthetic) a replacement range rewrites the typed word (autocorrect)
+chromium textarea    pass (synthetic) text inserted over a selected word replaces it
+chromium textarea    pass shrink-to-fit search: at most 11 layouts a keystroke, and the text fits
+chromium textarea    pass shrink-to-fit fallback: one layout a keystroke, a search when typing pauses
+chromium textarea    pass a click at a glyph edge puts the caret at that cluster boundary
+chromium textarea    pass a double click selects the word
+chromium textarea    pass ArrowDown moves to the next engine line at the same x
+chromium textarea    pass Shift+ArrowRight extends by clusters
+firefox: playwright-core from <store path of playwright-core-1.59.1>
+firefox textarea    pass proxy in use
+firefox textarea    pass type
+firefox textarea    pass bounds within one line of the caret after typing
+firefox textarea    pass Backspace
+firefox textarea    pass ArrowLeft then Delete
+firefox textarea    pass Ctrl+Backspace deletes the word
+firefox textarea    pass events seen (typing)
+firefox textarea    pass Enter starts a paragraph
+firefox textarea    pass Ctrl+Z undoes the last burst
+firefox textarea    pass Ctrl+Z three times returns to the start
+firefox textarea    pass Ctrl+Shift+Z redoes
+firefox textarea    pass Ctrl+Y redoes
+firefox textarea    pass events seen (undo)
+firefox textarea    pass (synthetic) dead key, then the composed letter (Playwright insertText)
+firefox textarea    pass (synthetic) scripted composition is drawn underlined, then commits
+firefox textarea    pass textarea within one line of the caret
+firefox textarea    pass (synthetic) one undo removes the scripted composition
+firefox textarea    pass shrink-to-fit search: at most 11 layouts a keystroke, and the text fits
+firefox textarea    pass shrink-to-fit fallback: one layout a keystroke, a search when typing pauses
+firefox textarea    pass a click at a glyph edge puts the caret at that cluster boundary
+firefox textarea    pass a double click selects the word
+firefox textarea    pass ArrowDown moves to the next engine line at the same x
+firefox textarea    pass Shift+ArrowRight extends by clusters
+webkit: playwright-core from <store path of playwright-core-1.59.1>
+webkit textarea    pass proxy in use
+webkit textarea    pass type
+webkit textarea    pass bounds within one line of the caret after typing
+webkit textarea    pass Backspace
+webkit textarea    pass ArrowLeft then Delete
+webkit textarea    pass Ctrl+Backspace deletes the word
+webkit textarea    pass events seen (typing)
+webkit textarea    pass Enter starts a paragraph
+webkit textarea    pass Ctrl+Z undoes the last burst
+webkit textarea    pass Ctrl+Z three times returns to the start
+webkit textarea    pass Ctrl+Shift+Z redoes
+webkit textarea    pass Ctrl+Y redoes
+webkit textarea    pass events seen (undo)
+webkit textarea    pass (synthetic) dead key, then the composed letter (Playwright insertText)
+webkit textarea    pass (synthetic) scripted composition is drawn underlined, then commits
+webkit textarea    pass textarea within one line of the caret
+webkit textarea    pass (synthetic) one undo removes the scripted composition
+webkit textarea    pass shrink-to-fit search: at most 11 layouts a keystroke, and the text fits
+webkit textarea    pass shrink-to-fit fallback: one layout a keystroke, a search when typing pauses
+webkit textarea    pass a click at a glyph edge puts the caret at that cluster boundary
+webkit textarea    pass a double click selects the word
+webkit textarea    pass ArrowDown moves to the next engine line at the same x
+webkit textarea    pass Shift+ArrowRight extends by clusters
+editcontext: {"role":"textbox","name":"Text: empty-paragraphs","value":"Line one\nLine three after an \nempty one","props":{"focusable":true,"focused":true,"editable":"richtext","settable":true,"multiline":true,"readonly":false,"required":false},"children":0}
+editcontext with a hidden text mirror: {"role":"textbox","name":"Text: empty-paragraphs","value":"Line one\nLine three after an \nempty one\nLine one\n\nLine three after an empty one","props":{"focusable":true,"focused":true,"editable":"richtext","settable":true,"multiline":true,"readonly":false,"required":false},"children":1}
+editcontext on a layer over the drawing, with the mirror: {"role":"textbox","name":"Text: empty-paragraphs","value":"Line one\n\nLine three after an empty one","props":{"focusable":true,"focused":true,"editable":"richtext","settable":true,"multiline":true,"readonly":false,"required":false},"children":1}
+textarea: {"role":"textbox","name":"Text: empty-paragraphs","value":"Line one\n\nLine three after an empty one","props":{"invalid":"false","focusable":true,"focused":true,"editable":"plaintext","settable":true,"multiline":true,"readonly":false,"required":false},"children":1}
+today's contenteditable (RichTextEditor): {"role":"textbox","name":"Edit text","value":"Line one\n\nLine three after an empty one","props":{"focusable":true,"focused":true,"editable":"richtext","settable":true,"multiline":true,"readonly":false,"required":false},"children":1}
+x1 body     661 chars 661 clusters 13 lines | S2 layout 0.5/0.9 | with lines and clusters 0.5/1 | load 2.90 7.16 11.97
+x1 long     5287 chars 5280 clusters 104 lines | S2 layout 3/3.6 | with lines and clusters 3.1/3.6 | load 2.90 7.16 11.97
+x1 label-0  22 chars 22 clusters 1 lines | S2 layout 0.1/0.2 | with lines and clusters 0.1/0.2 | load 2.90 7.16 11.97
+x4 body     661 chars 661 clusters 13 lines | S2 layout 1.7/2.5 | with lines and clusters 1.8/2.7 | load 2.90 7.16 11.97
+x4 long     5287 chars 5280 clusters 104 lines | S2 layout 12/12.8 | with lines and clusters 12.3/14 | load 2.84 7.00 11.87
+x4 label-0  22 chars 22 clusters 1 lines | S2 layout 0.1/0.8 | with lines and clusters 0.1/0.8 | load 2.84 7.00 11.87
+2.84 7.00 11.87 3/4017 4005892
+firefox: playwright-core from <store path of playwright-core-1.59.1>
+x1 textarea         body                 cost 5/6 [6-8] | raw 7/10 [9-12] | dispatch 0/1 [1-1] work 4/5 [5-7] layout 3/4 [4-6] draw 0/1 [1-1] paint 1/2 [1-2] | layouts<=1 missed 0 | load 2.84 7.00 11.87 -> 3.50 7.07 11.86
+x1 textarea         body-shrink:search   cost 34/36 [36-39] | raw 35/37 [37-39] | dispatch 0/1 [1-1] work 34/35 [35-38] layout 33/35 [35-37] draw 0/1 [1-1] paint 1/1 [1-1] | layouts<=11 missed 0 | load 3.50 7.07 11.86 -> 3.45 6.89 11.73
+x1 textarea         body-shrink:fallback cost 5/9 [9-9] | raw 9/12 [11-13] | dispatch 0/1 [1-1] work 4/8 [8-8] layout 4/7 [7-7] draw 0/1 [1-1] paint 1/2 [1-2] | layouts<=1 missed 0 | pause search 41,38,41 ms | load 3.45 6.89 11.73 -> 2.92 6.66 11.60
+x1 textarea         label-0              cost 3/4 [4-5] | raw 5/11 [11-12] | dispatch 0/1 [1-1] work 2/3 [3-3] layout 2/3 [3-3] draw 0/1 [1-1] paint 1/1 [1-1] | layouts<=2 missed 0 | load 2.92 6.66 11.60 -> 2.77 6.57 11.54
+webkit: playwright-core from <store path of playwright-core-1.59.1>
+x1 textarea         body                 cost 7/10 [9-10] | raw 15/17 [16-17] | dispatch 2/3 [3-4] work 3/5 [5-5] layout 1/3 [2-3] draw 1/2 [2-2] paint 2/4 [3-4] | layouts<=1 missed 0 | load 2.77 6.57 11.54 -> 2.55 6.46 11.48
+x1 textarea         body-shrink:search   cost 10/16 [14-16] | raw 16/18 [17-18] | dispatch 2/3 [3-3] work 7/11 [10-11] layout 6/10 [9-10] draw 1/1 [1-1] paint 1/3 [3-3] | layouts<=11 missed 0 | load 2.55 6.46 11.48 -> 4.00 6.63 11.48
+x1 textarea         body-shrink:fallback cost 9/11 [11-12] | raw 15/18 [17-18] | dispatch 3/4 [4-4] work 3/4 [4-4] layout 2/2 [2-2] draw 1/2 [2-2] paint 3/5 [5-6] | layouts<=1 missed 0 | pause search 5,9,5 ms | load 4.00 6.63 11.48 -> 3.54 6.44 11.37
+x1 textarea         label-0              cost 5/6 [6-7] | raw 15/16 [16-16] | dispatch 1/2 [2-3] work 1/2 [2-2] layout 1/1 [1-1] draw 0/1 [1-1] paint 2/3 [3-3] | layouts<=2 missed 0 | load 3.54 6.44 11.37 -> 3.73 6.43 11.34
+3.73 6.43 11.34 2/3764 4010957

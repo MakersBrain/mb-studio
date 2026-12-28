@@ -1,5 +1,5 @@
 {
- "source": "spike S2 data (mb-printer-sdk spike/s2-text-layout 3398782, spikes/s2/data/): frames-keystroke.json[0] as body and body-shrink, frames-200.json label-0, frames-stress.json",
+ "source": "spike S2 data (mb-printer-sdk spike/s2-text-layout 3398782, spikes/s2/data/): frames-keystroke.json[0] as body and body-shrink, frames-200.json label-0, frames-stress.json; long: body's text eight times, as eight paragraphs",
  "frames": [
   {
    "name": "body",
@@ -77,6 +77,142 @@
    },
    "text": "Théière émail throwing",
    "runs": [],
+   "paragraphs": []
+  },
+  {
+   "name": "long",
+   "width": 110000,
+   "height": 420000,
+   "overflow": "word-wrap",
+   "defaults": {
+    "font": 0,
+    "size": 3500,
+    "align": "justify",
+    "lineHeight": 1400
+   },
+   "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\nApril wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\nApril wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\nApril wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\nApril wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\nApril wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\nApril wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\nApril wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April a déjà thermal cylinders œuvre studio the atelier tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.",
+   "runs": [
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\n",
+     "size": 5200
+    },
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\n",
+     "size": 5200
+    },
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\n",
+     "size": 5200
+    },
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\n",
+     "size": 5200
+    },
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\n",
+     "size": 5200
+    },
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\n",
+     "size": 5200
+    },
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.\n",
+     "size": 5200
+    },
+    {
+     "text": "April wheel label déjà stoneware state-of-the-art for office théière tasse firing well-known efficient by vase throwing price efficient stoneware théière cœur kiln élève open émail our bol glossy "
+    },
+    {
+     "text": "naïve handmade from tournage matte thermal from clay label firing workshop workshop affluent thermal déjà record well-known poterie céramique glaze and fiancé sheet vase œuvre well-known April céramique céramique sheet to sheet leaflet and tournage firing pull fluffy workshop to vase handmade a April ",
+     "font": 1
+    },
+    {
+     "text": "a déjà thermal cylinders œuvre studio the atelier ",
+     "italic": true
+    },
+    {
+     "text": "tournage œuvre office assiette élève state-of-the-art price April our théière vase our speckled well-known your.",
+     "size": 5200
+    }
+   ],
    "paragraphs": []
   },
   {

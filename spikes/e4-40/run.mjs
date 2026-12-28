@@ -6,9 +6,14 @@
 //   node run.mjs bench <runs> [rate...]                 keystroke cost in Chromium at each CDP CPU throttling rate
 //                                                       (default 1 4 6); results/bench-chromium<-tag>.json
 //   node run.mjs bench-other <runs> [firefox] [webkit]  the same at 1x (no CPU throttling outside Chromium)
+//   node run.mjs edit-cost [rate...]                    S2's layout call against E4-40's, which adds lines and
+//                                                       clusters, 200 calls a frame; results/edit-cost-chromium.json
+//   node run.mjs bench-cdp <runs> [rate...]             the same in a Chrome reached over CDP at E40_CDP, a phone
+//                                                       (phone-run.sh); default 1x; results/bench-phone<-tag>.json
 //   node run.mjs ax                                     what a screen reader is given: CDP Accessibility.getFullAXTree
 //                                                       for each proxy and today's contenteditable; results/ax-chromium.json
-// Env: E40_PORT (4197), CHROMIUM_PATH (a Chromium with EditContext), E40_TAG (suffix of the bench file).
+// Env: E40_PORT (4197), CHROMIUM_PATH (a Chromium with EditContext), E40_TAG (suffix of the bench file), E40_PROXIES
+// and E40_FRAMES (the bench's proxies and frames), E40_PLAYWRIGHT_CORE (below), E40_CDP and E40_BASE (bench-cdp).
 // "Synthetic" marks results that come from CDP input commands or scripted DOM events, not a real keyboard or IME.
 import { createRequire } from 'node:module';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,7 +39,7 @@ mkdirSync(results, { recursive: true });
 async function launch(name) {
   if (name === 'chromium') return pw.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   if (process.env.E40_PLAYWRIGHT_CORE) {
-    console.log(`${name}: playwright-core from ${process.env.E40_PLAYWRIGHT_CORE}`);
+    console.log(`${name}: playwright-core ${pwOther.chromium ? (process.env.E40_PLAYWRIGHT_CORE.match(/playwright-core-[\d.]+/)?.[0] ?? 'from E40_PLAYWRIGHT_CORE') : ''}`);
     return pwOther[name].launch();
   }
   try {
@@ -55,13 +60,18 @@ async function launch(name) {
     return pw[name].launch({ executablePath: path });
   }
 }
+/** A page of the harness in a new context, or, for a browser reached over CDP (a phone), a new tab of its own
+ * context at its own screen size; `close` closes what was opened. */
 async function open(browser, query) {
-  const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
+  const remote = browser.e40Remote;
+  const context = remote
+    ? browser.contexts()[0]
+    : await browser.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   page.on('pageerror', (e) => process.stderr.write(`[page error] ${e.message}\n`));
-  await page.goto(`${base}?${new URLSearchParams(query)}`);
-  await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 60000 });
-  return { context, page };
+  await page.goto(`${remote?.base ?? base}?${new URLSearchParams(query)}`);
+  await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 120000 });
+  return { context, page, close: () => (remote ? page.close() : context.close()) };
 }
 const state = (page) => page.evaluate(() => window.e40.state());
 const focusEnd = (page) => page.evaluate(() => window.e40.focusAt(window.e40.state().text.length));
@@ -525,9 +535,15 @@ const SEQUENCE = [
   ...Array(8).fill('Backspace'),
 ];
 
+/** Proxy names of the bench: `editcontext-a11y` is EditContext on a layer over the drawing with a hidden copy of the
+ * text and the DOM selection in it, what Chromium needs for screen readers (results/ax-chromium.json). */
+const PROXY_QUERY = {
+  'editcontext-a11y': { proxy: 'editcontext', host: 'separate', mirror: '1' },
+};
+
 async function benchRun(browser, browserName, { proxy, frame, fit, rate }) {
-  const { context, page } = await open(browser, { frame, proxy, fit });
-  const cdp = browserName === 'chromium' ? await context.newCDPSession(page) : null;
+  const { context, page, close } = await open(browser, { frame, fit, ...(PROXY_QUERY[proxy] ?? { proxy }) });
+  const cdp = browserName === 'chromium' || browser.e40Remote ? await context.newCDPSession(page) : null;
   await focusEnd(page);
   if (cdp) await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   const loadBefore = load();
@@ -550,8 +566,10 @@ async function benchRun(browser, browserName, { proxy, frame, fit, rate }) {
     search = (await lastEvents(page, 20)).filter((e) => e.type === 'shrink-search').pop();
   }
   const proxyInUse = (await state(page)).proxy;
+  const userAgent = await page.evaluate(() => navigator.userAgent);
+  const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
   if (cdp) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  await context.close();
+  await close();
   const summary = {};
   for (const m of METRICS) {
     const v = samples.map((s) => s[m]).filter((x) => Number.isFinite(x));
@@ -564,6 +582,8 @@ async function benchRun(browser, browserName, { proxy, frame, fit, rate }) {
   }
   return {
     proxy: proxyInUse,
+    userAgent,
+    viewport,
     frame,
     fit,
     rate,
@@ -593,43 +613,101 @@ function aggregate(runs) {
   return row;
 }
 
-const CONFIGS = [
-  { frame: 'body', fit: 'search' },
-  { frame: 'body-shrink', fit: 'search' },
-  { frame: 'body-shrink', fit: 'fallback' },
-  { frame: 'label-0', fit: 'search' },
-];
+/** The frames typed into; E40_FRAMES (`frame[:fit],...`) chooses others, such as `long`. */
+const CONFIGS = process.env.E40_FRAMES
+  ? process.env.E40_FRAMES.split(',').map((f) => {
+      const [frame, fit = 'search'] = f.split(':');
+      return { frame, fit };
+    })
+  : [
+      { frame: 'body', fit: 'search' },
+      { frame: 'body-shrink', fit: 'search' },
+      { frame: 'body-shrink', fit: 'fallback' },
+      { frame: 'label-0', fit: 'search' },
+    ];
 
-async function bench(browserName, runs, rates, proxies) {
-  const browser = await launch(browserName);
+async function bench(browserName, runs, rates, proxies, remote) {
+  const browser = remote ? await pw.chromium.connectOverCDP(remote.cdp) : await launch(browserName);
+  if (remote) browser.e40Remote = remote;
   const out = {
     browser: browserName,
     version: browser.version(),
     date: new Date().toISOString(),
-    cpus: (await import('node:os')).cpus()[0].model,
+    cpus: remote ? 'remote device' : (await import('node:os')).cpus()[0].model,
     runsPerConfig: runs,
     configs: [],
   };
   try {
     for (const rate of rates) {
+      const seen = new Set();
       for (const proxy of proxies) {
         for (const c of CONFIGS) {
-          const rs = [];
-          for (let i = 0; i < runs; i++) rs.push(await benchRun(browser, browserName, { proxy, rate, ...c }));
+          const rs = [await benchRun(browser, browserName, { proxy, rate, ...c })];
+          // `auto` on a browser without EditContext is the textarea: measure each proxy once.
+          const key = `${proxy === 'editcontext-a11y' ? proxy : rs[0].proxy}/${c.frame}/${c.fit}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          for (let i = 1; i < runs; i++) rs.push(await benchRun(browser, browserName, { proxy, rate, ...c }));
           const agg = aggregate(rs);
-          out.configs.push({ rate, proxy, ...c, aggregate: agg, runs: rs });
+          out.configs.push({ rate, proxy, proxyInUse: rs[0].proxy, ...c, aggregate: agg, runs: rs });
           const f = (m) => `${agg[m].median}/${agg[m].p95} [${agg[m].p95Min}-${agg[m].p95Max}]`;
           console.log(
-            `x${rate} ${rs[0].proxy.padEnd(11)} ${(c.frame + (c.frame === 'body-shrink' ? `:${c.fit}` : '')).padEnd(20)} cost ${f('cost')} | raw ${f('raw')} | dispatch ${f('dispatch')} work ${f('work')} layout ${f('layout')} draw ${f('draw')} paint ${f('paint')} | layouts<=${Math.max(...rs.map((r) => r.maxLayouts))} missed ${rs.reduce((a, r) => a + r.missed, 0)}${rs[0].search ? ` | pause search ${rs.map((r) => r.search?.ms).join(',')} ms` : ''} | load ${rs[0].loadBefore} -> ${rs[rs.length - 1].loadAfter}`,
+            `x${rate} ${(proxy === 'editcontext-a11y' ? proxy : rs[0].proxy).padEnd(16)} ${(c.frame + (c.frame === 'body-shrink' ? `:${c.fit}` : '')).padEnd(20)} cost ${f('cost')} | raw ${f('raw')} | dispatch ${f('dispatch')} work ${f('work')} layout ${f('layout')} draw ${f('draw')} paint ${f('paint')} | layouts<=${Math.max(...rs.map((r) => r.maxLayouts))} missed ${rs.reduce((a, r) => a + r.missed, 0)}${rs[0].search ? ` | pause search ${rs.map((r) => r.search?.ms).join(',')} ms` : ''} | load ${rs[0].loadBefore} -> ${rs[rs.length - 1].loadAfter}`,
           );
         }
       }
     }
   } finally {
-    await browser.close();
+    if (!remote) await browser.close();
   }
   const tag = process.env.E40_TAG ? `-${process.env.E40_TAG}` : '';
   writeFileSync(`${results}/bench-${browserName}${tag}.json`, `${JSON.stringify(out)}\n`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// what the editor's data costs: S2's layout call against E4-40's, which also returns the lines and clusters
+
+async function editCost(rates, frames = ['body', 'long', 'label-0']) {
+  const browser = await launch('chromium');
+  const out = { browser: 'chromium', version: browser.version(), date: new Date().toISOString(), rows: [] };
+  try {
+    for (const rate of rates) {
+      for (const frame of frames) {
+        const { context, page } = await open(browser, { frame });
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+        const row = await page.evaluate(() => {
+          const ed = window.e40.editor;
+          const f = ed.frame;
+          const t = { s2: [], e40: [], parse: [] };
+          for (let i = 0; i < 230; i++) {
+            const a = performance.now();
+            ed.engine.layout([f]);
+            const b = performance.now();
+            const laid = ed.engine.layoutEdit(f);
+            const c = performance.now();
+            if (i >= 30) {
+              t.s2.push(b - a);
+              t.e40.push(c - b);
+            }
+            if (i === 0)
+              t.sizes = { lines: laid.editLines.length, clusters: laid.clusters.length, chars: f.text.length };
+          }
+          return t;
+        });
+        await context.close();
+        const r = (v) => ({ median: round(median(v)), p95: round(nearestRank(v, 0.95)) });
+        const res = { rate, frame, ...row.sizes, s2: r(row.s2), e40: r(row.e40), load: load() };
+        out.rows.push(res);
+        console.log(
+          `x${rate} ${frame.padEnd(8)} ${res.chars} chars ${res.clusters} clusters ${res.lines} lines | S2 layout ${res.s2.median}/${res.s2.p95} | with lines and clusters ${res.e40.median}/${res.e40.p95} | load ${res.load}`,
+        );
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  writeFileSync(`${results}/edit-cost-chromium.json`, `${JSON.stringify(out, null, 1)}\n`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -675,19 +753,24 @@ async function ax() {
       const text = (await state(page)).text;
       if (v.contenteditable) {
         await page.evaluate((t) => {
+          // As RichTextEditor.svelte renders it on main: one span per run in a pre-wrap text box.
           const d = document.createElement('div');
           d.id = 'baseline';
-          d.contentEditable = 'true';
+          d.setAttribute('role', 'textbox');
+          d.setAttribute('aria-multiline', 'true');
           d.setAttribute('aria-label', 'Edit text');
-          d.style.top = '420px';
-          d.innerHTML = t
-            .split('\n')
-            .map((p) => `<p>${p || '<br>'}</p>`)
-            .join('');
+          d.tabIndex = 0;
+          d.contentEditable = 'true';
+          d.spellcheck = false;
+          d.style.cssText = 'position:absolute;top:420px;white-space:pre-wrap';
+          const span = document.createElement('span');
+          span.dataset.run = '';
+          span.textContent = t;
+          d.append(span);
           document.getElementById('paper').append(d);
           d.focus();
           const r = document.createRange();
-          const textNode = d.querySelector('p').firstChild;
+          const textNode = span.firstChild;
           r.setStart(textNode, 5);
           r.setEnd(textNode, 8);
           getSelection().removeAllRanges();
@@ -765,10 +848,22 @@ try {
     }
   } else if (mode === 'bench') {
     const [runs = '5', ...rates] = rest;
-    await bench('chromium', Number(runs), rates.length ? rates.map(Number) : [1, 4, 6], ['editcontext', 'textarea']);
+    const proxies = (process.env.E40_PROXIES ?? 'editcontext,editcontext-a11y,textarea').split(',');
+    await bench('chromium', Number(runs), rates.length ? rates.map(Number) : [1, 4, 6], proxies);
   } else if (mode === 'bench-other') {
     const [runs = '3', ...names] = rest;
     for (const b of names.length ? names : ['firefox', 'webkit']) await bench(b, Number(runs), [1], ['textarea']);
+  } else if (mode === 'bench-cdp') {
+    // A real Chrome over CDP, an Android phone through adb (phone-run.sh): the page loads from E40_BASE, by default
+    // http://localhost:<port> on the device through `adb reverse`.
+    const [runs = '5', ...rates] = rest;
+    const remote = {
+      cdp: process.env.E40_CDP ?? 'http://127.0.0.1:9222',
+      base: process.env.E40_BASE ?? `http://localhost:${port}/web/index.html`,
+    };
+    await bench('phone', Number(runs), rates.length ? rates.map(Number) : [1], ['auto', 'textarea'], remote);
+  } else if (mode === 'edit-cost') {
+    await editCost(rest.length ? rest.map(Number) : [1, 4]);
   } else if (mode === 'ax') {
     await ax();
   } else {

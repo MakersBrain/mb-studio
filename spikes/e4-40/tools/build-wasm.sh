@@ -6,7 +6,7 @@
 #   nix develop --no-write-lock-file "path:$HOME/projects-caddy/nix-dev-shells/makersbrain" -c tools/build-wasm.sh
 # Writes wasm/e40.wasm.
 set -eu
-here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$here/engine"
 cargo reapi -- rustc --release --locked --target wasm32-unknown-unknown --lib --crate-type cdylib
 mkdir -p "$here/wasm"

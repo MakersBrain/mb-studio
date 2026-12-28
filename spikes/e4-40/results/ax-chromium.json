@@ -1,7 +1,7 @@
 {
  "browser": "chromium",
  "version": "156.0.8078.47",
- "date": "2026-12-28T16:46:27.688Z",
+ "date": "2026-12-28T17:09:58.253Z",
  "variants": [
   {
    "name": "editcontext",
@@ -473,90 +473,56 @@
    ],
    "focusedRoles": [
     "RootWebArea",
-    "generic"
+    "textbox"
    ],
    "proxy": {
-    "role": "generic",
+    "role": "textbox",
     "name": "Edit text",
-    "value": "Line one\n\n\n\n\nLine three after an empty one",
+    "value": "Line one\n\nLine three after an empty one",
     "props": {
      "focusable": true,
      "focused": true,
-     "editable": "richtext"
+     "editable": "richtext",
+     "settable": true,
+     "multiline": true,
+     "readonly": false,
+     "required": false
     },
     "children": [
      {
-      "role": "paragraph",
-      "name": "",
+      "role": "StaticText",
+      "name": "Line one\n\nLine three after an empty one",
       "props": {
        "editable": "richtext"
       },
       "children": [
        {
-        "role": "StaticText",
+        "role": "InlineTextBox",
         "name": "Line one",
         "props": {
          "editable": "richtext"
-        },
-        "children": [
-         {
-          "role": "InlineTextBox",
-          "name": "Line one",
-          "props": {
-           "editable": "richtext"
-          }
-         }
-        ]
-       }
-      ]
-     },
-     {
-      "role": "paragraph",
-      "name": "",
-      "props": {
-       "editable": "richtext"
-      },
-      "children": [
+        }
+       },
        {
-        "role": "LineBreak",
+        "role": "InlineTextBox",
         "name": "\n",
         "props": {
-         "editable": "plaintext"
-        },
-        "children": [
-         {
-          "role": "InlineTextBox",
-          "name": "\n",
-          "props": {
-           "editable": "plaintext"
-          }
-         }
-        ]
-       }
-      ]
-     },
-     {
-      "role": "paragraph",
-      "name": "",
-      "props": {
-       "editable": "richtext"
-      },
-      "children": [
+         "editable": "richtext"
+        }
+       },
        {
-        "role": "StaticText",
+        "role": "InlineTextBox",
+        "name": "\n",
+        "props": {
+         "editable": "richtext"
+        }
+       },
+       {
+        "role": "InlineTextBox",
         "name": "Line three after an empty one",
         "props": {
          "editable": "richtext"
-        },
-        "children": [
-         {
-          "role": "InlineTextBox",
-          "name": "Line three after an empty one",
-          "props": {
-           "editable": "richtext"
-          }
-         }
-        ]
+        }
        }
       ]
      }
@@ -564,8 +530,7 @@
    },
    "staticTextWithStoryWords": [
     "textarea | empty-paragraphs | word-wrap",
-    "Line one",
-    "Line three after an empty one",
+    "Line one\n\nLine three after an empty one",
     "Line one",
     "Line three after an empty one"
    ]

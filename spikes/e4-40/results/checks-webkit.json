@@ -1,7 +1,7 @@
 {
  "browser": "webkit",
  "version": "26.4",
- "date": "2026-12-28T16:45:23.718Z",
+ "date": "2026-12-28T17:09:53.888Z",
  "results": [
   {
    "proxy": "textarea",
@@ -63,14 +63,14 @@
    "synthetic": false,
    "events": [
     {
-     "t": 112,
+     "t": 106,
      "type": "input",
      "inputType": "insertText",
      "data": "H",
      "isComposing": false
     },
     {
-     "t": 119,
+     "t": 114,
      "type": "keydown",
      "key": "e",
      "code": "KeyE",
@@ -78,7 +78,7 @@
      "isComposing": false
     },
     {
-     "t": 120,
+     "t": 115,
      "type": "beforeinput",
      "inputType": "insertText",
      "data": "e",
@@ -86,14 +86,14 @@
      "cancelable": true
     },
     {
-     "t": 120,
+     "t": 115,
      "type": "input",
      "inputType": "insertText",
      "data": "e",
      "isComposing": false
     },
     {
-     "t": 130,
+     "t": 126,
      "type": "keydown",
      "key": "l",
      "code": "KeyL",
@@ -101,7 +101,7 @@
      "isComposing": false
     },
     {
-     "t": 131,
+     "t": 127,
      "type": "beforeinput",
      "inputType": "insertText",
      "data": "l",
@@ -109,14 +109,14 @@
      "cancelable": true
     },
     {
-     "t": 131,
+     "t": 127,
      "type": "input",
      "inputType": "insertText",
      "data": "l",
      "isComposing": false
     },
     {
-     "t": 140,
+     "t": 135,
      "type": "keydown",
      "key": "l",
      "code": "KeyL",
@@ -124,7 +124,7 @@
      "isComposing": false
     },
     {
-     "t": 142,
+     "t": 136,
      "type": "beforeinput",
      "inputType": "insertText",
      "data": "l",
@@ -132,14 +132,14 @@
      "cancelable": true
     },
     {
-     "t": 142,
+     "t": 136,
      "type": "input",
      "inputType": "insertText",
      "data": "l",
      "isComposing": false
     },
     {
-     "t": 156,
+     "t": 141,
      "type": "keydown",
      "key": "o",
      "code": "KeyO",
@@ -147,7 +147,7 @@
      "isComposing": false
     },
     {
-     "t": 157,
+     "t": 142,
      "type": "beforeinput",
      "inputType": "insertText",
      "data": "o",
@@ -155,14 +155,14 @@
      "cancelable": true
     },
     {
-     "t": 158,
+     "t": 142,
      "type": "input",
      "inputType": "insertText",
      "data": "o",
      "isComposing": false
     },
     {
-     "t": 181,
+     "t": 155,
      "type": "keydown",
      "key": "Backspace",
      "code": "Backspace",
@@ -170,7 +170,7 @@
      "isComposing": false
     },
     {
-     "t": 184,
+     "t": 156,
      "type": "beforeinput",
      "inputType": "deleteContentBackward",
      "data": null,
@@ -178,14 +178,14 @@
      "cancelable": true
     },
     {
-     "t": 185,
+     "t": 156,
      "type": "input",
      "inputType": "deleteContentBackward",
      "data": null,
      "isComposing": false
     },
     {
-     "t": 189,
+     "t": 163,
      "type": "keydown",
      "key": "ArrowLeft",
      "code": "ArrowLeft",
@@ -193,7 +193,7 @@
      "isComposing": false
     },
     {
-     "t": 190,
+     "t": 165,
      "type": "keydown",
      "key": "Delete",
      "code": "Delete",
@@ -201,7 +201,7 @@
      "isComposing": false
     },
     {
-     "t": 190,
+     "t": 165,
      "type": "beforeinput",
      "inputType": "deleteContentForward",
      "data": null,
@@ -209,14 +209,14 @@
      "cancelable": true
     },
     {
-     "t": 191,
+     "t": 166,
      "type": "input",
      "inputType": "deleteContentForward",
      "data": null,
      "isComposing": false
     },
     {
-     "t": 195,
+     "t": 172,
      "type": "keydown",
      "key": "Control",
      "code": "ControlLeft",
@@ -224,7 +224,7 @@
      "isComposing": false
     },
     {
-     "t": 196,
+     "t": 172,
      "type": "keydown",
      "key": "Backspace",
      "code": "Backspace",
@@ -232,7 +232,7 @@
      "isComposing": false
     },
     {
-     "t": 196,
+     "t": 172,
      "type": "beforeinput",
      "inputType": "deleteWordBackward",
      "data": null,
@@ -240,7 +240,7 @@
      "cancelable": true
     },
     {
-     "t": 197,
+     "t": 173,
      "type": "input",
      "inputType": "deleteWordBackward",
      "data": null,
@@ -290,7 +290,7 @@
    "synthetic": false,
    "events": [
     {
-     "t": 175,
+     "t": 159,
      "type": "keydown",
      "key": "Control",
      "code": "ControlLeft",
@@ -298,7 +298,7 @@
      "isComposing": false
     },
     {
-     "t": 175,
+     "t": 160,
      "type": "keydown",
      "key": "z",
      "code": "KeyZ",
@@ -306,12 +306,12 @@
      "isComposing": false
     },
     {
-     "t": 176,
+     "t": 160,
      "type": "undo",
      "kind": "type"
     },
     {
-     "t": 182,
+     "t": 165,
      "type": "keydown",
      "key": "Control",
      "code": "ControlLeft",
@@ -319,7 +319,7 @@
      "isComposing": false
     },
     {
-     "t": 182,
+     "t": 166,
      "type": "keydown",
      "key": "z",
      "code": "KeyZ",
@@ -327,12 +327,12 @@
      "isComposing": false
     },
     {
-     "t": 182,
+     "t": 166,
      "type": "undo",
      "kind": "enter"
     },
     {
-     "t": 188,
+     "t": 172,
      "type": "keydown",
      "key": "Control",
      "code": "ControlLeft",
@@ -340,7 +340,7 @@
      "isComposing": false
     },
     {
-     "t": 188,
+     "t": 172,
      "type": "keydown",
      "key": "z",
      "code": "KeyZ",
@@ -348,12 +348,12 @@
      "isComposing": false
     },
     {
-     "t": 188,
+     "t": 172,
      "type": "undo",
      "kind": "type"
     },
     {
-     "t": 195,
+     "t": 176,
      "type": "keydown",
      "key": "Control",
      "code": "ControlLeft",
@@ -361,7 +361,7 @@
      "isComposing": false
     },
     {
-     "t": 195,
+     "t": 177,
      "type": "keydown",
      "key": "Shift",
      "code": "ShiftLeft",
@@ -369,7 +369,7 @@
      "isComposing": false
     },
     {
-     "t": 195,
+     "t": 177,
      "type": "keydown",
      "key": "z",
      "code": "KeyZ",
@@ -377,12 +377,12 @@
      "isComposing": false
     },
     {
-     "t": 196,
+     "t": 177,
      "type": "redo",
      "kind": "type"
     },
     {
-     "t": 203,
+     "t": 183,
      "type": "keydown",
      "key": "Control",
      "code": "ControlLeft",
@@ -390,7 +390,7 @@
      "isComposing": false
     },
     {
-     "t": 203,
+     "t": 184,
      "type": "keydown",
      "key": "y",
      "code": "KeyY",
@@ -398,7 +398,7 @@
      "isComposing": false
     },
     {
-     "t": 203,
+     "t": 184,
      "type": "redo",
      "kind": "enter"
     }
@@ -479,9 +479,9 @@
    "scaleAfterPause": 0.7590000033378601,
    "overflowWhileTyping": true,
    "search": {
-    "t": 737,
+    "t": 740,
     "type": "shrink-search",
-    "ms": 10,
+    "ms": 5,
     "scale": 0.7590000033378601,
     "layouts": 11
    }

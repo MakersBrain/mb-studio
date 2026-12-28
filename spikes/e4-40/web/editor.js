@@ -284,7 +284,8 @@ class Editor {
     paper.append(stage);
     paper.style.height = `${f.height * this.pxPerUm + 40}px`;
     const label = `Text: ${f.name}`;
-    const kind = this.options.proxy === 'auto' ? (hasEditContext ? 'editcontext' : 'textarea') : this.options.proxy;
+    // EditContext where the browser has it (asked for or `auto`), else the textarea.
+    const kind = this.options.proxy !== 'textarea' && hasEditContext ? 'editcontext' : 'textarea';
     this.proxy = kind === 'editcontext' ? new EditContextProxy(this, label) : new TextareaProxy(this, label);
     this.measureStage();
     this.pointer();
@@ -650,6 +651,13 @@ class EditContextProxy {
     host.setAttribute('role', 'textbox');
     host.setAttribute('aria-multiline', 'true');
     host.setAttribute('aria-label', label);
+    if (params.get('autocorrect') === '0') {
+      // The same attributes as on the textarea; whether a phone keyboard honours them on an EditContext's element is
+      // one of the owner's rows.
+      host.setAttribute('autocorrect', 'off');
+      host.setAttribute('autocapitalize', 'off');
+      host.spellcheck = false;
+    }
     const ec = new EditContext({ text: ed.text, selectionStart: ed.selStart, selectionEnd: ed.selEnd });
     host.editContext = ec;
     this.ec = ec;
