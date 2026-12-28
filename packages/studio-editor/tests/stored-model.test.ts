@@ -196,3 +196,63 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
   });
 });
 
+/**
+ * An entry whose shape held its paint in the v4 form, its colours as CSS text: a dashed rectangle, which the writer
+ * printed as a drawing with the element as its thermal fallback, with a transform in unrounded millimetres.
+ */
+function paintedEntry() {
+  return {
+    ...defaultDocument('2030-01-01T00:00:00Z'),
+    elements: [
+      {
+        zIndex: 0,
+        id: 'badge',
+        name: 'Badge',
+        type: 'rectangle',
+        visible: true,
+        locked: false,
+        transform: { x: 1.23456, y: 2, width: 30, height: 12, rotation: 0 },
+        strokeWidth: 0.4,
+        strokeColor: 'rgb(255, 0, 0)',
+        strokeDash: 'dashed',
+        filled: true,
+        fillColor: 'navy',
+      },
+    ],
+  };
+}
+
+describe('entries stored before E3-07 with paints in the v4 form (story E3-11)', () => {
+  it('read into v6 paints, the stored colours added to what the earlier steps put in the carry', () => {
+    const entry = paintedEntry();
+    const before = structuredClone(entry);
+    const { document, carry } = readStoredEntry(entry);
+    expect(entry).toEqual(before);
+    const [badge] = document.elements as ShapeElement[];
+    // The colours as resvg read them from the drawing, each paint field where the first field it stands for was.
+    expect(badge.stroke).toEqual({ paint: { type: 'solid', color: '#ff0000' }, width: 400, dash: 'dashed' });
+    expect(badge.fill).toEqual({ type: 'solid', color: '#000080' });
+    expect(Object.keys(badge)).toEqual(['id', 'name', 'type', 'visible', 'locked', 'transform', 'stroke', 'fill']);
+    // Step 6 adds to the element's entry: the key order of step 1 and the transform of step 5 stay.
+    expect(carry.elements.badge.fallbackKeys).toEqual(Object.keys(before.elements[0]));
+    expect(carry.elements.badge.transform).toEqual({ value: badge.transform, exact: before.elements[0].transform });
+    expect(carry.elements.badge.paint).toEqual({
+      strokeColor: { value: { type: 'solid', color: '#ff0000' }, exact: 'rgb(255, 0, 0)' },
+      fillColor: { value: { type: 'solid', color: '#000080' }, exact: 'navy' },
+    });
+  });
+
+  it('convert to the v5 file the writer before E3-11 wrote, the colours as stored', () => {
+    const entry = paintedEntry();
+    const { upgraded } = storedDocuments.decode(entry);
+    const file = upgraded as {
+      resources: { id: string; dataBase64: string }[];
+      extensions: Record<string, { elements: Record<string, { fallback: Record<string, unknown> }> }>;
+    };
+    const fallback = file.extensions['makersbrain.editor:state'].elements.badge.fallback;
+    expect(fallback).toMatchObject({ strokeWidth: 0.4, strokeColor: 'rgb(255, 0, 0)', fillColor: 'navy' });
+    expect(Object.keys(fallback)).toEqual(Object.keys(entry.elements[0]));
+    const drawing = atob(file.resources.find((resource) => resource.id === 'thermal-svg-badge')!.dataBase64);
+    expect(drawing).toContain('fill="navy" stroke="rgb(255, 0, 0)"');
+  });
+});
