@@ -217,7 +217,7 @@ test('the writer writes packages this browser and the reference rules read back,
   }
   test.info().annotations.push({
     type: 'deflate ratios',
-    description: result.written.map((item) => `${item.name} ${item.ratio.toFixed(1)}`).join(', '),
+    description: result.written.map((item) => `${item.name} ${item.ratio.toFixed(2)}`).join(', '),
   });
   // The fixtures' text deflates within the ratio; the 10,000 elements would not, and are stored.
   expect(result.written.map((item) => item.ratio > 100)).toEqual([false, false, true]);
