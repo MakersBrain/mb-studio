@@ -6,6 +6,49 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Constraints, data and the document's v6 fields** (story E3-15). In
+  the model, a breaking change: an element's `constraints` is v6's
+  `ElementConstraints`, `{ preserveAspect?, zone? }`, instead of a list;
+  `inside-media` and `min-size`, which nothing read, ride in the carry
+  with the list the file held, and `Constraint` is deprecated.
+  `LabelDocument.template` becomes `data`, v6's `LabelData`: `fields` as
+  `{ key, label? }` objects (the labels move there from `fieldLabels`),
+  `derived`, `quantityField`, `records`, and `previewRecord` for
+  `currentRecord`; `TemplateData` is deprecated, the editor state of a v5
+  file keeping that form. The document gains `format`
+  (`makersbrain.studio`), `version: 6` and v6's optional `display`, and
+  loses `coordinateSystem`; its `extensions` hold other programs' keys
+  only (decision W14), the editor's own riding in the carry. An outlined
+  path's `sourceText` and `sourceFontResourceId` become `outlinedText`
+  (`{ text, font? }`), and an image's `crop` is in permille. The model's
+  types are the generated v6 types, or those types with fields the model
+  always holds made present, which `npm run check:model-types` now checks
+  for 41 of them. `assertV4Document` becomes `assertStudioDocument`, which
+  also checks the format and version, that ids are unique and that every
+  reference resolves (a frame's story, a font, a resource, a group's
+  children, a text path, a zone, the default profile); the v5 reader and
+  writer check the ids and not the references, as before, and the root
+  keeps `assertV4Document` as a deprecated alias. What v6 refuses is
+  replaced as a v5 file is read, and kept in the carry so that saving it
+  unchanged gives the file's bytes: an element or story id outside v6's
+  pattern is `v5-` and 32 hex digits of its SHA-256, a title or element
+  name past 256 characters is cut, a group without children, a text path
+  naming no path, a resource origin of an unknown source, a constraint
+  naming a zone the page lacks and an outlined path's font the label
+  lacks are left out. The browser's `templates` store writes v6 data and
+  reads both forms (`EditorDatabase.templates()`; `saveTemplate` takes
+  `LabelData`). `emptyLayout` builds the reusable copy of the Sheets
+  contract's C3: the pages and the stories they show, the resources keyed
+  by hash without their origins, the data without records, the default
+  profile's raster set to the dither the label prints with (`printRaster`)
+  and a new id; the copy's file keeps neither the source's template nor
+  its extensions. The root exports gain `assertStudioDocument`,
+  `fieldKeys`, `fieldLabel`, `withFieldKeys` and `withZone`, with the
+  types `LabelData`, `DataField`, `ElementConstraints` and `ShapeNumbers`.
+  The v5 files, the editor state and the thermal input do not change. For
+  users: a title or layer name longer than 256 characters shows cut, and
+  is saved as the file held it until it is edited; a computed column shows
+  its name where it showed a label the file gave it.
 - **A PDF that would take the PDF reader past its bounds is refused, and
   the editor keeps working** (story E3-51, with the Studio SDK pinned at
   8270e78). Each PDF and La Poste import runs in a worker of its own,
