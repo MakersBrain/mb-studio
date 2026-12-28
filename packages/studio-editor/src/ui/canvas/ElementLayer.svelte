@@ -31,6 +31,7 @@
     styleFor,
     svgFill,
     textPathFor,
+    triangleClip,
   } from './element-style.js';
   import type { CanvasInteractions } from './interaction.svelte.js';
   import { createTextFit, RUNS_BODY, runStyle, textBoxStyle } from './text-fit.js';
@@ -81,10 +82,11 @@
       );
       const tolerance = Math.max(1.5 / editor.view.zoom, 0.35);
       if (!event.altKey && !hitTestElement(element, point, tolerance)) {
+        // A triangle's element lets clicks through to the child clipped to its triangle, which stands for it.
         const underlying = document
           .elementsFromPoint(event.clientX, event.clientY)
-          .find((node) => node.classList.contains('element') && node !== event.currentTarget) as
-          HTMLElement | undefined;
+          .map((node) => node.closest<HTMLElement>('.element'))
+          .find((node) => node && node !== event.currentTarget);
         const id = underlying?.dataset.id;
         if (!parentGroup(editor.document, element.id) && id && id !== element.id) {
           editor.select([id], event.shiftKey);
@@ -258,7 +260,8 @@
               />{/if}</svg
           >
         {:else if element.type === 'triangle' || element.type === 'polygon' || element.type === 'star'}
-          <span class="shape-preview {element.type}-preview"></span><svg
+          {#if element.type === 'triangle'}<span class="hit-area" style:clip-path={triangleClip(element)}
+            ></span>{/if}<span class="shape-preview {element.type}-preview"></span><svg
             class="shape-outline"
             viewBox={outlineViewBox(element)}
             preserveAspectRatio="none"
@@ -419,6 +422,17 @@
     inset: calc(-3px * var(--inverse-zoom, 1)) 0;
     content: '';
   }
+  /* A triangle takes clicks in the triangle it draws, not in the corners of its box: its element lets them through to
+     a child clipped to the triangle, so the hover mark and the focus ring drawn on the element stay whole (story
+     E3-11). */
+  .element.triangle {
+    pointer-events: none;
+  }
+  .element span.hit-area {
+    position: absolute;
+    inset: 0;
+    pointer-events: auto;
+  }
   .element.locked {
     cursor: not-allowed;
   }
@@ -513,7 +527,7 @@
     font-size: var(--mble-text-micro);
   }
   /* With the exact printer raster on the label, the browser's own rendering stays hidden even when selected: the selection box marks the element and the inline editor takes over for text edits. */
-  .element.exact span,
+  .element.exact span:not(.hit-area),
   .element.exact .shape-outline,
   .element.exact .asset {
     visibility: hidden;

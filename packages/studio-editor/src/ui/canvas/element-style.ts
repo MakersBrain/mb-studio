@@ -43,7 +43,7 @@ export const styleFor = (element: LabelElement, offset: Point, preview: Point | 
       ? fillPaint(shape.fill)
       : 'transparent';
   const visual = shape
-    ? `--mb-fill:${background};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-scale:${strokeWidthMm(shape) * pxPerMm};--mb-radius:${(shape.type === 'rectangle' ? fillRadius(shape) : 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};${shape.type === 'triangle' ? `clip-path:${triangleClip(shape)};` : ''}`
+    ? `--mb-fill:${background};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-scale:${strokeWidthMm(shape) * pxPerMm};--mb-radius:${(shape.type === 'rectangle' ? fillRadius(shape) : 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
     : '';
   const left = (box.x + offset.x + delta.x) * pxPerMm;
   const top = (box.y + offset.y + delta.y) * pxPerMm;
@@ -104,7 +104,8 @@ function fillRadius(element: ShapeElement): number {
 /**
  * The triangle the element of a triangle takes clicks in, as percentages of its box: the triangle it draws, grown by
  * half its outline's width about its incentre, which meets the outer edges of a mitred outline. A click in a corner of
- * the box outside it reaches the shape beneath, as in Illustrator, Affinity, Figma and InDesign.
+ * the box outside it reaches the shape beneath, as in Illustrator, Affinity, Figma and InDesign. It clips a child of the
+ * element, not the element, whose hover mark and focus ring stay whole.
  */
 export function triangleClip(element: ShapeElement): string {
   const { width, height } = transformInMm(element.transform);

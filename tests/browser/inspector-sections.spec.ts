@@ -318,6 +318,16 @@ test('a click in a corner of a triangle’s box, outside the triangle, reaches t
     await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
     await expect.poll(selected, `${id} at (${x}, ${y})`).toBe(want);
   }
+  // Dragged by the triangle, its element, which the child clipped to the triangle takes the press for, moves.
+  const before = await elementBox(page, 'tri-filled');
+  await page.mouse.move(before.x + before.width * 0.5, before.y + before.height * 0.6);
+  await page.mouse.down();
+  for (let step = 1; step <= 5; step += 1)
+    await page.mouse.move(before.x + before.width * 0.5 + step * 8, before.y + before.height * 0.6);
+  await page.mouse.up();
+  await expect.poll(selected).toBe('tri-filled');
+  // Snapping may round the 40 px moved to a whole number of millimetres.
+  await expect.poll(async () => (await elementBox(page, 'tri-filled')).x - before.x).toBeGreaterThan(30);
 });
 
 test('a click a couple of pixels off a thin line selects it, at any zoom', async ({ page }) => {
@@ -338,6 +348,33 @@ test('a click a couple of pixels off a thin line selects it, at any zoom', async
       await expect.poll(selected).toBe('placed-a');
     }
   }
+});
+
+test('a triangle shows its whole hover mark and focus ring', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(triangleHits), 'triangle-hits.mbs.json');
+  await page.mouse.move(1, 1);
+  const box = await elementBox(page, 'tri-open');
+  // How many pixels of a strip along the left part of the top edge of the triangle's box, outside the triangle,
+  // differ from how they were drawn before.
+  const changed = async (clip: Clip, before: number[][]) =>
+    (await brightness(page, clip)).rows.flat().filter((value, index) => Math.abs(value - before.flat()[index]) > 40)
+      .length;
+  const inside = { x: Math.round(box.x + 4), y: Math.round(box.y), width: Math.round(box.width * 0.3), height: 2 };
+  const outside = { ...inside, y: Math.round(box.y) - 12, height: 12 };
+  const before = { inside: (await brightness(page, inside)).rows, outside: (await brightness(page, outside)).rows };
+  // Hovered, the dashed mark runs along the edges of the box, the corners too.
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6);
+  await expect.poll(() => changed(inside, before.inside)).toBeGreaterThan(inside.width / 4);
+  await page.mouse.move(1, 1);
+  await expect.poll(() => changed(inside, before.inside)).toBe(0);
+  // Focused from the keyboard, the ring runs outside the box, the corners too.
+  await page.locator('.elements button[data-id="tri-open"]').focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('.elements button[data-id="tri-open"]')).toBeFocused();
+  await expect.poll(() => changed(outside, before.outside)).toBeGreaterThan(outside.width);
 });
 
 test('an older file’s filled shape gets an outline as wide as its file held when a stroke colour is chosen', async ({
