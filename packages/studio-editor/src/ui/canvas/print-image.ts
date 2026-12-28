@@ -13,6 +13,7 @@ import { exportSvg } from '../../formats/svg-export.js';
 import type { Bounds, FaceResource, LabelDocument, TextElement } from '../../model/model.js';
 import { fontFiles } from '../../core/resources.js';
 import { resourceTexts } from '../../core/resource-data.js';
+import { ownTexts } from '../../engine/sdk-document.js';
 import { createTextFit, RUNS_BODY, runStyle, textBoxStyle } from './text-fit.js';
 
 /** What print shops ask for at the final size. */
@@ -63,16 +64,19 @@ export async function exportPrintPng(source: LabelDocument, options: { dpi?: num
   return { bytes: withResolution(new Uint8Array(await blob.arrayBuffer()), dpi), width, height, dpi };
 }
 
-/** The SVG behind the image, with the bytes of its images and faces from the page's index (story E3-20). */
+/**
+ * The SVG behind the image, with the bytes of its images and faces: those a resource carries, else those of the page's
+ * index (story E3-20).
+ */
 export async function printImageSvg(source: LabelDocument, fit: TextFit): Promise<string> {
   // Registration marks are for cutters; a print shop would print them.
   const page = { ...source, media: { ...source.media, registrationMarks: false } };
   const fonts = usedFonts(source);
-  const texts = await resourceTexts(fonts);
+  const texts = await resourceTexts(fonts.filter((font) => !ownTexts(font)));
   return new TextDecoder().decode(
     await exportSvg(page, {
       bleed: source.media.bleedMm,
-      css: fonts.map((font) => fontFace(font, texts.get(font.sha256))).join(''),
+      css: fonts.map((font) => fontFace(font, ownTexts(font) || texts.get(font.sha256))).join(''),
       text: (element, box) => textMarkup(element, box, fit),
     }),
   );
@@ -110,7 +114,7 @@ function usedFonts(source: LabelDocument): FaceResource[] {
   );
   return fontFiles(source).filter((font) => families.has(font.family));
 }
-/** The face of `font`, whose bytes are `dataBase64`; none where the page's index lacks them. */
+/** The face of `font`, whose bytes are `dataBase64`; none where they are missing. */
 function fontFace(font: FaceResource, dataBase64: string | undefined): string {
   if (dataBase64 === undefined) return '';
   const family = JSON.stringify(font.family).replace(/</g, '\\3c ').replace(/&/g, '\\26 ');
