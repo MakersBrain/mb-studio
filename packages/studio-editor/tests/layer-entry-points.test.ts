@@ -49,6 +49,9 @@ const INTERNAL = [
   'engine/resource-store.ts',
   'engine/studio-errors.ts',
   'engine/printer-calls.ts',
+  // The v6 methods of story E3-04 over the Studio module, which the adapter puts on the worker SDK's bridge
+  // (`StudioValidator`) and the inline host on its own: reached through them.
+  'engine/v6-methods.ts',
   'engine/package/crc32.ts',
   'engine/package/inflate.ts',
   'engine/package/json.ts',
