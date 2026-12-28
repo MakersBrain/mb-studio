@@ -1512,15 +1512,25 @@ editor still saves v5.
      and the plans with the plan records. It runs in CI beside
      `check:v5-corpus` until E3-23 makes it replace that check.
   7. Since E3-04 the v6 methods refuse a valid document that the v5 code
-     cannot draw yet (a stroke or page background that is not a solid paint,
-     a text inset, justified text) with `document.invalid`, whose message is
-     "The label document is invalid." (mb-studio-sdk `docs/engine-api.md`,
-     "The v6 functions"): it reads as if the file were broken. Before the
-     editor's previews go through `renderPage`, give that case a code of its
-     own in mb-studio-sdk, with its case in `fixtures/engine-errors.json`
-     and the editor's `STUDIO_ERROR_CODES`, and a message saying that the
-     design is valid but cannot be previewed or printed until E4 draws it;
-     the preview shows that message.
+     cannot draw yet with `document.invalid`, whose message is "The label
+     document is invalid." (mb-studio-sdk `docs/engine-api.md`, "The v6
+     functions"): for example a stroke or a page background that is not a
+     solid paint, a text frame with an inset, justified text, or a paragraph
+     whose alignment or line height differs from its story's defaults. It
+     reads as if the file were broken. Before the editor's previews go
+     through `renderPage`, give that case a code of its own in
+     mb-studio-sdk, with its case in `fixtures/engine-errors.json` and the
+     editor's `STUDIO_ERROR_CODES`, and a message saying that the design is
+     valid but cannot be previewed or printed until E4 draws it; the preview
+     shows that message.
+  8. A prerequisite, met: the pin has mb-studio-sdk's fix after E3-04 (#18,
+     `9c5a332`), so the projection reads a cropped image's empty
+     `dataBase64` as bytes left out, as it reads an uncropped one's. The
+     worker sends an image without its bytes when its store holds them; if
+     the module has lost them, a cropped image now gives `resource.missing`
+     and is put again, where it gave `render.resource` ("An image in the
+     label cannot be read."). `tests/engine-v6.test.ts` checks it with the
+     `images` and `image-crop-small` goldens.
 - **Acceptance criteria:**
   - The emulator browser tests, the print-shop and downloads specs and the
     visual baselines pass unchanged.
