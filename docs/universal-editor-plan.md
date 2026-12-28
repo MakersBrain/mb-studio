@@ -2854,7 +2854,11 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   reads entries in both forms and stores old ones in the new form
   (`readStoredAsset`). The image inspector's Resource list leaves out font
   files (`shownResources`), and a v5 template in which two ids declare one
-  SHA-256 over different data is refused. The printer module now receives
+  SHA-256 over different data is refused. A template without data is
+  written with `emptyLayoutCarry`, which keeps only the resource ids its
+  layout names and no origin, as `emptyLayout` keeps the resources; a file
+  that lists one id twice over different bytes keeps that id once in such
+  a template, where the build before kept both. The printer module now receives
   resource ids made from the hash, one per hash (`moduleCarry`), so the
   same bytes, and the engine worker's resource store shares the model's
   `dataBase64` in resources that have no id. Left for E3-12: text still

@@ -20,7 +20,9 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   resource, `pngResource(png, name)` takes the name, and
   `embedBundledFont` returns a `Font`. `readStoredAsset`, new in the root
   exports, reads an entry of the browser's `assets` store in either form;
-  the library rewrites the old ones in the new form. The `/core` exports
+  the library rewrites the old ones in the new form. `emptyLayoutCarry`,
+  new in the root exports, is the carry to write an `emptyLayout` with: the
+  resource ids its layout names, without origins. The `/core` exports
   gain `fontHash`, `resourceByHash`, `fontFile`, `fontFiles`, `fontById`,
   `fontByHash`, `fontOf`, `resourceOf`, `base64ByteLength` and
   `shownResources`. In the `/engine` exports,
