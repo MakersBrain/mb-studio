@@ -21,7 +21,11 @@
  *   keeps the file's value as an exact form (`paint`, `core/v5-carry.ts`), by v4 key, with the model value it depends
  *   on: the fill for `filled`, `fillColor`, `fillGradient` and `fillPattern`; the stroke's paint for `strokeColor`, its
  *   width, dash, cap and join for theirs; and the field itself for the others. So an unedited colour saves its text,
- *   and an edited one what the editor writes for the new colour.
+ *   and an edited one what the editor writes for the new colour. The fields of a paint the shape lacks depend on where
+ *   it stands instead, filled or not and drawn or not (`lacking`): a filled shape's outline width without a colour is
+ *   written while the shape stays filled and the SDK's own, and once it is unfilled or drawn, the shape has no outline,
+ *   as the canvas shows it. A line or an unfilled shape left without an outline is drawn, which prints nothing, since
+ *   v5 refuses it (`v5RefusesOutline`).
  * - **Writing** (`toV4Painted`) gives the v4 form: each exact form while the model still holds its value, otherwise the
  *   model's value in the v4 units, its colours as hex. A black stroke is written without a colour, as the editor wrote
  *   a new shape, where that prints the same: on a line, an unfilled shape or a drawing. On a filled shape the SDK
@@ -93,8 +97,50 @@ export function v4PrintsAsSvg(element: { type: string } & Partial<V4Paint> & V4S
     (!!element.filled && (!!element.fillPattern || (element.fillGradient?.stops.length ?? 0) >= 2)) ||
     (element.strokeDash !== undefined && element.strokeDash !== 'solid') ||
     (element.type === 'rectangle' && (element.cornerRadius ?? 0) > 0) ||
-    (element.type === 'line' && element.strokeCap !== undefined && element.strokeCap !== 'butt')
+    (element.type === 'line' && element.strokeCap !== undefined && element.strokeCap !== 'butt') ||
+    v5RefusesOutline(element)
   );
+}
+
+/**
+ * Whether v5 refuses the shape the SDK would draw itself (`validate`, mb-studio-sdk `v5/document.rs`): a line, or an
+ * unfilled rectangle, ellipse or triangle, whose outline the writer rounds (`mm`) under a micrometre. Such a shape
+ * prints nothing in v6, and a drawing of it prints nothing (`stroke-width="0"`, `fill="none"`), so the writer draws
+ * it, as the projection hides it (`project.rs`). The model gives one when a shape loses its fill and has no stroke.
+ */
+function v5RefusesOutline(element: { type: string } & Partial<V4Paint>): boolean {
+  const width = finite(element.strokeWidth) ? element.strokeWidth : 0;
+  const micrometres = Math.sign(width) * Math.floor(Math.abs(width) * 1000 + 0.5);
+  return (element.type === 'line' || !element.filled) && micrometres < 1;
+}
+
+/**
+ * Whether the model's `element` prints as a drawing, from its own fields: what `v4PrintsAsSvg` gives for the v4 form
+ * written without the carry.
+ */
+function modelPrintsAsSvg(element: Painted): boolean {
+  const fill = element.fill;
+  return v4PrintsAsSvg({
+    type: element.type,
+    filled: fill !== undefined,
+    ...(fill?.type === 'pattern' ? { fillPattern: v4Pattern(fill) } : {}),
+    ...(fill?.type === 'linear' || fill?.type === 'radial' ? { fillGradient: v4Gradient(fill) } : {}),
+    strokeWidth: element.stroke ? fromThousandths(element.stroke.width) : 0,
+    strokeDash: element.stroke?.dash,
+    strokeCap: element.stroke?.cap,
+    cornerRadius: element.type === 'rectangle' ? fromThousandths((element as ShapeElement).cornerRadius ?? 0) : 0,
+  });
+}
+
+/**
+ * The model value a v4 stroke field stands for while the shape has no stroke, or a fill field while it has no fill:
+ * where the shape stands (`lacks`), whether it is filled and whether it prints as a drawing. The v4 fields of a paint
+ * that printed nothing print nothing only there: a filled rectangle v5 drew with an outline 0.3 mm wide and no colour
+ * prints none, but the same fields print a black outline once the shape is unfilled or drawn. So their exact forms are
+ * written only while the shape stays as it was read (story E3-11).
+ */
+function lacking(element: Painted): { lacks: { filled: boolean; drawn: boolean } } {
+  return { lacks: { filled: element.fill !== undefined, drawn: modelPrintsAsSvg(element) } };
 }
 
 /** The v4 keys this module converts, in the order a new element's v4 form lists the paint ones. */
@@ -113,25 +159,29 @@ type V4Key = (typeof strokeKeys)[number] | (typeof fillKeys)[number] | (typeof s
 const v4Keys: readonly V4Key[] = [...strokeKeys, ...fillKeys, ...shapeKeys];
 const paintKeys = new Set<string>([...strokeKeys, ...fillKeys]);
 
-/** The model value each v4 key is written from, which its exact form is compared with. */
+/**
+ * The model value each v4 key is written from, which its exact form is compared with. A paint the shape lacks gives
+ * where the shape stands instead (`lacking`).
+ */
 function modelValue(element: Painted, key: V4Key): unknown {
   const shape = element as ShapeElement;
+  const stroke = element.stroke;
   switch (key) {
     case 'strokeWidth':
-      return element.stroke?.width;
+      return stroke ? stroke.width : lacking(element);
     case 'strokeColor':
-      return element.stroke?.paint;
+      return stroke ? stroke.paint : lacking(element);
     case 'strokeDash':
-      return element.stroke?.dash;
+      return stroke ? stroke.dash : lacking(element);
     case 'strokeCap':
-      return element.stroke?.cap;
+      return stroke ? stroke.cap : lacking(element);
     case 'strokeJoin':
-      return element.stroke?.join;
+      return stroke ? stroke.join : lacking(element);
     case 'filled':
     case 'fillColor':
     case 'fillGradient':
     case 'fillPattern':
-      return element.fill;
+      return element.fill ?? lacking(element);
     case 'sides':
       return element.type === 'star' ? shape.points : shape.sides;
     case 'generator':
@@ -426,6 +476,19 @@ export function toV4Painted(element: Painted, entry: V5ElementCarry | undefined,
   if (!Object.hasOwn(result, 'filled')) putPaint();
   for (const key of v4Keys) put(key);
   return result as unknown as V4Painted;
+}
+
+/**
+ * The width, in micrometres, of the outline a file gave a shape that printed none (story E3-11): a filled rectangle,
+ * ellipse or triangle the SDK drew without an outline colour, or a drawing whose stroke was `none`. The model holds no
+ * stroke for it, as it printed none; the inspector gives it an outline this wide when a stroke setting is chosen, as
+ * the build before then printed the outline at the width the file held. Undefined when the element has a stroke or
+ * the file held no width for it.
+ */
+export function heldStrokeWidth(element: Painted, entry: V5ElementCarry | undefined): number | undefined {
+  if (element.stroke) return undefined;
+  const exact = entry?.paint?.strokeWidth?.exact;
+  return finite(exact) && exact > 0 ? Math.min(MAX_UM, toMicrometres(exact)) : undefined;
 }
 
 /** Whether `key` is a v4 paint field (the stroke's and the fill's). */

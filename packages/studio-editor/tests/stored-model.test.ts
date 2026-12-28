@@ -242,6 +242,45 @@ describe('entries stored before E3-07 with paints in the v4 form (story E3-11)',
     });
   });
 
+  it('read a drawn shape’s colours as resvg read them, and those of a shape the SDK drew as v5 printed them', () => {
+    const rectangle = (id: string, zIndex: number) => ({
+      zIndex,
+      id,
+      name: id,
+      type: 'rectangle',
+      visible: true,
+      locked: false,
+      transform: { x: 1, y: 1 + zIndex * 6, width: 10, height: 5, rotation: 0 },
+    });
+    const entry = {
+      ...paintedEntry(),
+      elements: [
+        {
+          ...rectangle('drawn', 0),
+          strokeWidth: 0.3,
+          strokeColor: 'rgba(0, 0, 255, 0.5)',
+          strokeDash: 'dotted',
+          filled: true,
+          fillColor: 'rgba(255, 0, 0, 0.5)',
+        },
+        { ...rectangle('native', 1), strokeWidth: 0.5, filled: true, fillColor: 'rgba(255, 0, 0, 0.5)' },
+      ],
+    };
+    const { document, carry } = readStoredEntry(entry);
+    const [drawn, native] = document.elements as ShapeElement[];
+    // The drawing kept each colour's alpha; v5 printed the shape it drew itself opaque, and with no outline
+    // colour, no outline.
+    expect(drawn.fill).toEqual({ type: 'solid', color: '#ff000080' });
+    expect(drawn.stroke).toEqual({ paint: { type: 'solid', color: '#0000ff80' }, width: 300, dash: 'dotted' });
+    expect(native.fill).toEqual({ type: 'solid', color: '#ff0000' });
+    expect(native.stroke).toBeUndefined();
+    // The width the file held stays in the carry, written while the shape stays filled and the SDK's own.
+    expect(carry.elements.native.paint?.strokeWidth).toEqual({
+      value: { lacks: { filled: true, drawn: false } },
+      exact: 0.5,
+    });
+  });
+
   it('convert to the v5 file the writer before E3-11 wrote, the colours as stored', () => {
     const entry = paintedEntry();
     const { upgraded } = storedDocuments.decode(entry);

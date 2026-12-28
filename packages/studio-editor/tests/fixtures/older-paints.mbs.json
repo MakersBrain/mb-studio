@@ -1,0 +1,269 @@
+{
+  "version": 5,
+  "name": "Untitled label",
+  "media": {
+    "width": 50000,
+    "height": 30000,
+    "unit": "micrometre",
+    "dpi": 203,
+    "orientation": "landscape",
+    "printableBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 50000,
+      "height": 30000
+    },
+    "shape": "rectangle",
+    "continuous": false,
+    "zones": []
+  },
+  "coordinateSystem": {
+    "unit": "micrometre",
+    "origin": "top-left",
+    "rounding": "half-away-from-zero"
+  },
+  "elements": [
+    {
+      "id": "filled-plain",
+      "transform": {
+        "x": 2000,
+        "y": 2000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 0,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": true,
+      "fillColor": "#cccccc"
+    },
+    {
+      "id": "filled-named",
+      "transform": {
+        "x": 16000,
+        "y": 2000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 1,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 500,
+      "fill": true,
+      "fillColor": "#c0c0c0"
+    },
+    {
+      "id": "filled-outline",
+      "transform": {
+        "x": 30000,
+        "y": 2000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 2,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": true,
+      "fillColor": "#cccccc",
+      "strokeColor": "#000000"
+    },
+    {
+      "id": "unfilled",
+      "transform": {
+        "x": 2000,
+        "y": 12000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 3,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": false
+    },
+    {
+      "id": "rounded-filled",
+      "transform": {
+        "x": 16000,
+        "y": 12000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 4,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "svg",
+      "resource": "thermal-svg-rounded-filled"
+    },
+    {
+      "id": "filled-ellipse",
+      "transform": {
+        "x": 30000,
+        "y": 12000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 5,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "ellipse",
+      "strokeWidth": 300,
+      "fill": true,
+      "fillColor": "#c8c8c8"
+    },
+    {
+      "id": "other",
+      "transform": {
+        "x": 8000,
+        "y": 6000,
+        "width": 12000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 6,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": false
+    }
+  ],
+  "resources": [
+    {
+      "id": "thermal-svg-rounded-filled",
+      "mediaType": "image/svg+xml",
+      "sha256": "da22e7b50bc9aa574abb83d0c95b5f183198453bbbe279b2a136fc9a9d6b4e8c",
+      "dataBase64": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMiA4IiB3aWR0aD0iMTJtbSIgaGVpZ2h0PSI4bW0iPjxkZWZzPjwvZGVmcz48cmVjdCB4PSIwLjE1IiB5PSIwLjE1IiB3aWR0aD0iMTEuNyIgaGVpZ2h0PSI3LjciIHJ4PSIxIiBmaWxsPSIjY2NjY2NjIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjAuMyIgc3Ryb2tlLWRhc2hhcnJheT0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIG9wYWNpdHk9IjEiLz48L3N2Zz4="
+    }
+  ],
+  "fields": [],
+  "extensions": {
+    "makersbrain.render:dither": {
+      "algorithm": "auto",
+      "threshold": 128
+    },
+    "makersbrain.editor:state": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-28T00:00:00Z",
+      "modifiedAt": "2026-12-28T00:00:00Z",
+      "mediaLayout": {
+        "safeArea": {
+          "x": 0,
+          "y": 0,
+          "width": 50,
+          "height": 30
+        },
+        "showCutLine": false
+      },
+      "fonts": [],
+      "resourceNames": {
+        "thermal-svg-rounded-filled": "E.svg"
+      },
+      "elements": {
+        "filled-plain": {
+          "name": "A",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#cccccc"
+          }
+        },
+        "filled-named": {
+          "name": "B",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "silver"
+          }
+        },
+        "filled-outline": {
+          "name": "C",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#cccccc",
+            "strokeColor": "#000000"
+          }
+        },
+        "unfilled": {
+          "name": "D",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "rounded-filled": {
+          "name": "E",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#cccccc",
+            "cornerRadius": 1
+          },
+          "fallback": {
+            "zIndex": 4,
+            "visible": true,
+            "locked": false,
+            "id": "rounded-filled",
+            "name": "E",
+            "type": "rectangle",
+            "transform": {
+              "x": 16,
+              "y": 12,
+              "width": 12,
+              "height": 8,
+              "rotation": 0
+            },
+            "strokeWidth": 0.3,
+            "filled": true,
+            "fillColor": "#cccccc",
+            "cornerRadius": 1
+          }
+        },
+        "filled-ellipse": {
+          "name": "F",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "rgb(200, 200, 200)"
+          }
+        },
+        "other": {
+          "name": "G",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        }
+      }
+    }
+  }
+}
