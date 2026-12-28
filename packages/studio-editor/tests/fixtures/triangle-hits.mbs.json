@@ -1,0 +1,134 @@
+{
+  "version": 5,
+  "name": "Untitled label",
+  "media": {
+    "width": 80000,
+    "height": 40000,
+    "unit": "micrometre",
+    "dpi": 203,
+    "orientation": "landscape",
+    "printableBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 80000,
+      "height": 40000
+    },
+    "shape": "rectangle",
+    "continuous": false,
+    "zones": []
+  },
+  "coordinateSystem": {
+    "unit": "micrometre",
+    "origin": "top-left",
+    "rounding": "half-away-from-zero"
+  },
+  "elements": [
+    {
+      "id": "under",
+      "transform": {
+        "x": 2000,
+        "y": 2000,
+        "width": 76000,
+        "height": 36000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 0,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": true,
+      "fillColor": "#dddddd"
+    },
+    {
+      "id": "tri-open",
+      "transform": {
+        "x": 5000,
+        "y": 5000,
+        "width": 30000,
+        "height": 20000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 1,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "triangle",
+      "strokeWidth": 600,
+      "fill": false,
+      "strokeColor": "#000000"
+    },
+    {
+      "id": "tri-filled",
+      "transform": {
+        "x": 42000,
+        "y": 5000,
+        "width": 30000,
+        "height": 20000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 2,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "triangle",
+      "strokeWidth": 300,
+      "fill": true,
+      "fillColor": "#000000"
+    }
+  ],
+  "resources": [],
+  "fields": [],
+  "extensions": {
+    "makersbrain.render:dither": {
+      "algorithm": "auto",
+      "threshold": 128
+    },
+    "makersbrain.editor:state": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-28T00:00:00Z",
+      "modifiedAt": "2026-12-28T00:00:00Z",
+      "mediaLayout": {
+        "safeArea": {
+          "x": 0,
+          "y": 0,
+          "width": 80,
+          "height": 40
+        },
+        "showCutLine": false
+      },
+      "fonts": [],
+      "resourceNames": {},
+      "elements": {
+        "under": {
+          "name": "under",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#dddddd"
+          }
+        },
+        "tri-open": {
+          "name": "tri-open",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "strokeColor": "#000000"
+          }
+        },
+        "tri-filled": {
+          "name": "tri-filled",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        }
+      }
+    }
+  }
+}

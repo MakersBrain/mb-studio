@@ -6,6 +6,20 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A label opened after another is drawn at its own size at once**,
+  unless it is a continuous label. For a moment after a file opened, the
+  page took the height of the label shown before, until the debounced
+  preview caught up. Only a continuous label's length now comes from the
+  preview, so a continuous label opened after another still shows the
+  previous height for about 150 ms.
+- **A save in a browser that refuses to store Blobs hangs far less
+  often.** Each of a page's databases (the autosave and every Library
+  panel) tried a Blob once, and WebKit at times never ended a second try
+  after refusing one, which held up every later read and write of the
+  blob store, the Library's list too, until the page was reloaded. The
+  page now tries a Blob once, except when two of its databases write at
+  the same moment before the first refusal.
+
 - **The editor holds resources as metadata, and their bytes once per page,
   by hash** (story E3-20). Breaking changes to the package's API: `Resource`
   no longer has `dataBase64`; the new `ResourceFile`, and `FontFile`, now
