@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  activePage,
   DEFAULT_QR_QUIET_ZONE,
   effectiveOpacity,
   isEffectivelyVisible,
+  pageBackground,
+  pageShape,
+  pageSizeMm,
+  registrationMarks as printsRegistrationMarks,
   type LabelDocument,
   type LabelElement,
   type ResourceFile,
@@ -41,8 +46,8 @@ export async function exportSvg(
   const page = {
     x: -bleed,
     y: -bleed,
-    width: document.media.width + bleed * 2,
-    height: document.media.height + bleed * 2,
+    width: pageSizeMm(document).width + bleed * 2,
+    height: pageSizeMm(document).height + bleed * 2,
   };
   const pageRect = `${bleed ? ` x="${n(page.x)}" y="${n(page.y)}"` : ''} width="${n(page.width)}" height="${n(page.height)}"`;
   const text = await documentTexts(document);
@@ -52,19 +57,20 @@ export async function exportSvg(
       return typeof dataBase64 !== 'string' ? [] : [[resource.sha256, { ...resource, dataBase64 }] as const];
     }),
   );
-  const sourceById = new Map((options.templateSource?.elements ?? []).map((element) => [element.id, element]));
+  const sourceById = new Map(
+    (options.templateSource ? activePage(options.templateSource).elements : []).map((element) => [element.id, element]),
+  );
   // The list is the paint order (story E3-09).
-  const visible = document.elements.filter(
+  const visible = activePage(document).elements.filter(
     (element): element is Exclude<LabelElement, { type: 'group' }> =>
       element.type !== 'group' && isEffectivelyVisible(document, element),
   );
-  const background = document.media.background
-    ? `<rect data-mb="background"${pageRect} fill="${escapeXml(document.media.background)}"/>`
-    : '';
-  const body = `${background}${visible.map((element) => renderElement(document, element, resources, sourceById.get(element.id), options.text)).join('')}${document.media.registrationMarks ? registrationMarks(document.media.width, document.media.height) : ''}`;
-  const clip = document.media.shape === 'round' ? ' clip-path="url(#media-clip)"' : '';
+  const fill = pageBackground(document);
+  const background = fill ? `<rect data-mb="background"${pageRect} fill="${escapeXml(fill)}"/>` : '';
+  const body = `${background}${visible.map((element) => renderElement(document, element, resources, sourceById.get(element.id), options.text)).join('')}${printsRegistrationMarks(document) ? registrationMarks(pageSizeMm(document).width, pageSizeMm(document).height) : ''}`;
+  const clip = pageShape(document) === 'round' ? ' clip-path="url(#media-clip)"' : '';
   const defs = `${options.css ? `<style>${options.css}</style>` : ''}${
-    document.media.shape === 'round'
+    pageShape(document) === 'round'
       ? `<clipPath id="media-clip"><rect${pageRect} rx="${n(Math.min(page.width, page.height) / 2)}"/></clipPath>`
       : ''
   }${visible.flatMap((element) => gradientDefinition(element)).join('')}${visible.flatMap((element) => patternDefinition(element)).join('')}${visible.flatMap((element) => textPathDefinition(document, element)).join('')}`;
@@ -132,7 +138,7 @@ function renderElement(
     const preserveSpaces = 'xml:space="preserve" style="white-space:pre"';
     const story = storyOf(document, element) ?? emptyStory(element);
     const textPath = element.path
-      ? document.elements.find((item) => item.id === element.path!.element && item.type === 'path')
+      ? activePage(document).elements.find((item) => item.id === element.path!.element && item.type === 'path')
       : undefined;
     if (textPath?.type === 'path') {
       return `<text ${preserveSpaces} opacity="${n(opacity(document, element))}" ${storyAttributes(document, story)}><textPath href="#mb-text-path-${escapeXml(textPath.id)}" startOffset="${n(Math.max(0, Math.min(100, (element.path?.offset ?? 0) / 10)))}%">${runSpans(document, story, storyRuns(story))}</textPath></text>`;
@@ -165,7 +171,7 @@ function renderElement(
   if (element.type === 'image' || element.type === 'svg') {
     const resource = resources.get(element.resource);
     if (!resource) return '';
-    return `<image ${transform} x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" preserveAspectRatio="${element.type === 'image' && element.fit === 'stretch' ? 'none' : element.type === 'image' && element.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}"${element.type === 'image' && element.invert ? ' style="filter:invert(1)"' : ''} href="data:${resource.mediaType};base64,${resource.dataBase64}" xlink:href="data:${resource.mediaType};base64,${resource.dataBase64}"/>`;
+    return `<image ${transform} x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" preserveAspectRatio="${element.type === 'image' && element.fit === 'stretch' ? 'none' : element.type === 'image' && element.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}"${element.type === 'image' && element.rasterHint?.invert ? ' style="filter:invert(1)"' : ''} href="data:${resource.mediaType};base64,${resource.dataBase64}" xlink:href="data:${resource.mediaType};base64,${resource.dataBase64}"/>`;
   }
   if (element.type === 'qr-code') {
     const matrix = encodeQr(element.data, element.errorCorrection);
@@ -275,7 +281,7 @@ function patternId(element: LabelElement): string {
 function textPathDefinition(document: LabelDocument, element: LabelElement): string {
   if (element.type !== 'text' || !element.path) return '';
   const target = element.path.element;
-  const path = document.elements.find((item) => item.id === target && item.type === 'path');
+  const path = activePage(document).elements.find((item) => item.id === target && item.type === 'path');
   if (!path || path.type !== 'path') return '';
   const bounds = elementRootBounds(document, path);
   return `<path id="mb-text-path-${escapeXml(path.id)}" d="${pathData(path, bounds.x, bounds.y, bounds.width, bounds.height)}" fill="none" transform="rotate(${n(fromMillidegrees(path.transform.rotation))} ${n(bounds.x + bounds.width / 2)} ${n(bounds.y + bounds.height / 2)})"/>`;

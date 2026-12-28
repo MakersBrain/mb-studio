@@ -28,7 +28,17 @@ import {
   drawnPlacement,
   type ResizeHandle,
 } from '../../core/geometry/canvas-geometry.js';
-import type { Bounds, LabelDocument, LabelElement, PathCommand, Point } from '../../model/model.js';
+import {
+  pageZones,
+  zoneBoundsMm,
+  activePage,
+  pageSizeMm,
+  type Bounds,
+  type LabelDocument,
+  type LabelElement,
+  type PathCommand,
+  type Point,
+} from '../../model/model.js';
 import { fromMillidegrees, toMicrometres, toMillidegrees, transformInMm } from '../../model/units.js';
 import type { EditorStore } from '../store.svelte.js';
 
@@ -97,10 +107,10 @@ export function createCanvasInteractions(options: {
     dragPreviewDelta = { x: 0, y: 0 };
     const targets = options.editor.view.snapping
       ? snapTargets(
-          options.editor.document.elements,
+          activePage(options.editor.document).elements,
           new Set(ids),
           mediaBounds(options.editor.document),
-          { guides: options.editor.view.manualGuides, zones: options.editor.document.media.zones },
+          { guides: options.editor.view.manualGuides, zones: pageZones(options.editor.document).map(zoneBoundsMm) },
           options.editor.document,
         )
       : undefined;
@@ -237,7 +247,7 @@ export function createCanvasInteractions(options: {
     if (!drag) return;
     const raw = dragDelta(event);
     if (drag.kind === 'resize' && drag.bounds && drag.handle) {
-      const selected = options.editor.document.elements.filter((item) => drag?.ids.includes(item.id));
+      const selected = activePage(options.editor.document).elements.filter((item) => drag?.ids.includes(item.id));
       const constrained = selected.some((item) => item.constraints?.some((value) => value.kind === 'aspect'));
       const preserve = event.shiftKey ? !constrained : constrained;
       return selectionTransformCommand({
@@ -247,7 +257,7 @@ export function createCanvasInteractions(options: {
       });
     }
     if (drag.kind === 'line-endpoint') {
-      const media = { width: options.editor.document.media.width, height: options.displayHeight };
+      const media = { width: pageSizeMm(options.editor.document).width, height: options.displayHeight };
       const point = screenToLabel(options.viewportPoint(event), options.editor.view, media);
       const offset = elementRootOffset(options.editor.document, drag.element);
       const line = transformInMm(drag.element.transform);
@@ -270,7 +280,7 @@ export function createCanvasInteractions(options: {
         coalesceKey: `line-endpoint:${drag.element.id}`,
         apply: (doc) => {
           const copy = structuredClone(doc);
-          const target = copy.elements.find((item) => item.id === drag.element.id);
+          const target = activePage(copy).elements.find((item) => item.id === drag.element.id);
           if (!target || target.type !== 'line') return copy;
           const targetOffset = elementRootOffset(copy, target);
           // Millimetres and degrees, rounded once into the model's micrometres and millidegrees (story E3-10).
@@ -313,7 +323,7 @@ export function createCanvasInteractions(options: {
     if (tool === 'polygon' && options.editor.toolDefaults.shapeMode === 'star') tool = 'star';
     interaction = undefined;
     if (!band || !tool) return;
-    const media = { width: options.editor.document.media.width, height: options.displayHeight };
+    const media = { width: pageSizeMm(options.editor.document).width, height: options.displayHeight };
     const a = screenToLabel(band.at, options.editor.view, media);
     const b = screenToLabel(band.current, options.editor.view, media);
     const distance = Math.hypot(b.x - a.x, b.y - a.y);
@@ -386,7 +396,7 @@ export function createCanvasInteractions(options: {
       interaction = undefined;
       return;
     }
-    const media = { width: options.editor.document.media.width, height: options.displayHeight };
+    const media = { width: pageSizeMm(options.editor.document).width, height: options.displayHeight };
     const sampledPoints =
       pencil === draft ? smoothFreehandPoints(points, options.editor.toolDefaults.pencilSmoothing) : points;
     const labelPoints = sampledPoints.map((point) => ({
@@ -465,15 +475,15 @@ export function createCanvasInteractions(options: {
   function finishMarquee(event: CanvasPointer) {
     const band = marquee;
     if (!band) return;
-    const media = { width: options.editor.document.media.width, height: options.displayHeight };
+    const media = { width: pageSizeMm(options.editor.document).width, height: options.displayHeight };
     const a = screenToLabel(band.at, options.editor.view, media);
     const b = screenToLabel(band.current, options.editor.view, media);
     const left = Math.min(a.x, b.x),
       right = Math.max(a.x, b.x),
       top = Math.min(a.y, b.y),
       bottom = Math.max(a.y, b.y);
-    const ids = options.editor.document.elements
-      .filter((item) => item.type !== 'group' && item.visible && !item.locked)
+    const ids = activePage(options.editor.document)
+      .elements.filter((item) => item.type !== 'group' && item.visible && !item.locked)
       .filter((item) => {
         const bounds = elementRootBounds(options.editor.document, item);
         return band.intersect
@@ -490,7 +500,7 @@ export function createCanvasInteractions(options: {
   /** The status bar reads the pointer in label millimetres; a tenth of a millimetre is what the rulers resolve. */
   function trackPointer(event: CanvasPointer) {
     const point = screenToLabel(options.viewportPoint(event), options.editor.view, {
-      width: options.editor.document.media.width,
+      width: pageSizeMm(options.editor.document).width,
       height: options.displayHeight,
     });
     options.editor.pointer = { x: Math.round(point.x * 10) / 10, y: Math.round(point.y * 10) / 10 };

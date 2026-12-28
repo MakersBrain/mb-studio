@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  activePage,
   assertV4Document,
   defaultDocument,
+  documentDpi,
   storyOf,
   type Bounds,
   type DitherSettings,
@@ -67,6 +69,8 @@ import { resourceTexts, resourceData as pageResourceData } from '../core/resourc
 import { usedFaces } from '../core/template/layout.js';
 import type { Resource } from '../model/model.js';
 import { runsDrawing } from './text-runs-svg.js';
+import { rasterHintOf, readV5Media, toV5Media, type V5Media } from '../core/v5-media.js';
+import { preferredImageDither } from '../core/raster.js';
 export interface SdkBounds {
   x: number;
   y: number;
@@ -84,25 +88,14 @@ export type SdkVersion = 4 | 5;
 export interface SdkDocument {
   version: SdkVersion;
   name: string;
-  media: {
-    width: number;
-    height: number;
-    unit: 'micrometre';
-    dpi: number;
-    orientation: 'portrait' | 'landscape';
-    printableBounds: SdkBounds;
-    shape: 'rectangle' | 'round';
-    continuous: boolean;
-    zones: { id: string; bounds: SdkBounds; cloneOf?: string | null }[];
-    background?: string;
-  };
+  media: V5Media;
   coordinateSystem: { unit: 'micrometre'; origin: 'top-left'; rounding: 'half-away-from-zero' };
   elements: Record<string, unknown>[];
   resources: SdkResource[];
   fields: { key: string; label: string }[];
   extensions: Record<string, unknown>;
 }
-/** Millimetres the model still holds (fonts, crops, media, zones) as v5 micrometres; transforms are micrometres. */
+/** Millimetres the model still holds (fonts, crops) as v5 micrometres; transforms and the page are micrometres. */
 const mm = (value: number) => Math.sign(value) * Math.floor(Math.abs(value) * 1000 + 0.5);
 const fromMm = (value: number) => value / 1000;
 /**
@@ -363,8 +356,8 @@ function storyFor(document: LabelDocument, frame: TextElement): Story {
 /** Each text frame of `document` in the v4 form the v5 writer writes (story E3-12, `toV4Text`), by id. */
 function v4Texts(document: LabelDocument, carry: V5Carry): Map<Id, V4Text> {
   return new Map(
-    document.elements
-      .filter((element) => element.type === 'text')
+    activePage(document)
+      .elements.filter((element) => element.type === 'text')
       .map((frame) => [frame.id, toV4Text(frame, storyFor(document, frame), document.fonts, carry.elements[frame.id])]),
   );
 }
@@ -373,9 +366,10 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
   assertV4Document(input);
   // Each line in the box its file gave it while it is as it was read, otherwise in a box of no height (story E3-52).
   const document = writtenLines(input);
+  const page = activePage(document);
   // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
   const written = writeResources(document, carry, data);
-  const units = new Map(document.elements.map((element) => [element.id, v4Units(element, carry.elements[element.id])]));
+  const units = new Map(page.elements.map((element) => [element.id, v4Units(element, carry.elements[element.id])]));
   // Text in the v4 form, with the fields the file held while unedited (story E3-12), matched against the fonts with a
   // file that the editor state lists, as before E3-12.
   const texts = v4Texts(document, carry);
@@ -384,16 +378,14 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
   };
   // Shapes and paths in the v4 form, with the paint the file held while unedited (story E3-11).
   const painted = new Map(
-    document.elements
-      .filter(isPainted)
-      .map((element) => [element.id, toV4Painted(element, carry.elements[element.id])]),
+    page.elements.filter(isPainted).map((element) => [element.id, toV4Painted(element, carry.elements[element.id])]),
   );
   // The drawing of a drawn line is cut to its element's box: a line whose box has no height is drawn in a box as tall
   // as its stroke, about the same centre, while the editor state keeps the line's own, and declares a size at which the
   // SDK draws a thin outline whole (story E3-52, `lineDrawing`). A line in its file's box keeps the file's drawing.
   const inFileBoxes = linesInFileBoxes(input);
   const drawings = new Map<string, { box: Transform; scale: number }>();
-  for (const element of document.elements)
+  for (const element of page.elements)
     if (element.type === 'line' && printsAsSvg(painted.get(element.id)!) && !inFileBoxes.has(element.id)) {
       const drawing = lineDrawing(element.transform, element.stroke?.width ?? 0);
       if (drawing) drawings.set(element.id, drawing);
@@ -416,16 +408,13 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
     generatedResources.map((resource) => [resource.id.replace(/^thermal-svg-/, ''), resource]),
   );
   const metadata = encodeEditorMetadata(document, allResources, written, carry, texts);
-  const images = document.elements.filter((element) => element.type === 'image');
-  const preservedDither = document.extensions?.['makersbrain.render:dither'];
-  const preferred =
-    images.find((element) => element.dither?.algorithm === 'floyd-steinberg') ??
-    images.find((element) => element.dither?.algorithm === 'atkinson') ??
-    images.find((element) => element.dither?.algorithm === 'bayer') ??
-    images.find((element) => element.dither);
-  const thermalDither = mergeDither(preservedDither, preferred?.dither);
+  const images = page.elements.filter((element) => element.type === 'image');
+  // The page and the profile as v5 media (story E3-14); the label prints with the preferred image dither merged over
+  // the profile's raster, or another program's dither as the file held it.
+  const v5 = toV5Media(document, carry);
+  const thermalDither = mergeDither(v5.dither, preferredImageDither(images));
   const imageRendering = mergeImageRendering(document.extensions?.['makersbrain.render:images'], images);
-  const elements = document.elements.map((element) => {
+  const elements = page.elements.map((element) => {
     const base = common(element, document, units.get(element.id)!.opacity);
     const line = drawings.get(element.id)?.box;
     if (line)
@@ -511,7 +500,7 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
       case 'qr-code':
         if (thermal && element.fitToBox && base.visible) {
           const { width, height } = base.transform;
-          const dots = Math.round((Math.min(width, height) * document.media.dpi) / 25400);
+          const dots = Math.round((Math.min(width, height) * documentDpi(document)) / 25400);
           const resource = thermalQrResource(element, dots);
           while (allResources.some((existing) => existing.id === resource.id)) resource.id += '-qr';
           allResources.push(resource);
@@ -538,22 +527,7 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
   return {
     version: 5,
     name: document.title,
-    media: {
-      width: mm(document.media.width),
-      height: mm(document.media.height),
-      unit: 'micrometre',
-      dpi: document.media.dpi,
-      orientation: document.media.orientation,
-      printableBounds: bounds(document.media.printableBounds),
-      shape: document.media.shape === 'round' ? 'round' : 'rectangle',
-      continuous: document.media.shape === 'continuous',
-      zones: (document.media.zones ?? []).map((zone) => ({
-        id: zone.id,
-        bounds: bounds(zone),
-        cloneOf: zone.cloneOf ?? null,
-      })),
-      ...optional('background', sdkColour(document.media.background)),
-    },
+    media: v5.media,
     coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
     elements,
     resources: allResources.map((resource) => ({
@@ -568,8 +542,7 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
       label: document.template?.fieldLabels?.[key] ?? key,
     })),
     extensions: {
-      ...(document.extensions ?? {}),
-      'makersbrain.render:dither': thermalDither,
+      ...withDitherInPlace(document.extensions ?? {}, thermalDither, carry.document.beforeDither),
       ...(Object.keys(imageRendering).length ? { 'makersbrain.render:images': imageRendering } : {}),
       'makersbrain.editor:state': metadata,
     },
@@ -691,6 +664,8 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
   const complete = completeEditorMetadata(metadata);
   const hashes = resourceHashes(sdk.resources);
   const globalDither = ditherSetting(sdk.extensions?.['makersbrain.render:dither']);
+  /** The file's editor state holds the elements' own dithers and inversions, which the render extensions repeat. */
+  const editorWritten = !!(metadata.id && metadata.elements);
   const imageRendering = renderImages(sdk.extensions?.['makersbrain.render:images']);
   /** Drawings generated for printing; the editor rebuilds them from the saved element. */
   const redrawn = new Set<string>();
@@ -757,14 +732,15 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
       return textWithRuns(text, saved.runs, raw.runs, complete.fonts) as unknown as LabelElement;
     }
     if (type === 'image') {
+      // Its dither and inversion are its raster hint (story E3-14).
+      const hint = rasterHintOf(saved.dither, saved.invert);
       return {
         ...base,
         type: 'image',
         resource: readResourceReference(base.id, String(raw.resource), hashes, carry),
         fit: saved.fit,
         ...(raw.crop ? { crop: fromBounds(raw.crop as SdkBounds) } : {}),
-        dither: saved.dither,
-        invert: saved.invert,
+        ...(hint ? { rasterHint: hint } : {}),
       };
     }
     if (type === 'svg')
@@ -840,18 +816,56 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
   const linesRead = texts.elements.map((element) =>
     readLine(element, !nativeLines.has(element.id), lineBoxes, drawnBoxes.get(element.id)),
   );
-  const zones = sdk.media.zones?.map((zone) => ({
+  const zones = (sdk.media.zones ?? []).map((zone) => ({
     id: zone.id,
     name: zone.id,
-    ...fromBounds(zone.bounds),
+    bounds: {
+      x: micrometres(zone.bounds.x),
+      y: micrometres(zone.bounds.y),
+      width: micrometres(zone.bounds.width),
+      height: micrometres(zone.bounds.height),
+    },
     ...(zone.cloneOf ? { cloneOf: zone.cloneOf } : {}),
   }));
+  // A file the editor wrote holds every image's dither and inversion in its editor state; another program's file keeps
+  // its render extensions, and its dither becomes the profile's raster (story E3-14).
   const interpreted = new Set([
     'makersbrain.editor:state',
-    ...(metadata.id && metadata.elements ? ['makersbrain.render:dither', 'makersbrain.render:images'] : []),
+    'makersbrain.render:dither',
+    ...(editorWritten ? ['makersbrain.render:images'] : []),
   ]);
   const extensions = structuredClone(
     Object.fromEntries(Object.entries(sdk.extensions ?? {}).filter(([key]) => !interpreted.has(key))),
+  );
+  if (carry && !editorWritten && sdk.extensions && Object.hasOwn(sdk.extensions, 'makersbrain.render:dither')) {
+    const keys = Object.keys(sdk.extensions);
+    carry.document.beforeDither = keys.slice(0, keys.indexOf('makersbrain.render:dither'));
+  }
+  const media = readV5Media(
+    {
+      media: {
+        width: micrometres(sdk.media.width),
+        height: micrometres(sdk.media.height),
+        dpi: sdk.media.dpi,
+        orientation: sdk.media.orientation,
+        printableBounds: {
+          x: micrometres(sdk.media.printableBounds.x),
+          y: micrometres(sdk.media.printableBounds.y),
+          width: micrometres(sdk.media.printableBounds.width),
+          height: micrometres(sdk.media.printableBounds.height),
+        },
+        shape: sdk.media.shape,
+        continuous: sdk.media.continuous === true,
+      },
+      zones,
+      background: fromSdkColour(sdk.media.background),
+      layout: complete.mediaLayout,
+      continuousSettings: complete.continuousSettings,
+      ...(!editorWritten && sdk.extensions && Object.hasOwn(sdk.extensions, 'makersbrain.render:dither')
+        ? { dither: { raw: sdk.extensions['makersbrain.render:dither'] } }
+        : {}),
+    },
+    carry,
   );
   const canonicalFields = sdk.fields ?? [];
   const canonicalLabels = Object.fromEntries(canonicalFields.map((field) => [field.key, field.label]));
@@ -873,27 +887,9 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
     version: 4,
     id: complete.id,
     title: sdk.name ?? 'Untitled label',
-    media: {
-      width: fromMm(sdk.media.width),
-      height: fromMm(sdk.media.height),
-      unit: 'mm',
-      dpi: sdk.media.dpi,
-      orientation: sdk.media.orientation,
-      printableBounds: fromBounds(sdk.media.printableBounds),
-      shape: sdk.media.continuous ? 'continuous' : sdk.media.shape,
-      ...(complete.mediaLayout?.bleedMm !== undefined ? { bleedMm: complete.mediaLayout.bleedMm } : {}),
-      ...(complete.mediaLayout?.safeArea ? { safeArea: complete.mediaLayout.safeArea } : {}),
-      ...(complete.mediaLayout?.showCutLine !== undefined ? { showCutLine: complete.mediaLayout.showCutLine } : {}),
-      ...(complete.mediaLayout?.paperColor ? { paperColor: complete.mediaLayout.paperColor } : {}),
-      ...(complete.mediaLayout?.registrationMarks !== undefined
-        ? { registrationMarks: complete.mediaLayout.registrationMarks }
-        : {}),
-      ...(zones?.length ? { zones } : {}),
-      ...(complete.continuousSettings ? { continuousSettings: complete.continuousSettings } : {}),
-      ...optional('background', fromSdkColour(sdk.media.background)),
-    },
+    pages: [{ ...media.page, elements: linesRead }],
+    outputs: [media.profile],
     coordinateSystem: seed.coordinateSystem,
-    elements: linesRead,
     stories: texts.stories,
     resources: read.resources,
     fonts: texts.fonts,
@@ -925,12 +921,32 @@ function mergeImageRendering(
     const saved = result[image.id];
     const entry =
       saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...(saved as Record<string, unknown>) } : {};
-    if (image.invert) entry.invert = true;
+    if (image.rasterHint?.invert) entry.invert = true;
     else delete entry.invert;
     if (Object.keys(entry).length) result[image.id] = entry;
     else delete result[image.id];
   }
   return result;
+}
+/**
+ * `extensions` with `makersbrain.render:dither`: after the last of the keys `before` it still has, where another
+ * program's file held it (`beforeDither`), else after all of them, as the editor has written it.
+ */
+function withDitherInPlace(
+  extensions: Record<string, unknown>,
+  dither: unknown,
+  before: readonly string[] | undefined,
+): Record<string, unknown> {
+  const entries = Object.entries(extensions).filter(([key]) => key !== 'makersbrain.render:dither');
+  let at = entries.length;
+  if (before) {
+    const earlier = new Set(before);
+    at = 0;
+    entries.forEach(([key], index) => {
+      if (earlier.has(key)) at = index + 1;
+    });
+  }
+  return Object.fromEntries([...entries.slice(0, at), ['makersbrain.render:dither', dither], ...entries.slice(at)]);
 }
 function mergeDither(preserved: unknown, selected: DitherSettings | undefined): unknown {
   if (isRecord(preserved)) return { ...structuredClone(preserved), ...(selected ?? {}) };

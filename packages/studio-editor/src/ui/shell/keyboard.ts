@@ -8,7 +8,7 @@ import { elementRootBounds, selectionBounds } from '../../core/geometry/zones.js
 import { toolForKey, type InsertType } from '../../core/insert.js';
 import { executeSelectionRequest } from '../../core/selection-operations.js';
 import { ZOOM_STEP } from '../../core/view.js';
-import { isEffectivelyLocked, type Id, type LabelDocument, type LabelElement } from '../../model/model.js';
+import { activePage, isEffectivelyLocked, type Id, type LabelDocument, type LabelElement } from '../../model/model.js';
 import { fromMillidegrees, toMicrometres } from '../../model/units.js';
 import type { ViewState } from '../store.svelte.js';
 
@@ -47,7 +47,7 @@ export function groupSelected(editor: KeyboardEditor) {
  * middle of its box and turned about its centre; undefined when the selection holds anything but lines.
  */
 function lineReach(document: LabelDocument, ids: readonly Id[]): { width: number; height: number } | undefined {
-  const lines = document.elements.filter((element) => ids.includes(element.id));
+  const lines = activePage(document).elements.filter((element) => ids.includes(element.id));
   if (!lines.length || lines.some((element) => element.type !== 'line')) return undefined;
   const ends = lines.flatMap((element) => {
     const { x, y, width, height } = elementRootBounds(document, element);
@@ -72,7 +72,7 @@ function lineReach(document: LabelDocument, ids: readonly Id[]): { width: number
  */
 export function resizeSelection(editor: KeyboardEditor, dw: number, dh: number) {
   const ids = [...editor.selection].filter((id) => {
-    const item = editor.document.elements.find((element) => element.id === id);
+    const item = activePage(editor.document).elements.find((element) => element.id === id);
     return item && !isEffectivelyLocked(editor.document, item);
   });
   const bounds = selectionBounds(editor.document, ids);
@@ -143,7 +143,9 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
         ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
       ) {
         event.preventDefault();
-        const selectedPath = editor.document.elements.find((item) => item.id === editor.nodeSelection.pathId);
+        const selectedPath = activePage(editor.document).elements.find(
+          (item) => item.id === editor.nodeSelection.pathId,
+        );
         if (selectedPath?.type === 'path') {
           const nodes = [...editor.nodeSelection.keys].map((key) => {
             const [commandIndex, valueOffset] = key.split(':').map(Number);
@@ -168,7 +170,7 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
       editor.redo();
     } else if (modifier && event.key.toLowerCase() === 'a') {
       event.preventDefault();
-      editor.select(editor.document.elements.map((e) => e.id));
+      editor.select(activePage(editor.document).elements.map((e) => e.id));
     } else if (modifier && event.key.toLowerCase() === 'c') {
       event.preventDefault();
       copyElements(editor.document, editor.selection, editor.carry);
@@ -247,7 +249,7 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
       ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
     ) {
       event.preventDefault();
-      const path = editor.document.elements.find((item) => item.id === editor.nodeSelection.pathId);
+      const path = activePage(editor.document).elements.find((item) => item.id === editor.nodeSelection.pathId);
       if (path?.type === 'path') {
         const nodes = [...editor.nodeSelection.keys].map((key) => {
           const [commandIndex, valueOffset] = key.split(':').map(Number);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  pageSizeMm,
+  documentDpi,
   addElement,
   addResource,
   emptyLayout,
@@ -404,11 +406,11 @@ export function createDriveSession(
         const data = await service.open(file);
         if (!current()) return;
         if (!['image/svg+xml', 'image/png'].includes(data.type)) throw new DriveError('Choisissez un logo PNG ou SVG.');
-        const { resource } = await importAsset(data, undefined, editor.document.media.dpi, { preserveSvg: true }).catch(
-          () => {
-            throw new DriveError('Logo invalide ou non autorisé.');
-          },
-        );
+        const { resource } = await importAsset(data, undefined, documentDpi(editor.document), {
+          preserveSvg: true,
+        }).catch(() => {
+          throw new DriveError('Logo invalide ou non autorisé.');
+        });
         if (current()) {
           placeLogo(editor, resource);
           status('Logo Drive ajouté.');
@@ -421,7 +423,7 @@ export function createDriveSession(
 export type DriveSession = ReturnType<typeof createDriveSession>;
 
 function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][number]) {
-  const { media } = editor.document;
+  const media = pageSizeMm(editor.document);
   const size = Math.min(20, media.width * 0.8, media.height * 0.8);
   const base = {
     id: uuid(),
@@ -434,7 +436,7 @@ function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][num
   const element = addElement(
     resource.mediaType === 'image/svg+xml'
       ? { ...base, type: 'svg' }
-      : { ...base, type: 'image', fit: 'contain', dither: { algorithm: 'bayer', threshold: 128 } },
+      : { ...base, type: 'image', fit: 'contain', rasterHint: { dither: 'bayer', threshold: 128 } },
   );
   editor.execute({
     label: 'Ajouter le logo',

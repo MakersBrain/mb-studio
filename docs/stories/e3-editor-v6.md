@@ -1152,7 +1152,11 @@ model's types to be the generated ones, so that the editor holds a v6
      builds the v6 copy C3 asks for (Sheets README, "Work for E3"): its
      pages and stories, resources keyed by hash, `data` without records,
      the profile's `raster` instead of the `makersbrain.render:dither`
-     extension, and a new id.
+     extension, and a new id. Since E3-14 the profile's `raster` holds the
+     label's own dither, not the one it prints with, so this copy's raster
+     is `printRaster` (`core/raster.ts`), the dither v5 prints the whole
+     label with, or a label whose images have their own dither prints with
+     auto at 128.
   3. The document gets `format`, `version: 6`, `display` (absent: mm) and
      `extensions` (other programs' keys only, W14);
      `coordinateSystem` goes.
@@ -1513,7 +1517,11 @@ editor still saves v5.
      (`ui/components/SheetPanel.svelte:144`, `:176`, task 5) and La Poste
      (`output/laposte/workflow.ts`) to `export`, `planSheet` and
      `importLaPoste`; PDF import (`formats/imports.ts:99`) to `importPdf`;
-     printing to `planPrint`.
+     printing to `planPrint`. Since E3-14 the default profile's `raster`
+     holds the label's own dither, not the one it prints with, so the
+     document sent to the engine takes `printRaster` (`core/raster.ts`) as
+     its profile's raster, as `toThermalDocument` writes the dither, or a
+     label whose images have their own dither prints with auto at 128.
   2. The batch PDF no longer measures each document's JSON against a
      4 MiB budget (`batch-pdf.ts:8-13`, `:46-64`), which existed because
      resource bytes counted toward the SDK's 16 MiB request; resources go

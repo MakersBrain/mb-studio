@@ -16,7 +16,16 @@ import { readResourceReference, readResources, resourceHashes, type V5Resource }
 import { fromV4Painted, v4PrintsAsSvg, type V4Painted } from '../core/v5-paint.js';
 import { readLine, withLineBoxes } from '../core/v5-line.js';
 import { readTexts, v4Faces, type V4Text } from '../core/v5-text.js';
-import type { LabelDocument, LabelElement, LineBox, ResourceOrigin } from '../model/model.js';
+import { rasterHintOf, readV5Media, type V5MediaLayout } from '../core/v5-media.js';
+import type {
+  ContinuousMediaSettingsV1,
+  DitherSettings,
+  LabelDocument,
+  LabelElement,
+  LineBox,
+  ResourceOrigin,
+} from '../model/model.js';
+import { toMicrometres } from '../model/units.js';
 
 /** An element as it was stored: the fields some story moved. The others are today's, until a story moves them. */
 interface StoredElement {
@@ -97,6 +106,36 @@ interface StoredArtwork extends StoredElement {
   type: 'image' | 'svg';
   resourceId?: unknown;
 }
+/** An image as it was stored, before story E3-14 gave it v6's `rasterHint`: its own dither and inversion. */
+interface StoredImage extends StoredElement {
+  type: 'image';
+  dither?: DitherSettings;
+  invert?: boolean;
+}
+/** A box in millimetres, as the stored media held its boxes. */
+interface StoredBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/** The media as it was stored, before story E3-14 split it into a page and an output profile: millimetres. */
+interface StoredMedia {
+  width: number;
+  height: number;
+  dpi: number;
+  orientation: 'portrait' | 'landscape';
+  printableBounds: StoredBounds;
+  shape: 'rectangle' | 'round' | 'continuous';
+  bleedMm?: number;
+  safeArea?: StoredBounds;
+  showCutLine?: boolean;
+  registrationMarks?: boolean;
+  zones?: (StoredBounds & { id: string; name: string; cloneOf?: string })[];
+  continuousSettings?: ContinuousMediaSettingsV1;
+  background?: string;
+  paperColor?: string;
+}
 
 const isElement = (value: unknown): value is StoredElement => !!value && typeof value === 'object';
 /** The carry entry of `id`, made when no step made it yet: a step adds to it, never replaces it. */
@@ -158,7 +197,7 @@ function resourcesByHash(
   elements: readonly unknown[],
   carry: V5Carry,
   data: Map<string, string>,
-): Pick<LabelDocument, 'elements' | 'resources' | 'fonts'> {
+): { elements: LabelElement[]; resources: LabelDocument['resources']; fonts: LabelDocument['fonts'] } {
   const resources = (Array.isArray(stored.resources) ? stored.resources : []) as StoredResource[];
   const fonts = (Array.isArray(stored.fonts) ? stored.fonts : []) as StoredFont[];
   const plain: V5Resource[] = resources.map((resource) => ({
@@ -244,18 +283,90 @@ function texts(
   fonts: LabelDocument['fonts'],
   stored: { fonts?: unknown },
   carry: V5Carry,
-): Pick<LabelDocument, 'elements' | 'stories' | 'fonts'> {
+): { elements: LabelElement[]; stories: LabelDocument['stories']; fonts: LabelDocument['fonts'] } {
   const faces = (Array.isArray(stored.fonts) ? stored.fonts : []) as StoredFont[];
   return readTexts(elements as (LabelElement | V4Text)[], fonts, { fonts: faces }, carry);
 }
 
 /**
- * Step 8, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
+ * Step 8, story E3-14: the media and the elements as the first page and a thermal profile, read as `fromSdkDocument`
+ * reads the media of the v5 file the writer of the time saved for the entry (`readV5Media`, `core/v5-media.ts`): its
+ * size, printable bounds and zones in micrometres, rounded as that writer wrote them (`mm()`), and the editor state's
+ * values as it wrote them (the bleed when finite, at least 0; the safe area; Show cut line and the registration marks
+ * when set; the paper colour when not empty; the roll settings), with the orientation, Show cut line and the exact
+ * values in the carry. A `makersbrain.render:dither` the entry kept, from a file without the editor state, becomes the
+ * profile's raster, as there. Each image's dither and inversion become its `rasterHint`.
+ */
+function pageAndProfile(
+  stored: { media?: unknown; extensions?: unknown },
+  elements: LabelElement[],
+  carry: V5Carry,
+): Pick<LabelDocument, 'pages' | 'outputs' | 'extensions'> {
+  const media = stored.media as StoredMedia;
+  const um = (bounds: StoredBounds) => ({
+    x: toMicrometres(bounds.x),
+    y: toMicrometres(bounds.y),
+    width: toMicrometres(bounds.width),
+    height: toMicrometres(bounds.height),
+  });
+  const layout: V5MediaLayout = {
+    ...(Number.isFinite(media.bleedMm) ? { bleedMm: Math.max(0, media.bleedMm!) } : {}),
+    ...(media.safeArea ? { safeArea: structuredClone(media.safeArea) } : {}),
+    ...(media.showCutLine !== undefined ? { showCutLine: media.showCutLine } : {}),
+    ...(media.registrationMarks !== undefined ? { registrationMarks: media.registrationMarks } : {}),
+    ...(media.paperColor ? { paperColor: media.paperColor } : {}),
+  };
+  const extensions = stored.extensions as Record<string, unknown> | undefined;
+  const { 'makersbrain.render:dither': dither, ...others } = extensions ?? {};
+  if (extensions && Object.hasOwn(extensions, 'makersbrain.render:dither')) {
+    const keys = Object.keys(extensions);
+    carry.document.beforeDither = keys.slice(0, keys.indexOf('makersbrain.render:dither'));
+  }
+  const read = readV5Media(
+    {
+      media: {
+        width: toMicrometres(media.width),
+        height: toMicrometres(media.height),
+        dpi: media.dpi,
+        orientation: media.orientation,
+        printableBounds: um(media.printableBounds),
+        shape: media.shape === 'round' ? 'round' : 'rectangle',
+        continuous: media.shape === 'continuous',
+      },
+      zones: (media.zones ?? []).map((zone) => ({
+        id: zone.id,
+        name: zone.name,
+        bounds: um(zone),
+        ...(zone.cloneOf ? { cloneOf: zone.cloneOf } : {}),
+      })),
+      background: media.background,
+      layout,
+      continuousSettings: media.continuousSettings,
+      ...(extensions && Object.hasOwn(extensions, 'makersbrain.render:dither') ? { dither: { raw: dither } } : {}),
+    },
+    carry,
+  );
+  const hinted = elements.map((element) => {
+    if (element.type !== 'image') return element;
+    const { dither: imageDither, invert, ...rest } = element as unknown as StoredImage;
+    const hint = rasterHintOf(imageDither, invert);
+    return { ...rest, ...(hint ? { rasterHint: hint } : {}) } as unknown as LabelElement;
+  });
+  return {
+    pages: [{ ...read.page, elements: hinted }],
+    outputs: [read.profile],
+    ...(extensions ? { extensions: Object.keys(others).length ? others : undefined } : {}),
+  };
+}
+
+/**
+ * Step 9, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
  * line it printed, in a box of no height about the same centre (`readLine`, `core/v5-line.ts`). `boxes` gets the box
  * the writer of the time wrote for each line whose box had a height, drawn or not, and for each drawn line whose box
  * had none that today's writer would draw in a box as tall as its stroke, in micrometres and millidegrees as step 5
- * gave it, so the writer writes it and its drawing as they were stored while the line is unedited. `stored` is the element as step 4 left it, to tell whether the writer drew it;
- * step 7 keeps the elements in their order.
+ * gave it, so the writer writes it and its drawing as they were stored while the line is unedited. `stored` is the
+ * element as step 4 left it, to tell whether the writer drew it; step 7 keeps the elements in their order, and step 8
+ * places them on the page after this step.
  */
 function lines(stored: unknown, element: unknown, boxes: Record<string, LineBox>): unknown {
   if (!isElement(stored) || stored.type !== 'line') return element;
@@ -272,10 +383,10 @@ export function readStoredEntry(value: object): {
   /** The base64 of each resource by SHA-256, which the model no longer holds (story E3-20). */
   data: Map<string, string>;
 } {
-  const stored = value as { elements?: unknown; resources?: unknown; fonts?: unknown };
+  const stored = value as { elements?: unknown; resources?: unknown; fonts?: unknown; media?: unknown };
   const carry = emptyCarry();
   const data = new Map<string, string>();
-  if (!Array.isArray(stored.elements)) return { document: stored as LabelDocument, carry, data };
+  if (!Array.isArray(stored.elements) || !stored.media) return { document: stored as LabelDocument, carry, data };
   keyOrder(stored.elements, carry);
   const elements = paintOrder(stored.elements).map(codeNames);
   const read = resourcesByHash(stored, elements, carry, data);
@@ -286,16 +397,13 @@ export function readStoredEntry(value: object): {
     stored,
     carry,
   );
+  const { media: _media, elements: _elements, ...rest } = stored as Record<string, unknown>;
+  const document = { ...rest, ...read, ...text } as Record<string, unknown>;
+  delete document.elements;
+  const lined = text.elements.map((element, index) => lines(read.elements[index], element, boxes)) as LabelElement[];
+  const placed = pageAndProfile(stored, lined, carry);
   return {
-    document: withLineBoxes(
-      {
-        ...stored,
-        ...read,
-        ...text,
-        elements: text.elements.map((element, index) => lines(read.elements[index], element, boxes)),
-      } as LabelDocument,
-      boxes,
-    ),
+    document: withLineBoxes({ ...document, ...placed } as unknown as LabelDocument, boxes),
     carry,
     data,
   };

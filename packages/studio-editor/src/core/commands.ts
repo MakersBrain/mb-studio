@@ -12,6 +12,7 @@ import type {
   Transform,
 } from '../model/model.js';
 import {
+  activePage,
   documentsEqual,
   indexDocument,
   invalidateDocumentIndex,
@@ -64,7 +65,8 @@ export interface CreatedElementCommand extends Command {
   readonly createdId: Id;
 }
 /**
- * Applies a mutation to a copy of the document. Elements and media are cloned;
+ * Applies a mutation to a copy of the document. The active page, with its elements, and the output profiles are
+ * cloned (story E3-14);
  * stories, resources, fonts, template and extensions are shared by reference and must
  * be replaced wholesale by the commands that change them, so undo entries do
  * not duplicate embedded images and fonts, and moving text does not copy its text. Returns the original document when
@@ -78,10 +80,11 @@ export interface CreatedElementCommand extends Command {
  * frame deletes its story, and undo brings both back.
  */
 export const changed = (document: LabelDocument, mutate: (copy: LabelDocument) => void): LabelDocument => {
+  const page = activePage(document);
   const copy: LabelDocument = {
     ...document,
-    media: structuredClone(document.media),
-    elements: structuredClone(document.elements),
+    pages: document.pages.map((item) => (item === page ? structuredClone(item) : item)),
+    outputs: structuredClone(document.outputs),
   };
   mutate(copy);
   invalidateDocumentIndex(copy);
@@ -99,7 +102,7 @@ function keepStoriesWithFrames(document: LabelDocument, before: LabelDocument): 
   const stories = document.stories;
   if (stories.length) {
     const shown = new Set<Id>();
-    for (const element of document.elements) if (element.type === 'text') shown.add(element.story);
+    for (const element of activePage(document).elements) if (element.type === 'text') shown.add(element.story);
     if (stories.some((story) => !shown.has(story.id)))
       document.stories = stories.filter((story) => shown.has(story.id));
   }
@@ -131,8 +134,8 @@ function fitGroupsToChildren(document: LabelDocument): void {
     }
     return level;
   };
-  const groups = document.elements
-    .filter((element) => element.type === 'group')
+  const groups = activePage(document)
+    .elements.filter((element) => element.type === 'group')
     .map((group) => ({ group, depth: depth(group) }))
     .sort((a, b) => b.depth - a.depth);
   for (const { group } of groups) {
@@ -176,9 +179,11 @@ const elementById = (doc: LabelDocument, id: Id): LabelElement => {
  * and groups form no cycle.
  */
 export function assertGroupInvariants(document: LabelDocument): void {
-  const elements = new Map(document.elements.map((element) => [element.id, element]));
+  const elements = new Map(activePage(document).elements.map((element) => [element.id, element]));
   const groups = new Map(
-    document.elements.filter((element) => element.type === 'group').map((group) => [group.id, group]),
+    activePage(document)
+      .elements.filter((element) => element.type === 'group')
+      .map((group) => [group.id, group]),
   );
   const owner = new Map<Id, Id>();
   for (const group of groups.values()) {
@@ -217,7 +222,7 @@ export const addElement = (element: LabelElement, content?: TextContent): Comman
   label: `Add ${element.type}`,
   apply: (doc) =>
     changed(doc, (copy) => {
-      copy.elements.push(structuredClone(element));
+      activePage(copy).elements.push(structuredClone(element));
       addContent(copy, content);
     }),
 });
@@ -230,7 +235,7 @@ export const addElements = (elements: readonly LabelElement[], content?: TextCon
   label: elements.length === 1 ? `Add ${elements[0].type}` : 'Add elements',
   apply: (doc) =>
     changed(doc, (copy) => {
-      copy.elements.push(...structuredClone(elements));
+      activePage(copy).elements.push(...structuredClone(elements));
       addContent(copy, content);
       assertGroupInvariants(copy);
     }),
@@ -240,15 +245,15 @@ export const addElements = (elements: readonly LabelElement[], content?: TextCon
  * stay, at the root (story E3-09: no group lists them any more).
  */
 function dropElements(document: LabelDocument, ids: ReadonlySet<Id>): void {
-  document.elements = document.elements.filter((element) => !ids.has(element.id));
-  for (const element of document.elements)
+  activePage(document).elements = activePage(document).elements.filter((element) => !ids.has(element.id));
+  for (const element of activePage(document).elements)
     if (element.type === 'group' && element.children.some((id) => ids.has(id)))
       element.children = element.children.filter((id) => !ids.has(id));
   invalidateDocumentIndex(document);
 }
 /** Puts each group's `children` in paint order, the order the editor keeps them in. */
 function sortChildren(document: LabelDocument, groups: Iterable<GroupElement>): void {
-  const order = new Map(document.elements.map((element, index) => [element.id, index]));
+  const order = new Map(activePage(document).elements.map((element, index) => [element.id, index]));
   const place = (id: Id) => order.get(id) ?? Number.POSITIVE_INFINITY;
   for (const group of groups) group.children.sort((a, b) => place(a) - place(b));
   invalidateDocumentIndex(document);
@@ -327,7 +332,7 @@ export const joinLineElements = (ids: Iterable<Id>): Command => {
     coalesceKey: `join-lines:${selected.sort().join(',')}`,
     apply: (doc) =>
       changed(doc, (copy) => {
-        const lines = copy.elements.filter(
+        const lines = activePage(copy).elements.filter(
           (element): element is LabelElement & { type: 'line' } =>
             selected.includes(element.id) && element.type === 'line',
         );
@@ -394,7 +399,7 @@ export const joinLineElements = (ids: Iterable<Id>): Command => {
         };
         // The path takes the first line's place in the paint order and in its group.
         dropElements(copy, new Set(selected.filter((id) => id !== first.id)));
-        copy.elements[copy.elements.findIndex((element) => element.id === first.id)] = path;
+        activePage(copy).elements[activePage(copy).elements.findIndex((element) => element.id === first.id)] = path;
       }),
   };
 };
@@ -407,7 +412,7 @@ export const joinPathElements = (ids: Iterable<Id>): Command => {
     coalesceKey: `join-paths:${selected.sort().join(',')}`,
     apply: (doc) =>
       changed(doc, (copy) => {
-        const paths = copy.elements.filter(
+        const paths = activePage(copy).elements.filter(
           (item): item is Extract<LabelElement, { type: 'path' }> => selected.includes(item.id) && item.type === 'path',
         );
         if (paths.length < 2 || paths.some((path) => path.transform.rotation !== paths[0].transform.rotation)) return;
@@ -628,9 +633,9 @@ export const replaceElement = (id: Id, replacement: LabelElement): Command => ({
   label: 'Convert element',
   apply: (doc) =>
     changed(doc, (copy) => {
-      const index = copy.elements.findIndex((element) => element.id === id);
+      const index = activePage(copy).elements.findIndex((element) => element.id === id);
       if (index < 0) throw new Error(`Unknown element ${id}`);
-      copy.elements[index] = structuredClone(replacement);
+      activePage(copy).elements[index] = structuredClone(replacement);
     }),
 });
 export const regenerateGeneratedPath = (id: Id): Command => ({
@@ -677,7 +682,7 @@ export const transformElements = (
     coalesceKey,
     apply: (doc) =>
       changed(doc, (copy) =>
-        copy.elements.forEach((element) => {
+        activePage(copy).elements.forEach((element) => {
           if (selected.has(element.id) && !isEffectivelyLocked(copy, element))
             element.transform = transformFromMm(transform(transformInMm(element.transform), element));
         }),
@@ -700,7 +705,7 @@ export const moveElements = (ids: Iterable<Id>, delta: Point): Command => {
           if (element.type === 'group') element.children.forEach(include);
         };
         selected.forEach(include);
-        copy.elements.forEach((element) => {
+        activePage(copy).elements.forEach((element) => {
           if (moving.has(element.id) && !isEffectivelyLocked(copy, element)) moveBy(element.transform, delta);
         });
       }),
@@ -739,7 +744,7 @@ export const resizeElements = (ids: Iterable<Id>, bounds: Bounds): Command => {
           copy,
           items.map((item) => item.id),
         );
-        copy.elements.forEach((element) => {
+        activePage(copy).elements.forEach((element) => {
           if (!resizing.has(element.id) || isEffectivelyLocked(copy, element)) return;
           const transform = transformInMm(element.transform);
           const offset = elementRootOffset(copy, element);
@@ -768,7 +773,7 @@ export const rotateSelection = (ids: Iterable<Id>, center: Point, degrees: numbe
     coalesceKey: `rotate:${[...selected].sort().join(',')}`,
     apply: (doc) =>
       changed(doc, (copy) => {
-        copy.elements.forEach((element) => {
+        activePage(copy).elements.forEach((element) => {
           if (!selected.has(element.id) || element.type === 'group' || isEffectivelyLocked(copy, element)) return;
           const root = elementRootBounds(copy, element);
           const radians = (degrees * Math.PI) / 180;
@@ -822,7 +827,7 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
         // A copied frame shows a copy of its story, with the frame's new id (story E3-12). The copy shares the source's
         // defaults and runs: commands replace a story whole and never change one in place, as for the fonts.
         const stories: Story[] = [];
-        for (const item of copy.elements) {
+        for (const item of activePage(copy).elements) {
           if (!sources.has(item.id)) continue;
           const duplicate = structuredClone(item);
           duplicate.id = replacements.get(item.id)!;
@@ -844,7 +849,7 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
         if (stories.length) copy.stories = [...copy.stories, ...stories];
         // Each copied tree goes just above the topmost element of its source.
         const blocks = new Map([...trees].map(([root, tree]) => [tops.get(root)!, tree]));
-        copy.elements = copy.elements.flatMap((item) => [item, ...(blocks.get(item.id) ?? [])]);
+        activePage(copy).elements = activePage(copy).elements.flatMap((item) => [item, ...(blocks.get(item.id) ?? [])]);
         invalidateDocumentIndex(copy);
         const joined = new Set<GroupElement>();
         for (const [id, parent] of parents)
@@ -865,7 +870,7 @@ export const bulkPatch = (ids: Iterable<Id>, patch: Partial<Pick<ElementBase, 'v
     label: 'Edit elements',
     apply: (doc) =>
       changed(doc, (copy) =>
-        copy.elements.forEach((item) => {
+        activePage(copy).elements.forEach((item) => {
           if (selected.has(item.id)) Object.assign(item, structuredClone(patch));
         }),
       ),
@@ -878,7 +883,9 @@ export const alignElements = (ids: Iterable<Id>, alignment: Alignment): Command 
     label: `Align ${alignment}`,
     apply: (doc) =>
       changed(doc, (copy) => {
-        const items = copy.elements.filter((item) => selected.has(item.id) && !isEffectivelyLocked(copy, item));
+        const items = activePage(copy).elements.filter(
+          (item) => selected.has(item.id) && !isEffectivelyLocked(copy, item),
+        );
         if (items.length < 2) return;
         const boxes = items.map((item) => transformInMm(item.transform));
         const left = Math.min(...boxes.map((box) => box.x));
@@ -917,7 +924,7 @@ export const alignElementsToBounds = (ids: Iterable<Id>, alignment: Alignment, b
           if (alignment === 'bottom') delta.y = bounds.y + bounds.height - root.y - root.height;
           if (alignment === 'center-y') delta.y = bounds.y + (bounds.height - root.height) / 2 - root.y;
           const moving = descendantIds(copy, [id]);
-          copy.elements.forEach((element) => {
+          activePage(copy).elements.forEach((element) => {
             if (!moving.has(element.id) || isEffectivelyLocked(copy, element)) return;
             moveBy(element.transform, delta);
           });
@@ -931,8 +938,8 @@ export const distributeElements = (ids: Iterable<Id>, axis: 'horizontal' | 'vert
     label: `Distribute ${axis}`,
     apply: (doc) =>
       changed(doc, (copy) => {
-        const items = copy.elements
-          .filter((item) => selected.has(item.id) && !isEffectivelyLocked(copy, item))
+        const items = activePage(copy)
+          .elements.filter((item) => selected.has(item.id) && !isEffectivelyLocked(copy, item))
           .sort((a, b) => (axis === 'horizontal' ? a.transform.x - b.transform.x : a.transform.y - b.transform.y));
         if (items.length < 3) return;
         const boxes = new Map(items.map((item) => [item, transformInMm(item.transform)]));
@@ -960,12 +967,12 @@ export const distributeElements = (ids: Iterable<Id>, axis: 'horizontal' | 'vert
  */
 function moveInPaintOrder(document: LabelDocument, id: Id, index: number): void {
   const item = elementById(document, id);
-  const current = document.elements.indexOf(item);
-  const next = Math.max(0, Math.min(document.elements.length - 1, Math.round(index)));
+  const current = activePage(document).elements.indexOf(item);
+  const next = Math.max(0, Math.min(activePage(document).elements.length - 1, Math.round(index)));
   if (next === current) return;
-  const elements = document.elements.filter((element) => element !== item);
+  const elements = activePage(document).elements.filter((element) => element !== item);
   elements.splice(next, 0, item);
-  document.elements = elements;
+  activePage(document).elements = elements;
   invalidateDocumentIndex(document);
   const parent = parentGroup(document, id);
   if (parent) sortChildren(document, [parent]);
@@ -975,10 +982,10 @@ export const reorderElement = (id: Id, target: 'front' | 'back' | 'forward' | 'b
   label: `Move ${target}`,
   apply: (doc) =>
     changed(doc, (copy) => {
-      const current = copy.elements.indexOf(elementById(copy, id));
+      const current = activePage(copy).elements.indexOf(elementById(copy, id));
       const next =
         target === 'front'
-          ? copy.elements.length - 1
+          ? activePage(copy).elements.length - 1
           : target === 'back'
             ? 0
             : target === 'forward'
@@ -1014,7 +1021,7 @@ export const groupElements = (ids: Iterable<Id>): CreatedElementCommand => {
         const right = Math.max(...bounds.map((item) => item.x + item.width));
         const bottom = Math.max(...bounds.map((item) => item.y + item.height));
         // The group goes just above its topmost child; the children keep their places in the paint order.
-        const top = Math.max(...children.map((item) => copy.elements.indexOf(item)));
+        const top = Math.max(...children.map((item) => activePage(copy).elements.indexOf(item)));
         const group: GroupElement = {
           id: createdId,
           type: 'group',
@@ -1024,7 +1031,7 @@ export const groupElements = (ids: Iterable<Id>): CreatedElementCommand => {
           visible: true,
           locked: false,
         };
-        copy.elements.splice(top + 1, 0, group);
+        activePage(copy).elements.splice(top + 1, 0, group);
         sortChildren(copy, [group]);
         assertGroupInvariants(copy);
       }),
@@ -1044,11 +1051,11 @@ const isInside = (document: LabelDocument, id: Id, ancestorId: Id): boolean => {
 };
 /** Group changes can change inherited zone origins for an entire subtree. */
 function rootPlacements(document: LabelDocument): Map<Id, Point> {
-  return new Map(document.elements.map((element) => [element.id, elementRootBounds(document, element)]));
+  return new Map(activePage(document).elements.map((element) => [element.id, elementRootBounds(document, element)]));
 }
 function restoreRootPlacements(document: LabelDocument, placements: Map<Id, Point>): void {
   invalidateDocumentIndex(document);
-  for (const element of document.elements) {
+  for (const element of activePage(document).elements) {
     const previous = placements.get(element.id);
     if (!previous) continue;
     const offset = elementRootOffset(document, element);
@@ -1064,7 +1071,7 @@ export const createGroup = (name = 'Group'): CreatedElementCommand => {
     createdId,
     apply: (doc) =>
       changed(doc, (copy) => {
-        copy.elements.push({
+        activePage(copy).elements.push({
           id: createdId,
           type: 'group',
           name,
@@ -1099,7 +1106,7 @@ export const moveToGroup = (ids: Iterable<Id>, groupId: Id | undefined): Command
           if (parentGroup(copy, id)?.id !== groupId) moving.add(id);
         }
         if (!moving.size) return;
-        for (const element of copy.elements)
+        for (const element of activePage(copy).elements)
           if (element.type === 'group' && element.children.some((child) => moving.has(child)))
             element.children = element.children.filter((child) => !moving.has(child));
         if (target?.type === 'group') {
@@ -1124,7 +1131,7 @@ export const ungroup = (groupId: Id): Command => ({
       const placements = rootPlacements(copy);
       const parent = parentGroup(copy, groupId);
       if (parent) parent.children = parent.children.flatMap((id) => (id === groupId ? group.children : [id]));
-      copy.elements = copy.elements.filter((item) => item.id !== groupId);
+      activePage(copy).elements = activePage(copy).elements.filter((item) => item.id !== groupId);
       invalidateDocumentIndex(copy);
       if (parent) sortChildren(copy, [parent]);
       restoreRootPlacements(copy, placements);
@@ -1132,7 +1139,7 @@ export const ungroup = (groupId: Id): Command => ({
     }),
 });
 export const updateDocument = (
-  patch: Partial<Omit<LabelDocument, 'version' | 'elements' | 'stories' | 'resources' | 'fonts'>>,
+  patch: Partial<Omit<LabelDocument, 'version' | 'pages' | 'stories' | 'resources' | 'fonts'>>,
   coalesceKey?: string,
 ): Command => ({
   label: 'Edit document',

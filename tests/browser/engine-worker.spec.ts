@@ -157,7 +157,7 @@ test('no document call runs on the main thread', async ({ page }) => {
       const validation = await sdk.validate(label);
       const printers = await sdk.printerDefinitions();
       return {
-        materialized: materialized.media.width,
+        materialized: materialized.pages[0].size.width,
         measured: measured.elements.length,
         png: [...png.subarray(0, 4)],
         pdf: [...pdf.subarray(0, 4)],
@@ -540,7 +540,10 @@ test("the worker's renderPage gives each converted golden its thermal record's r
             : element,
         );
         const read = readTexts(v4, editor.fonts ?? [], { fonts: editor.fonts ?? [] }, undefined);
-        document.editor = { ...editor, elements: read.elements, stories: read.stories, fonts: read.fonts };
+        // Its elements are the first page's since story E3-14, which the fields and records do not size.
+        const { elements: _elements, media: _media, ...rest } = editor;
+        const pages = [{ id: 'page-1', size: { width: 50_000, height: 30_000 }, elements: read.elements }];
+        document.editor = { ...rest, pages, stories: read.stories, fonts: read.fonts } as typeof document.editor;
       }
       for (const { name, v6, editor } of documents) {
         const inputs = core.documentInputs(editor);
@@ -1326,7 +1329,7 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
         records: Array.from({ length: 300 }, (_, index) => ({ name: `Item ${index + 1}` })),
         currentRecord: 0,
       };
-      label.elements = [
+      label.pages[0].elements = [
         {
           id: 'name',
           name: 'Name',

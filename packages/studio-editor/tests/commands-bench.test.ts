@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import {
+  activePage,
   assertGroupInvariants,
   createGroup,
   defaultDocument,
@@ -40,7 +41,7 @@ function largeDocument() {
       children,
     });
   }
-  document.elements = elements;
+  activePage(document).elements = elements;
   assertGroupInvariants(document);
   return document;
 }
@@ -60,7 +61,7 @@ describe('command cost on large documents', () => {
     // CI runners are slower and noisier than a workstation; the intent is "milliseconds, not tens of them".
     expect(median).toBeLessThan(process.env.CI ? 15 : 5);
     // Whole micrometres (story E3-10): twenty-five moves of 0.1 mm add up exactly.
-    expect(document.elements.find((item) => item.id === 'g0c0')?.transform.x).toBe(25 * 100);
+    expect(activePage(document).elements.find((item) => item.id === 'g0c0')?.transform.x).toBe(25 * 100);
   });
 
   // Story E3-09: moving or duplicating many elements reads the index once, not once per element (161 ms and 55 ms for
@@ -76,7 +77,7 @@ describe('command cost on large documents', () => {
   it('moves 500 elements into a group and duplicates 2,000 elements in tens of milliseconds', () => {
     const document = largeDocument();
     for (let index = 0; index < 1500; index++)
-      document.elements.push({
+      activePage(document).elements.push({
         id: `r${index}`,
         name: `r${index}`,
         type: 'rectangle',
@@ -87,7 +88,9 @@ describe('command cost on large documents', () => {
       });
     const add = createGroup('Target');
     const withTarget = add.apply(document);
-    const moving = withTarget.elements.filter((item) => item.id.startsWith('r')).slice(0, 500);
+    const moving = activePage(withTarget)
+      .elements.filter((item) => item.id.startsWith('r'))
+      .slice(0, 500);
     const limit = process.env.CI ? 80 : 40;
     expect(
       median(() =>
@@ -97,8 +100,8 @@ describe('command cost on large documents', () => {
         ).apply(withTarget),
       ),
     ).toBeLessThan(limit);
-    expect(median(() => duplicateElements(document.elements.map((item) => item.id)).apply(document))).toBeLessThan(
-      limit,
-    );
+    expect(
+      median(() => duplicateElements(activePage(document).elements.map((item) => item.id)).apply(document)),
+    ).toBeLessThan(limit);
   });
 });

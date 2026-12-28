@@ -2,17 +2,14 @@
 import { renderBatchPdf } from '@makersbrain/studio-sdk/node';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultDocument, type LabelDocument } from '../src/model/model.js';
+import { pageSizeMm, defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { toThermalDocument } from '../src/engine/sdk-document.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { setPage } from './helpers/page.js';
 
 function label(width: number) {
-  const document = defaultDocument();
-  document.media.width = width;
-  document.media.printableBounds.width = width;
-  document.media.safeArea = { ...document.media.printableBounds };
-  return document;
+  return setPage(defaultDocument(), { width });
 }
 
 describe('studio editor batch PDF', () => {
@@ -27,7 +24,7 @@ describe('studio editor batch PDF', () => {
     const pdf = await PDFDocument.load(await exportBatchPdf({ exportPdf }, jobs));
     expect(exportPdf.mock.calls.map(([docs]) => docs.length)).toEqual([100, 1]);
     expect(pdf.getPages().map((page) => Math.round((page.getWidth() * 25.4) / 72))).toEqual(
-      jobs.flatMap(({ document, copies }) => Array(copies).fill(document.media.width)),
+      jobs.flatMap(({ document, copies }) => Array(copies).fill(pageSizeMm(document).width)),
     );
   });
 

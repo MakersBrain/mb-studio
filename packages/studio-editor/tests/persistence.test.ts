@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  activePage,
   createAutosaver,
   defaultDocument,
   EditorDatabase,
@@ -20,6 +21,8 @@ import { emptyCarry } from '../src/core/v5-carry.js';
 import { createAssetLibrary } from '../src/ui/assets/asset-library.svelte.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
+import { setPage } from './helpers/page.js';
+import { storedDefault } from './helpers/stored.js';
 describe('local persistence', () => {
   it('round-trips saved files', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
@@ -85,7 +88,7 @@ describe('local persistence', () => {
     sdk.elements[0].opacityPermille = 250;
     sdk.elements[2].lineHeightPermille = 2000;
     const edited = parseDocument(JSON.stringify(sdk));
-    expect(edited.elements[0]).toMatchObject({
+    expect(activePage(edited).elements[0]).toMatchObject({
       fill: { type: 'solid', color: '#00ff00' },
       stroke: { paint: { type: 'solid', color: '#3d3b3a' } },
       opacity: 250,
@@ -94,15 +97,13 @@ describe('local persistence', () => {
     expect(edited.stories[0].defaults).toMatchObject({ lineHeight: 2000, letterSpacing: 123 });
   });
   it('keeps barcode, QR and page colours through a save', async () => {
-    const doc = defaultDocument('2026-01-01T00:00:00Z');
-    doc.media.background = '#f5f0e6';
-    doc.media.paperColor = '#fdf6e3';
+    const doc = setPage(defaultDocument('2026-01-01T00:00:00Z'), { background: '#f5f0e6', paperColor: '#fdf6e3' });
     const common = {
       visible: true,
       locked: false,
       transform: transformFromMm({ x: 1, y: 1, width: 30, height: 15, rotation: 0 }),
     };
-    doc.elements = [
+    activePage(doc).elements = [
       {
         ...common,
         id: 'bars',
@@ -167,7 +168,7 @@ describe('local persistence', () => {
   });
   it('refuses v4 documents, which only print-only consumers receive', () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
-    doc.elements = [
+    activePage(doc).elements = [
       {
         id: 'box',
         name: 'Box',
@@ -208,12 +209,18 @@ describe('local persistence', () => {
   });
   it('reads and writes back documents and autosaves stored in the old form', async () => {
     const database = new EditorDatabase(storedDocuments);
-    const doc = defaultDocument('2030-01-01T00:00:00Z');
-    doc.title = 'Stored before E3-07';
-    const draft: LabelDocument = { ...defaultDocument('2030-01-02T00:00:00Z'), title: 'Draft before E3-07' };
-    // What the editor stored until E3-07: the in-memory model itself.
-    await database.put('documents', doc.id, doc);
-    await database.put('autosaves', draft.id, { document: draft, savedAt: '2030-01-02T00:00:00Z' });
+    // What the editor stored until E3-07: the in-memory model itself, its media in millimetres.
+    const stored = { ...storedDefault('2030-01-01T00:00:00Z'), title: 'Stored before E3-07' };
+    const storedDraft = { ...storedDefault('2030-01-02T00:00:00Z'), title: 'Draft before E3-07' };
+    // They read as today's new document, the media split into the page and the profile (story E3-14).
+    const doc: LabelDocument = { ...defaultDocument('2030-01-01T00:00:00Z'), id: stored.id, title: stored.title };
+    const draft: LabelDocument = {
+      ...defaultDocument('2030-01-02T00:00:00Z'),
+      id: storedDraft.id,
+      title: storedDraft.title,
+    };
+    await database.put('documents', doc.id, stored);
+    await database.put('autosaves', draft.id, { document: storedDraft, savedAt: '2030-01-02T00:00:00Z' });
     expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry(), missing: [] });
     expect((await database.listDocuments())[0]).toEqual({ document: doc, carry: emptyCarry() });
     expect(await database.latestAutosave()).toEqual({
@@ -233,7 +240,8 @@ describe('local persistence', () => {
     await database.removeDocument(draft.id);
   });
   it('never writes a converted entry back over one saved since it was read', async () => {
-    const doc: LabelDocument = { ...defaultDocument('2030-01-03T00:00:00Z'), title: 'Read in the old form' };
+    const stored = { ...storedDefault('2030-01-03T00:00:00Z'), title: 'Read in the old form' };
+    const doc: LabelDocument = { ...defaultDocument('2030-01-03T00:00:00Z'), id: stored.id, title: stored.title };
     const newer: LabelDocument = { ...doc, title: 'Saved while it was converted', modifiedAt: '2030-01-04T00:00:00Z' };
     // A save that lands after `listDocuments` read the entry and before its write-back: the codec starts it while it
     // converts the entry, so its transaction comes before the write-back's.
@@ -250,7 +258,7 @@ describe('local persistence', () => {
       },
     };
     const database = new EditorDatabase(codec);
-    await database.put('documents', doc.id, doc);
+    await database.put('documents', doc.id, stored);
     const raw = await new Promise<IDBDatabase>((done, fail) => {
       const request = indexedDB.open('makersbrain-studio');
       request.onsuccess = () => done(request.result);

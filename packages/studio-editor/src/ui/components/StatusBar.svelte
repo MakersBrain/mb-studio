@@ -3,19 +3,21 @@
   import type { Snippet } from 'svelte';
   import type { EditorStore } from '../store.svelte.js';
   import { selectionBounds } from '../../core/geometry/zones.js';
+  import { documentDpi, pageShape, pageSizeMm } from '../../model/model.js';
   /** `children` holds view controls, such as the rendering mode, after the label details. */
   let { editor, children }: { editor: EditorStore; children?: Snippet } = $props();
   const mm = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
-  const media = $derived(editor.document.media);
+  const size = $derived(pageSizeMm(editor.document));
+  const shape = $derived(pageShape(editor.document));
   const bounds = $derived(editor.selection.size ? selectionBounds(editor.document, editor.selection) : undefined);
-  const shapeLabel = $derived(
-    media.shape === 'continuous' ? 'continuous roll' : media.shape === 'round' ? 'round' : 'rectangle',
-  );
+  const shapeLabel = $derived(shape === 'continuous' ? 'continuous roll' : shape === 'round' ? 'round' : 'rectangle');
 </script>
 
 <div class="statusbar" aria-label="Status bar">
   <span class="label-info" title="Label media"
-    >{mm(media.width)} × {media.shape === 'continuous' ? 'auto' : mm(media.height)} mm · {shapeLabel} · {media.dpi} dpi</span
+    >{mm(size.width)} × {shape === 'continuous' ? 'auto' : mm(size.height)} mm · {shapeLabel} · {documentDpi(
+      editor.document,
+    )} dpi</span
   >
   {@render children?.()}
   {#if bounds}

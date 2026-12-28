@@ -27,6 +27,7 @@ import {
   type V5Carry,
 } from '../src/index.js';
 import { moduleCarry } from '../src/core/v5-carry.js';
+import { activePage, withPageElements } from '../src/model/model.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { insertElement } from '../src/core/insert.js';
 import { resizeElement, resizeElements } from '../src/core/commands.js';
@@ -98,7 +99,7 @@ function routes(document: LabelDocument, carry: V5Carry) {
   return module.black;
 }
 const line = (document: LabelDocument, id = 'line') =>
-  document.elements.find((element) => element.id === id) as ShapeElement;
+  activePage(document).elements.find((element) => element.id === id) as ShapeElement;
 /** The transform of `id` in the v5 file `document` saves as with `carry`. */
 async function savedBox(document: LabelDocument, carry: V5Carry, id = 'line') {
   const value = JSON.parse(await serializeDocument(document, carry)) as {
@@ -222,7 +223,7 @@ describe('a line whose box has a height (story E3-52)', () => {
     const { text, document, carry } = await open();
     const editor = new EditorStore(document, carry);
     editor.execute(duplicateElements(['line']));
-    const copy = editor.document.elements[1].id;
+    const copy = activePage(editor.document).elements[1].id;
     // A millimetre right and down, in a box of no height.
     expect(await savedBox(editor.document, editor.carry, copy)).toEqual({
       x: 515,
@@ -236,7 +237,7 @@ describe('a line whose box has a height (story E3-52)', () => {
     const {
       elements: [pasted],
     } = pasteElements({ x: 0, y: 0 }, editor.carry);
-    const withPaste = { ...editor.document, elements: [...editor.document.elements, pasted] };
+    const withPaste = withPageElements(editor.document, [...activePage(editor.document).elements, pasted]);
     expect(await savedBox(withPaste, editor.carry, pasted.id)).toEqual({
       x: -485,
       y: 7999,
@@ -244,7 +245,7 @@ describe('a line whose box has a height (story E3-52)', () => {
       height: 2,
       rotationMillidegrees: 45000,
     });
-    routes({ ...withPaste, elements: withPaste.elements.slice(1) }, editor.carry);
+    routes(withPageElements(withPaste, activePage(withPaste).elements.slice(1)), editor.carry);
     expect(await savedBox(withPaste, editor.carry)).toEqual(await savedBox(document, carry));
     expect(await serializeDocument(document, carry)).toBe(text);
   });
@@ -302,7 +303,7 @@ describe('a line the editor makes (story E3-52)', () => {
     const placed = drawnLinePlacement({ x: 5, y: 10 }, { x: 25, y: 10 });
     expect(placed).toEqual({ at: { x: 5, y: 9.999 }, size: { width: 20, height: 0.002 }, rotation: 0 });
     const { document, carry } = await open();
-    const editor = new EditorStore({ ...document, elements: [] }, carry);
+    const editor = new EditorStore(withPageElements(document, []), carry);
     const drawn = insertElement(editor, 'line', placed);
     expect(drawn.transform).toEqual({ x: 5000, y: 9999, width: 20000, height: 2, rotation: 0 });
     const inserted = insertElement(editor, 'line');
@@ -355,7 +356,7 @@ async function openDrawn(stroke: Partial<NonNullable<ShapeElement['stroke']>>) {
   };
   const read = { type: drawn.type, transform: drawn.transform, stroke: drawn.stroke };
   const text = await serializeDocument(
-    { ...document, elements: [drawn], lineBoxes: { line: { line: read, box: drawn.transform } } },
+    { ...withPageElements(document, [drawn]), lineBoxes: { line: { line: read, box: drawn.transform } } },
     emptyCarry(),
   );
   const carry = emptyCarry();
@@ -528,7 +529,7 @@ describe('resizing a line (story E3-52)', () => {
       transform: { x: 5000, y: 20000, width: 10000, height: 5000, rotation: 0 },
     };
     const { lineBoxes: _boxes, ...rest } = document;
-    return { ...rest, elements: [rule, box] } as LabelDocument;
+    return withPageElements(rest as LabelDocument, [rule, box]);
   }
 
   it('keeps its height, on its row, resized alone through the selection box', async () => {

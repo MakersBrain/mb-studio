@@ -23,7 +23,8 @@ import { toSdkPlan } from '../src/engine/sdk-executor.js';
 import { adaptSdkProtocolPlan, type PrinterDefinition } from '../src/engine/sdk-types.js';
 import { StudioSdkError } from '../src/engine/studio-errors.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
-import { defaultDocument, type LabelDocument } from '../src/model/model.js';
+import { defaultDocument, type LabelDocument, type LabelShape } from '../src/model/model.js';
+import { setPage } from './helpers/page.js';
 
 /**
  * Stories E2-10 and E2-18: the editor prints by rendering each document to a page with the Studio module
@@ -475,11 +476,8 @@ describe.each([
 
 describe('the pages one batch job holds', () => {
   const brother = () => printers.find(({ id }) => id === 'ql-1100')!;
-  const label = (width: number, height: number, dpi: number, shape: LabelDocument['media']['shape'] = 'rectangle') => {
-    const document = defaultDocument();
-    Object.assign(document.media, { width, height, dpi, shape, printableBounds: { x: 0, y: 0, width, height } });
-    return document;
-  };
+  const label = (width: number, height: number, dpi: number, shape: LabelShape = 'rectangle') =>
+    setPage(defaultDocument(), { width, height, dpi, shape, printableBounds: { x: 0, y: 0, width, height } });
 
   it('knows the bytes of a page before it is rendered', async () => {
     const sizes: number[] = [];

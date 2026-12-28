@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it, vi } from 'vitest';
 import { createAssetPlacement } from '../src/sources/asset-placement.js';
-import { createEditorStore, defaultDocument, exportSvg, importAsset, type ResourceFile } from '../src/index.js';
+import {
+  activePage,
+  createEditorStore,
+  defaultDocument,
+  exportSvg,
+  importAsset,
+  type ResourceFile,
+} from '../src/index.js';
 import { resourceData } from '../src/core/resource-data.js';
 
 it('places resources at explicit drop coordinates with the selected image profile', async () => {
@@ -29,15 +36,15 @@ it('places resources at explicit drop coordinates with the selected image profil
   const { dataBase64, ...metadata } = resource;
   expect(editor.document.resources).toEqual([metadata]);
   expect(await resourceData.text('hash')).toBe(dataBase64);
-  expect(editor.document.elements.map((element) => element.name)).toEqual(['Image', 'Image again']);
-  expect(editor.document.elements[0]).toMatchObject({
+  expect(activePage(editor.document).elements.map((element) => element.name)).toEqual(['Image', 'Image again']);
+  expect(activePage(editor.document).elements[0]).toMatchObject({
     resource: 'hash',
     type: 'image',
     fit: 'contain',
-    dither: { algorithm: 'bayer', threshold: 128 },
+    rasterHint: { dither: 'bayer', threshold: 128 },
     transform: { x: 19_000, y: 11_000, width: 12_000, height: 8_000 },
   });
-  expect(editor.document.elements[1].transform).toMatchObject({ x: 0, y: 0 });
+  expect(activePage(editor.document).elements[1].transform).toMatchObject({ x: 0, y: 0 });
 });
 
 it('rejects a mismatched catalogue hash before mutating or persisting', async () => {
@@ -71,7 +78,7 @@ it('rejects a mismatched catalogue hash before mutating or persisting', async ()
     }),
   ).rejects.toThrow('Catalogue hash mismatch');
   expect(editor.document.resources).toEqual([]);
-  expect(editor.document.elements).toEqual([]);
+  expect(activePage(editor.document).elements).toEqual([]);
   expect(library.saveResource).not.toHaveBeenCalled();
 });
 
@@ -92,7 +99,7 @@ it('places a recoverable SVG path as an editable path element', async () => {
   );
 
   expect(editor.document.resources).toHaveLength(1);
-  expect(editor.document.elements[0]).toMatchObject({
+  expect(activePage(editor.document).elements[0]).toMatchObject({
     type: 'path',
     commands: [
       { kind: 'M', values: [0, 0] },
@@ -125,7 +132,7 @@ it('restores editor-generated QR metadata instead of flattening it to a path', a
     ),
   );
 
-  expect(editor.document.elements[0]).toMatchObject({
+  expect(activePage(editor.document).elements[0]).toMatchObject({
     type: 'qr-code',
     data: 'https://example.test',
     errorCorrection: 'H',
@@ -151,7 +158,10 @@ it('keeps multi-path SVG artwork intact instead of dropping paths during import'
     }),
   );
 
-  expect(editor.document.elements[0]).toMatchObject({ type: 'svg', resource: editor.document.resources[0].sha256 });
+  expect(activePage(editor.document).elements[0]).toMatchObject({
+    type: 'svg',
+    resource: editor.document.resources[0].sha256,
+  });
 });
 
 it('round-trips an isolated code once and keeps the full SVG when it includes other artwork', async () => {
@@ -163,7 +173,14 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
     locked: false,
   };
   const value = 'https://example.test/shop?ref=123&tag=a&amp;b';
-  document.elements.push({ ...base, id: 'qr', type: 'qr-code', data: value, errorCorrection: 'M', fitToBox: true });
+  activePage(document).elements.push({
+    ...base,
+    id: 'qr',
+    type: 'qr-code',
+    data: value,
+    errorCorrection: 'M',
+    fitToBox: true,
+  });
   const file = async () => new File([new Uint8Array(await exportSvg(document))], 'shop.svg', { type: 'image/svg+xml' });
   expect((await importAsset(await file())).editableElement).toMatchObject({
     type: 'qr-code',
@@ -172,7 +189,7 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
   });
   expect((await importAsset(await file(), undefined, 203, { preserveSvg: true })).editableElement).toBeUndefined();
 
-  document.elements.push({
+  activePage(document).elements.push({
     ...base,
     id: 'bars',
     type: 'barcode',
@@ -192,9 +209,9 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
     refresh: vi.fn(),
   });
   await placement.asset(composite);
-  expect(editor.document.elements).toMatchObject([{ type: 'svg' }]);
+  expect(activePage(editor.document).elements).toMatchObject([{ type: 'svg' }]);
   expect(atob((await resourceData.text(editor.document.resources[0].sha256))!)).toBe(await composite.text());
-  document.elements.shift();
+  activePage(document).elements.shift();
   expect((await importAsset(await file())).editableElement).toMatchObject({
     type: 'barcode',
     data: 'A&B',
@@ -242,6 +259,6 @@ it('places a catalogue code as original artwork even when it could be edited loc
     previewUrl: '',
     contentUrl: '',
   });
-  expect(editor.document.elements).toMatchObject([{ type: 'svg' }]);
+  expect(activePage(editor.document).elements).toMatchObject([{ type: 'svg' }]);
   expect(atob((await resourceData.text(editor.document.resources[0].sha256))!)).toBe(svg);
 });

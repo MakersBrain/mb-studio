@@ -19,6 +19,7 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
 import { prepareDocumentForOutput } from '../../src/output/output-preparation.js';
+import { activePage } from '../../src/model/model.js';
 
 /**
  * `npm run check:v5-corpus` in the form story E3-07 gives it: today's editor must open, save and print every corpus
@@ -213,7 +214,7 @@ describe('the thermal input the printer module receives', () => {
       const carry = emptyCarry();
       const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
       // A carry with an entry for every element, as E3-08 to E3-13 fill it.
-      for (const element of document.elements)
+      for (const element of activePage(document).elements)
         carry.elements[element.id] = {
           ...carry.elements[element.id],
           exact: { marker: { value: undefined, exact: 'carry-sentinel' } },
@@ -221,9 +222,13 @@ describe('the thermal input the printer module receives', () => {
       const data = await documentTexts(document);
       const checked = toThermalDocument(document, carry, data);
       const received = toThermalDocument(document, moduleCarry(), data);
-      if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
+      if (activePage(document).elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
       expect(JSON.stringify(received), name).not.toContain('carry-sentinel');
-      const painted = new Set(document.elements.filter(isPainted).map((element) => element.id));
+      const painted = new Set(
+        activePage(document)
+          .elements.filter(isPainted)
+          .map((element) => element.id),
+      );
       drawn = new Map([...drawingsOf(checked, painted), ...drawingsOf(received, painted)]);
       expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(checked));
       const printedPage = page(received);
@@ -257,7 +262,7 @@ describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
       const golden = JSON.parse(committedFile(`tools/convert-v5/fixtures/expected/${name}.mbs.json`)) as {
         pages: { elements: { id: string; transform: unknown }[] }[];
       };
-      for (const line of document.elements.filter((element) => element.type === 'line')) {
+      for (const line of activePage(document).elements.filter((element) => element.type === 'line')) {
         const converted = golden.pages[0].elements.find((element) => element.id === line.id);
         expect(converted?.transform, `${name} ${line.id}`).toEqual(line.transform);
         const entry = document.lineBoxes?.[line.id];

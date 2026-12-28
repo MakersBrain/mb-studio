@@ -4,7 +4,7 @@
   import type { EditorStore } from '../store.svelte.js';
   import { patchElement } from '../../core/commands.js';
   import { shownResources } from '../../core/resources.js';
-  import type { LabelElement } from '../../model/model.js';
+  import { documentDpi, type LabelElement } from '../../model/model.js';
   import { number } from './fields.js';
   let { editor, element }: { editor: EditorStore; element: Extract<LabelElement, { type: 'image' | 'svg' }> } =
     $props();
@@ -48,10 +48,14 @@
   </fieldset>
   <label
     >Thermal rendering<select
-      value={element.dither?.algorithm ?? 'auto'}
+      value={element.rasterHint?.dither ?? 'auto'}
       onchange={(e) =>
         patch(element.id, {
-          dither: { algorithm: e.currentTarget.value, threshold: element.dither?.threshold ?? 128 },
+          rasterHint: {
+            ...element.rasterHint,
+            dither: e.currentTarget.value,
+            threshold: element.rasterHint?.threshold ?? 128,
+          },
         })}
       ><option value="auto">Auto · balanced graphics</option><option value="floyd-steinberg"
         >Photo · smooth tones</option
@@ -59,25 +63,27 @@
       ><option value="threshold">Line art · solid black/white</option></select
     ></label
   >
-  {#if (element.dither?.algorithm ?? 'auto') === 'threshold'}<label
+  {#if (element.rasterHint?.dither ?? 'auto') === 'threshold'}<label
       >Black/white threshold<input
         type="range"
         min="0"
         max="255"
-        value={element.dither?.threshold ?? 128}
+        value={element.rasterHint?.threshold ?? 128}
         oninput={(e) =>
-          patch(element.id, { dither: { algorithm: 'threshold', threshold: number(e.currentTarget.value) } })}
-      /><span>{element.dither?.threshold ?? 128}</span></label
+          patch(element.id, {
+            rasterHint: { ...element.rasterHint, dither: 'threshold', threshold: number(e.currentTarget.value) },
+          })}
+      /><span>{element.rasterHint?.threshold ?? 128}</span></label
     >{/if}
   <label class="check"
     ><input
       type="checkbox"
-      checked={element.invert === true}
-      onchange={(e) => patch(element.id, { invert: e.currentTarget.checked })}
+      checked={element.rasterHint?.invert === true}
+      onchange={(e) => patch(element.id, { rasterHint: { ...element.rasterHint, invert: e.currentTarget.checked } })}
     /> Invert picture colors</label
   >
   <p class="render-help">
-    Applied non-destructively at the selected printer's {editor.document.media.dpi} dpi. The original image is preserved.
+    Applied non-destructively at the selected printer's {documentDpi(editor.document)} dpi. The original image is preserved.
   </p>
 {:else if element.type === 'svg'}<label
     >SVG resource<select

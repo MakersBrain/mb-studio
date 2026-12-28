@@ -11,7 +11,8 @@ import { documentTexts, toSdkDocument, toThermalDocument } from '../../src/engin
 import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
 import { readStoredEntry } from '../../src/formats/stored-model.js';
 import { templateDocument } from '../../src/sources/asset-insert.js';
-import { defaultDocument, type LabelElement, type ResourceFile } from '../../src/model/model.js';
+import { activePage, defaultDocument, type LabelElement, type ResourceFile } from '../../src/model/model.js';
+import { storedDefault } from '../helpers/stored.js';
 
 /**
  * Resources by hash, fonts by source (story E3-13), against the v5 files of the corpus, whose ids the carry keeps:
@@ -37,7 +38,8 @@ describe('resources by hash', () => {
     const ramp = v5(text).resources.find(({ id }) => id === 'res-ramp')!.sha256;
     expect(document.resources.map(({ name }) => name)).toEqual(['ramp.png', 'ramp-1000.png', 'ramp-1200.png']);
     expect(document.resources[0].sha256).toBe(ramp);
-    const named = (id: string) => document.elements.find((element) => element.id === id) as { resource?: string };
+    const named = (id: string) =>
+      activePage(document).elements.find((element) => element.id === id) as { resource?: string };
     expect([named('contain').resource, named('cover').resource]).toEqual([ramp, ramp]);
     expect(await serializeDocument(document, carry)).toBe(text);
   });
@@ -77,11 +79,11 @@ describe('resources by hash', () => {
     const logo: ResourceFile = { sha256, name: 'logo.png', mediaType: 'image/png', byteLength: 3, dataBase64: 'AAAA' };
     document.resources = [logo];
     // An image of the corpus, so that the test names no field but the ones it is about.
-    const corpusImage = open('images').document.elements.find(
+    const corpusImage = activePage(open('images').document).elements.find(
       (element): element is Extract<LabelElement, { type: 'image' }> => element.type === 'image',
     )!;
     const image = (id: string): LabelElement => ({ ...structuredClone(corpusImage), id, name: id, resource: sha256 });
-    document.elements = [image('a'), image('b')];
+    activePage(document).elements = [image('a'), image('b')];
     const sdk = toSdkDocument(document, emptyCarry());
     expect(sdk.resources.map(({ id }) => id)).toEqual([`res-${sha256.slice(0, 16)}`]);
     expect(sdk.elements.map(({ resource }) => resource)).toEqual([
@@ -149,7 +151,7 @@ describe('templates without data', () => {
 describe('the Resource list of an image or SVG', () => {
   it('offers the resources of its media types, and not the font files the document holds', () => {
     const { document } = open('resources');
-    const twin = document.elements.find((element) => element.id === 'image-res-browser-twin');
+    const twin = activePage(document).elements.find((element) => element.id === 'image-res-browser-twin');
     if (twin?.type !== 'image') throw new Error('expected the twin image');
     expect(document.resources.some(({ mediaType }) => mediaType.startsWith('font/'))).toBe(true);
     const names = shownResources(document, twin).map(({ name }) => name);
@@ -273,7 +275,7 @@ describe('documents stored before E3-07', () => {
     };
     // The model the browser stored until E3-07, resources and fonts with ids, images naming theirs by `resourceId`.
     const stored = {
-      ...defaultDocument('2026-12-28T00:00:00Z'),
+      ...storedDefault('2026-12-28T00:00:00Z'),
       resources: [
         { id: 'r1', name: 'a.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
         { id: 'r2', name: 'b.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
@@ -355,7 +357,7 @@ describe('documents stored before E3-07', () => {
       locked: false,
     };
     const stored = {
-      ...defaultDocument('2026-12-28T00:00:00Z'),
+      ...storedDefault('2026-12-28T00:00:00Z'),
       resources: [
         { id: 'r1', name: 'a.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
         { id: 'r2', name: 'b.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
@@ -434,7 +436,7 @@ describe('documents stored before E3-07', () => {
     ]);
     expect(read.document.resources.map(({ sha256 }) => sha256)).toEqual([sha, face]);
     expect(
-      read.document.elements.map((element) => [
+      activePage(read.document).elements.map((element) => [
         element.id,
         'resource' in element ? element.resource : 'data' in element ? element.data : element.type,
       ]),
@@ -445,7 +447,7 @@ describe('documents stored before E3-07', () => {
       ['g', 'group'],
       ['t', 'text'],
     ]);
-    expect(read.document.elements.find(({ id }) => id === 'g')).toMatchObject({ children: ['qr'] });
+    expect(activePage(read.document).elements.find(({ id }) => id === 'g')).toMatchObject({ children: ['qr'] });
     expect(read.document.stories.find(({ id }) => id === 't')?.defaults.font).toBe('r3');
     expect(read.document.fonts).toContainEqual({
       id: 'r3',

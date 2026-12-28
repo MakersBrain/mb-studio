@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { LabelDocument } from '../../model/model.js';
+import { pageSizeMm, type LabelDocument } from '../../model/model.js';
 import type { SheetDefinition, SheetLayoutPreset, SheetPlanInput } from './types.js';
 
 const PAPER_UM = {
@@ -71,8 +71,8 @@ export function presetToDefinition(preset: SheetLayoutPreset): SheetDefinition {
 export function sheetPlanInput(document: LabelDocument, itemCount: number): SheetPlanInput {
   return {
     itemCount: checkedCount(itemCount, 'item count'),
-    labelWidthUm: positiveUm(document.media.width, 'label width'),
-    labelHeightUm: positiveUm(document.media.height, 'label height'),
+    labelWidthUm: positiveUm(pageSizeMm(document).width, 'label width'),
+    labelHeightUm: positiveUm(pageSizeMm(document).height, 'label height'),
   };
 }
 

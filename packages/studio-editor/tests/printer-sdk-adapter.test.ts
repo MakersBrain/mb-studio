@@ -26,8 +26,19 @@ import { PrinterModuleError } from '../src/engine/printer-error.js';
 import { toSdkDocument } from '../src/engine/sdk-document.js';
 import type { LaPosteSlot, PrinterDefinition, SdkPlanAction, SheetDiagnostic } from '../src/engine/sdk-types.js';
 import { unknownError } from '../src/engine/host.js';
-import { defaultDocument, type ImageElement, type LabelDocument, type ResourceFile } from '../src/model/model.js';
+import {
+  documentDpi,
+  pageSizeMm,
+  printableBoundsMm,
+  safeAreaMm,
+  activePage,
+  defaultDocument,
+  type ImageElement,
+  type LabelDocument,
+  type ResourceFile,
+} from '../src/model/model.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { setPage } from './helpers/page.js';
 
 /**
  * Node has no image decoding, so these stand-ins replace `createImageBitmap`, `OffscreenCanvas` and `ImageData`.
@@ -264,8 +275,7 @@ describe('createPrinterSdk', () => {
     const wasm = fakeWasm();
     const calls: PrinterSdkCall[] = [];
     const sdk = createPrinterSdk(wasm, wasm, { onCall: (call) => calls.push(call) });
-    const document = defaultDocument();
-    document.media.shape = 'continuous';
+    const document = setPage(defaultDocument(), { shape: 'continuous' });
     await expect(sdk.render(document)).rejects.toThrow(/Continuous labels must be prepared/);
     expect(calls).toEqual(['render']);
     expect(wasm.renderPng).not.toHaveBeenCalled();
@@ -566,8 +576,7 @@ describe('createPrinterSdk', () => {
       'second',
     ]);
     // An unresolved continuous label is refused before any render.
-    const continuous = defaultDocument();
-    continuous.media.shape = 'continuous';
+    const continuous = setPage(defaultDocument(), { shape: 'continuous' });
     await expect(methods.renderMonoPages([defaultDocument(), continuous])).rejects.toMatchObject({
       code: 'continuous.unresolved_document',
     });
@@ -798,15 +807,12 @@ describe('PNG helpers', () => {
     const document = await imageDocument(png, 'Logo', { width: 30, height: 20, dpi: 300 });
     const bounds = { x: 0, y: 0, width: 30, height: 20 };
     expect(document.title).toBe('Logo');
-    expect(document.media).toMatchObject({
-      width: 30,
-      height: 20,
-      dpi: 300,
-      printableBounds: bounds,
-      safeArea: bounds,
-    });
+    expect(pageSizeMm(document)).toEqual({ width: 30, height: 20 });
+    expect(documentDpi(document)).toBe(300);
+    expect(printableBoundsMm(document)).toEqual(bounds);
+    expect(safeAreaMm(document)).toEqual(bounds);
     expect(document.resources).toEqual([await pngResource(png, 'Logo.png')]);
-    const [element] = document.elements as ImageElement[];
+    const [element] = activePage(document).elements as ImageElement[];
     expect(element).toMatchObject({
       name: 'Logo',
       type: 'image',
@@ -820,7 +826,8 @@ describe('PNG helpers', () => {
 
   it('imageDocument defaults to a La Poste stamp at 203 dpi', async () => {
     const document = await imageDocument(fakePng(1, 1, [0, 0, 0, 255]), 'Stamp');
-    expect(document.media).toMatchObject({ width: 63.5, height: 33.9, dpi: 203 });
+    expect(pageSizeMm(document)).toEqual({ width: 63.5, height: 33.9 });
+    expect(documentDpi(document)).toBe(203);
   });
 });
 

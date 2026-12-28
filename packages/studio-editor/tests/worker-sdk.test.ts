@@ -30,6 +30,7 @@ import {
 } from '../src/engine/worker-sdk.js';
 import { defaultDocument } from '../src/model/model.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
+import { setPage } from './helpers/page.js';
 
 /**
  * Today's adapter in a worker (src/engine/worker-sdk.ts, story E2-28) over a Node `MessageChannel`: `serveEngine` on
@@ -459,8 +460,7 @@ describe('errors from the worker', () => {
 
   it('throws a ContinuousMediaError with its code for an unresolved continuous label', async () => {
     const { sdk, worker } = connect();
-    const document = defaultDocument();
-    document.media.shape = 'continuous';
+    const document = setPage(defaultDocument(), { shape: 'continuous' });
     const error = await sdk.exportPng(document).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(ContinuousMediaError);
     expect(error).toMatchObject({
@@ -543,8 +543,7 @@ describe('errors from the worker', () => {
 describe('arguments that cross to the worker', () => {
   it('keeps the resolution stamp of a resolved continuous label, and sends the module no trace of it', async () => {
     const { sdk, worker } = connect();
-    const document = defaultDocument();
-    document.media.shape = 'continuous';
+    const document = setPage(defaultDocument(), { shape: 'continuous' });
     Object.defineProperty(document, RESOLVED_LABEL_DOCUMENT, {
       value: Object.freeze({ sourceFingerprint: 'f', layoutVersion: 'layout-v1' }),
     });
@@ -556,10 +555,8 @@ describe('arguments that cross to the worker', () => {
 
   it('attaches each stamp to its own document, and to nothing else', async () => {
     const { sdk, worker } = connect();
-    const unresolved = defaultDocument();
-    unresolved.media.shape = 'continuous';
-    const resolved = defaultDocument();
-    resolved.media.shape = 'continuous';
+    const unresolved = setPage(defaultDocument(), { shape: 'continuous' });
+    const resolved = setPage(defaultDocument(), { shape: 'continuous' });
     Object.defineProperty(resolved, RESOLVED_LABEL_DOCUMENT, {
       value: Object.freeze({ sourceFingerprint: 'f', layoutVersion: 'layout-v1' }),
     });
@@ -1053,10 +1050,7 @@ describe('stale calls and long jobs (E2-30)', () => {
     const printers = printerNode as unknown as PrinterSdkWasm;
     const { sdk } = connect({ load: async () => ({ studio: logged, printers }) });
     const jobs = Array.from({ length: 300 }, (_, index) => {
-      const document = defaultDocument();
-      document.media.width = 20 + (index % 5);
-      document.media.printableBounds.width = document.media.width;
-      document.media.safeArea = { ...document.media.printableBounds };
+      const document = setPage(defaultDocument(), { width: 20 + (index % 5) });
       return { document, copies: 1 };
     });
     const progress: number[] = [];

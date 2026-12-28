@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type LabelDocument, type LabelElement } from '../src/model/model.js';
+import {
+  activePage,
+  defaultDocument,
+  withPageElements,
+  type LabelDocument,
+  type LabelElement,
+} from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
 import { styleFor } from '../src/ui/canvas/element-style.js';
 
@@ -13,16 +19,13 @@ const base = (id: string, opacity?: number) => ({
   ...(opacity === undefined ? {} : { opacity }),
 });
 function documentOf(elements: LabelElement[]): LabelDocument {
-  const document = defaultDocument();
-  document.elements = elements;
-  return document;
+  return withPageElements(defaultDocument(), elements);
 }
 /** The CSS opacity the canvas gives the element `id`. */
 function canvasOpacity(document: LabelDocument, id: string): string | undefined {
-  const rank = document.elements.findIndex((element) => element.id === id);
-  return /(?:^|;)opacity:([^;]*)/.exec(
-    styleFor(document, document.elements[rank], { x: 0, y: 0 }, undefined, rank),
-  )?.[1];
+  const elements = activePage(document).elements;
+  const rank = elements.findIndex((element) => element.id === id);
+  return /(?:^|;)opacity:([^;]*)/.exec(styleFor(document, elements[rank], { x: 0, y: 0 }, undefined, rank))?.[1];
 }
 
 /** Groups are not drawn on the canvas, so each element shows its own opacity times its groups' (story E4-49). */

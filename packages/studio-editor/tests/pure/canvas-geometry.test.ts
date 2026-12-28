@@ -18,7 +18,7 @@ import {
 } from '../../src/core/geometry/canvas-geometry.js';
 import { shapePathData, shapeVertices } from '../../src/core/geometry/shape-geometry.js';
 import { transformFromMm } from '../../src/model/units.js';
-import { defaultDocument, type ShapeElement } from '../../src/model/model.js';
+import { activePage, defaultDocument, withPageElements, type ShapeElement } from '../../src/model/model.js';
 import { selectionBounds } from '../../src/core/geometry/zones.js';
 import { resizeElements } from '../../src/core/commands.js';
 
@@ -41,7 +41,7 @@ it('resizes a level line with a handle along its length and leaves it on its row
     transform: { x: 5000, y: 9999, width: 20000, height: 2, rotation: 0 },
     stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
   };
-  const document = { ...defaultDocument(), elements: [rule] };
+  const document = withPageElements(defaultDocument(), [rule]);
   // The bounds the selection overlay gives the handles: the line's box, 0.002 mm high, to the last bit of its bottom less
   // its top.
   const bounds = selectionBounds(document, ['rule'])!;
@@ -50,11 +50,11 @@ it('resizes a level line with a handle along its length and leaves it on its row
   for (const handle of ['e', 'se', 'ne'] as const) {
     const resized = resizedBounds(bounds, { x: 4, y: 0 }, false, handle);
     expect(resized, handle).toEqual({ ...bounds, width: 24 });
-    const [line] = resizeElements(['rule'], resized).apply(document).elements;
+    const [line] = activePage(resizeElements(['rule'], resized).apply(document)).elements;
     expect(line.transform, handle).toEqual({ ...rule.transform, width: 24000 });
   }
   const west = resizedBounds(bounds, { x: 4, y: 0 }, false, 'w');
-  expect(resizeElements(['rule'], west).apply(document).elements[0].transform).toEqual({
+  expect(activePage(resizeElements(['rule'], west).apply(document)).elements[0].transform).toEqual({
     ...rule.transform,
     x: 9000,
     width: 16000,
@@ -71,7 +71,7 @@ it('resizes a box of no width with a handle along its height and keeps its width
     transform: { x: 5000, y: 2000, width: 2, height: 12000, rotation: 0 },
     stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
   };
-  const bounds = selectionBounds({ ...defaultDocument(), elements: [upright] }, ['upright'])!;
+  const bounds = selectionBounds(withPageElements(defaultDocument(), [upright]), ['upright'])!;
   expect(bounds).toMatchObject({ x: 5, y: 2, height: 12 });
   expect(bounds.width).toBeCloseTo(0.002, 9);
   expect(resizedBounds(bounds, { x: 0, y: 4 }, false, 's')).toEqual({ ...bounds, height: 16 });

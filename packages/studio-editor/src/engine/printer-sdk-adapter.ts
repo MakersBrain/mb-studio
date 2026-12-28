@@ -31,7 +31,16 @@ import { assertDocumentReadyForOutput } from '../core/continuous.js';
 import { moduleCarry } from '../core/v5-carry.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
 import { base64Of, resourceTexts } from '../core/resource-data.js';
-import { defaultDocument, uuid, type LabelDocument, type ResourceFile } from '../model/model.js';
+import {
+  activePage,
+  defaultDocument,
+  documentDpi,
+  pageShape,
+  uuid,
+  type LabelDocument,
+  type ResourceFile,
+} from '../model/model.js';
+import { withPageSetup } from '../core/page-setup.js';
 import { transformFromMm } from '../model/units.js';
 import { refusesBatch } from './batch-jobs.js';
 import { boundDocument } from './document-methods.js';
@@ -226,16 +235,16 @@ export interface SdkMonoPage {
 }
 
 /** A page of one dot with a document's dpi and media, for the checks `plan` makes before it reads any dots. */
-const blankPage = ({ media }: LabelDocument): SdkMonoPage => ({
+const blankPage = (document: LabelDocument): SdkMonoPage => ({
   kind: 'mono',
   width: 1,
   height: 1,
-  dpi: media.dpi,
+  dpi: documentDpi(document),
   pixels: new Uint8Array(1),
   media: {
-    widthUm: Math.round(media.width * 1_000),
-    heightUm: Math.round(media.height * 1_000),
-    continuous: media.shape === 'continuous',
+    widthUm: activePage(document).size.width,
+    heightUm: activePage(document).size.height,
+    continuous: pageShape(document) === 'continuous',
   },
 });
 
@@ -1175,9 +1184,13 @@ function materializedDocument(value: unknown, template: LabelDocument, zoned = f
   }
   // The SDK keeps quietZone, but fitToBox lives in the stripped editor metadata.
   // Zone batches append the record and zone to each copy's original element ID.
-  const fitted = new Set(template.elements.filter((e) => e.type === 'qr-code' && e.fitToBox).map((e) => e.id));
+  const fitted = new Set(
+    activePage(template)
+      .elements.filter((e) => e.type === 'qr-code' && e.fitToBox)
+      .map((e) => e.id),
+  );
   if (fitted.size) {
-    for (const element of document.elements) {
+    for (const element of activePage(document).elements) {
       if (element.type !== 'qr-code') continue;
       const id = zoned ? element.id.replace(/:record:\d+:zone:.*$/, '') : element.id;
       if (fitted.has(id)) element.fitToBox = true;
@@ -1245,12 +1258,11 @@ export async function imageDocument(
   title: string,
   { width, height, dpi } = { width: 63.5, height: 33.9, dpi: 203 },
 ): Promise<LabelDocument & { resources: ResourceFile[] }> {
-  const document = defaultDocument();
-  document.title = title;
   const bounds = { x: 0, y: 0, width, height };
-  Object.assign(document.media, { width, height, dpi, printableBounds: bounds, safeArea: bounds });
+  const document = withPageSetup(defaultDocument(), { width, height, dpi, printableBounds: bounds, safeArea: bounds });
+  document.title = title;
   const resource = await pngResource(png, `${title}.png`);
-  document.elements = [
+  activePage(document).elements = [
     {
       id: uuid(),
       name: title,

@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { crc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type Font, type LabelDocument, type ResourceFile } from '../src/model/model.js';
+import {
+  defaultDocument,
+  type Font,
+  type LabelDocument,
+  type LabelElement,
+  type ResourceFile,
+} from '../src/model/model.js';
 import type { V4Text } from '../src/core/v5-text.js';
 import { withElements } from './helpers/text.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { exportPrintPng, printImageSvg, withResolution } from '../src/ui/canvas/print-image.js';
 import { createTextFit } from '../src/ui/canvas/text-fit.js';
 import { adoptResource } from '../src/core/resource-data.js';
+import { setPage } from './helpers/page.js';
+import { type PageSetup } from '../src/core/page-setup.js';
 
 const text = (change: Partial<V4Text> = {}): V4Text => ({
   id: 'text',
@@ -26,13 +34,9 @@ const text = (change: Partial<V4Text> = {}): V4Text => ({
   ...change,
 });
 /** A card with `elements`, its text read as frames and stories, and the fonts `fonts` with those the text names. */
-function card(
-  change: Partial<LabelDocument['media']> = {},
-  elements: (LabelDocument['elements'][number] | V4Text)[] = [],
-  fonts: Font[] = [],
-): LabelDocument {
+function card(change: PageSetup = {}, elements: (LabelElement | V4Text)[] = [], fonts: Font[] = []): LabelDocument {
   const document = defaultDocument();
-  document.media = { ...document.media, width: 85, height: 55, shape: 'rectangle', bleedMm: 1.5, ...change };
+  setPage(document, { width: 85, height: 55, shape: 'rectangle', bleedMm: 1.5, ...change });
   document.fonts = fonts;
   return withElements(document, elements);
 }

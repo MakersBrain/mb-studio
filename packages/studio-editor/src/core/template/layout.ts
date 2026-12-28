@@ -2,6 +2,7 @@
 import { ditherSetting } from '../document-settings.js';
 import { storyFontIds } from '../text/stories.js';
 import {
+  activePage,
   storyOf,
   uuid,
   type Id,
@@ -120,7 +121,7 @@ function emptyTemplate({ fields, fieldLabels, quantityField, derived }: Template
 export function usedFaces(document: LabelDocument): { fonts: Set<Id>; resources: Set<string> } {
   const used = new Set<Id>();
   const usedResources = new Set<string>();
-  for (const element of document.elements) {
+  for (const element of activePage(document).elements) {
     if (element.type === 'image' || element.type === 'svg') usedResources.add(element.resource);
     if (element.type === 'path' && element.sourceFontResourceId) used.add(element.sourceFontResourceId);
     const story = element.type === 'text' ? storyOf(document, element) : undefined;
@@ -136,26 +137,32 @@ function layoutStory(story: Story): Story {
   return structuredClone(pick(story, 'id', 'defaults', 'text', 'runs', 'paragraphs'));
 }
 
-/** Templates include only the stories, artwork and faces still referenced by the layout, including hidden layers. */
+/**
+ * Templates include only the stories, artwork and faces still referenced by the layout, including hidden layers. The
+ * page and the output profiles are kept whole: the profile's raster holds the dither of an imported file (story
+ * E3-14), the only imported extension a template kept before.
+ */
 export function emptyLayout(document: LabelDocument): LabelDocument {
   const { fonts: used, resources: usedResources } = usedFaces(document);
   const fonts = document.fonts.filter(({ id }) => used.has(id));
-  const shown = new Set(document.elements.flatMap((element) => (element.type === 'text' ? [element.story] : [])));
+  const page = activePage(document);
+  const shown = new Set(page.elements.flatMap((element) => (element.type === 'text' ? [element.story] : [])));
   // The SDK regenerates editor state and per-image settings from the elements.
-  // Only the global dither hint needs to survive from imported extensions.
-  const { extensions, template } = document;
-  const dither = ditherSetting(extensions?.['makersbrain.render:dither']);
+  const { template } = document;
   return {
-    ...pick(document, 'version', 'title', 'media', 'coordinateSystem', 'createdAt', 'modifiedAt'),
+    ...pick(document, 'version', 'title', 'coordinateSystem', 'createdAt', 'modifiedAt'),
     id: uuid(),
-    elements: document.elements.map(layoutElement),
+    pages: document.pages.map((item) =>
+      item === page ? { ...structuredClone(item), elements: page.elements.map(layoutElement) } : structuredClone(item),
+    ),
+    outputs: structuredClone(document.outputs),
+    ...pick(document, 'defaultOutput'),
     stories: document.stories.filter((story) => shown.has(story.id)).map(layoutStory),
     resources: document.resources
       .filter(({ sha256 }) => usedResources.has(sha256))
       .map((resource) => pick(resource, 'sha256', 'name', 'mediaType', 'byteLength')),
     fonts: fonts.map((font) => structuredClone(pick(font, 'id', 'family', 'weight', 'style', 'source'))),
     ...(template && { template: emptyTemplate(template) }),
-    ...(dither && { extensions: { 'makersbrain.render:dither': dither } }),
     // The boxes of the file's lines, which keep the layout's unedited lines where they printed (story E3-52).
     ...(document.lineBoxes && { lineBoxes: structuredClone(document.lineBoxes) }),
   };
@@ -166,19 +173,24 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
  * only the artwork and faces its layout names, without their origins, as `emptyLayout` keeps them: so the carry keeps
  * the resource ids the layout's elements and fonts name, none of the other ids a file held for the same bytes, and no
  * origin of the file; and each font of the editor state is written as today's editor writes it. The element entries are
- * kept whole.
+ * kept whole. Another program's dither is written as a template wrote it before story E3-14 (`ditherSetting`): its
+ * algorithm and threshold, or nothing when the editor could not read it.
  */
 export function emptyLayoutCarry(layout: LabelDocument, carry: V5Carry): V5Carry {
   const written = writeResources(layout, carry);
   const named = new Set<string>(written.fonts.map((font) => font.id));
-  for (const element of layout.elements) {
+  for (const element of activePage(layout).elements) {
     if (element.type === 'image' || element.type === 'svg') named.add(written.idOf(element));
     // A font of the file's resources that text names is written under its own id (story E3-12).
     const story = element.type === 'text' ? storyOf(layout, element) : undefined;
     if (story) for (const id of storyFontIds(layout.fonts, story)) named.add(id);
   }
+  const document = structuredClone(carry.document);
+  const dither = document.exact?.dither;
+  if (dither)
+    document.exact = { ...document.exact, dither: { value: dither.value, exact: ditherSetting(dither.exact) } };
   return {
-    document: structuredClone(carry.document),
+    document,
     resources: carry.resources
       .filter((entry) => named.has(entry.id))
       .map(({ state: _state, ...entry }) => ({

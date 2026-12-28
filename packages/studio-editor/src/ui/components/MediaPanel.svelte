@@ -3,18 +3,30 @@
   import Panel from './Panel.svelte';
   import type { EditorStore } from '../store.svelte.js';
   import type { MediaPreset, PrinterDefinition, PrinterSdk } from '../../engine/sdk-types.js';
-  import { updateDocument } from '../../core/commands.js';
-  import {
-    continuousSettings,
-    defaultContinuousSettings,
-    printableBoundsForResizedMedia,
-    safeAreaForResizedMedia,
-  } from '../../output/continuous-media.js';
+  import { updatePageSetup, type PageSetup } from '../../core/page-setup.js';
+  import { continuousSettings } from '../../output/continuous-media.js';
   import { continuousLimitsForPrinter } from '../../output/continuous-media.js';
   import { prepareDocumentForOutput } from '../../output/output-preparation.js';
   import type { DocumentMaterializer } from '../../engine/materialization.js';
-  import { uuid, type Media } from '../../model/model.js';
+  import {
+    activePage,
+    documentDpi,
+    pageBackground,
+    pageBleedMm,
+    pageShape,
+    pageSizeMm,
+    pageZones,
+    printableBoundsMm,
+    registrationMarks,
+    safeAreaMm,
+    uuid,
+    zoneBoundsMm,
+    type LabelShape,
+    type Zone,
+  } from '../../model/model.js';
+  import { boundsFromMm } from '../../model/units.js';
   import { sdkColour } from '../../core/colour.js';
+  import { shownPaperColour } from '../../core/v5-media.js';
   /** A colour input needs a hex value; without a page colour the label stays bare (white). */
   const bareLabel = '#ffffff';
   import {
@@ -90,7 +102,7 @@
     stock = allStock.find((group) => group.printer.id === printer.id)?.presets ?? [];
     media({
       width: preset.widthMm,
-      height: preset.heightMm || editor.document.media.height,
+      height: preset.heightMm || pageSizeMm(editor.document).height,
       shape: preset.shape,
       dpi: printer.dpi,
     });
@@ -99,14 +111,14 @@
   const selectedStock = $derived(
     stock.find(
       (item) =>
-        item.shape === editor.document.media.shape &&
-        Math.abs(item.widthMm - editor.document.media.width) < 0.01 &&
-        (item.shape === 'continuous' || Math.abs(item.heightMm - editor.document.media.height) < 0.01),
+        item.shape === pageShape(editor.document) &&
+        Math.abs(item.widthMm - pageSizeMm(editor.document).width) < 0.01 &&
+        (item.shape === 'continuous' || Math.abs(item.heightMm - pageSizeMm(editor.document).height) < 0.01),
     ),
   );
   const selectedStockKey = $derived(selectedStock ? presetKey(selectedStock) : '');
   const rollSettings = $derived(continuousSettings(editor.document));
-  const safeArea = $derived(editor.document.media.safeArea ?? editor.document.media.printableBounds);
+  const safeArea = $derived(safeAreaMm(editor.document) ?? printableBoundsMm(editor.document));
   const safeInset = $derived(Math.max(0, Math.min(safeArea.x, safeArea.y)));
   const selectedPrinter = $derived(printers.find((item) => item.id === printerId));
   const hardMinimum = $derived(
@@ -137,7 +149,7 @@
     printer: PrinterDefinition | undefined,
   ) {
     const generation = ++calculationGeneration;
-    if (document.media.shape !== 'continuous' || !currentSdk?.measure) {
+    if (pageShape(document) !== 'continuous' || !currentSdk?.measure) {
       calculatedLength = undefined;
       calculationWarnings = [];
       calculationNotes = [];
@@ -178,33 +190,32 @@
     }
   }
 
-  function media(patch: Partial<Media>) {
-    const next = { ...editor.document.media, ...patch };
-    if (patch.shape === 'continuous' && !next.continuousSettings)
-      next.continuousSettings = defaultContinuousSettings({ ...editor.document, media: next });
-    if (patch.width !== undefined || patch.height !== undefined) {
-      next.printableBounds = printableBoundsForResizedMedia(editor.document.media, next.width, next.height);
-      if (patch.safeArea === undefined)
-        next.safeArea = safeAreaForResizedMedia(editor.document.media, next.width, next.height);
-    }
-    editor.execute(updateDocument({ media: next }));
+  /**
+   * Changes the page and its output profile (story E3-14). A size change keeps the printable bounds' insets and the
+   * safe area's; a label that becomes continuous takes the roll settings it had, else the defaults.
+   */
+  function media(setup: PageSetup) {
+    editor.execute(updatePageSetup(setup, editor.carry));
   }
   function roll(patch: Partial<typeof rollSettings>) {
-    const continuousSettings = { ...rollSettings, ...patch };
-    media({ continuousSettings, ...(patch.fixedLengthMm === undefined ? {} : { height: patch.fixedLengthMm }) });
+    const continuous = { ...rollSettings, ...patch };
+    media({ continuous, ...(patch.fixedLengthMm === undefined ? {} : { height: patch.fixedLengthMm }) });
   }
   function optionalLength(value: string) {
     const parsed = Number(value);
     return value.trim() && Number.isFinite(parsed) ? parsed : undefined;
   }
   function setSafeInset(value: number) {
-    const inset = Math.max(0, Math.min(value, Math.min(editor.document.media.width, editor.document.media.height) / 2));
+    const inset = Math.max(
+      0,
+      Math.min(value, Math.min(pageSizeMm(editor.document).width, pageSizeMm(editor.document).height) / 2),
+    );
     media({
       safeArea: {
         x: inset,
         y: inset,
-        width: editor.document.media.width - inset * 2,
-        height: editor.document.media.height - inset * 2,
+        width: pageSizeMm(editor.document).width - inset * 2,
+        height: pageSizeMm(editor.document).height - inset * 2,
       },
     });
   }
@@ -217,7 +228,7 @@
     if (item)
       media({
         width: item.widthMm,
-        height: item.heightMm || editor.document.media.height,
+        height: item.heightMm || pageSizeMm(editor.document).height,
         shape: item.shape === 'round' ? 'round' : item.shape === 'continuous' ? 'continuous' : 'rectangle',
       });
   }
@@ -236,7 +247,8 @@
   async function loadStock(id: string) {
     const printer = printers.find((item) => item.id === id);
     stock = printer && sdk?.mediaPresets ? printablePresets(printer, await sdk.mediaPresets(printer)) : [];
-    const { width, height, shape } = editor.document.media;
+    const { width, height } = pageSizeMm(editor.document);
+    const shape = pageShape(editor.document);
     // A size that is one of this printer's own stock stays exact; the limits below are for free sizes.
     const known = stock.some(
       (item) =>
@@ -247,16 +259,16 @@
     if (printer && known) media({ dpi: printer.dpi });
     else if (printer)
       media({
-        width: Math.min(printer.media.maxWidth, Math.max(printer.media.minWidth, editor.document.media.width)),
+        width: Math.min(printer.media.maxWidth, Math.max(printer.media.minWidth, pageSizeMm(editor.document).width)),
         height:
-          editor.document.media.shape === 'continuous'
-            ? editor.document.media.height
-            : Math.min(printer.media.maxHeight, Math.max(printer.media.minHeight, editor.document.media.height)),
+          pageShape(editor.document) === 'continuous'
+            ? pageSizeMm(editor.document).height
+            : Math.min(printer.media.maxHeight, Math.max(printer.media.minHeight, pageSizeMm(editor.document).height)),
         dpi: printer.dpi,
       });
   }
   function addZone(clone = false) {
-    const zones = editor.document.media.zones ?? [];
+    const zones = pageZones(editor.document);
     const source = zones[0];
     media({
       zones: [
@@ -264,25 +276,48 @@
         {
           id: uuid(),
           name: `Zone ${zones.length + 1}`,
-          x: source?.x ?? 0,
-          y: source?.y ?? 0,
-          width: source?.width ?? editor.document.media.width,
-          height: source?.height ?? editor.document.media.height,
+          bounds: source
+            ? { ...source.bounds }
+            : {
+                x: 0,
+                y: 0,
+                width: activePage(editor.document).size.width,
+                height: activePage(editor.document).size.height,
+              },
           ...(clone && source ? { cloneOf: source.id } : {}),
         },
       ],
     });
   }
-  function edit(id: string, patch: Record<string, unknown>) {
+  /** Changes a zone's name, its mode, or one side of its bounds in millimetres (`x`, `y`, `width`, `height`). */
+  function edit(
+    id: string,
+    patch: { name?: string; cloneOf?: string; x?: number; y?: number; width?: number; height?: number },
+  ) {
+    const { name, cloneOf, ...bounds } = patch;
     media({
-      zones: (editor.document.media.zones ?? []).map((zone) => (zone.id === id ? { ...zone, ...patch } : zone)),
+      zones: pageZones(editor.document).map((zone): Zone => {
+        if (zone.id !== id) return zone;
+        const next: Zone = {
+          ...zone,
+          ...('name' in patch ? { name } : {}),
+          ...('cloneOf' in patch ? { cloneOf } : {}),
+          bounds: boundsFromMm({ ...zoneBoundsMm(zone), ...bounds }),
+        };
+        if (next.cloneOf === undefined) delete next.cloneOf;
+        return next;
+      }),
     });
   }
   function remove(id: string) {
     media({
-      zones: (editor.document.media.zones ?? [])
+      zones: pageZones(editor.document)
         .filter((zone) => zone.id !== id)
-        .map((zone) => (zone.cloneOf === id ? { ...zone, cloneOf: undefined } : zone)),
+        .map((zone) => {
+          if (zone.cloneOf !== id) return zone;
+          const { cloneOf: _cloneOf, ...rest } = zone;
+          return rest;
+        }),
     });
   }
 </script>
@@ -326,20 +361,20 @@
   >
   <div class="grid">
     <label
-      >{editor.document.media.shape === 'continuous' ? 'Roll width' : 'Width'} (mm)<input
+      >{pageShape(editor.document) === 'continuous' ? 'Roll width' : 'Width'} (mm)<input
         type="number"
         min=".1"
         step=".1"
-        value={editor.document.media.width}
+        value={pageSizeMm(editor.document).width}
         onchange={(event) => media({ width: +event.currentTarget.value })}
       /></label
     >
-    {#if editor.document.media.shape !== 'continuous'}<label
+    {#if pageShape(editor.document) !== 'continuous'}<label
         >Height (mm)<input
           type="number"
           min=".1"
           step=".1"
-          value={editor.document.media.height}
+          value={pageSizeMm(editor.document).height}
           onchange={(event) => media({ height: +event.currentTarget.value })}
         /></label
       >{/if}
@@ -348,14 +383,14 @@
         type="number"
         min="1"
         step="1"
-        value={editor.document.media.dpi}
+        value={documentDpi(editor.document)}
         onchange={(event) => media({ dpi: +event.currentTarget.value })}
       /></label
     >
     <label
       >Shape<select
-        value={editor.document.media.shape}
-        onchange={(event) => media({ shape: event.currentTarget.value as Media['shape'] })}
+        value={pageShape(editor.document)}
+        onchange={(event) => media({ shape: event.currentTarget.value as LabelShape })}
         ><option>rectangle</option><option>round</option><option>continuous</option></select
       ></label
     ><label
@@ -363,7 +398,7 @@
         type="number"
         min="0"
         step=".1"
-        value={editor.document.media.bleedMm ?? 0}
+        value={pageBleedMm(editor.document) ?? 0}
         onchange={(event) => media({ bleedMm: Math.max(0, +event.currentTarget.value) })}
       /></label
     ><label
@@ -377,32 +412,33 @@
     ><label class="check"
       ><input
         type="checkbox"
-        checked={editor.document.media.showCutLine === true}
-        onchange={(event) => media({ showCutLine: event.currentTarget.checked })}
+        checked={editor.view.showCutLine}
+        onchange={(event) => editor.setShowCutLine(event.currentTarget.checked)}
       /> Show cut line</label
     ><label class="check"
       ><input
         type="checkbox"
-        checked={editor.document.media.registrationMarks === true}
+        checked={registrationMarks(editor.document) === true}
         onchange={(event) => media({ registrationMarks: event.currentTarget.checked })}
       /> Registration marks</label
     ><label
       >Paper color<input
         type="color"
-        value={sdkColour(editor.document.media.paperColor) ?? bareLabel}
+        value={sdkColour(shownPaperColour(editor.document, editor.carry)) ?? bareLabel}
         title="The colour of the label stock: shown on the canvas, never printed"
         onchange={(event) => media({ paperColor: event.currentTarget.value })}
       /></label
-    >{#if editor.document.media.paperColor}<button type="button" onclick={() => media({ paperColor: undefined })}
-        >White paper</button
+    >{#if shownPaperColour(editor.document, editor.carry)}<button
+        type="button"
+        onclick={() => media({ paperColor: undefined })}>White paper</button
       >{/if}<label
       >Background<input
         type="color"
-        value={sdkColour(editor.document.media.background) ?? bareLabel}
+        value={sdkColour(pageBackground(editor.document)) ?? bareLabel}
         title="Ink printed under everything on the label"
         onchange={(event) => media({ background: event.currentTarget.value })}
       /></label
-    >{#if editor.document.media.background}<button type="button" onclick={() => media({ background: undefined })}
+    >{#if pageBackground(editor.document)}<button type="button" onclick={() => media({ background: undefined })}
         >No background</button
       >{/if}
   </div>
@@ -413,7 +449,7 @@
     Bleed extends artwork past the trim edge; the dashed tinted boundary appears on the canvas when the value is above
     0.
   </p>
-  {#if editor.document.media.shape === 'continuous'}
+  {#if pageShape(editor.document) === 'continuous'}
     <fieldset class="continuous">
       <legend>Continuous roll</legend>
       <div class="grid">
@@ -506,20 +542,20 @@
   {/if}
   <button onclick={() => addZone()}>Add independent zone</button><button
     onclick={() => addZone(true)}
-    disabled={!editor.document.media.zones?.length}>Add cloned zone</button
-  >{#each editor.document.media.zones ?? [] as zone (zone.id)}<fieldset>
-      <legend>{zone.name}</legend>
+    disabled={!pageZones(editor.document).length}>Add cloned zone</button
+  >{#each pageZones(editor.document) as zone (zone.id)}<fieldset>
+      <legend>{zone.name ?? zone.id}</legend>
       <div class="grid">
         <label
           >Name<input
-            value={zone.name}
+            value={zone.name ?? zone.id}
             onchange={(event) => edit(zone.id, { name: event.currentTarget.value })}
           /></label
         >{#each ['x', 'y', 'width', 'height'] as key (key)}<label
             >{key}<input
               type="number"
               step=".1"
-              value={zone[key as 'x']}
+              value={zoneBoundsMm(zone)[key as 'x']}
               onchange={(event) => edit(zone.id, { [key]: +event.currentTarget.value })}
             /></label
           >{/each}<label
@@ -527,8 +563,8 @@
             value={zone.cloneOf ?? ''}
             onchange={(event) => edit(zone.id, { cloneOf: event.currentTarget.value || undefined })}
             ><option value="">Independent</option
-            >{#each (editor.document.media.zones ?? []).filter((item) => item.id !== zone.id) as source (source.id)}<option
-                value={source.id}>Clone {source.name}</option
+            >{#each pageZones(editor.document).filter((item) => item.id !== zone.id) as source (source.id)}<option
+                value={source.id}>Clone {source.name ?? source.id}</option
               >{/each}</select
           ></label
         >

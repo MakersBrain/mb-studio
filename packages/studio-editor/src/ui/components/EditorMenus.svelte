@@ -21,6 +21,7 @@
   import Menu from './Menu.svelte';
   import { shortcutLabel } from '../shortcuts.js';
   import { ZOOM_STEP } from '../../core/view.js';
+  import { activePage } from '../../model/model.js';
   let {
     editor,
     sidebarOpen = true,
@@ -113,7 +114,7 @@
     ><Icon name="redo" />Redo<kbd>{shortcutLabel('Mod+Shift+Z')}</kbd></button
   >
   <hr />
-  <button onclick={() => editor.select(editor.document.elements.map((item) => item.id))}>Select all</button>
+  <button onclick={() => editor.select(activePage(editor.document).elements.map((item) => item.id))}>Select all</button>
   <button
     onclick={() => copyElements(editor.document, editor.selection, editor.carry)}
     disabled={!editor.selection.size}>Copy</button

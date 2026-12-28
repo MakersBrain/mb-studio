@@ -8,7 +8,7 @@
   import { parseCsv } from '../../core/template/csv.js';
   import { evaluateTemplate } from '../../core/template/evaluate.js';
   import { EditorDatabase } from '../../persistence/database.js';
-  import type { TemplateData } from '../../model/model.js';
+  import { activePage, type TemplateData } from '../../model/model.js';
   import DataSheet from './DataSheet.svelte';
   import { SAMPLE_CSV, documentFields } from '../../core/template/placeholders.js';
   import { allFieldNames, currentResolvedRecord } from '../../core/template/derived.js';
@@ -168,7 +168,7 @@
     </details>
     <details class="section">
       <summary>Field mapping</summary>
-      {#each editor.document.elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<div
+      {#each activePage(editor.document).elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<div
           class="mapping"
         >
           <label
@@ -195,7 +195,7 @@
         </div>{:else}<p class="muted">Add a text, barcode, or QR element to map fields onto it.</p>{/each}
       <h3>Resolved elements</h3>
       <ul>
-        {#each editor.document.elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<li
+        {#each activePage(editor.document).elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<li
           >
             {element.name}: {resolved(
               element.type === 'text' ? frameText(editor.document, element) : element.data,

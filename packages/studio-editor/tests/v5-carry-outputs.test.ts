@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { createDriveSession } from '../../../apps/pwa/src/integrations/google-drive/session.svelte.js';
 import type { DriveFile, GoogleDriveService } from '../../../apps/pwa/src/integrations/google-drive/index.js';
 import {
+  activePage,
   createEditorStore,
   defaultDocument,
   DirectPrintRoute,
@@ -39,7 +40,7 @@ const MARKER = 'carry-sentinel';
 /** A label with one element, and a carry whose entry for it writes `MARKER` into the editor state. */
 function marked(): { document: LabelDocument; carry: V5Carry } {
   const document = defaultDocument('2030-01-01T00:00:00.000Z');
-  document.elements = [
+  activePage(document).elements = [
     {
       id: 'box',
       name: 'Box',

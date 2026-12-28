@@ -21,6 +21,7 @@
  * height that another writer saved in another box, such as its own box of no height with the drawing at that size,
  * gets an entry too, and keeps that box and drawing while unedited.
  */
+import { activePage, withPageElements } from '../model/model.js';
 import type { Id, LabelDocument, LabelElement, LineBox, ShapeElement, Transform } from '../model/model.js';
 import type { Micrometres } from '../model/units.js';
 import { exactValue } from './v5-carry.js';
@@ -110,20 +111,21 @@ export function writtenLineBox(line: LabelElement, entry: LineBox | undefined): 
  */
 export const linesInFileBoxes = (document: LabelDocument): Set<Id> =>
   new Set(
-    document.elements
-      .filter((element) => element.type === 'line' && keepsFileBox(element, document.lineBoxes?.[element.id]))
+    activePage(document)
+      .elements.filter((element) => element.type === 'line' && keepsFileBox(element, document.lineBoxes?.[element.id]))
       .map((element) => element.id),
   );
 
 /** `document` with each line in the box the v5 writer writes it in (`writtenLineBox`). */
 export function writtenLines(document: LabelDocument): LabelDocument {
-  if (!document.elements.some((element) => element.type === 'line')) return document;
-  return {
-    ...document,
-    elements: document.elements.map((element) =>
+  const page = activePage(document);
+  if (!page.elements.some((element) => element.type === 'line')) return document;
+  return withPageElements(
+    document,
+    page.elements.map((element) =>
       element.type === 'line'
         ? { ...element, transform: writtenLineBox(element, document.lineBoxes?.[element.id]) }
         : element,
     ),
-  };
+  );
 }

@@ -8,7 +8,7 @@
   import { editStory } from '../../../core/commands.js';
   import { elementRootBounds } from '../../../core/geometry/zones.js';
   import { labelToScreen, PX_PER_MM } from '../../../core/view.js';
-  import { storyOf, type Font, type LabelElement, type Story } from '../../../model/model.js';
+  import { activePage, pageSizeMm, storyOf, type Font, type LabelElement, type Story } from '../../../model/model.js';
   import RichTextEditor from '../../components/RichTextEditor.svelte';
   import type { EditorStore } from '../../store.svelte.js';
   interface Props {
@@ -21,14 +21,14 @@
   let { editor, displayHeight, editingText = $bindable() }: Props = $props();
   const editingElement = $derived(
     editingText
-      ? (editor.document.elements.find((item) => item.id === editingText && item.type === 'text') as
+      ? (activePage(editor.document).elements.find((item) => item.id === editingText && item.type === 'text') as
           Extract<LabelElement, { type: 'text' }> | undefined)
       : undefined,
   );
   const editingRect = $derived.by(() => {
     const element = editingElement;
     if (!element) return undefined;
-    const media = { width: editor.document.media.width, height: displayHeight };
+    const media = { width: pageSizeMm(editor.document).width, height: displayHeight };
     const root = elementRootBounds(editor.document, element);
     const origin = labelToScreen({ x: root.x, y: root.y }, editor.view, media);
     return {
@@ -41,7 +41,7 @@
   const editingStory = $derived(editingElement && storyOf(editor.document, editingElement));
   /** In-place editing changes the story: its text, its runs and its character settings (story E3-12). */
   function commitTextEdit(id: string, draft: Story, fonts: readonly Font[]) {
-    const element = editor.document.elements.find((item) => item.id === id);
+    const element = activePage(editor.document).elements.find((item) => item.id === id);
     const story = element?.type === 'text' ? storyOf(editor.document, element) : undefined;
     if (!story) return;
     const same = (a: Story) => JSON.stringify([a.text, a.runs ?? null, a.defaults]);

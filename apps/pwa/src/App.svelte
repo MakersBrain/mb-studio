@@ -4,6 +4,9 @@
   import { onMount } from 'svelte';
   import { BrandLockup } from '@makersbrain/ui/svelte';
   import {
+    activePage,
+    documentDpi,
+    pageShape,
     BatchPanel,
     cloneCarry,
     DataView,
@@ -24,14 +27,14 @@
     exportSvg,
     prepareDocumentForOutput,
     printCurrentLabel,
-    printableBoundsForResizedMedia,
-    safeAreaForResizedMedia,
     serializeDocument,
     studioFileName,
     Modal,
     Menu,
     updateDocument,
+    updatePageSetup,
     uuid,
+    withPageSetup,
     validateContinuousMedia,
     continuousLimitsForPrinter,
     type EditorPreferences,
@@ -285,23 +288,26 @@
     await session.open((event?.currentTarget as HTMLInputElement)?.files?.[0]);
   }
   function createDesign({ title, width, height, label }: NewDesign) {
-    const document = defaultDocument();
-    document.title = title;
+    const blank = defaultDocument();
+    blank.title = title;
     const inset = Math.max(0, Math.min(label?.safe ?? 0, Math.min(width, height) / 2));
-    document.media = {
-      ...document.media,
+    const document = withPageSetup(blank, {
       width,
       height,
-      orientation: width < height ? 'portrait' : 'landscape',
       printableBounds: { x: 0, y: 0, width, height },
-      dpi: label ? label.dpi : document.media.dpi,
+      dpi: label ? label.dpi : documentDpi(blank),
       shape: label ? label.shape : 'rectangle',
       bleedMm: label ? Math.max(0, label.bleed) : 0,
       safeArea: { x: inset, y: inset, width: width - inset * 2, height: height - inset * 2 },
-      showCutLine: !!label?.cut,
       registrationMarks: !!label?.marks,
-    };
-    editor.replace(document, emptyCarry());
+    });
+    // The orientation and Show cut line ride in the carry, which the file keeps (story E3-14); a continuous design
+    // prints with the default roll settings for its height until the user sets its own, as before.
+    const carry = emptyCarry();
+    carry.document.orientation = width < height ? 'portrait' : 'landscape';
+    carry.document.showCutLine = !!label?.cut;
+    if (pageShape(document) === 'continuous') carry.document.rollDefaults = true;
+    editor.replace(document, carry);
     routes.leaveHome();
     const stockPrinter = label?.printerId && printers.find((item) => item.id === label.printerId);
     if (stockPrinter && stockPrinter.id !== printerId) selectPrinter(stockPrinter.id);
@@ -448,7 +454,7 @@
         carry: editor.carry,
         printer,
         copies: 1,
-        ...(editor.document.media.shape === 'continuous' && printer.continuousMedia ? { continuous: cut } : {}),
+        ...(pageShape(editor.document) === 'continuous' && printer.continuousMedia ? { continuous: cut } : {}),
         onProgress: (value) => (progress = value),
       });
       status =
@@ -488,15 +494,12 @@
       'Reconnect through Direct browser print to start a new explicit hardware job; the interrupted job was not replayed.';
   }
   function applyPrinterMedia(media: { width: number; height: number; shape: 'rectangle' | 'round' | 'continuous' }) {
-    const next = {
-      ...editor.document.media,
-      width: media.width,
-      height: media.height,
-      shape: media.shape,
-      printableBounds: printableBoundsForResizedMedia(editor.document.media, media.width, media.height),
-      safeArea: safeAreaForResizedMedia(editor.document.media, media.width, media.height),
-    };
-    editor.execute(updateDocument({ media: next }));
+    editor.execute(
+      updatePageSetup(
+        { width: media.width, height: media.height, shape: media.shape, rollDefaults: true },
+        editor.carry,
+      ),
+    );
     status = `Label media set to ${media.width} × ${media.height} mm · ${media.shape}.`;
   }
   function rememberSheet(layoutId: string, fillOrder: SheetFillOrder, custom?: NonNullable<SheetLayoutPreset['grid']>) {
@@ -612,8 +615,8 @@
         dpi: selectedPrinterDefinition?.dpi ?? 300,
         continuous: selectedPrinterDefinition?.continuousMedia?.supported ?? true,
       }}
-      current={editor.document.elements.length
-        ? { title: editor.document.title, elements: editor.document.elements.length }
+      current={activePage(editor.document).elements.length
+        ? { title: editor.document.title, elements: activePage(editor.document).elements.length }
         : undefined}
       recent={routes.recent}
       recentListed={routes.recentListed}

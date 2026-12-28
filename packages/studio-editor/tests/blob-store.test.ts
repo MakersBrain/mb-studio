@@ -5,6 +5,8 @@ import { IDBFactory } from 'fake-indexeddb';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  withPageElements,
+  activePage,
   EditorDatabase,
   JobJournal,
   createAutosaver,
@@ -94,14 +96,17 @@ const fileTexts: ResourceTexts = (item) => textOf.get(item.sha256) ?? '';
  */
 function design(title: string, resources: ResourceFile[], fonts: Font[] = [], data?: ResourceData): LabelDocument {
   const document = defaultDocument('2030-01-01T00:00:00.000Z');
-  return {
+  const labelled = {
     ...document,
     title,
     resources: resources.map((item) =>
       data ? adoptResource(item, data) : (({ dataBase64: _, ...rest }) => rest)(item),
     ),
     fonts,
-    elements: resources
+  };
+  return withPageElements(
+    labelled,
+    resources
       .filter((item) => item.mediaType.startsWith('image/'))
       .map((item, index) => ({
         id: `image-${index}`,
@@ -113,7 +118,7 @@ function design(title: string, resources: ResourceFile[], fonts: Font[] = [], da
         resource: item.sha256,
         fit: 'contain' as const,
       })),
-  };
+  );
 }
 const fontOf = (file: ResourceFile): Font => ({
   id: 'face',
@@ -353,7 +358,10 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(detachedResources(draft.document).sort()).toEqual([kept.sha256, gone.sha256].sort());
     expect((await tab().database.latestAutosave())?.missing).toEqual([gone.sha256]);
     // Once its image is deleted, the resource nothing uses is left out of the file and of the stored entry.
-    const edited = { ...opened.document, elements: opened.document.elements.filter((item) => item.id !== 'image-1') };
+    const edited = withPageElements(
+      opened.document,
+      activePage(opened.document).elements.filter((item) => item.id !== 'image-1'),
+    );
     const file = JSON.parse(await serializeDocument(edited, opened.carry, other.data)) as { resources: unknown[] };
     expect(file.resources).toHaveLength(1);
     await other.database.saveDocument(edited, opened.carry);
@@ -699,7 +707,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     const document = design('First', [await resource('big.png', someBytes(10, 1 << 20))], [], data);
     const first = database.autosave(document, emptyCarry());
     const later = database.autosave(
-      { ...document, resources: [], elements: [], title: 'Later', modifiedAt: '2030-01-02T00:00:00.000Z' },
+      withPageElements({ ...document, resources: [], title: 'Later', modifiedAt: '2030-01-02T00:00:00.000Z' }, []),
       emptyCarry(),
     );
     await Promise.all([first, later]);

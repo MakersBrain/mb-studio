@@ -32,7 +32,7 @@ import { createResourceSender, createResourceStore } from '../src/engine/resourc
 import { fromSdkDocument } from '../src/engine/sdk-document.js';
 import { createWorkerSdk, serveEngine, type EngineWorkerEndpoint, type PageSdk } from '../src/engine/worker-sdk.js';
 import type { StudioDocument } from '../src/model/generated.js';
-import { defaultDocument, type LabelDocument, type ResourceFile } from '../src/model/model.js';
+import { activePage, defaultDocument, type LabelDocument, type ResourceFile } from '../src/model/model.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
@@ -89,7 +89,7 @@ const sdkGolden = (name: string): StudioDocument =>
 function rehash(document: FileDocument, sha256: string) {
   const before = document.resources[0].sha256;
   document.resources[0].sha256 = sha256;
-  document.elements = document.elements.map((element) =>
+  activePage(document).elements = activePage(document).elements.map((element) =>
     'resource' in element && element.resource === before ? { ...element, resource: sha256 } : element,
   );
   return document;
