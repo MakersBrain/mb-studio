@@ -3,6 +3,16 @@
   The inspector's shape and path fields: opacity, stroke, sides, fill, gradients, patterns, corner
   radius and path data.
 -->
+<script module lang="ts">
+  import type { Paint as RemovedFill } from '../../model/model.js';
+  /**
+   * The fill each shape lost when its Filled box was unticked, by element id, for the session (story E3-11). Ticking
+   * the box again gives it back, as a fill switched off and on comes back in Figma and Affinity, where the build before
+   * kept the colour in the element; a shape that lost none is filled with the tool's colour.
+   */
+  const removedFills = new Map<string, RemovedFill>();
+</script>
+
 <script lang="ts">
   import type { EditorStore } from '../store.svelte.js';
   import { patchElement } from '../../core/commands.js';
@@ -19,6 +29,7 @@
   } from '../../model/units.js';
   import { BLACK, WHITE, cssColour, hexColour, opaqueHex } from '../../core/colour.js';
   import { paintColour, solidPaint, strokeWidthMm, strokeWith } from '../../core/paint.js';
+  import { heldStrokeWidth } from '../../core/v5-paint.js';
   import { parseSvgPathData } from '../../formats/imports.js';
   import { millimetres, number } from './fields.js';
   type Painted = Extract<
@@ -37,12 +48,18 @@
   } = $props();
   const patch = (id: string, value: Record<string, unknown>) => editor.execute(patchElement(id, value));
   /**
-   * The element's stroke with `change` (story E3-11). An element without an outline gets a black one as wide as the
-   * tool's, as Illustrator and Affinity give a shape whose stroke is none one when a stroke setting is chosen.
+   * The element's stroke with `change` (story E3-11). An element without an outline gets a black one, as Illustrator
+   * and Affinity give a shape whose stroke is none one when a stroke setting is chosen: as wide as the outline its file
+   * held without printing it (`heldStrokeWidth`), which the build before then printed, else as the tool's.
    */
   const patchStroke = (element: Painted, change: Partial<Stroke>) =>
     patch(element.id, {
-      stroke: strokeWith(element, change, toMicrometres(millimetres(editor.toolDefaults.strokeWidth))),
+      stroke: strokeWith(
+        element,
+        change,
+        heldStrokeWidth(element, editor.carry.elements[element.id]) ??
+          toMicrometres(millimetres(editor.toolDefaults.strokeWidth)),
+      ),
     });
   /** The tool's fill colour, as hex: what a shape is filled with when Filled is ticked. */
   const toolFill = (): string => {
@@ -75,8 +92,21 @@
       },
     });
   }
-  /** The colour a new gradient or pattern starts from: the fill's, or the tool's when the shape has none. */
-  const startColour = (element: Painted) => (element.fill ? picked(paintColour(element.fill)) : toolFill());
+  /** What ticking Filled fills `element` with: the fill it lost this session, else the tool's colour. */
+  const refill = (element: Painted): Paint => removedFills.get(element.id) ?? solidPaint(toolFill());
+  /** Ticks or unticks Filled, keeping the fill it removes for the session (`removedFills`). */
+  function setFilled(element: Painted, filled: boolean) {
+    if (filled) patch(element.id, { fill: refill(element) });
+    else {
+      if (element.fill) removedFills.set(element.id, element.fill);
+      patch(element.id, { fill: undefined });
+    }
+  }
+  /**
+   * The colour the Fill color field shows, and a new gradient or pattern starts from: the fill's, or for a shape without
+   * one the colour ticking Filled gives it.
+   */
+  const startColour = (element: Painted) => picked(paintColour(element.fill ?? refill(element)));
   const pathData = (element: Extract<LabelElement, { type: 'path' }>) =>
     element.commands.map((command) => `${command.kind}${command.values.join(' ')}`).join(' ');
   function editPath(element: Extract<LabelElement, { type: 'path' }>, value: string) {
@@ -172,15 +202,11 @@
       >{/if}<label
       >Fill color<input
         type="color"
-        value={element.fill ? picked(paintColour(element.fill)) : toolFill()}
+        value={startColour(element)}
         onchange={(e) => patch(element.id, { fill: withFillColour(element.fill, e.currentTarget.value.toLowerCase()) })}
       /></label
     ><label class="check"
-      ><input
-        type="checkbox"
-        checked={!!element.fill}
-        onchange={(e) => patch(element.id, { fill: e.currentTarget.checked ? solidPaint(toolFill()) : undefined })}
-      /> Filled</label
+      ><input type="checkbox" checked={!!element.fill} onchange={(e) => setFilled(element, e.currentTarget.checked)} /> Filled</label
     >{@const gradient = gradientOf(element)}{@const pattern = patternOf(element)}<label class="check"
       ><input
         type="checkbox"
