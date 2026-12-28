@@ -277,6 +277,36 @@ describe('text read from a v5 file', () => {
     expect(state(await serializeDocument(spaced, carry))).toMatchObject({ letterSpacing: 0.2, lineHeight: 1.25 });
   });
 
+  it("keeps a run's CSS colour when another field of the run changes", async () => {
+    const runs = [
+      { text: 'Na', color: '#0000ff', fontSize: 2 },
+      { text: 'vy', fontSize: 2 },
+    ];
+    const file = JSON.parse(await serializeDocument(withElements(defaultDocument(), [{ ...v4, runs }]), emptyCarry()));
+    const saved = file.extensions['makersbrain.editor:state'].elements.t;
+    saved.runs[0].color = 'rgb(0, 0, 255)';
+    const carry = emptyCarry();
+    const read = parseDocument(JSON.stringify(file), carry);
+    const state = async (document: LabelDocument) =>
+      JSON.parse(await serializeDocument(document, carry)).extensions['makersbrain.editor:state'].elements.t;
+    expect((await state(read)).runs[0]).toEqual({ text: 'Na', fontSize: 2, color: 'rgb(0, 0, 255)' });
+    // The first run's size changes: its colour keeps the file's text, and the other run is written as before.
+    const resized = editStory('t', (story) => ({
+      ...story,
+      runs: story.runs!.map((run, index) => (index === 0 ? { ...run, size: 3000 } : run)),
+    })).apply(read);
+    expect((await state(resized)).runs).toEqual([
+      { text: 'Na', fontSize: 3, color: 'rgb(0, 0, 255)' },
+      { text: 'vy', fontSize: 2 },
+    ]);
+    // Its colour changes: the new colour is written as hex.
+    const recoloured = editStory('t', (story) => ({
+      ...story,
+      runs: story.runs!.map((run, index) => (index === 0 ? { ...run, color: '#ff0000' } : run)),
+    })).apply(read);
+    expect((await state(recoloured)).runs[0]).toEqual({ text: 'Na', fontSize: 2, color: '#ff0000' });
+  });
+
   it('sets text along a path by the path element and the offset in permille', async () => {
     const path: PathElement = {
       ...base('curve'),

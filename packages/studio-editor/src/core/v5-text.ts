@@ -25,7 +25,9 @@
  *   the line height, the path for `textPath`, and the story's text, defaults and runs for the runs (`runs`). So an
  *   unedited field saves its bytes, and an edited one what the editor writes for the new value. While the story's runs
  *   change, each run's style keeps the file's v4 style while the run still reads as the style it was read as, under
- *   the same default font and italic (`styles`): typing keeps the bytes of the styles it does not change.
+ *   the same default font and italic (`styles`): typing keeps the bytes of the styles it does not change. A run whose
+ *   style changes keeps the file's value of each field of it that still holds the value it was read as (`fields`): a
+ *   run whose size changes keeps its colour's CSS text.
  * - **Writing** (`toV4Text`) gives the v4 form: each exact form while the model still holds its value, otherwise the
  *   model's value in the v4 units: a font with a file as its family, weight and id, a font of the built-in face as its
  *   family and weight alone, sizes in millimetres, colours as hex, the line height 1200 as none (as the editor writes
@@ -206,6 +208,9 @@ function v4RunStyle(run: StoryRun, fonts: readonly Font[]): V4RunStyle {
  */
 const runStyleKey = (run: StoryRun, story: Story) =>
   JSON.stringify([CHARACTER_FIELDS.map((field) => run[field] ?? null), story.defaults.font, !!story.defaults.italic]);
+/** The key of one field of a run's style for `fields`: the field and the v6 value it was read as. */
+const runFieldKey = (field: 'face' | 'fontSize' | 'color' | 'letterSpacing', value: unknown) =>
+  `${field}:${JSON.stringify(value)}`;
 /** What the runs of a story depend on: its text, its defaults and its runs. */
 const runsState = (story: Story) => ({ text: story.text, defaults: story.defaults, runs: story.runs });
 
@@ -274,6 +279,13 @@ export function fromV4Text(
   };
   const normal = normalizeV4Runs(element);
   const styles: Record<string, V4RunStyle | null> = {};
+  // Each field's v4 value by the v6 value it was read as, null where the element held two for one v6 value.
+  const fields: Record<string, unknown> = {};
+  const keepField = (key: string, exact: unknown, written: unknown) => {
+    const value = sameJsonValue(exact, written) ? undefined : exact;
+    if (!(key in fields)) fields[key] = value;
+    else if (!sameJsonValue(fields[key], value)) fields[key] = null;
+  };
   if (normal) {
     const own = v4TextFontId(faces, element);
     story.runs = normal.map((run) => {
@@ -291,6 +303,19 @@ export function fromV4Text(
       if (run.fontStyle !== undefined) read.italic = run.fontStyle === 'italic';
       if (run.underline !== undefined) read.underline = run.underline;
       if (run.letterSpacing !== undefined) read.letterSpacing = toMicrometres(run.letterSpacing);
+      if (run.fontFamily !== undefined) {
+        const face = { fontFamily: run.fontFamily, fontWeight: run.fontWeight, fontResourceId: run.fontResourceId };
+        keepField(runFieldKey('face', read.font), face, v4Face(table.byId(read.font!)));
+      }
+      if (run.fontSize !== undefined)
+        keepField(runFieldKey('fontSize', read.size), run.fontSize, fromMicrometres(read.size!));
+      if (run.color !== undefined) keepField(runFieldKey('color', read.color), run.color, v4Colour(read.color));
+      if (run.letterSpacing !== undefined)
+        keepField(
+          runFieldKey('letterSpacing', read.letterSpacing),
+          run.letterSpacing,
+          fromMicrometres(read.letterSpacing!),
+        );
       const { text: _text, ...style } = run;
       const key = runStyleKey(read, story);
       if (JSON.stringify(style) !== JSON.stringify(v4RunStyle(read, table.fonts)))
@@ -302,6 +327,9 @@ export function fromV4Text(
   const kept = Object.fromEntries(
     Object.entries(styles).filter((entry): entry is [string, V4RunStyle] => entry[1] !== null),
   );
+  const keptFields = Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== null && value !== undefined),
+  );
   const frame = {
     ...base,
     type: 'text',
@@ -310,13 +338,14 @@ export function fromV4Text(
     overflow,
     ...(path ? { path } : {}),
   } as TextElement;
-  const rebuilt = writtenRuns(frame, story, table.fonts, kept);
+  const rebuilt = writtenRuns(frame, story, table.fonts, { styles: kept, fields: keptFields });
   // Compared as text: the editor state writes the runs' keys in their order.
   if (JSON.stringify(rebuilt) !== JSON.stringify(runs))
     forms.runs = { value: structuredClone(runsState(story)), exact: structuredClone(runs) };
   const carry: V5TextCarry = {
     ...(Object.keys(forms).length ? { forms } : {}),
     ...(Object.keys(kept).length ? { styles: kept } : {}),
+    ...(Object.keys(keptFields).length ? { fields: keptFields } : {}),
   };
   return { frame, story, ...(Object.keys(carry).length ? { carry } : {}) };
 }
@@ -377,21 +406,48 @@ function v4Element(frame: TextElement, story: Story, fonts: readonly Font[], ent
     ...(textPath.textPathOffset !== undefined ? { textPathOffset: textPath.textPathOffset } : {}),
   };
 }
-/** The runs the writer writes for a story without the exact form of its runs: each run's style as `styles` keeps it, else the model's, normalised. */
+/**
+ * The runs the writer writes for a story without the exact form of its runs: each run's style as `styles` keeps it,
+ * else the model's with the file's value of each field `fields` keeps, normalised.
+ */
 function writtenRuns(
   frame: TextElement,
   story: Story,
   fonts: readonly Font[],
-  styles: Record<string, V4RunStyle> | undefined,
+  carry: Pick<V5TextCarry, 'styles' | 'fields'> | undefined,
   entry?: V5TextCarry,
 ): TextRun[] | undefined {
   if (!story.runs?.length) return undefined;
   const element = v4Element(frame, story, fonts, entry);
   const runs = story.runs.map((run) => ({
     text: run.text,
-    ...structuredClone(styles?.[runStyleKey(run, story)] ?? v4RunStyle(run, fonts)),
+    ...structuredClone(carry?.styles?.[runStyleKey(run, story)] ?? fieldStyle(run, fonts, carry?.fields)),
   }));
   return normalizeV4Runs({ ...element, runs });
+}
+/** A run's v4 style from the model, with the file's value of each field `fields` keeps for the value it holds. */
+function fieldStyle(run: StoryRun, fonts: readonly Font[], fields: Record<string, unknown> | undefined): V4RunStyle {
+  const written = v4RunStyle(run, fonts);
+  if (!fields) return written;
+  const field = (key: string) => (Object.hasOwn(fields, key) ? structuredClone(fields[key]) : undefined);
+  const face = run.font === undefined ? undefined : (field(runFieldKey('face', run.font)) as ReturnType<typeof v4Face>);
+  // The face's fields come first, as `v4RunStyle` writes them.
+  const { fontFamily: _family, fontWeight: _weight, fontResourceId: _id, ...rest } = written;
+  const style: V4RunStyle = face
+    ? {
+        fontFamily: face.fontFamily,
+        fontWeight: face.fontWeight,
+        ...(face.fontResourceId !== undefined ? { fontResourceId: face.fontResourceId } : {}),
+        ...rest,
+      }
+    : written;
+  const fontSize = run.size === undefined ? undefined : field(runFieldKey('fontSize', run.size));
+  if (fontSize !== undefined) style.fontSize = fontSize as number;
+  const color = run.color === undefined ? undefined : field(runFieldKey('color', run.color));
+  if (color !== undefined) style.color = color as string;
+  const spacing = run.letterSpacing === undefined ? undefined : field(runFieldKey('letterSpacing', run.letterSpacing));
+  if (spacing !== undefined) style.letterSpacing = spacing as number;
+  return style;
 }
 
 /**
@@ -410,7 +466,7 @@ export function toV4Text(
   const runs =
     form && sameJsonValue(form.value, runsState(story))
       ? structuredClone(form.exact)
-      : writtenRuns(frame, story, fonts, text?.styles, text);
+      : writtenRuns(frame, story, fonts, text, text);
   return runs ? { ...element, runs } : element;
 }
 

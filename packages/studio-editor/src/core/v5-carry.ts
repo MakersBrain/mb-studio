@@ -114,6 +114,13 @@ export interface V5TextCarry {
    * and italic (`runStyleKey`): written for a run that still reads as that style once the story's runs change.
    */
   styles?: Record<string, Omit<TextRun, 'text'>>;
+  /**
+   * The v4 value of one field of a run's style, by the field and the v6 value it was read as (`runFieldKey`): `face`
+   * (the family, weight and font id, by font), `fontSize`, `color` and `letterSpacing`. Written for a run whose style
+   * `styles` does not know once another of its fields changes, so a colour keeps its CSS text when the run's size
+   * changes.
+   */
+  fields?: Record<string, unknown>;
 }
 
 /**
