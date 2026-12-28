@@ -147,11 +147,18 @@ export const emptyCarry = (): V5Carry => ({ document: {}, resources: [], element
 /**
  * The carry the adapter writes its calls into the Studio module with (`engine/printer-sdk-adapter.ts`): render,
  * measure, materialize, validate, plan and export. The module reads no editor state, which is where the exact forms
- * and constraints go, and the document values and resource ids the carry keeps change no raster, measurement, plan or
- * validation, so these calls answer the same with or without the document's carry. Without its resource ids, a call
- * names each resource by an id of its hash, once however many ids the file had for the same bytes (story E3-13): the
- * module reads the same bytes. A materialized copy keeps the element ids, so its caller writes it with the source's
- * carry, and the adapter strips the copy's element state anyway.
+ * and constraints go, and the document values and resource ids the carry keeps change no measurement, plan or
+ * validation. Without its resource ids, a call names each resource by an id of its hash, once however many ids the
+ * file had for the same bytes (story E3-13): the module reads the same bytes. A materialized copy keeps the element
+ * ids, so its caller writes it with the source's carry, and the adapter strips the copy's element state anyway.
+ *
+ * The module prints the model's paint, not the text the file held (story E3-11). The model holds each colour as it
+ * printed, so every file of the v5 corpus prints the same raster either way. A drawing whose values were finer than
+ * v6 keeps them (a gradient stop's offset, a pattern's scale, a polygon's or star's roundness, inner radius or
+ * randomness, in permille; a stop's opacity, in 255ths) is drawn with them rounded, as the converter rounds them, so
+ * such a file can print a few dots differently in the preview, print and export than in its saved file, which keeps
+ * them: 3 and 10 dots for the two such shapes of a review's test file. The adapter and the engine worker take no
+ * carry, and E3-25 deletes it, after which every route prints the model.
  */
 export const moduleCarry = (): V5Carry => emptyCarry();
 

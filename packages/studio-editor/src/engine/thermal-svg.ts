@@ -10,9 +10,10 @@ import { v4PrintsAsSvg, type V4Painted, type V4Path, type V4Shape } from '../cor
 export type ThermalElement = V4Painted;
 
 /**
- * Elements the printer SDK receives as an SVG drawing: shapes it has no native element for, and
- * native shapes using paint it cannot draw (gradients, patterns, dashes, rounded corners or line
- * ends). Plain shapes stay native so they print exactly as before. It reads the v4 form.
+ * Elements the printer SDK receives as an SVG drawing: shapes it has no native element for, native
+ * shapes using paint it cannot draw (gradients, patterns, dashes, rounded corners or line ends),
+ * and a line or unfilled shape without an outline, which v5 refuses (story E3-11). Plain shapes
+ * stay native so they print exactly as before. It reads the v4 form.
  */
 export function printsAsSvg(element: ThermalElement): boolean {
   return v4PrintsAsSvg(element);
