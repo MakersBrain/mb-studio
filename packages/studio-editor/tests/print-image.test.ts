@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { crc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type LabelDocument, type TextElement } from '../src/model/model.js';
+import { defaultDocument, type LabelDocument, type ResourceFile, type TextElement } from '../src/model/model.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { exportPrintPng, printImageSvg, withResolution } from '../src/ui/canvas/print-image.js';
 import { createTextFit } from '../src/ui/canvas/text-fit.js';
@@ -86,6 +86,22 @@ describe('print image', () => {
     );
     const faces = [...(await svgOf(document)).matchAll(/@font-face\{font-family:"([^"]+)"/g)].map((match) => match[1]);
     expect(faces).toEqual(['Lato', 'Oswald']);
+  });
+
+  it('embeds a face from the bytes its font resource carries itself, which the index lacks', async () => {
+    const document = card({}, [text({ fontFamily: 'Own' })]);
+    document.fonts = [{ id: 'own', family: 'Own', weight: 700, style: 'normal', source: { resource: 'own-face' } }];
+    const own: ResourceFile = {
+      sha256: 'own-face',
+      name: 'Own',
+      mediaType: 'font/ttf',
+      byteLength: 3,
+      dataBase64: 'AAAB',
+    };
+    document.resources = [own];
+    expect(await svgOf(document)).toContain(
+      '@font-face{font-family:"Own";font-weight:700;font-style:normal;src:url(data:font/ttf;base64,AAAB)}',
+    );
   });
 
   it('refuses a page no browser canvas can hold', async () => {
