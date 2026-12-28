@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
+import { copyElements, pasteElements } from '../../src/core/clipboard.js';
 import { duplicateElements, removeElements } from '../../src/core/commands.js';
 import { fontFile, shownResources } from '../../src/core/resources.js';
 import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
@@ -185,6 +186,21 @@ describe('fonts by source', () => {
     };
     expect(faces(toThermalDocument(document, carry))).toEqual({ shared: library, plain: null });
     expect(faces(toThermalDocument(document, moduleCarry()))).toEqual({ shared: library, plain: null });
+  });
+
+  it('names a face by the id it was read with when the text is pasted into a document without its bytes', () => {
+    const text = readFileSync(new URL('../fixtures/face-beside-font-resource.mbs.json', import.meta.url), 'utf8');
+    const carry = emptyCarry();
+    const source = parseDocument(text, carry);
+    const target = open('images');
+    copyElements(source.elements, ['shared-face'], carry);
+    const [pasted] = pasteElements(undefined, target.carry);
+    const document = { ...target.document, elements: [...target.document.elements, pasted] };
+    expect(document.resources.some(({ mediaType }) => mediaType.startsWith('font/'))).toBe(false);
+    const saved = v5(serializeDocument(document, target.carry)) as ReturnType<typeof v5> & {
+      elements: { id: string; fontResource?: string | null }[];
+    };
+    expect(saved.elements.find(({ id }) => id === pasted.id)?.fontResource).toBe('font-library');
   });
 });
 

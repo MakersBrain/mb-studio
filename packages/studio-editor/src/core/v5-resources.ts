@@ -278,9 +278,16 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
       return firstId.get(element.resource) ?? fontIdOf.get(element.resource) ?? element.resource;
     },
     faceOf(elementId: Id, face: string | undefined) {
-      if (face === undefined || fontIds.has(face) || !byHash.has(face)) return face as string;
+      if (face === undefined || fontIds.has(face)) return face as string;
       const exact = carry.elements[elementId]?.face;
-      if (exact?.value === face && written.get(exact.exact) === face) return exact.exact;
+      // As `idOf`: the id the text was read with, while it names the bytes it was read as naming and the file still
+      // holds that id for them, or holds the bytes under no id at all, as when the text is pasted into a document
+      // without them.
+      if (
+        exact?.value === face &&
+        (written.get(exact.exact) === face || (!written.has(exact.exact) && !firstId.has(face) && !fontIdOf.has(face)))
+      )
+        return exact.exact;
       return firstId.get(face) ?? fontIdOf.get(face) ?? face;
     },
   };
