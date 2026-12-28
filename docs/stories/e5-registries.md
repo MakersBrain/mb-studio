@@ -1121,10 +1121,12 @@ adapter, so that the full SVG reader can be added behind the same adapter.
      `vector`, the description below; no "Settings from"
      (`acceptsOutputKinds` empty, as in the prototype, `:17845-17852`); the
      base profile is the prototype's for SVG, sRGB with spot channels kept
-     separate and no marks (`:17936`). The option
-     Text, Keep as text or Convert to
-     outlines (`single-inspector.html:17725-17741`), is offered if E4's
-     backend has it.
+     separate and no marks (`:17936`). The option Text maps to E4-30's
+     `svgText`: Convert to outlines, the default (E4 decision 6: cutting
+     and engraving software asks for outlines), or Keep as text, which the
+     prototype lists first (`single-inspector.html:17725-17741`). Keep as
+     text embeds only the fonts E4-30 allows and outlines the others with
+     E4-24's notice.
   4. Export SVG (`App.svelte:400-409`) calls the adapter.
   5. The round trip of an exported code stays: if E4's backend does not
      write the `data-mb` groups that `formats/svg-export.ts:171` (QR code)
@@ -1145,6 +1147,8 @@ adapter, so that the full SVG reader can be added behind the same adapter.
   - The cases of `tests/svg-export.test.ts` that E4 keeps run through the
     adapter; the local SVG import of `editor.spec.ts:1125` passes.
   - Two records of a two-page design export as one zip of four SVGs.
+  - The Text option starts at Convert to outlines, and the exported SVG
+    has no `<text>` element until Keep as text is chosen.
   - Corpus: a single path, an editor QR, an editor barcode, a multi-shape
     drawing (placed whole), a file with a script (refused until E5-16; then
     placed, because a placed SVG is safe without the check: the canvas shows
@@ -1160,7 +1164,8 @@ adapter, so that the full SVG reader can be added behind the same adapter.
   E3's generic zip module.
 - **English copy:** the error stays: "SVG must not contain scripts or
   external resources." until E5-16; the export registry text: "Editable
-  vector files, one per page."
+  vector files, one per page."; the option "Text", "Convert to outlines"
+  (the default) and "Keep as text" (E4-30).
 
 ### E5-16 Read SVG files safely in the engine
 
@@ -1445,8 +1450,13 @@ go through one adapter, so that every PDF Studio writes has the same options.
      `optionsSchema` holds the prototype's options
      (`single-inspector.html:17619-17647`): Crop marks, Include bleed, Spot
      channels (Keep separate, Print as colour, Leave out), Colour (sRGB,
-     Grey), and "Include the Studio design so it reopens editable" when E4's
-     backend attaches the package. The options apply to a copy of the
+     Grey), and "Include the Studio design" (E4-27, E4 decision 5). That
+     option is off by default and never taken from a profile; it is offered
+     with settings from a `pdf` output or "This export only", not from a
+     `page-print` output, whose PDF goes to system print; and it is
+     disabled, with the reason "A font in this design does not allow it.",
+     when E4-27's `fontEmbedding` reports a font whose usage bits are not 0
+     or 8, or that sets bit 9. The options apply to a copy of the
      profile for this export only (group 2, decision 2). Its export
      contract (E5-06): label "PDF", badge `vector`, the description below;
      settings from `pdf`, `page-print` and `cut` outputs, as the prototype
@@ -1476,6 +1486,10 @@ go through one adapter, so that every PDF Studio writes has the same options.
   - The PDF of a design whose only output is a thermal label, exported
     with "This export only", uses the base profile (sRGB, no marks), not
     the thermal profile's mono colour space.
+  - "Include the Studio design" starts off; a PDF exported without it has
+    no attachment, and with it reopens through E5-22. It is not offered
+    with settings from a `page-print` output, and it is disabled for a
+    design with a font of `fsType` 4.
   - A thermal label's PDF has today's physical page size; once E6a-04a's
     quantity rule is in `export`, the batch PDF of `tests/batch-pdf.test.ts`
     has the same page count and sizes, quantities included.
@@ -1491,7 +1505,8 @@ go through one adapter, so that every PDF Studio writes has the same options.
   E6a-04a's quantity rule in `export`.
 - **English copy:** the export registry text: "Every page in one file.
   Prints at exact size."; status lines unchanged ("Exported PDF.", "Exported
-  {n} labels.").
+  {n} labels."); the option's strings are E4-27's ("Include the Studio
+  design", its description and its disabled reason).
 
 ### E5-21 Read PDF pages as pictures
 
