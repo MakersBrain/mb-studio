@@ -626,24 +626,23 @@ test.describe('a line is drawn on the canvas where it prints (story E3-52)', () 
       // shows, in steps of whole dots: 1.5 screen pixels at 200%.
       await within(diagonals.has(name) ? 1.5 : 1, 'unedited');
       if (!diagonals.has(name)) return;
-      // Renamed, an edit, each prints the line the canvas shows.
+      // Moved a millimetre right, an edit (a rename is not one: it leaves the print alone), each prints the line the
+      // canvas shows.
       const state = JSON.parse(file.buffer.toString()).extensions['makersbrain.editor:state'] as {
         elements: Record<string, { name: string }>;
       };
       await openPanel(page, 'Layers');
       for (const id of ids) {
-        await page
-          .locator('aside ol > li')
-          .getByRole('button', { name: state.elements[id].name, exact: true })
-          .dblclick();
-        await page.getByLabel('Rename layer').fill(`${state.elements[id].name} renamed`);
-        await page.getByLabel('Rename layer').press('Enter');
+        const before = await elementBox(page, id);
+        await page.locator('aside ol > li').getByRole('button', { name: state.elements[id].name, exact: true }).click();
+        await page.keyboard.press('Shift+ArrowRight');
+        await expect.poll(async () => (await elementBox(page, id)).x - before.x).toBeGreaterThan(4);
       }
       // Unselected, without the handles at its ends: a click on the canvas beside the label.
       const media = (await page.locator('.media').first().boundingBox())!;
       await page.mouse.click(media.x - 20, media.y + 10);
       await expect(page.locator('.elements button.selected')).toHaveCount(0);
-      await within(1, 'renamed');
+      await within(1, 'moved');
     });
 
   test('a line whose box had a height turns about its centre, where it prints', async ({ page }) => {

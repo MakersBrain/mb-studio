@@ -395,9 +395,12 @@ export interface LabelDocument {
   createdAt: string;
   modifiedAt: string;
 }
-/** A line's box in its v5 file, `box`, and the line as the model read it, its id left out, `line` (story E3-52). */
+/**
+ * A line's box in its v5 file, `box`, and what its print depends on as the model read it, `line`: its kind, box,
+ * outline and opacity (story E3-52).
+ */
 export interface LineBox {
-  line: Omit<ShapeElement, 'id'>;
+  line: Pick<ShapeElement, 'type' | 'transform' | 'stroke' | 'opacity'>;
   box: Transform;
 }
 

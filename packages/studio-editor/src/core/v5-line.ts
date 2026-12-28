@@ -11,20 +11,28 @@
  * The document keeps the file's box of each such line with the line as the model read it (`LabelDocument.lineBoxes`),
  * and the v5 writer writes that box while the line is as it was read, on every route: the save, the preview, the
  * print, the exports and the measurement of a fit-content label, which the engine worker runs on the document alone.
- * So an unedited file saves and prints byte for byte. Once a line is edited in any way, its name and paint included,
- * the writer writes it with a box of no height through the middle of the box the model holds (`flatLineBox`), drawn
- * lines included: a line the SDK draws then prints the segment the canvas shows, and a drawn line prints where it
- * did. The drawing of a drawn line is cut to its element's box, so that box is as tall as the stroke, about the same
+ * So an unedited file saves and prints byte for byte. Renaming, locking or hiding a line, or giving it a constraint,
+ * leaves its print as it is, and its box with it. Once its box, outline (paint, width, dash, cap or join) or opacity
+ * changes, the writer writes it with a box of no height through the middle of the box the model holds (`flatLineBox`),
+ * drawn lines included: a line the SDK draws then prints the segment the canvas shows, and a drawn line prints where
+ * it did. The drawing of a drawn line is cut to its element's box, so that box is as tall as the stroke, about the same
  * centre (`drawingLineBox`), while the editor state's line has no height; the reader reads such a line back as it was
  * written (`drawnLineBox`).
  */
-import type { Id, LabelDocument, LabelElement, LineBox, Transform } from '../model/model.js';
+import type { Id, LabelDocument, LabelElement, LineBox, ShapeElement, Transform } from '../model/model.js';
 import type { Micrometres } from '../model/units.js';
 import { exactValue } from './v5-carry.js';
 import { diagonalLine, flatLineBox, hasNoHeight } from './geometry/line-geometry.js';
 
-/** The line as its box's entry compares it: all of it but its id, which duplicate and paste change. */
-const compared = ({ id: _id, ...line }: LabelElement): LineBox['line'] => line as LineBox['line'];
+/**
+ * The line as its box's entry compares it: what its print depends on, its kind, box, outline (paint, width, dash, cap
+ * and join) and opacity. Its name, lock, visibility and constraints leave the print as it is.
+ */
+function compared(element: LabelElement): LineBox['line'] {
+  const { type, transform, opacity } = element as ShapeElement;
+  const stroke = 'stroke' in element ? element.stroke : undefined;
+  return { type, transform, ...(stroke ? { stroke } : {}), ...(opacity === undefined ? {} : { opacity }) };
+}
 
 /**
  * A line as the model holds it, read from a v5 file whose box for it is `element.transform`: a line the SDK printed
