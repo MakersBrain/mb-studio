@@ -8,6 +8,7 @@ import {
   type LabelElement,
   type TextElement,
   type TextRun,
+  type Transform,
   isEffectivelyLocked,
   isEffectivelyVisible,
   paintIndex,
@@ -26,13 +27,22 @@ import {
   isRecord,
   v4Units,
 } from './editor-metadata.js';
-import { fromPermille, toMicrometres, toMillidegrees, toPermille, type Micrometres } from '../model/units.js';
+import {
+  fromMicrometres,
+  fromPermille,
+  toMicrometres,
+  toMillidegrees,
+  toPermille,
+  type Micrometres,
+} from '../model/units.js';
 import { printsAsSvg, thermalSvgResource } from './thermal-svg.js';
 import { fromV4Painted, isPainted, toV4Painted, type V4Painted } from '../core/v5-paint.js';
 import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
 import { normalizeRuns } from '../core/text/text-runs.js';
 import type { V5Carry } from '../core/v5-carry.js';
+import { nativeLineBox, readNativeLine } from '../core/v5-line.js';
+import { drawingLineBox } from '../core/geometry/line-geometry.js';
 import {
   readResourceReference,
   readResources,
@@ -347,9 +357,25 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
       .filter(isPainted)
       .map((element) => [element.id, toV4Painted(element, carry.elements[element.id])]),
   );
+  // The box each line is written in (story E3-52): a line the SDK draws itself in a box of no height, or the file's box
+  // while the carry keeps it; a drawn line whose box has no height in a box as tall as its stroke.
+  const lineBoxes = new Map<string, Transform>();
+  for (const element of document.elements)
+    if (element.type === 'line')
+      lineBoxes.set(
+        element.id,
+        printsAsSvg(painted.get(element.id)!)
+          ? drawingLineBox(element.transform, element.stroke?.width ?? 0)
+          : nativeLineBox(element, carry.elements[element.id]),
+      );
   const generatedResources = [...painted.values()].filter(printsAsSvg).map((element) => {
     const { transform, opacity } = units.get(element.id)!;
-    return thermalSvgResource(element, { width: transform.width, height: transform.height, opacity: opacity ?? 1 });
+    const line = lineBoxes.get(element.id);
+    const box =
+      line && line.height !== element.transform.height
+        ? { width: fromMicrometres(line.width), height: fromMicrometres(line.height) }
+        : transform;
+    return thermalSvgResource(element, { width: box.width, height: box.height, opacity: opacity ?? 1 });
   });
   const allResources: V5Resource[] = [...written.resources, ...generatedResources];
   const generatedByElement = new Map(
@@ -367,6 +393,15 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
   const imageRendering = mergeImageRendering(document.extensions?.['makersbrain.render:images'], images);
   const elements = document.elements.map((element) => {
     const base = common(element, document, units.get(element.id)!.opacity);
+    const line = lineBoxes.get(element.id);
+    if (line)
+      base.transform = {
+        x: line.x,
+        y: line.y,
+        width: line.width,
+        height: line.height,
+        rotationMillidegrees: line.rotation,
+      };
     const drawing = generatedByElement.get(element.id);
     if (drawing) {
       // The drawing carries the element's opacity itself, which also keeps it on v4 agents.
@@ -631,6 +666,8 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
   const imageRendering = renderImages(sdk.extensions?.['makersbrain.render:images']);
   /** Drawings generated for printing; the editor rebuilds them from the saved element. */
   const redrawn = new Set<string>();
+  /** The lines the SDK printed itself, read as the diagonal of their box once they are read whole (story E3-52). */
+  const nativeLines = new Set<string>();
   const elements = v5PaintOrder(sdk.elements).map((raw) => {
     const saved = restoreElementMetadata(complete, {
       id: String(raw.id),
@@ -735,6 +772,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
       strokeWidth: fromMm(Number(raw.strokeWidth ?? 0)),
       filled: raw.fill === true,
     };
+    if (type === 'line') nativeLines.add(base.id);
     return withV6Paint(shape as unknown as V4Painted, false, carry);
   }) as LabelElement[];
   const stateFonts = new Set(complete.fonts.map((font) => font.id));
@@ -754,6 +792,9 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
     elements.map((element) => inPermille(element, carry)),
     carry,
     data,
+  );
+  read.elements = read.elements.map((element) =>
+    nativeLines.has(element.id) ? readNativeLine(element, carry) : element,
   );
   const zones = sdk.media.zones?.map((zone) => ({
     id: zone.id,

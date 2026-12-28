@@ -14,6 +14,7 @@
 import { emptyCarry, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import { readResourceReference, readResources, resourceHashes, type V5Resource } from '../core/v5-resources.js';
 import { fromV4Painted, v4PrintsAsSvg, type V4Painted } from '../core/v5-paint.js';
+import { readNativeLine } from '../core/v5-line.js';
 import type { LabelDocument, LabelElement, ResourceOrigin } from '../model/model.js';
 
 /** An element as it was stored: the fields some story moved. The others are today's, until a story moves them. */
@@ -230,6 +231,17 @@ function paints(element: unknown, carry: V5Carry): unknown {
 }
 
 /**
+ * Step 7, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
+ * line it printed, in a box of no height about the same centre (`readNativeLine`, `core/v5-line.ts`). The carry keeps
+ * the box the writer of the time wrote (`lineBox`), in micrometres and millidegrees as step 5 gave it, so the writer
+ * writes it as it was stored. `stored` is the element step 6 read, to tell whether the writer drew it.
+ */
+function lines(stored: unknown, element: unknown, carry: V5Carry): unknown {
+  if (!isElement(stored) || stored.type !== 'line' || v4PrintsAsSvg(stored as unknown as V4Painted)) return element;
+  return readNativeLine(element as LabelElement, carry);
+}
+
+/**
  * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
  * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
  */
@@ -250,7 +262,7 @@ export function readStoredEntry(value: object): {
     document: {
       ...stored,
       ...read,
-      elements: read.elements.map((element) => paints(units(element, carry), carry)),
+      elements: read.elements.map((element) => lines(element, paints(units(element, carry), carry), carry)),
     } as LabelDocument,
     carry,
     data,
