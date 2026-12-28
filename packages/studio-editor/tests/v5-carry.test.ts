@@ -84,6 +84,48 @@ describe('the v5 carry', () => {
     expect(serializeDocument(read.document, read.carry)).toBe(text);
   });
 
+  it('adds the exact opacity to what the carry already holds for the element, and saves the file as it was read (story E3-10)', () => {
+    const sha256 = 'ab'.repeat(32);
+    const document = defaultDocument('2026-12-28T00:00:00Z');
+    document.resources = [{ sha256, name: 'photo.png', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' }];
+    document.elements = [
+      // A dashed rectangle prints as a drawing, so the editor state holds its thermal fallback.
+      { ...shape('box', 2), strokeDash: 'dashed', opacity: 123 },
+      {
+        id: 'picture',
+        name: 'Picture',
+        type: 'image',
+        resource: sha256,
+        fit: 'contain',
+        dither: { algorithm: 'auto', threshold: 128 },
+        invert: false,
+        constraints: [{ kind: 'aspect' }],
+        transform: transformFromMm({ x: 10, y: 1, width: 5, height: 5, rotation: 0 }),
+        visible: true,
+        locked: false,
+        opacity: 123,
+      },
+    ];
+    // The file a build before E3-10 wrote for opacities of 0.12345: in the editor state, the fallback and the drawing.
+    const opacity = { value: 123, exact: 0.12345 };
+    const written = emptyCarry();
+    written.elements = { box: { exact: { opacity } }, picture: { exact: { opacity } } };
+    const text = serializeDocument(document, written);
+    const file = JSON.parse(text);
+    const state = file.extensions['makersbrain.editor:state'].elements;
+    expect([state.box.opacity, state.box.fallback.opacity, state.picture.opacity]).toEqual([0.12345, 0.12345, 0.12345]);
+
+    // The fallback's key order (E3-09) and the image's resource id (E3-13) are in the carry before the opacity is read.
+    const read = storedDocuments.decode(file);
+    expect(read.document.elements.map((element) => element.opacity)).toEqual([123, 123]);
+    expect(read.carry.elements.box).toEqual({ fallbackKeys: Object.keys(state.box.fallback), exact: { opacity } });
+    expect(read.carry.elements.picture).toEqual({
+      resource: { value: sha256, exact: file.elements[1].resource },
+      exact: { opacity },
+    });
+    expect(serializeDocument(read.document, read.carry)).toBe(text);
+  });
+
   it('saves opacity 0 and 1 as before: 0 permille written, full opacity left out (story E3-10)', () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
     document.elements = [
