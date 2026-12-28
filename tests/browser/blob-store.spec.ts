@@ -564,6 +564,11 @@ test.describe('the blobs the tabs hold (E3-20)', () => {
 
   test('a design with an image opens from Home and draws it from the blob store (E3-20)', async ({ page }) => {
     test.slow();
+    // The canvas settles: an effect that ran again on each change it makes itself would stop with this error.
+    const loops: string[] = [];
+    const loop = /effect_update_depth_exceeded|Maximum update depth/i;
+    page.on('pageerror', (error) => void (loop.test(`${error.message}\n${error.stack}`) && loops.push(error.message)));
+    page.on('console', (message) => void (loop.test(message.text()) && loops.push(message.text())));
     await page.goto('/');
     await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
     const image = png(26, 14, 70);
@@ -579,6 +584,8 @@ test.describe('the blobs the tabs hold (E3-20)', () => {
         page.locator('.element.image img').evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)),
       )
       .toBe(26);
+    await page.waitForTimeout(1000);
+    expect(loops).toEqual([]);
   });
 
   test('a design whose blob is missing opens without those bytes, and the app says so (E3-20)', async ({ page }) => {
@@ -622,5 +629,39 @@ test.describe('the blobs the tabs hold (E3-20)', () => {
     await expect(page.getByRole('dialog')).toContainText(notice);
     await page.getByRole('button', { name: 'Close Library', exact: true }).click();
     await expect(page.locator('.element.image .placeholder')).toHaveText('Missing asset');
+    // Every output refuses it alike, and downloads nothing, until the image is replaced or deleted.
+    const downloads: string[] = [];
+    page.on('download', (download) => void downloads.push(download.suggestedFilename()));
+    const footer = page.locator('footer');
+    const refusal =
+      'Some images or fonts of this design could not be read from this browser. Replace or delete them first.';
+    const output = async (name: string) => {
+      await page.getByText('File', { exact: true }).click();
+      await page.getByLabel('Editor menus').getByRole('button', { name, exact: true }).click();
+    };
+    // The thermal preview first: its status, refused or not, replaces the notice of the open.
+    await output('Thermal preview');
+    await expect(footer).toContainText(/Replace or delete them first\.|Thermal preview:/);
+    await expect(footer).toContainText(refusal);
+    for (const name of ['Export JSON', 'Export PNG', 'Export PDF', 'Export print PNG', 'Export SVG']) {
+      await output(name);
+      await expect(footer).toContainText(refusal);
+    }
+    await page.waitForTimeout(1000);
+    expect(downloads).toEqual([]);
+    await expect(footer).toContainText(refusal);
+    // Once the image is deleted, the design exports without it.
+    await page.locator('.element.image').click();
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.element.image')).toHaveCount(0);
+    const json = page.waitForEvent('download');
+    await output('Export JSON');
+    const file = JSON.parse(Buffer.concat(await (await (await json).createReadStream()).toArray()).toString()) as {
+      resources: unknown[];
+    };
+    expect(file.resources).toEqual([]);
+    const svg = page.waitForEvent('download');
+    await output('Export SVG');
+    expect((await svg).suggestedFilename()).toBe('label.svg');
   });
 });
