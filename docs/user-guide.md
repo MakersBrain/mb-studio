@@ -221,11 +221,12 @@ element at 50 % in a group at 50 % shows at 25 %.
 
 With elements selected, the arrow keys nudge by 0.1 mm (1 mm with Shift),
 Ctrl+Arrow resizes by the same steps, except across a line, which has no
-height: Ctrl+Up and Ctrl+Down leave a level line as it is. Ctrl+Alt+Arrow
-rotates a single element by one degree and the bracket keys rotate by 15
-degrees (one with Shift). Press ? for the full shortcut list. The status bar
-under the label shows the media size, shape and dpi, the pointer position in
-millimetres, the size and position of the selection, and the zoom.
+height: Ctrl+Up and Ctrl+Down leave a level line as it is, and all four leave
+an upright line alone. Ctrl+Alt+Arrow rotates a single element by one degree
+and the bracket keys rotate by 15 degrees (one with Shift). Press ? for the
+full shortcut list. The status bar under the label shows the media size, shape
+and dpi, the pointer position in millimetres, the size and position of the
+selection, and the zoom.
 
 ## QR codes
 
