@@ -42,11 +42,12 @@ const template = storedBefore('template');
 async function seedOldEntries(page: Page) {
   await page.evaluate(
     async ({ library, draft, template }) => {
+      // The app has opened the database by now, at its current version (2 since E3-19, which adds `blobs`).
       const db = await new Promise<IDBDatabase>((done, fail) => {
-        const request = indexedDB.open('makersbrain-studio', 1);
+        const request = indexedDB.open('makersbrain-studio');
         request.onupgradeneeded = () => {
           for (const name of ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'])
-            request.result.createObjectStore(name);
+            if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
         };
         request.onsuccess = () => done(request.result);
         request.onerror = () => fail(request.error);

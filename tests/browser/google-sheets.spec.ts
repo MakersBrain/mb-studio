@@ -1152,14 +1152,18 @@ async function storedLayouts(editor: Page) {
       const request = indexedDB.open('makersbrain-studio');
       request.onsuccess = () => resolve(request.result);
     });
+    // The blob store holds the bytes of the templates' images (story E3-19), which the stored templates name: no row
+    // data, and as Blobs, JSON.stringify would show none.
     const records = await Promise.all(
-      [...db.objectStoreNames].map(
-        (store) =>
-          new Promise<unknown[]>((resolve) => {
-            const request = db.transaction(store).objectStore(store).getAll();
-            request.onsuccess = () => resolve(request.result);
-          }),
-      ),
+      [...db.objectStoreNames]
+        .filter((store) => store !== 'blobs')
+        .map(
+          (store) =>
+            new Promise<unknown[]>((resolve) => {
+              const request = db.transaction(store).objectStore(store).getAll();
+              request.onsuccess = () => resolve(request.result);
+            }),
+        ),
     );
     db.close();
     return { count: records.flat().length, data: JSON.stringify([localStorage, sessionStorage, records]) };
