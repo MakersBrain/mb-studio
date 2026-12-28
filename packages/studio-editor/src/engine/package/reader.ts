@@ -32,7 +32,7 @@
  */
 import type { StudioDocument } from '../../model/generated.js';
 import type { ValidationResult } from '../engine.js';
-import { crc32 } from './crc32.js';
+import { crc32 } from '../zip/crc32.js';
 import { PACKAGE_NOTICES, PACKAGE_UNSUPPORTED_BROWSER, PackageError, type PackageWireError } from './errors.js';
 import { checkDeflateFloor } from './floor.js';
 import { inflateRaw } from './inflate.js';
