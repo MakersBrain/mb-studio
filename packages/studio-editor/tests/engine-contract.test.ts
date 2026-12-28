@@ -201,8 +201,11 @@ describe('worker message envelope types', () => {
       | 'importPdf'
       | 'importLaPoste'
       | 'planPrint'
+      | 'projectForPrint'
     >();
     expectTypeOf<HostOf<'evaluate'>>().toEqualTypeOf<'inline'>();
+    // Story E3-06's print form for the agent and the cloud, until C2.
+    expectTypeOf<HostOf<'projectForPrint'>>().toEqualTypeOf<'worker'>();
     expectTypeOf<HostOf<'planPrint'>>().toEqualTypeOf<'worker'>();
     expectTypeOf<HostOf<'export'>>().toEqualTypeOf<'worker'>();
     expectTypeOf<ReturnType<Engine['evaluate']>>().toEqualTypeOf<string>();

@@ -65,6 +65,35 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   v5 corpus prints as before; a drawing whose gradient offsets, pattern
   scale or polygon fractions are finer than permille prints them rounded in
   the preview, print and export, a few dots apart, as a converted file will.
+- **The engine exports, plans sheets, imports PDFs and plans prints of v6
+  documents** (story E3-05), though nothing calls it yet: E3-21 moves the
+  exports, sheets, imports and prints to it. The worker SDK's bridge
+  (`StudioValidator`) gains `exportDocument` (`Engine.export`),
+  `planSheetV6`, `importPdf` and `importLaPoste`, which run in the PDF
+  module, and story E3-06's `projectForPrint`; the worker SDK gains
+  `planPrintV6` (`V6PrintMethods`), which draws each page of a document's
+  thermal profile in the engine worker and plans the pages there in one
+  call of the printer module, the page sending the documents or a
+  template's records in parts of 16, as a v5 print does
+  (`createV6PrintPlanner`, `createV6PrintMethods` and `V6PrintPlanner`).
+  Each rejects only with an `EngineError`. In the `/engine` exports, no
+  type loses or renames a member, but an object written to
+  `Engine`, `StudioSdkWasm` or `PdfSdkWasm` must add the new ones: `Engine`
+  gains `projectForPrint` (`PrintProjectionRequest`, `PrintLimits`,
+  `ProjectedDocument`), which C2 deletes; `ExportRequest` gains `locale`
+  and `currentDate`, which the worker fills with the browser's language
+  (else `en`) and today's date where they are absent, as it fills a
+  record's, and so does `projectForPrint`; `SheetPlanRequest` gains `dpi`;
+  `JobOptions` gains `batch`; `StudioSdkWasm` lists the module's
+  `exportDocument`, `planSheetV6`, `renderMonoPageV6` and
+  `projectForPrint`, and `PdfSdkWasm` the PDF module's `importPdf` and
+  `importLaPoste`. A PDF crosses to the worker cut at one byte over
+  16 MiB, the PDF module's limit. With the Studio SDK pinned at the merge
+  of E3-05's imports (mb-studio-sdk#21), which follows E3-05's exports
+  (#20) and E3-06's projection (#19), `STUDIO_ERROR_CODES` gains
+  `print.too_large` and `export.unsupported` ("This export format is not
+  available yet."), and `EngineErrorDetails` gains `limit`, `bytes` and
+  `limitBytes`, which `isEngineError` accepts. Nothing changes for users.
 - **The browser keeps resource bytes once, by hash, in a blob store** (story
   E3-19). The browser's database `makersbrain-studio` goes to version 2,
   which adds the store `blobs`: a `Blob` of each resource's bytes, with its
