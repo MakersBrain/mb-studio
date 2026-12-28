@@ -663,6 +663,37 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(await blobKeys(database)).toEqual([]);
   });
 
+  it('lets another database of the page try a Blob once the write that was trying one fails', async () => {
+    // The autosave fails, here for want of room, having neither stored nor refused a Blob: the Library save waiting
+    // for its try goes on, and tries one.
+    const { data, database } = tab();
+    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const document = design('Failed first', [await resource('failed.png', someBytes(65, 4096))], [], data);
+    const put = IDBObjectStore.prototype.put;
+    let tried = 0;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (args[0] instanceof Blob) tried += 1;
+      if (this.name === 'autosaves') throw new DOMException('The quota is exceeded.', 'QuotaExceededError');
+      return put.apply(this, args);
+    });
+    try {
+      const writes = Promise.allSettled([
+        database.autosave(document, emptyCarry()),
+        library.saveDocument({ ...document, title: 'Saved from the library' }, emptyCarry()),
+      ]);
+      const hung = new Promise<never>((_, fail) => setTimeout(() => fail(new Error('The Library save hung.')), 3000));
+      const results = await Promise.race([writes, hung]);
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'fulfilled']);
+      expect(tried).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(detachedResources(await database.get('documents', document.id))).toEqual([document.resources[0].sha256]);
+  });
+
   it('stores writes in the order they were made, even when the first checks new bytes', async () => {
     const { data, database } = tab();
     const document = design('First', [await resource('big.png', someBytes(10, 1 << 20))], [], data);
@@ -1350,6 +1381,37 @@ describe('a transaction that does not end', () => {
       stop();
     }
   });
+
+  it('says once a stalled transaction aborts that the storage responds again', async () => {
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    const database = new EditorDatabase(storedDocuments, { resources: new ResourceData(), locks: null, stallMs: 50 });
+    await database.getPreferences();
+    const release = await hold('preferences');
+    const begun: IDBTransaction[] = [];
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      ...args: Parameters<IDBDatabase['transaction']>
+    ) {
+      const begins = transaction.apply(this, args);
+      begun.push(begins);
+      return begins;
+    });
+    try {
+      const written = database.put('preferences', 'waiting', 1);
+      written.catch(() => {});
+      await vi.waitFor(() => expect(changes).toEqual([true]));
+      begun.at(-1)!.abort();
+      await expect(written).rejects.toBeDefined();
+      await vi.waitFor(() => expect(changes).toEqual([true, false]));
+    } finally {
+      spy.mockRestore();
+      await release();
+      stop();
+    }
+  });
+
 });
 
 describe('the corpus through the blob store (stories E3-19 and E3-20)', () => {
