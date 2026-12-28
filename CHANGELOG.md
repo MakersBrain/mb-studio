@@ -20,35 +20,47 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   loses `coordinateSystem`; its `extensions` hold other programs' keys
   only (decision W14), the editor's own riding in the carry. An outlined
   path's `sourceText` and `sourceFontResourceId` become `outlinedText`
-  (`{ text, font? }`), and an image's `crop` is in permille. The model's
-  types are the generated v6 types, or those types with fields the model
-  always holds made present, which `npm run check:model-types` now checks
-  for 41 of them. `assertV4Document` becomes `assertStudioDocument`, which
-  also checks the format and version, that ids are unique and that every
-  reference resolves (a frame's story, a font, a resource, a group's
-  children, a text path, a zone, the default profile); the v5 reader and
-  writer check the ids and not the references, as before, and the root
-  keeps `assertV4Document` as a deprecated alias. What v6 refuses is
-  replaced as a v5 file is read, and kept in the carry so that saving it
-  unchanged gives the file's bytes: an element or story id outside v6's
-  pattern is `v5-` and 32 hex digits of its SHA-256, a title or element
-  name past 256 characters is cut, a group without children, a text path
-  naming no path, a resource origin of an unknown source, a constraint
-  naming a zone the page lacks and an outlined path's font the label
-  lacks are left out. The browser's `templates` store writes v6 data and
-  reads both forms (`EditorDatabase.templates()`; `saveTemplate` takes
-  `LabelData`). `emptyLayout` builds the reusable copy of the Sheets
-  contract's C3: the pages and the stories they show, the resources keyed
-  by hash without their origins, the data without records, the default
-  profile's raster set to the dither the label prints with (`printRaster`)
-  and a new id; the copy's file keeps neither the source's template nor
-  its extensions. The root exports gain `assertStudioDocument`,
-  `fieldKeys`, `fieldLabel`, `withFieldKeys` and `withZone`, with the
-  types `LabelData`, `DataField`, `ElementConstraints` and `ShapeNumbers`.
-  The v5 files, the editor state and the thermal input do not change. For
+  (`{ text, font? }`), and an image's `crop` is in permille: the
+  inspector's crop fields show it as fractions of the source and write it
+  in permille within v6's range, and a crop a v5 file held outside that
+  range stays as the file has it until it is edited, so that it prints as
+  before. The model's types are the generated v6 types, or those types
+  with fields the model always holds made present, which
+  `npm run check:model-types` now checks for 41 of them.
+  `assertV4Document` becomes `assertStudioDocument`, which also checks the
+  format and version, that ids are unique and that every reference
+  resolves (a frame's story, a font, a resource, a group's children, a
+  text path, a zone, the default profile); the v5 reader and writer check
+  the ids and not the references, as before, and the root keeps
+  `assertV4Document` as a deprecated alias.
+  What v6 refuses is replaced as a v5 file is read, and kept in the carry
+  so that saving it unchanged gives the file's bytes: an element or story
+  id outside v6's pattern is `v5-` and 32 hex digits of its SHA-256, a
+  title or element name past 256 characters is cut, a group without
+  children (written back after the element before it), a text path naming
+  no path, a resource origin of an unknown source, a constraint naming a
+  zone the page lacks and an outlined path's font the label lacks are left
+  out. The browser's `templates` store writes v6 data and reads both forms
+  (`EditorDatabase.templates()`; `saveTemplate` takes `LabelData`).
+  `emptyLayout` builds the reusable copy of the Sheets contract's C3: the
+  pages and the stories they show, the resources keyed by hash without
+  their origins, the data without records, the default profile's raster
+  set to the dither the label prints with (`printRaster`) and a new id;
+  the copy's file keeps neither the source's template nor its extensions.
+  The root exports gain `assertStudioDocument`, `fieldKeys`, `fieldLabel`,
+  `withFieldKeys` (beside `LabelData` in `model/model.ts`) and `withZone`,
+  with the types `LabelData`, `DataField`, `ElementConstraints`,
+  `ShapeNumbers`, `EmptyGroupPlace` and the six shape element types. The
+  v5 files, the editor state and the thermal input do not change. For
   users: a title or layer name longer than 256 characters shows cut, and
-  is saved as the file held it until it is edited; a computed column shows
-  its name where it showed a label the file gave it.
+  is saved as the file held it until it is edited; a group without
+  children no longer shows in Layers, though the file keeps it; the crop
+  fields keep a typed crop within the image (0 to 1), where a width or
+  height over 1 was saved before; and a copy saved without its records (a
+  template for the library, Drive or Sheets, `emptyLayout`) loses the
+  label a file gave a computed column, which no screen shows: its file
+  names the column by its key (`caption` where it said `Caption`) and has
+  no `fieldLabels` entry for it.
 - **A line shows where it prints** (story E3-52). A line of a v5 file whose
   box has a height, which the SDK prints along the box's diagonal, opens as
   that diagonal: as long and as turned as it, about the same centre, in a
