@@ -45,7 +45,7 @@ import { sha256Hex } from './sha256.js';
 import { readConstraints } from './v5-constraints.js';
 import { fromV4Template, type V4Template } from './v5-data.js';
 import { v4Path } from './v5-text.js';
-import { type V5Carry, type V5ElementCarry } from './v5-carry.js';
+import { type EmptyGroupPlace, type V5Carry, type V5ElementCarry } from './v5-carry.js';
 
 /** v6's id pattern (`studio-v6.schema.json`, `$defs.id`). */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -135,6 +135,25 @@ function framePaths(elements: LabelElement[], carry: V5Carry): void {
   }
 }
 
+/** The place of the item at `index` of `ids`, by its neighbours (`EmptyGroupPlace`). */
+const placeOf = (ids: readonly Id[], index: number): EmptyGroupPlace => ({
+  after: index > 0 ? ids[index - 1] : null,
+  ...(index + 1 < ids.length ? { before: ids[index + 1] } : {}),
+  index,
+});
+
+/**
+ * Where an item taken out at `place` goes back in `ids`: first when nothing came before it; after the item that came
+ * before it while `ids` has it, else before the one that came after it, else at its index, at most at the end.
+ */
+function indexOfPlace(ids: readonly Id[], place: EmptyGroupPlace): number {
+  if (place.after === null) return 0;
+  const after = ids.indexOf(place.after);
+  if (after >= 0) return after + 1;
+  const before = place.before === undefined ? -1 : ids.indexOf(place.before);
+  return before >= 0 ? before : Math.min(place.index, ids.length);
+}
+
 /** Takes out the groups without children, those whose children all go included, the carry keeping each in place. */
 function emptyGroups(elements: LabelElement[], carry: V5Carry): void {
   const taken: NonNullable<V5Carry['document']['emptyGroups']> = [];
@@ -142,12 +161,16 @@ function emptyGroups(elements: LabelElement[], carry: V5Carry): void {
     const index = elements.findIndex((item) => item.type === 'group' && !item.children.length);
     if (index < 0) break;
     const group = elements[index] as GroupElement;
+    const place = placeOf(
+      elements.map((item) => item.id),
+      index,
+    );
     elements.splice(index, 1);
     const parent = elements.find((item) => item.type === 'group' && item.children.includes(group.id)) as
       GroupElement | undefined;
-    const place = parent ? parent.children.indexOf(group.id) : -1;
-    if (parent) parent.children = parent.children.filter((child) => child !== group.id);
-    taken.push({ group, index, ...(parent ? { parent: { id: parent.id, index: place } } : {}) });
+    const child = parent && { id: parent.id, ...placeOf(parent.children, parent.children.indexOf(group.id)) };
+    if (parent) parent.children = parent.children.filter((item) => item !== group.id);
+    taken.push({ group, ...place, ...(child ? { parent: child } : {}) });
   }
   if (taken.length) carry.document.emptyGroups = [...(carry.document.emptyGroups ?? []), ...taken];
 }
@@ -276,9 +299,10 @@ export function fileExtensions(document: LabelDocument, carry: V5Carry): Record<
 /**
  * The document and the carry the v5 writer writes `document` with: the file's id of each element and story the reader
  * replaced, with every reference, and the groups without children it took out back where they were, the last taken
- * out first, at most at the end of the list or of the group's children; a group whose parent is gone comes back
- * without one. The carry's entries and the line boxes are under the file's ids. `document` and `carry` are returned as
- * they are when the carry has neither.
+ * out first: after the element that came before each in the paint order, and in the children of the group that listed
+ * it after the child that came before it, as the editor kept such a group in place before E3-15 (`indexOfPlace`); a
+ * group whose parent is gone comes back without one. The carry's entries and the line boxes are under the file's ids.
+ * `document` and `carry` are returned as they are when the carry has neither.
  */
 export function fileForm(document: LabelDocument, carry: V5Carry): { document: LabelDocument; carry: V5Carry } {
   const ids = carry.ids ?? {};
@@ -296,13 +320,20 @@ export function fileForm(document: LabelDocument, carry: V5Carry): { document: L
     }
     return copy;
   });
-  for (const { group, index, parent } of [...groups].reverse()) {
+  for (const { group, parent, ...place } of [...groups].reverse()) {
     const copy = structuredClone(group);
-    elements.splice(Math.min(index, elements.length), 0, copy);
+    elements.splice(
+      indexOfPlace(
+        elements.map((item) => item.id),
+        place,
+      ),
+      0,
+      copy,
+    );
     const holder = parent && (elements.find((item) => item.type === 'group' && item.id === parent.id) as GroupElement);
     if (holder) {
       const children = [...holder.children];
-      children.splice(Math.min(parent!.index, children.length), 0, copy.id);
+      children.splice(indexOfPlace(children, parent!), 0, copy.id);
       elements[elements.indexOf(holder)] = { ...holder, children };
     }
   }

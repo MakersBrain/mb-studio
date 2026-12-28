@@ -126,7 +126,19 @@ export interface V5DocumentCarry {
    * it, with its place in the paint order and in the group that listed it when it was taken out, in the order they
    * were taken out. The writer puts them back, the last first (`fileForm`, `core/v5-model.ts`).
    */
-  emptyGroups?: { group: GroupElement; index: number; parent?: { id: Id; index: number } }[];
+  emptyGroups?: ({ group: GroupElement; parent?: { id: Id } & EmptyGroupPlace } & EmptyGroupPlace)[];
+}
+
+/**
+ * The place a group without children had in a list, the paint order or a group's children, when the reader took it
+ * out (story E3-15): the id of the item before it (`null` when it came first) and of the item after it, if any, and its
+ * index. The writer puts it back after the item before it, else before the item after it, else at its index, so that
+ * deleting or adding another element leaves it where it was.
+ */
+export interface EmptyGroupPlace {
+  after: Id | null;
+  before?: Id;
+  index: number;
 }
 
 /** What a v5 file holds for one element that the v6 model cannot hold exactly. */
