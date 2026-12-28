@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { importAsset } from '../../formats/imports.js';
 import { defaultDocument, uuid, type LabelDocument } from '../../model/model.js';
+import { transformFromMm } from '../../model/units.js';
 import { emptyCarry } from '../../core/v5-carry.js';
 import { DirectPrintRoute } from './direct.js';
 import type { PrinterSdk } from '../../engine/sdk-types.js';
@@ -75,7 +76,7 @@ async function rotatedLabel(sdk: PrinterSdk, source: LabelDocument): Promise<Lab
       type: 'image',
       resourceId: resource.id,
       fit: 'stretch',
-      transform: { ...bounds, rotation: 0 },
+      transform: transformFromMm({ ...bounds, rotation: 0 }),
       visible: true,
       locked: false,
     },

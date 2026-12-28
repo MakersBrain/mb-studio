@@ -29,6 +29,7 @@
 import { assertDocumentReadyForOutput } from '../core/continuous.js';
 import { moduleCarry } from '../core/v5-carry.js';
 import { defaultDocument, uuid, type LabelDocument, type Resource } from '../model/model.js';
+import { transformFromMm } from '../model/units.js';
 import { refusesBatch } from './batch-jobs.js';
 import { boundDocument } from './document-methods.js';
 import { isEngineError, type Engine, type ValidateOptions, type ValidationResult } from './engine.js';
@@ -1010,7 +1011,7 @@ export async function imageDocument(
       type: 'image',
       resourceId: id,
       fit: 'stretch',
-      transform: { ...bounds, rotation: 0 },
+      transform: transformFromMm({ ...bounds, rotation: 0 }),
       visible: true,
       locked: false,
     },

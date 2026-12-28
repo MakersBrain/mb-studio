@@ -10,6 +10,7 @@ import {
   type Point,
   type ShapeElement,
 } from '../../model/model.js';
+import { transformFromMm, transformInMm } from '../../model/units.js';
 
 export type BooleanOperation = 'union' | 'subtract' | 'intersect';
 type BooleanShape = ShapeElement | Extract<LabelElement, { type: 'path' }>;
@@ -72,7 +73,13 @@ export function booleanElements(ids: Iterable<string>, operation: BooleanOperati
           fillColor: first.fillColor,
           filled: true,
           fillRule: operation === 'subtract' ? 'evenodd' : 'nonzero',
-          transform: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, rotation: 0 },
+          transform: transformFromMm({
+            x: bounds.x,
+            y: bounds.y,
+            width: bounds.width,
+            height: bounds.height,
+            rotation: 0,
+          }),
           visible: first.visible && second.visible,
           locked: false,
         });
@@ -91,10 +98,10 @@ export function isBooleanShape(element: LabelElement): element is BooleanShape {
   );
 }
 
+/** The shape's outline on the label, in millimetres. */
 function contourOf(element: BooleanShape): Contour {
-  if (Math.abs(element.transform.rotation) > 0.0001)
-    throw new Error('Rotate shapes back to zero before using a boolean operation.');
-  const { x, y, width, height } = element.transform;
+  const { x, y, width, height, rotation } = transformInMm(element.transform);
+  if (Math.abs(rotation) > 0.0001) throw new Error('Rotate shapes back to zero before using a boolean operation.');
   let local: Point[];
   if (element.type === 'ellipse') {
     local = Array.from({ length: 32 }, (_, index) => {

@@ -6,19 +6,21 @@
   import { executeSelectionRequest } from '../../core/selection-operations.js';
   import { paintIndex, type LabelElement } from '../../model/model.js';
   import { elementRootBounds } from '../../core/geometry/zones.js';
+  import { fromMicrometres, fromMillidegrees, toMicrometres, toMillidegrees } from '../../model/units.js';
   import { millimetres, number } from './fields.js';
   let { editor, element }: { editor: EditorStore; element: LabelElement } = $props();
   const patch = (id: string, value: Record<string, unknown>) => editor.execute(patchElement(id, value));
+  /** `value` is the field's, in millimetres; the model holds micrometres (story E3-10). */
   function editGeometry(element: LabelElement, key: 'x' | 'y' | 'width' | 'height', value: number) {
     value = millimetres(value);
     if (key === 'width' || key === 'height') value = Math.max(0.1, value);
     if (element.type !== 'group') {
-      patch(element.id, { transform: { ...element.transform, [key]: value } });
+      patch(element.id, { transform: { ...element.transform, [key]: toMicrometres(value) } });
     } else if (key === 'x' || key === 'y') {
       executeSelectionRequest(editor, {
         kind: 'move',
         ids: [element.id],
-        delta: { x: 0, y: 0, [key]: value - element.transform[key] },
+        delta: { x: 0, y: 0, [key]: value - fromMicrometres(element.transform[key]) },
       });
     } else {
       executeSelectionRequest(editor, {
@@ -36,7 +38,7 @@
     >X (mm)<input
       type="number"
       step=".01"
-      value={millimetres(element.transform.x)}
+      value={millimetres(fromMicrometres(element.transform.x))}
       onchange={(e) => editGeometry(element, 'x', number(e.currentTarget.value))}
     /></label
   >
@@ -44,7 +46,7 @@
     >Y (mm)<input
       type="number"
       step=".01"
-      value={millimetres(element.transform.y)}
+      value={millimetres(fromMicrometres(element.transform.y))}
       onchange={(e) => editGeometry(element, 'y', number(e.currentTarget.value))}
     /></label
   >
@@ -53,7 +55,7 @@
       type="number"
       min=".1"
       step=".01"
-      value={millimetres(element.transform.width)}
+      value={millimetres(fromMicrometres(element.transform.width))}
       onchange={(e) => editGeometry(element, 'width', number(e.currentTarget.value))}
     /></label
   >
@@ -62,7 +64,7 @@
       type="number"
       min=".1"
       step=".01"
-      value={millimetres(element.transform.height)}
+      value={millimetres(fromMicrometres(element.transform.height))}
       onchange={(e) => editGeometry(element, 'height', number(e.currentTarget.value))}
     /></label
   >
@@ -70,9 +72,11 @@
     >Rotation<input
       type="number"
       step="1"
-      value={element.transform.rotation}
+      value={fromMillidegrees(element.transform.rotation)}
       onchange={(e) =>
-        patch(element.id, { transform: { ...element.transform, rotation: number(e.currentTarget.value) } })}
+        patch(element.id, {
+          transform: { ...element.transform, rotation: toMillidegrees(number(e.currentTarget.value)) },
+        })}
     /></label
   >
   <!-- The element's place in the paint order, from 1 at the bottom (story E3-09). -->

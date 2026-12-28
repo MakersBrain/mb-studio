@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { LabelDocument, LabelElement } from '../model/model.js';
+import { fromMicrometres } from '../model/units.js';
 
 export type LayerIcon =
   | 'text'
@@ -46,7 +47,9 @@ export function layerLabel(element: LabelElement, document: LabelDocument): Laye
     case 'group':
       return withMeta(`${element.children.length} ${element.children.length === 1 ? 'item' : 'items'}`);
     default:
-      return withMeta(`${mm(element.transform.width)} × ${mm(element.transform.height)} mm`);
+      return withMeta(
+        `${mm(fromMicrometres(element.transform.width))} × ${mm(fromMicrometres(element.transform.height))} mm`,
+      );
   }
 }
 

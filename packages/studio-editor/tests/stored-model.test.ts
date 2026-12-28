@@ -46,8 +46,11 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
     expect(carry.elements.upc.fallbackKeys).toEqual(Object.keys(before.elements[0]));
     expect(carry.elements.qr.fallbackKeys).toContain('value');
     const [upc, bars, qr, box] = model.elements;
+    // The transform in micrometres (story E3-10, the step after the renames).
+    const transform = { x: 1_000, y: 1_000, width: 30_000, height: 12_000, rotation: 0 };
     expect(upc).toEqual({
       ...before.elements[0],
+      transform,
       zIndex: undefined,
       value: undefined,
       showText: undefined,
@@ -60,13 +63,14 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
     expect(bars).toMatchObject({ type: 'barcode', data: '{{sku}}', symbology: 'code128', humanReadable: true });
     expect(qr).toEqual({
       ...before.elements[2],
+      transform,
       zIndex: undefined,
       value: undefined,
       type: 'qr-code',
       data: '{{link}}',
     });
     expect(Object.keys(qr)).not.toContain('value');
-    expect(box).toEqual({ ...before.elements[3], zIndex: undefined });
+    expect(box).toEqual({ ...before.elements[3], transform, zIndex: undefined });
     expect(Object.keys(box)).not.toContain('zIndex');
   });
 

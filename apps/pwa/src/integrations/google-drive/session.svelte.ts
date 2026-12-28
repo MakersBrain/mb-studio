@@ -12,6 +12,7 @@ import {
   type EditorStore,
   type LabelDocument,
 } from '@makersbrain/studio-editor';
+import { transformFromMm } from '@makersbrain/studio-editor/model';
 import { maxDataFileBytes } from '@makersbrain/studio-editor/data';
 import { openDataFile } from '../../data/files.js';
 import type { DocumentSessionDependencies } from '../../app/document-session.svelte.js';
@@ -419,7 +420,7 @@ function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][num
     id: uuid(),
     name: resource.name,
     resourceId: resource.id,
-    transform: { x: 0, y: 0, width: size, height: size, rotation: 0 },
+    transform: transformFromMm({ x: 0, y: 0, width: size, height: size, rotation: 0 }),
     visible: true,
     locked: false,
   };

@@ -3,6 +3,7 @@ import bundledFonts from '../../../assets/fonts/bundled-fonts.json';
 import { addFont } from '../../core/commands.js';
 import { importFont } from '../../formats/imports.js';
 import type { FontResource, LabelDocument, Resource, ResourceOrigin, TextElement, TextRun } from '../../model/model.js';
+import { fromMicrometres } from '../../model/units.js';
 import type { EditorPort } from '../../core/editor-port.js';
 
 export type BundledFont = (typeof bundledFonts)[number];
@@ -155,7 +156,7 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
       }
       const style = styles.get(element.id) ?? element;
       text = { ...text, ...(await bind(style.fontFamily, style.fontWeight)) };
-      elements.push({ ...text, fontSize: Math.min(text.fontSize, text.transform.height) });
+      elements.push({ ...text, fontSize: Math.min(text.fontSize, fromMicrometres(text.transform.height)) });
     }
     prepared.push({ ...doc, resources, elements });
   }

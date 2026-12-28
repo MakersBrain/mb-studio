@@ -22,23 +22,24 @@ import {
   type LabelElement,
   type V5Carry,
 } from '../src/index.js';
+import { fromPermille, transformFromMm, transformInMm } from '../src/model/units.js';
 
 /**
- * The carry (story E3-07, `core/v5-carry.ts`). Nothing fills it until E3-10, so these tests give it an exact form by
- * hand: the opacity a v5 file held as 0.70000001, which the model reads as 0.7.
+ * The carry (story E3-07, `core/v5-carry.ts`). Most of these tests give it an exact form by hand: the opacity a v5
+ * file's editor state held as 0.70000001, which the model reads as 700 permille (story E3-10).
  */
 const shape = (id: string, x: number): LabelElement => ({
   id,
   name: id,
   type: 'rectangle',
-  transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
+  transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
   strokeWidth: 0.2,
   filled: false,
-  opacity: 0.7,
+  opacity: 700,
 });
-const exactOpacity = () => ({ exact: { opacity: { value: 0.7, exact: 0.70000001 } } });
+const exactOpacity = () => ({ exact: { opacity: { value: 700, exact: 0.70000001 } } });
 function label() {
   const document = defaultDocument('2026-12-27T00:00:00Z');
   document.elements = [shape('box', 2)];
@@ -64,10 +65,10 @@ describe('the v5 carry', () => {
     const state = (value: ReturnType<typeof toSdkDocument>) =>
       (value.extensions['makersbrain.editor:state'] as { elements: Record<string, unknown> }).elements.box;
     expect(state(toThermalDocument(document, carry))).toEqual(state(toSdkDocument(document, carry)));
-    const edited = { ...document, elements: [{ ...document.elements[0], opacity: 0.5 }] };
+    const edited = { ...document, elements: [{ ...document.elements[0], opacity: 500 }] };
     expect(savedOpacities(edited, carry)).toEqual({ box: 0.5 });
     // Back to the value it was read as, the element saves its original bytes again.
-    expect(savedOpacities({ ...edited, elements: [{ ...edited.elements[0], opacity: 0.7 }] }, carry)).toEqual({
+    expect(savedOpacities({ ...edited, elements: [{ ...edited.elements[0], opacity: 700 }] }, carry)).toEqual({
       box: 0.70000001,
     });
   });
@@ -107,11 +108,15 @@ describe('the v5 carry', () => {
     expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.70000001 });
 
     // An edit of the copy saves what today's editor writes for it; the original keeps its bytes.
-    editor.execute(patchElement(copy, { opacity: 0.4 }));
+    editor.execute(patchElement(copy, { opacity: 400 }));
     expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.4 });
-    // Saved with no carry, the file round-trips the model; with this hand-made one, the model reads the exact form.
+    // Saved with no carry, the file round-trips the model; with this one, reading it back gives the model the same
+    // permille and the carry the exact form again.
     expect(parseDocument(serializeDocument(editor.document, emptyCarry()))).toEqual(editor.document);
-    expect(parseDocument(serializeDocument(editor.document, editor.carry)).elements[0].opacity).toBe(0.70000001);
+    const reread = storedDocuments.decode(JSON.parse(serializeDocument(editor.document, editor.carry)));
+    expect(reread.document).toEqual(editor.document);
+    expect(reread.carry.elements.box).toEqual(exactOpacity());
+    expect(Object.hasOwn(reread.carry.elements, copy)).toBe(false);
   });
 
   it('gives the copies of a duplicated group their sources’ entries, and an inserted element none', () => {
@@ -164,10 +169,19 @@ describe('the v5 carry', () => {
     const read = storedDocuments.decode(stored);
     expect(read.document).toEqual(document);
     expect(read.upgraded).toBeUndefined();
-    // Until E3-10 moves values out of the model, reading fills nothing: the model holds the value, the file the bytes.
+    // A value the model holds exactly needs no exact form: reading fills nothing.
     expect(read.carry).toEqual(emptyCarry());
-    // An entry an earlier build stored holds the model of version 4, whose elements held their paint order.
-    const entry = { ...structuredClone(document), elements: document.elements.map((item) => ({ ...item, zIndex: 0 })) };
+    // An entry an earlier build stored holds the model of version 4, whose elements held their paint order, their
+    // transform in millimetres and degrees and their opacity as a fraction.
+    const entry = {
+      ...structuredClone(document),
+      elements: document.elements.map((item) => ({
+        ...item,
+        zIndex: 0,
+        transform: transformInMm(item.transform),
+        opacity: fromPermille(item.opacity!),
+      })),
+    };
     const legacy = storedDocuments.decode(entry);
     expect(legacy.document).toEqual(document);
     expect(legacy.upgraded).toEqual(toSdkDocument(document, emptyCarry()));

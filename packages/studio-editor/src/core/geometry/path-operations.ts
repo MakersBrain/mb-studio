@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Bounds, PathCommand, Point, Transform } from '../../model/model.js';
+import { transformFromMm, transformInMm, type TransformMm } from '../../model/units.js';
 
 interface Contour {
   points: Point[];
@@ -11,11 +12,26 @@ export interface PathGeometry {
   bounds?: Bounds;
 }
 
-/** Rebases normalized path coordinates after an edit extends beyond the old local bounds. */
+/**
+ * Rebases normalized path coordinates after an edit extends beyond the old local bounds. The transform is the model's,
+ * in micrometres and millidegrees, and so is the one returned: the new box is worked out in millimetres and rounded
+ * once (story E3-10), and the coordinates are kept as they fit the unrounded box, as the v5 writer before E3-10 wrote
+ * them with the box it rounded.
+ */
 export function rebasePathCommands(
   commands: PathCommand[],
   transform: Transform,
 ): { commands: PathCommand[]; transform: Transform } {
+  const rebased = rebaseInMm(commands, transformInMm(transform));
+  if (!rebased) return { commands: structuredClone(commands), transform: structuredClone(transform) };
+  return { commands: rebased.commands, transform: transformFromMm(rebased.transform) };
+}
+
+/** The rebased path in millimetres and degrees, or undefined when its coordinates stay within the box. */
+function rebaseInMm(
+  commands: PathCommand[],
+  transform: TransformMm,
+): { commands: PathCommand[]; transform: TransformMm } | undefined {
   const values = commands.flatMap((command) =>
     command.kind === 'M' || command.kind === 'L'
       ? command.values
@@ -25,15 +41,14 @@ export function rebasePathCommands(
           ? command.values
           : [],
   );
-  if (!values.length) return { commands: structuredClone(commands), transform: structuredClone(transform) };
+  if (!values.length) return undefined;
   const xs = values.filter((_, index) => index % 2 === 0),
     ys = values.filter((_, index) => index % 2 === 1);
   const minX = Math.min(...xs),
     maxX = Math.max(...xs),
     minY = Math.min(...ys),
     maxY = Math.max(...ys);
-  if (minX >= 0 && maxX <= 1 && minY >= 0 && maxY <= 1)
-    return { commands: structuredClone(commands), transform: structuredClone(transform) };
+  if (minX >= 0 && maxX <= 1 && minY >= 0 && maxY <= 1) return undefined;
   const rangeX = Math.max(0.000001, maxX - minX),
     rangeY = Math.max(0.000001, maxY - minY);
   const width = Math.max(0.1, transform.width * rangeX),

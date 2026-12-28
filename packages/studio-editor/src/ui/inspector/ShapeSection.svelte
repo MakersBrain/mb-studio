@@ -7,6 +7,7 @@
   import type { EditorStore } from '../store.svelte.js';
   import { patchElement } from '../../core/commands.js';
   import type { LabelElement } from '../../model/model.js';
+  import { fromPermille, toPermille } from '../../model/units.js';
   import { parseSvgPathData } from '../../formats/imports.js';
   import { millimetres, number } from './fields.js';
   /** The path status is bound to the Inspector's, so it outlives this section like the font state. */
@@ -58,8 +59,8 @@
       min="0"
       max="1"
       step=".05"
-      value={element.opacity ?? 1}
-      onchange={(e) => patch(element.id, { opacity: Math.max(0, Math.min(1, number(e.currentTarget.value))) })}
+      value={fromPermille(element.opacity ?? 1000)}
+      onchange={(e) => patch(element.id, { opacity: toPermille(number(e.currentTarget.value)) })}
     /></label
   >
   <label

@@ -23,7 +23,7 @@ it('places resources at explicit drop coordinates with the selected image profil
     type: 'image',
     fit: 'contain',
     dither: { algorithm: 'bayer', threshold: 128 },
-    transform: { x: 19, y: 11, width: 12, height: 8 },
+    transform: { x: 19_000, y: 11_000, width: 12_000, height: 8_000 },
   });
   expect(editor.document.elements[1].transform).toMatchObject({ x: 0, y: 0 });
 });

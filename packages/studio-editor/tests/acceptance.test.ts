@@ -18,11 +18,13 @@ import {
   type SerialReader,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { transformFromMm } from '../src/model/units.js';
+/** A 5 mm square at `x` and `y` in millimetres. */
 const shape = (id: string, x: number, y = 0): LabelElement => ({
   id,
   name: id,
   type: 'rectangle',
-  transform: { x, y, width: 5, height: 5, rotation: 0 },
+  transform: transformFromMm({ x, y, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
   strokeWidth: 0.2,
@@ -46,7 +48,7 @@ describe('interaction acceptance', () => {
     doc.elements = [shape('a', 0)];
     doc = resizeElement('a', { width: 12, height: 8 }).apply(doc);
     doc = rotateElements(['a'], 375).apply(doc);
-    expect(doc.elements[0].transform).toMatchObject({ width: 12, height: 8, rotation: 15 });
+    expect(doc.elements[0].transform).toMatchObject({ width: 12_000, height: 8_000, rotation: 15_000 });
   });
 });
 describe('modifier snapping', () => {

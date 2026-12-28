@@ -12,6 +12,7 @@ import { reviewInventory, reviewMapped } from '../../../apps/pwa/src/integration
 import { reviewDraft, startDraft } from '../../../apps/pwa/src/integrations/google-sheets/editing.js';
 import { preparePreviews } from '../../../apps/pwa/src/integrations/google-sheets/preview.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
+import { transformFromMm } from '../src/model/units.js';
 import { defaultDocument, type TextElement } from '../src/model/model.js';
 
 const script = readFileSync(resolve(import.meta.dirname, '../../../integrations/google-sheets/Code.gs'), 'utf8');
@@ -305,7 +306,7 @@ describe('ceramics review', () => {
       text: 'Bol',
       visible: true,
       locked: false,
-      transform: { x: 0, y: 0, width: 18, height: 3, rotation: 0 },
+      transform: transformFromMm({ x: 0, y: 0, width: 18, height: 3, rotation: 0 }),
       fontFamily: 'sans-serif',
       fontWeight: 400,
       fontSize: 4,

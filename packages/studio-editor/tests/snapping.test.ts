@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { guidesEqual, snapMove, snapTargets, snapWithTargets, type LabelElement } from '../src/index.js';
+import { transformFromMm } from '../src/model/units.js';
 
 const shape = (id: string, x: number): LabelElement => ({
   id,
   name: id,
   type: 'rectangle',
-  transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
+  transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
   strokeWidth: 0.2,

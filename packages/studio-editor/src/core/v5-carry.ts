@@ -8,8 +8,9 @@
  * - **What fills it.** `fromSdkDocument(value, carry)` (`engine/sdk-document.ts`) fills the carry it is given, and
  *   `toSdkDocument(document, carry)` and `toThermalDocument(document, carry)` write the entries of the elements present.
  *   Each convergence story that drops a value from the model moves it here, with a unit test (E3-09 the key order of
- *   the thermal fallbacks, which held `zIndex` and `groupId`; E3-10 and E3-11 the exact forms, E3-13 the resource ids,
- *   E3-14 the media's orientation and Show cut line, E3-15 the constraint kinds `inside-media` and `min-size`).
+ *   the thermal fallbacks, which held `zIndex` and `groupId`; E3-10 the exact opacity and transform, E3-11 the exact
+ *   colours, E3-13 the resource ids, E3-14 the media's orientation and Show cut line, E3-15 the constraint kinds
+ *   `inside-media` and `min-size`).
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
  *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
  *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
@@ -22,7 +23,8 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { Id, LabelDocument } from '../model/model.js';
+import type { Id, LabelDocument, Transform } from '../model/model.js';
+import type { TransformMm } from '../model/units.js';
 
 /**
  * A value the v6 model holds rounded or normalised, kept as the v5 file holds it (millimetres with more than three
@@ -47,8 +49,18 @@ export interface V5ElementCarry {
    * Exact forms of the element's editor state (`makersbrain.editor:state`, `engine/editor-metadata.ts`), by the key of
    * the editor state they stand for. The writer compares `value` with the model's field of the same name; a story whose
    * model field has another name or place reads it there. E3-15 adds the constraint kinds v6 drops.
+   *
+   * `opacity` (story E3-10): the fraction from 0 to 1 the editor state held, with the permille the model holds it as,
+   * when permille rounds it. The thermal fallback, its drawing and the v5 `opacityPermille` take it too (`v4Units`).
    */
   exact?: Record<string, ExactForm>;
+  /**
+   * The transform the model held before story E3-10, in millimetres and degrees, with the transform in micrometres and
+   * millidegrees it was read as, when these round it. Only an entry a build before E3-07 stored in the browser has one
+   * (`formats/stored-model.ts`): a v5 file holds micrometres and millidegrees, which the model holds exactly. The
+   * thermal fallback and its drawing take it (`v4Units`, `engine/editor-metadata.ts`).
+   */
+  transform?: ExactForm<Transform, TransformMm>;
   /**
    * The keys of the element's thermal fallback (the editor state's `fallback`, a whole v4 element kept for a shape the
    * SDK prints as a drawing) in the order the file held them. The model no longer holds the `zIndex` and `groupId` among

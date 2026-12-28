@@ -3,6 +3,7 @@
   import type { EditorStore } from '../store.svelte.js';
   import { joinPathElements, patchElement, pathOperation, updateGeneratedPath } from '../../core/commands.js';
   import { rebasePathCommands } from '../../core/geometry/path-operations.js';
+  import { fromMicrometres } from '../../model/units.js';
   import Icon from './Icon.svelte';
   let { editor }: { editor: EditorStore } = $props();
   const number = (value: string) => Number(value);
@@ -34,8 +35,8 @@
     const command = selectedNodePath.commands[selectedNodeCommand];
     if (!command || command.kind === 'Z') return undefined;
     return {
-      x: command.values[selectedNodeOffset] * selectedNodePath.transform.width,
-      y: command.values[selectedNodeOffset + 1] * selectedNodePath.transform.height,
+      x: command.values[selectedNodeOffset] * fromMicrometres(selectedNodePath.transform.width),
+      y: command.values[selectedNodeOffset + 1] * fromMicrometres(selectedNodePath.transform.height),
     };
   });
   function applyGeneratorDefaults() {
@@ -91,7 +92,7 @@
     const command = commands[selectedNodeCommand];
     if (!command || command.kind === 'Z') return;
     command.values[selectedNodeOffset + (axis === 'x' ? 0 : 1)] =
-      value / (axis === 'x' ? selectedNodePath.transform.width : selectedNodePath.transform.height);
+      value / fromMicrometres(axis === 'x' ? selectedNodePath.transform.width : selectedNodePath.transform.height);
     const rebased = rebasePathCommands(commands, selectedNodePath.transform);
     editor.execute(patchElement(selectedNodePath.id, { commands: rebased.commands, transform: rebased.transform }));
   }

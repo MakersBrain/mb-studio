@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { createCanvasInteractions, type CanvasPointer } from '../src/ui/canvas/interaction.svelte.js';
 import { CANVAS_PX_PER_MM } from '../src/core/geometry/canvas-geometry.js';
 import { addElement, createEditorStore, defaultDocument } from '../src/index.js';
+import { fromMillidegrees, transformFromMm } from '../src/model/units.js';
 
 const pointer = (x: number, y = 0, pointerId = 1): CanvasPointer => ({
   pointerId,
@@ -21,7 +22,7 @@ function fixture() {
       id: 'box',
       name: 'Box',
       type: 'rectangle',
-      transform: { x: 1, y: 2, width: 10, height: 5, rotation: 0 },
+      transform: transformFromMm({ x: 1, y: 2, width: 10, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
       strokeWidth: 0.2,
@@ -68,7 +69,7 @@ it('coalesces pointer moves into one transient frame and commits once on release
   expect(f.execute).not.toHaveBeenCalled();
   f.controller.finishDrag(pointer(4));
   expect(f.execute).toHaveBeenCalledOnce();
-  expect(f.editor.document.elements[0].transform.x).toBeCloseTo(5);
+  expect(f.editor.document.elements[0].transform.x).toBe(5_000);
   expect(f.controller.drag).toBeUndefined();
   expect(f.controller.dragPreviewDelta).toEqual({ x: 0, y: 0 });
 });
@@ -106,7 +107,7 @@ it('pointer cancellation and disposal never commit queued previews', () => {
     f.flush();
     expect(f.frames.size).toBe(0);
     expect(f.execute).not.toHaveBeenCalled();
-    expect(f.editor.document.elements[0].transform.x).toBe(1);
+    expect(f.editor.document.elements[0].transform.x).toBe(1_000);
   }
 });
 
@@ -116,17 +117,19 @@ it('keeps resize and rotation previews transient until release', () => {
   f.controller.beginResize(pointer(0), { x: 1, y: 2, width: 10, height: 5 }, 'se');
   f.controller.move(pointer(2, 1));
   f.flush();
-  expect(f.controller.dragPreview?.elements[0].transform).toMatchObject({ width: 12, height: 6 });
+  expect(f.controller.dragPreview?.elements[0].transform).toMatchObject({ width: 12_000, height: 6_000 });
   expect(f.editor.document).toBe(original);
   f.controller.finishDrag(pointer(2, 1));
-  expect(f.editor.document.elements[0].transform).toMatchObject({ width: 12, height: 6 });
+  expect(f.editor.document.elements[0].transform).toMatchObject({ width: 12_000, height: 6_000 });
   f.controller.beginRotate(pointer(0), f.editor.document.elements[0]);
   f.controller.move(pointer(17, 5));
   f.flush();
-  expect(f.controller.dragPreview?.elements[0].transform.rotation).toBeCloseTo(90);
+  expect(fromMillidegrees(f.controller.dragPreview!.elements[0].transform.rotation)).toBeCloseTo(90);
   expect(f.editor.document.elements[0].transform.rotation).toBe(0);
   f.controller.finishDrag(pointer(17, 5));
-  expect(f.editor.document.elements[0].transform.rotation).toBeCloseTo(90);
+  const { rotation } = f.editor.document.elements[0].transform;
+  expect(Number.isInteger(rotation)).toBe(true);
+  expect(fromMillidegrees(rotation)).toBeCloseTo(90);
   expect(f.execute).toHaveBeenCalledTimes(2);
 });
 

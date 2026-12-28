@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Micrometres, Millidegrees, Permille } from './units.js';
 export type Id = string;
 export type Millimetres = number;
 export type Orientation = 'portrait' | 'landscape';
@@ -14,8 +15,17 @@ export interface Size {
   height: Millimetres;
 }
 export interface Bounds extends Point, Size {}
-export interface Transform extends Bounds {
-  rotation: number;
+/**
+ * An element's place and size in whole micrometres and its rotation in whole millidegrees, as v6 stores them (story
+ * E3-10). The canvas, the fields and the geometry read it in millimetres and degrees (`transformInMm`, `units.ts`).
+ */
+export interface Transform {
+  x: Micrometres;
+  y: Micrometres;
+  width: Micrometres;
+  height: Micrometres;
+  /** Clockwise about the box's centre. */
+  rotation: Millidegrees;
 }
 export interface Zone extends Bounds {
   id: Id;
@@ -111,8 +121,8 @@ export interface ElementBase {
   transform: Transform;
   visible: boolean;
   locked: boolean;
-  /** Visual opacity for vector-capable elements; absent means fully opaque. */
-  opacity?: number;
+  /** Visual opacity for vector-capable elements, in permille from 0 to 1,000 (story E3-10); absent means opaque. */
+  opacity?: Permille;
   constraints?: Constraint[];
 }
 /**

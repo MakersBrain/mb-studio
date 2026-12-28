@@ -8,7 +8,14 @@ describe('mb-printer-sdk document compatibility', () => {
     const fixture = fixtureJson as unknown as SdkDocument;
     const editor = fromSdkDocument(fixture);
     expect(editor.media).toMatchObject({ width: 63.5, height: 33.9, unit: 'mm' });
-    expect(editor.elements[0].transform).toMatchObject({ x: 1.25, y: 2.5, width: 30, height: 8, rotation: 15 });
+    // The model holds v5's micrometres and millidegrees as they are (story E3-10).
+    expect(editor.elements[0].transform).toMatchObject({
+      x: 1_250,
+      y: 2_500,
+      width: 30_000,
+      height: 8_000,
+      rotation: 15_000,
+    });
     const encoded = toSdkDocument(editor, emptyCarry());
     expect(encoded.media).toEqual(fixture.media);
     expect(encoded.elements[0].transform).toEqual(fixture.elements[0].transform);

@@ -650,10 +650,11 @@ test('selection resize and label alignment controls are available on the canvas'
   expect(resized.right).toBeCloseTo(anchored.right, 3);
   expect(resized.bottom).toBeCloseTo(anchored.bottom, 3);
   await page.getByRole('button', { name: 'Align right', exact: true }).click();
-  expect(Number(await page.getByLabel('X (mm)').inputValue())).toBeCloseTo(
-    50 - Number(await page.getByLabel('Width').inputValue()),
-    4,
-  );
+  // The model holds whole micrometres (story E3-10), so a box 15.155 mm wide at 34.845 mm shows 15.16 and 34.85: compare
+  // the right edge with the label's in the layout values, to within a micrometre (about 0.004 px), instead of adding up
+  // the rounded fields.
+  const labelWidth = await page.locator('.media').evaluate((media) => parseFloat((media as HTMLElement).style.width));
+  expect((await edges()).right).toBeCloseTo(labelWidth, 2);
 });
 
 test('grouping selects the new group for immediate alignment', async ({ page }) => {
@@ -1253,7 +1254,7 @@ test('authoritative SDK renders a zone-local element with one non-origin transla
           type: 'rectangle' as const,
           strokeWidth: 0.2,
           filled: true,
-          transform: { x: 1, y: 2, width: 2, height: 2, rotation: 0 },
+          transform: { x: 1_000, y: 2_000, width: 2_000, height: 2_000, rotation: 0 },
           visible: true,
           locked: false,
           constraints: [{ kind: 'zone' as const, value: 'right' }],

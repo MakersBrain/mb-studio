@@ -9,6 +9,7 @@ import {
   moveToGroup,
   type LabelElement,
 } from '../src/index.js';
+import { transformFromMm } from '../src/model/units.js';
 
 /** 50 groups of 10 rectangles each: the shape that made per-command ancestry scans quadratic. */
 function largeDocument() {
@@ -23,7 +24,7 @@ function largeDocument() {
         id,
         name: id,
         type: 'rectangle',
-        transform: { x: group, y: child, width: 2, height: 2, rotation: 0 },
+        transform: transformFromMm({ x: group, y: child, width: 2, height: 2, rotation: 0 }),
         visible: true,
         locked: false,
         strokeWidth: 0.2,
@@ -59,7 +60,8 @@ describe('command cost on large documents', () => {
     const median = samples[10];
     // CI runners are slower and noisier than a workstation; the intent is "milliseconds, not tens of them".
     expect(median).toBeLessThan(process.env.CI ? 15 : 5);
-    expect(document.elements.find((item) => item.id === 'g0c0')?.transform.x).toBeCloseTo(0 + 0.1 * 25, 6);
+    // Whole micrometres (story E3-10): twenty-five moves of 0.1 mm add up exactly.
+    expect(document.elements.find((item) => item.id === 'g0c0')?.transform.x).toBe(25 * 100);
   });
 
   // Story E3-09: moving or duplicating many elements reads the index once, not once per element (161 ms and 55 ms for
@@ -79,7 +81,7 @@ describe('command cost on large documents', () => {
         id: `r${index}`,
         name: `r${index}`,
         type: 'rectangle',
-        transform: { x: index % 40, y: 0, width: 2, height: 2, rotation: 0 },
+        transform: transformFromMm({ x: index % 40, y: 0, width: 2, height: 2, rotation: 0 }),
         visible: true,
         locked: false,
         strokeWidth: 0.2,

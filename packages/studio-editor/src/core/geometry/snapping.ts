@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Bounds, LabelDocument, LabelElement, Point, Zone } from '../../model/model.js';
 import { isEffectivelyVisible } from '../../model/model.js';
+import { transformInMm } from '../../model/units.js';
 import { elementRootBounds } from './zones.js';
 
 export type SnapMode = 'all' | 'grid' | 'elements' | 'none';
@@ -29,7 +30,7 @@ export interface SnapTargets {
   guides: { x: number[]; y: number[] };
 }
 
-/** Computes the snap targets once, at the start of a drag. */
+/** Computes the snap targets once, at the start of a drag, in millimetres like the drag's delta. */
 export function snapTargets(
   elements: LabelElement[],
   selected: Set<string>,
@@ -39,7 +40,8 @@ export function snapTargets(
 ): SnapTargets {
   const movingIds = expandSelectedGroups(elements, selected);
   const moving = elements.filter((item) => movingIds.has(item.id));
-  const rootBounds = (item: LabelElement): Bounds => (document ? elementRootBounds(document, item) : item.transform);
+  const rootBounds = (item: LabelElement): Bounds =>
+    document ? elementRootBounds(document, item) : transformInMm(item.transform);
   const movingBounds = moving.map(rootBounds);
   const stationary = elements.filter(
     (item) =>

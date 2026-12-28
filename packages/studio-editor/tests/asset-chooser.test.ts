@@ -216,7 +216,7 @@ describe('asset chooser insertion', () => {
     expect(placed?.type).toBe('svg');
     expect(editor.selection.has(placed!.id)).toBe(true);
     expect(placed!.transform.width / placed!.transform.height).toBeCloseTo(2);
-    expect(placed!.transform.x + placed!.transform.width).toBeLessThanOrEqual(50);
+    expect(placed!.transform.x + placed!.transform.width).toBeLessThanOrEqual(50_000);
     expect(editor.document.resources).toHaveLength(1);
     // The same resource twice keeps two distinct resources.
     await insertGraphic(editor, resource());

@@ -2,6 +2,7 @@
 import { addElement, addFont, addResource } from '../core/commands.js';
 import { fontMimeType, importAsset, importFont, type ImportedSvgElement } from '../formats/imports.js';
 import { uuid, type Resource, type FontResource, type Point } from '../model/model.js';
+import { transformFromMm } from '../model/units.js';
 import type { CatalogueAsset } from './catalogue.js';
 import type { ExternalAsset, ExternalFont, ExternalResourceProvider } from './external-resources/types.js';
 import type { EditorPort } from '../core/editor-port.js';
@@ -35,7 +36,7 @@ export function createAssetPlacement(options: {
       id: uuid(),
       name: resource.name,
       resourceId: resource.id,
-      transform: { ...origin, width, height, rotation: 0 },
+      transform: transformFromMm({ ...origin, width, height, rotation: 0 }),
       visible: true,
       locked: false,
     };

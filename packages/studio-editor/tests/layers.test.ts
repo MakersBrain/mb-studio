@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { defaultDocument, layerIcon, layerLabel, layerTypeTitle, type LabelElement } from '../src/index.js';
+import { transformFromMm } from '../src/model/units.js';
 
 const base = {
-  transform: { x: 1, y: 1, width: 12, height: 7.5, rotation: 0 },
+  transform: transformFromMm({ x: 1, y: 1, width: 12, height: 7.5, rotation: 0 }),
   visible: true,
   locked: false,
 };

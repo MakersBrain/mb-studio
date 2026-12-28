@@ -46,7 +46,7 @@ async function printCard(page: Page, points: [number, number][]) {
           fillColor: '#ffffff',
           strokeColor: '#ffffff',
           strokeWidth: 0,
-          transform: { x: 10, y: 10, width: 30, height: 30, rotation: 0 },
+          transform: { x: 10_000, y: 10_000, width: 30_000, height: 30_000, rotation: 0 },
         },
         {
           ...common,
@@ -61,7 +61,7 @@ async function printCard(page: Page, points: [number, number][]) {
           verticalAlign: 'top',
           overflow: 'word-wrap',
           color: '#0040ff',
-          transform: { x: 10, y: 10, width: 30, height: 30, rotation: 0 },
+          transform: { x: 10_000, y: 10_000, width: 30_000, height: 30_000, rotation: 0 },
         },
       ];
       const image = await exportPrintPng(document);

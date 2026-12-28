@@ -21,6 +21,7 @@ import { patchElement } from '../src/core/commands.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
 import { defaultDocument, downgradeSdkDocument, exportSvg, fromSdkDocument, toSdkDocument } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { transformFromMm } from '../src/model/units.js';
 
 const face = (id: string, file: string, weight: number): FontResource => ({
   id,
@@ -47,7 +48,7 @@ const text = (patch: Partial<TextElement> = {}): TextElement => ({
   horizontalAlign: 'left',
   verticalAlign: 'top',
   overflow: 'word-wrap',
-  transform: { x: 1, y: 2, width: 40, height: 10, rotation: 0 },
+  transform: transformFromMm({ x: 1, y: 2, width: 40, height: 10, rotation: 0 }),
   visible: true,
   locked: false,
   ...patch,

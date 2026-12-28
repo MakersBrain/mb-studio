@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultDocument, type QrElement } from '../src/model/model.js';
 import { fromSdkDocument, toSdkDocument, toThermalDocument } from '../src/engine/sdk-document.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { transformFromMm } from '../src/model/units.js';
 
 function label(settings: Partial<QrElement> = {}) {
   const document = defaultDocument();
@@ -13,7 +14,7 @@ function label(settings: Partial<QrElement> = {}) {
       type: 'qr-code',
       data: '007',
       errorCorrection: 'M',
-      transform: { x: 1, y: 1, width: 15, height: 12.5, rotation: 0 },
+      transform: transformFromMm({ x: 1, y: 1, width: 15, height: 12.5, rotation: 0 }),
       visible: true,
       locked: false,
       ...settings,
@@ -59,7 +60,7 @@ describe('QR print size', () => {
 
   it('rejects undersized boxes before any modules are lost', () => {
     const doc = label({ fitToBox: true, quietZone: 0 });
-    doc.elements[0].transform.width = 2;
+    doc.elements[0].transform.width = 2_000;
     expect(() => toThermalDocument(doc, emptyCarry())).toThrow('at least 21 printer dots');
   });
 });

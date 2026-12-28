@@ -12,6 +12,7 @@
   import { deletePathNode, patchElement, updateGeneratedPath } from '../../../core/commands.js';
   import { labelToScreen } from '../../../core/view.js';
   import type { LabelElement, Point } from '../../../model/model.js';
+  import { fromMicrometres, transformInMm } from '../../../model/units.js';
   import type { EditorStore } from '../../store.svelte.js';
   import { insertPathNodeAt, pathHandles, pathNodes, pathPoint, type PathHandle, type PathNode } from './path-nodes.js';
   interface Props {
@@ -52,12 +53,17 @@
       width: editor.document.media.width,
       height: displayHeight,
     });
-    return `left:${origin.x}px;top:${origin.y}px;width:${element.transform.width * pxPerMm * editor.view.zoom}px;height:${element.transform.height * pxPerMm * editor.view.zoom}px;transform:rotate(${element.transform.rotation}deg)`;
+    const box = transformInMm(element.transform);
+    return `left:${origin.x}px;top:${origin.y}px;width:${box.width * pxPerMm * editor.view.zoom}px;height:${box.height * pxPerMm * editor.view.zoom}px;transform:rotate(${box.rotation}deg)`;
   };
   const nodeRadius = (element: PathElement, pixels: number) =>
     Math.min(
       0.025,
-      pixels / Math.max(1, Math.max(element.transform.width, element.transform.height) * pxPerMm * editor.view.zoom),
+      pixels /
+        Math.max(
+          1,
+          fromMicrometres(Math.max(element.transform.width, element.transform.height)) * pxPerMm * editor.view.zoom,
+        ),
     );
   let pathDrag: { elementId: string; commandIndex: number; valueOffset: number; pointerId: number } | undefined;
   let handleDrag: { elementId: string; commandIndex: number; valueOffset: number; pointerId: number } | undefined;

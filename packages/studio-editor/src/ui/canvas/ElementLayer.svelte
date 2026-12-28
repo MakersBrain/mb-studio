@@ -13,6 +13,7 @@
   import { screenToLabel } from '../../core/view.js';
   import type { LabelDocument, LabelElement, Resource } from '../../model/model.js';
   import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible, parentGroup } from '../../model/model.js';
+  import { fromMicrometres, fromMillidegrees, fromPermille } from '../../model/units.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
   import type { EditorStore } from '../store.svelte.js';
   import { pathD, pathDCommands, rootPathD, styleFor, textPathFor } from './element-style.js';
@@ -225,7 +226,8 @@
               d={shapePathData(element)}
               fill={element.filled ? (element.fillColor ?? 'black') : 'none'}
               stroke={element.strokeColor ?? 'black'}
-              stroke-width={element.strokeWidth / Math.max(element.transform.width, element.transform.height)}
+              stroke-width={element.strokeWidth /
+                fromMicrometres(Math.max(element.transform.width, element.transform.height))}
               stroke-linecap={element.strokeCap ?? 'butt'}
               stroke-linejoin={element.strokeJoin ?? 'miter'}
             /></svg
@@ -261,7 +263,8 @@
                   : 'none'}
               fill-rule={element.fillRule ?? 'nonzero'}
               stroke={element.strokeColor ?? 'black'}
-              stroke-width={element.strokeWidth / Math.max(element.transform.width, element.transform.height)}
+              stroke-width={element.strokeWidth /
+                fromMicrometres(Math.max(element.transform.width, element.transform.height))}
               stroke-linecap={element.strokeCap ?? 'butt'}
               stroke-linejoin={element.strokeJoin ?? 'miter'}
               ondblclick={(event) => onpathdblclick(event, element)}
@@ -289,7 +292,7 @@
             id={`canvas-text-path-${path.id}`}
             d={rootPathD(displayDocument, path)}
             fill="none"
-            transform={`rotate(${path.transform.rotation} ${elementRootBounds(displayDocument, path).x + elementRootBounds(displayDocument, path).width / 2} ${elementRootBounds(displayDocument, path).y + elementRootBounds(displayDocument, path).height / 2})`}
+            transform={`rotate(${fromMillidegrees(path.transform.rotation)} ${elementRootBounds(displayDocument, path).x + elementRootBounds(displayDocument, path).width / 2} ${elementRootBounds(displayDocument, path).y + elementRootBounds(displayDocument, path).height / 2})`}
           />{/if}{/if}{/each}</defs
   >
   {#each sortedElements as pathOwner (pathOwner.id)}{#if pathOwner.type === 'text' && isEffectivelyVisible(displayDocument, pathOwner)}{@const path =
@@ -301,7 +304,7 @@
           fill={pathOwner.color ?? 'black'}
           font-style={pathOwner.fontStyle ?? 'normal'}
           text-decoration={pathOwner.underline ? 'underline' : undefined}
-          opacity={pathOwner.opacity ?? 1}
+          opacity={fromPermille(pathOwner.opacity ?? 1000)}
           ><textPath href={`#canvas-text-path-${path.id}`} startOffset={`${pathOwner.textPathOffset ?? 0}%`}
             >{merged(pathOwner.text)}</textPath
           ></text

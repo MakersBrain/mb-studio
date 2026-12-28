@@ -16,6 +16,7 @@ import {
   type MemoryAssetEntry,
   type Resource,
 } from '@makersbrain/studio-editor';
+import { transformFromMm } from '@makersbrain/studio-editor/model';
 
 const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((v) => v.toString(16).padStart(2, '0')).join('');
 
@@ -86,7 +87,7 @@ function template(source: string, id: string, title: string, width: number, heig
       horizontalAlign: 'left',
       verticalAlign: 'top',
       overflow: 'word-wrap',
-      transform: { x: 3, y: 3, width: width - 6, height: 7, rotation: 0 },
+      transform: transformFromMm({ x: 3, y: 3, width: width - 6, height: 7, rotation: 0 }),
       visible: true,
       locked: false,
     },
