@@ -8,6 +8,7 @@
   import Viewport from '../canvas/Viewport.svelte';
   import PageView from '../canvas/PageView.svelte';
   import ProofPreview from '../canvas/ProofPreview.svelte';
+  import { pageHeight, type PreviewSource } from '../canvas/preview-source.js';
   import ElementLayer from '../canvas/ElementLayer.svelte';
   import SelectionOverlay from '../canvas/overlays/SelectionOverlay.svelte';
   import NodeEditor from '../canvas/overlays/NodeEditor.svelte';
@@ -30,6 +31,7 @@
   }
   let { editor, sdk, printer, materializer, compact: _compact = false, previewMode = 'svg' }: Props = $props();
   let previewDocument = $state.raw<LabelDocument | undefined>();
+  let previewSource = $state.raw<PreviewSource | undefined>();
   let previewError = $state('');
   let previewWarning = $state('');
   const interactions = createCanvasInteractions({
@@ -130,15 +132,8 @@
   onDestroy(() => {
     interactions.dispose();
   });
-  /**
-   * The page's height: a continuous label's length as the preview last prepared it, and any other label's own media
-   * height, which preparation never changes. The preview is prepared on a debounce, so for a moment after another
-   * document opens it is still the one before's, which must not size the new page.
-   */
-  const displayHeight = $derived(
-    (editor.document.media.shape === 'continuous' ? previewDocument?.media.height : undefined) ??
-      editor.document.media.height,
-  );
+  /** The page's height (`pageHeight`): never the length of a preview made for the document open before. */
+  const displayHeight = $derived(pageHeight(editor.document, editor.documentSession, previewDocument, previewSource));
   /** The text element being edited in place: a double-click on the element layer starts it, and its editor lives in the chrome layer. */
   let editingText = $state<string | undefined>();
   /** Screen anchors for the informational chrome, which is not scaled with the label. */
@@ -170,6 +165,7 @@
       {materializer}
       {previewMode}
       bind:previewDocument
+      bind:previewSource
       bind:previewError
       bind:previewWarning
     />

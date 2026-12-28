@@ -16,6 +16,7 @@
   import { prepareDocumentForOutput } from '../../output/output-preparation.js';
   import type { EditorStore } from '../store.svelte.js';
   import ThermalPreview from '../components/ThermalPreview.svelte';
+  import type { PreviewSource } from './preview-source.js';
   interface Props {
     editor: EditorStore;
     sdk?: PrinterSdk;
@@ -24,6 +25,11 @@
     previewMode?: 'svg' | 'thermal';
     /** The document as prepared for output, or undefined without an SDK or after a failure. */
     previewDocument?: LabelDocument;
+    /**
+     * The open document `previewDocument` was prepared from, and the `EditorStore.documentSession` it was prepared in;
+     * undefined with `previewDocument`.
+     */
+    previewSource?: PreviewSource;
     /** Why the last preparation failed, or empty. */
     previewError?: string;
     /** The preparation's warnings, joined, or empty. */
@@ -36,6 +42,7 @@
     materializer,
     previewMode = 'svg',
     previewDocument = $bindable(),
+    previewSource = $bindable(),
     previewError = $bindable(''),
     previewWarning = $bindable(''),
   }: Props = $props();
@@ -77,8 +84,10 @@
   onDestroy(cancelPreview);
   async function preparePreview(signal: AbortSignal) {
     const generation = ++previewGeneration;
+    const source: PreviewSource = { document: editor.document, session: editor.documentSession };
     if (!sdk) {
       previewDocument = undefined;
+      previewSource = undefined;
       previewError = '';
       previewWarning = '';
       return;
@@ -86,7 +95,7 @@
     try {
       const continuous = printer?.continuousMedia;
       const prepared = await prepareDocumentForOutput(
-        editor.document,
+        source.document,
         {
           materializer,
           measurer: sdk.measure ? (sdk as import('../../output/continuous-media.js').DocumentMeasurer) : undefined,
@@ -105,6 +114,7 @@
       );
       if (generation === previewGeneration) {
         previewDocument = prepared.document;
+        previewSource = source;
         previewError = '';
         const warnings = prepared.warnings.filter((item) => item.severity === 'warning').map((item) => item.message);
         if (
@@ -120,6 +130,7 @@
       // A cancelled preparation was replaced by a newer one, which sets the preview.
       if (generation === previewGeneration && !signal.aborted) {
         previewDocument = undefined;
+        previewSource = undefined;
         previewWarning = '';
         previewError = error instanceof Error ? error.message : String(error);
         console.error('Label preview failed', error);
