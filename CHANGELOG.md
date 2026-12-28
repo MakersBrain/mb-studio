@@ -6,6 +6,14 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A file the app loads on first use stays available offline.** The
+  service worker now keeps running until its copy of such a file is in the
+  cache: the browser could stop it before, for instance during a long
+  download on a slow connection, such as the DuckDB reader's 36 MB module.
+  The file was then missing offline, so a data reader, a label font or PDF
+  import could fail there until the app had used it online again. The
+  files the app starts with, which the service worker stores when it
+  installs, were not affected.
 - **Resources are keyed by their SHA-256, and fonts name their source**
   (story E3-13, W6 and W7). In the model, `Resource` loses `id`, `mimeType`
   and `data` and has `sha256`, `name`, `mediaType`, `byteLength`, `origin`
