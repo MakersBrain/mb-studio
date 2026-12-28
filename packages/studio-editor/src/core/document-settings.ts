@@ -72,6 +72,10 @@ export function ditherSetting(value: unknown): DitherSettings | undefined {
   return { algorithm: setting.algorithm as DitherSettings['algorithm'], threshold: Number(setting.threshold) };
 }
 
+/**
+ * A gradient of a v5 file's editor state, as the editor held it before story E3-11 (`FillGradient`), checked field by
+ * field: stops in fractions, the angle in degrees. The model holds v6 paints, which `fromV4Painted` reads it into.
+ */
 export function gradientSetting(value: unknown): FillGradient | undefined {
   if (!isRecord(value) || !['linear', 'radial'].includes(String(value.type)) || !Array.isArray(value.stops))
     return undefined;
@@ -89,6 +93,10 @@ export function gradientSetting(value: unknown): FillGradient | undefined {
     ? { type: value.type as FillGradient['type'], angle: Number.isFinite(value.angle) ? Number(value.angle) : 0, stops }
     : undefined;
 }
+/**
+ * A pattern of a v5 file's editor state, as the editor held it before story E3-11 (`FillPattern`), its scale in
+ * millimetres from 0.5 to 20. The model holds v6 paints, which `fromV4Painted` reads it into.
+ */
 export function patternSetting(value: unknown): FillPattern | undefined {
   if (
     !isRecord(value) ||

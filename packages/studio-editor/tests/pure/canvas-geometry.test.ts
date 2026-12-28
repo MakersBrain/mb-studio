@@ -75,8 +75,7 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
     ...base,
     type: 'line' as const,
     transform: transformFromMm({ x: 10, y: 10, width: 10, height: 0.5, rotation: 45 }),
-    strokeWidth: 0.3,
-    filled: false,
+    stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 300 },
   };
   expect(hitTestElement(line, { x: 15, y: 10.25 }, 0.4)).toBe(true);
   expect(hitTestElement(line, { x: 15, y: 8 }, 0.4)).toBe(false);
@@ -84,8 +83,7 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
     ...base,
     type: 'path' as const,
     transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
-    strokeWidth: 0.2,
-    filled: false,
+    stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 200 },
     commands: [
       { kind: 'M' as const, values: [0, 0] as [number, number] },
       { kind: 'C' as const, values: [0.25, 0, 0.75, 1, 1, 1] as [number, number, number, number, number, number] },
@@ -93,6 +91,33 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
   };
   expect(hitTestElement(path, { x: 5, y: 5 }, 0.5)).toBe(true);
   expect(hitTestElement(path, { x: 5, y: 0 }, 0.2)).toBe(false);
+});
+
+it('hit-tests a triangle against the triangle it draws, apex at the top centre of its box', () => {
+  // A 30 x 20 mm box at (5, 5): apex (20, 5), base from (5, 25) to (35, 25).
+  const triangle = {
+    ...base,
+    type: 'triangle' as const,
+    transform: transformFromMm({ x: 5, y: 5, width: 30, height: 20, rotation: 0 }),
+    stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 600 },
+  };
+  const filled = { ...triangle, fill: { type: 'solid' as const, color: '#000000' } };
+  for (const shape of [triangle, filled]) {
+    // The base and a slanted side, where the outline lies, hit; so does the outer half of the outline.
+    expect(hitTestElement(shape, { x: 20, y: 24.9 }, 0.2), 'base').toBe(true);
+    expect(hitTestElement(shape, { x: 20, y: 25.25 }, 0.2), 'outer half of the base').toBe(true);
+    expect(hitTestElement(shape, { x: 27.5, y: 15 }, 0.2), 'right side').toBe(true);
+    // The top corners of the box are outside the triangle.
+    expect(hitTestElement(shape, { x: 6.8, y: 7 }, 0.2), 'top left corner').toBe(false);
+    expect(hitTestElement(shape, { x: 33.2, y: 7 }, 0.2), 'top right corner').toBe(false);
+    expect(hitTestElement(shape, { x: 20, y: 26 }, 0.2), 'below the base').toBe(false);
+  }
+  // Inside, away from the outline: the filled triangle is hit, the unfilled one is not. The point lies below the base
+  // of the triangle inscribed in the box's shorter side, which the hit test once used.
+  expect(hitTestElement(filled, { x: 20, y: 22 }, 0.2)).toBe(true);
+  expect(hitTestElement(triangle, { x: 20, y: 22 }, 0.2)).toBe(false);
+  expect(hitTestElement(filled, { x: 20, y: 17 }, 0.2)).toBe(true);
+  expect(hitTestElement(triangle, { x: 20, y: 17 }, 0.2)).toBe(false);
 });
 
 it('generates bounded spiral commands with stable parameter effects', () => {

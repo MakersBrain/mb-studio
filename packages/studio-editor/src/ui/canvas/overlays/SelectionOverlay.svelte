@@ -37,9 +37,11 @@
     event.stopPropagation();
   }
   function enterUnderPointer(event: MouseEvent) {
+    // A triangle's element lets clicks through to the child clipped to its triangle, which stands for it.
     const hit = document
       .elementsFromPoint(event.clientX, event.clientY)
-      .find((node) => node.classList.contains('element')) as HTMLElement | undefined;
+      .map((node) => node.closest<HTMLElement>('.element'))
+      .find(Boolean);
     const id = hit?.dataset.id;
     if (id) {
       editor.select([id]);

@@ -4,9 +4,18 @@
   import { joinPathElements, patchElement, pathOperation, updateGeneratedPath } from '../../core/commands.js';
   import { rebasePathCommands } from '../../core/geometry/path-operations.js';
   import { fromMicrometres } from '../../model/units.js';
+  import { BLACK, TRANSPARENT, cssColour, hexColour, opaqueHex } from '../../core/colour.js';
+  import { toolGenerator } from '../../core/paint.js';
+  import type { ColorRef } from '../../model/model.js';
   import Icon from './Icon.svelte';
   let { editor }: { editor: EditorStore } = $props();
   const number = (value: string) => Number(value);
+  /** A face's fill as the colour picker shows it: the tool's fill colour when the face has none. */
+  const faceFill = (colour: ColorRef | undefined) => {
+    if (colour !== undefined) return opaqueHex(colour);
+    const tool = cssColour(editor.toolDefaults.fillColor);
+    return tool ? hexColour({ ...tool, alpha: 255 }) : BLACK;
+  };
   const selectedGenerated = $derived(
     editor.selectedElements.length === 1 &&
       editor.selectedElements[0].type === 'path' &&
@@ -42,37 +51,17 @@
   function applyGeneratorDefaults() {
     if (!selectedGenerated?.generator) return;
     const current = selectedGenerated.generator;
+    // The tool's settings in the model's units (story E3-11); a spiral keeps its direction, a 3D box its face fills.
+    const settings = toolGenerator(editor.toolDefaults, current.kind, true);
     const generator =
-      current.kind === 'spiral'
-        ? {
-            kind: 'spiral' as const,
-            turns: editor.toolDefaults.turns,
-            divergence: editor.toolDefaults.divergence,
-            innerRadius: editor.toolDefaults.spiralInnerRadius,
-            reverse: current.reverse,
-          }
-        : current.kind === 'box3d'
-          ? {
-              kind: 'box3d' as const,
-              perspective: editor.toolDefaults.boxPerspective,
-              vanishingX: editor.toolDefaults.boxVanishingX,
-              vanishingY: editor.toolDefaults.boxVanishingY,
-              depth: editor.toolDefaults.boxDepth,
-              secondVanishingX: editor.toolDefaults.boxSecondVanishingX,
-              secondVanishingY: editor.toolDefaults.boxSecondVanishingY,
-              faceFills: current.faceFills,
-            }
-          : {
-              kind: 'dipPen' as const,
-              widthMm: editor.toolDefaults.dipWidth,
-              thinning: editor.toolDefaults.dipThinning,
-              angle: editor.toolDefaults.dipAngle,
-              mass: editor.toolDefaults.dipMass,
-              fixation: editor.toolDefaults.dipFixation,
-              pressureSensitive: editor.toolDefaults.pressureSensitive,
-              minWidth: editor.toolDefaults.minWidth,
-              maxWidth: editor.toolDefaults.maxWidth,
-            };
+      current.kind === 'spiral' && settings.kind === 'spiral'
+        ? { ...settings, reverse: current.reverse }
+        : current.kind === 'box3d' && settings.kind === 'box3d'
+          ? (({ faceFills: _faceFills, ...box }) => ({
+              ...box,
+              ...(current.faceFills ? { faceFills: current.faceFills } : {}),
+            }))(settings)
+          : settings;
     editor.execute(updateGeneratedPath(selectedGenerated.id, generator));
   }
   function nodeAction(kind: 'corner' | 'smooth' | 'symmetric' | 'break' | 'line' | 'curve') {
@@ -150,12 +139,14 @@
           <input
             type="color"
             aria-label={`${face} face fill`}
-            value={selectedGenerated.generator.faceFills?.[index] ?? editor.toolDefaults.fillColor}
+            value={faceFill(selectedGenerated.generator.faceFills?.[index])}
             onchange={(event) => {
               const current = selectedGenerated?.generator;
               if (current?.kind !== 'box3d') return;
               const faceFills = [...(current.faceFills ?? [])];
-              faceFills[index] = event.currentTarget.value;
+              faceFills[index] = event.currentTarget.value.toLowerCase();
+              // A face before this one without a fill stays unfilled: v6 holds that as transparent.
+              for (let face = 0; face < index; face += 1) faceFills[face] ??= TRANSPARENT;
               editor.execute(updateGeneratedPath(selectedGenerated.id, { ...current, faceFills }));
             }}
           /></label

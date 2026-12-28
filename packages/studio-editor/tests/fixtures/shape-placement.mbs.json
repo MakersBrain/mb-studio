@@ -1,0 +1,132 @@
+{
+  "version": 5,
+  "name": "Untitled label",
+  "media": {
+    "width": 40000,
+    "height": 24000,
+    "unit": "micrometre",
+    "dpi": 203,
+    "orientation": "landscape",
+    "printableBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 40000,
+      "height": 24000
+    },
+    "shape": "rectangle",
+    "continuous": false,
+    "zones": []
+  },
+  "coordinateSystem": {
+    "unit": "micrometre",
+    "origin": "top-left",
+    "rounding": "half-away-from-zero"
+  },
+  "elements": [
+    {
+      "id": "placed-a",
+      "transform": {
+        "x": 4625,
+        "y": 3000,
+        "width": 10250,
+        "height": 6000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 0,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 0,
+      "fill": true,
+      "fillColor": "#000000"
+    },
+    {
+      "id": "placed-b",
+      "transform": {
+        "x": 3375,
+        "y": 13000,
+        "width": 11375,
+        "height": 6000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 1,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 0,
+      "fill": true,
+      "fillColor": "#000000"
+    },
+    {
+      "id": "thin-line",
+      "transform": {
+        "x": 20000,
+        "y": 8000,
+        "width": 16000,
+        "height": 1000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 2,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "line",
+      "strokeWidth": 100
+    }
+  ],
+  "resources": [],
+  "fields": [],
+  "extensions": {
+    "makersbrain.render:dither": {
+      "algorithm": "auto",
+      "threshold": 128
+    },
+    "makersbrain.editor:state": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-28T00:00:00Z",
+      "modifiedAt": "2026-12-28T00:00:00Z",
+      "mediaLayout": {
+        "safeArea": {
+          "x": 0,
+          "y": 0,
+          "width": 40,
+          "height": 24
+        },
+        "showCutLine": false
+      },
+      "fonts": [],
+      "resourceNames": {},
+      "elements": {
+        "placed-a": {
+          "name": "placed-a",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "placed-b": {
+          "name": "placed-b",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "thin-line": {
+          "name": "thin-line",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        }
+      }
+    }
+  }
+}

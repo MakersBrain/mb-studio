@@ -43,7 +43,7 @@ import {
   simplifyPath,
 } from './geometry/path-operations.js';
 import { withText } from './text/text-runs.js';
-import { box3dPathCommands, dipPenPathCommands, spiralPathCommands } from './geometry/canvas-geometry.js';
+import { generatedPathCommands } from './geometry/canvas-geometry.js';
 
 export interface Command {
   readonly label: string;
@@ -295,8 +295,9 @@ export const joinLineElements = (ids: Iterable<Id>): Command => {
           (point.x - x) / Math.max(0.1, right - x),
           (point.y - y) / Math.max(0.1, bottom - y),
         ];
+        const { fill: _fill, ...line } = first;
         const path = {
-          ...first,
+          ...line,
           type: 'path' as const,
           transform: transformFromMm({
             x,
@@ -309,8 +310,7 @@ export const joinLineElements = (ids: Iterable<Id>): Command => {
             { kind: index === 0 ? ('M' as const) : ('L' as const), values: normalized(segment[0]) },
             { kind: 'L' as const, values: normalized(segment[1]) },
           ]),
-          filled: false,
-          strokeJoin: first.strokeJoin ?? 'round',
+          ...(first.stroke ? { stroke: { ...first.stroke, join: first.stroke.join ?? ('round' as const) } } : {}),
         };
         // The path takes the first line's place in the paint order and in its group.
         dropElements(copy, new Set(selected.filter((id) => id !== first.id)));
@@ -558,32 +558,7 @@ export const regenerateGeneratedPath = (id: Id): Command => ({
     changed(doc, (copy) => {
       const element = elementById(copy, id);
       if (element.type !== 'path' || !element.generator || isEffectivelyLocked(copy, element)) return;
-      if (element.generator.kind === 'spiral')
-        element.commands = spiralPathCommands(
-          element.generator.turns,
-          element.generator.divergence,
-          element.generator.innerRadius,
-          element.generator.reverse,
-        );
-      else if (element.generator.kind === 'box3d')
-        element.commands = box3dPathCommands(
-          element.generator.vanishingX,
-          element.generator.vanishingY,
-          element.generator.depth,
-          element.generator.perspective,
-          element.generator.secondVanishingX,
-          element.generator.secondVanishingY,
-        );
-      else
-        element.commands = dipPenPathCommands(
-          element.generator.thinning,
-          element.generator.angle,
-          element.generator.mass,
-          element.generator.fixation,
-          element.generator.pressureSensitive,
-          element.generator.minWidth,
-          element.generator.maxWidth,
-        );
+      element.commands = generatedPathCommands(element.generator);
     }),
 });
 export const updateGeneratedPath = (
@@ -597,32 +572,7 @@ export const updateGeneratedPath = (
       const element = elementById(copy, id);
       if (element.type !== 'path' || isEffectivelyLocked(copy, element)) return;
       element.generator = structuredClone(generator);
-      if (generator.kind === 'spiral')
-        element.commands = spiralPathCommands(
-          generator.turns,
-          generator.divergence,
-          generator.innerRadius,
-          generator.reverse,
-        );
-      else if (generator.kind === 'box3d')
-        element.commands = box3dPathCommands(
-          generator.vanishingX,
-          generator.vanishingY,
-          generator.depth,
-          generator.perspective,
-          generator.secondVanishingX,
-          generator.secondVanishingY,
-        );
-      else
-        element.commands = dipPenPathCommands(
-          generator.thinning,
-          generator.angle,
-          generator.mass,
-          generator.fixation,
-          generator.pressureSensitive,
-          generator.minWidth,
-          generator.maxWidth,
-        );
+      element.commands = generatedPathCommands(generator);
     }),
 });
 export const convertGeneratedPath = (id: Id): Command => ({

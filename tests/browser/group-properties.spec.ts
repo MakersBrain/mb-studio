@@ -25,9 +25,11 @@ test('group properties move and resize its children', async ({ page }) => {
     children.evaluateAll((nodes) =>
       nodes.map((node) => {
         const style = (node as HTMLElement).style;
+        // A shape's element sits on whole pixels, its transform moving it the rest of the way (story E3-11).
+        const shift = new DOMMatrix(getComputedStyle(node).transform);
         return {
-          x: parseFloat(style.left),
-          y: parseFloat(style.top),
+          x: parseFloat(style.left) + shift.m41,
+          y: parseFloat(style.top) + shift.m42,
           width: parseFloat(style.width),
           height: parseFloat(style.height),
         };

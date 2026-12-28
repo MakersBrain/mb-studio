@@ -3,6 +3,8 @@ import type { Font } from 'opentype.js';
 import type { Id, PathCommand, PathElement, TextElement } from '../../model/model.js';
 import { parseFont as parseOpenType } from './opentype.js';
 import { resolveRun, runLines } from './text-runs.js';
+import { BLACK } from '../colour.js';
+import { solidPaint } from '../paint.js';
 
 /**
  * A document font with the bytes of its resource (`fontFile`, `core/resources.ts`), which the page's index holds
@@ -83,9 +85,8 @@ export function outlineTextElement(
         (value, index) => (index % 2 ? value - minY : value - minX) / (index % 2 ? height : width),
       ) as never,
     })) as PathCommand[],
-    strokeWidth: 0,
-    filled: true,
-    fillColor: 'black',
+    // Filled in black without an outline (story E3-11: a stroke 0 wide is none).
+    fill: solidPaint(BLACK),
     sourceText: element.text,
     sourceFontResourceId: font.id,
     transform: structuredClone(element.transform),

@@ -8,10 +8,12 @@ import {
   type PathElement,
   type Point,
 } from '../model/model.js';
-import { fromMicrometres, transformFromMm } from '../model/units.js';
+import { fromMicrometres, toMicrometres, toThousandths, transformFromMm } from '../model/units.js';
 import type { EditorPort } from './editor-port.js';
 import { visibleLabelArea } from './view.js';
-import { box3dPathCommands, spiralPathCommands } from './geometry/canvas-geometry.js';
+import { generatedPathCommands } from './geometry/canvas-geometry.js';
+import { BLACK, cssColour, hexColour } from './colour.js';
+import { solidPaint, toolGenerator } from './paint.js';
 
 export const insertTypes = [
   'text',
@@ -200,7 +202,6 @@ export function insertElement(
     rotation?: number;
     commands?: PathCommand[];
     filled?: boolean;
-    fillColor?: string;
     strokeCap?: 'butt' | 'round' | 'square';
     generator?: PathElement['generator'];
   } = {},
@@ -229,6 +230,12 @@ export function insertElement(
     visible: true,
     locked: false,
   };
+  // A black outline the tool's width, and a fill in the tool's colour when the tool fills (story E3-11).
+  const fillColour = toolColour(editor.toolDefaults.fillColor);
+  const paint = {
+    stroke: { paint: solidPaint(BLACK), width: toMicrometres(Math.max(0, editor.toolDefaults.strokeWidth)) },
+    ...(editor.toolDefaults.fillDefault ? { fill: solidPaint(fillColour) } : {}),
+  };
   let element: LabelElement;
   if (type === 'text')
     element = {
@@ -250,25 +257,21 @@ export function insertElement(
     element = {
       ...base,
       type,
-      strokeWidth: editor.toolDefaults.strokeWidth,
-      filled: editor.toolDefaults.fillDefault,
-      fillColor: editor.toolDefaults.fillColor,
+      ...paint,
       sides: editor.toolDefaults.sides,
-      rounded: editor.toolDefaults.rounded,
-      randomAmount: editor.toolDefaults.randomAmount,
+      rounded: toThousandths(editor.toolDefaults.rounded),
+      randomAmount: toThousandths(editor.toolDefaults.randomAmount),
       randomSeed: editor.toolDefaults.randomSeed,
     };
   else if (type === 'star')
     element = {
       ...base,
       type,
-      strokeWidth: editor.toolDefaults.strokeWidth,
-      filled: editor.toolDefaults.fillDefault,
-      fillColor: editor.toolDefaults.fillColor,
-      sides: editor.toolDefaults.sides,
-      innerRadius: editor.toolDefaults.innerRadius,
-      rounded: editor.toolDefaults.rounded,
-      randomAmount: editor.toolDefaults.randomAmount,
+      ...paint,
+      points: editor.toolDefaults.sides,
+      innerRadius: toThousandths(editor.toolDefaults.innerRadius),
+      rounded: toThousandths(editor.toolDefaults.rounded),
+      randomAmount: toThousandths(editor.toolDefaults.randomAmount),
       randomSeed: editor.toolDefaults.randomSeed,
     };
   else if (
@@ -278,82 +281,43 @@ export function insertElement(
     type === 'spiral' ||
     type === 'dipPen' ||
     type === 'box3d'
-  )
+  ) {
+    const generator =
+      options.generator ??
+      (type === 'spiral' || type === 'box3d' || type === 'dipPen'
+        ? toolGenerator(editor.toolDefaults, type)
+        : undefined);
     element = {
       ...base,
       type: 'path',
-      strokeWidth: editor.toolDefaults.strokeWidth,
-      strokeCap: options.strokeCap,
-      filled: options.filled ?? editor.toolDefaults.fillDefault,
-      fillColor: options.fillColor ?? editor.toolDefaults.fillColor,
+      stroke: {
+        ...paint.stroke,
+        ...(options.strokeCap !== undefined ? { cap: options.strokeCap } : {}),
+      },
+      ...((options.filled ?? editor.toolDefaults.fillDefault) ? { fill: solidPaint(fillColour) } : {}),
       commands:
         options.commands ??
-        (type === 'spiral'
-          ? spiralPathCommands(
-              editor.toolDefaults.turns,
-              editor.toolDefaults.divergence,
-              editor.toolDefaults.spiralInnerRadius,
-            )
-          : type === 'box3d'
-            ? box3dPathCommands(
-                editor.toolDefaults.boxVanishingX,
-                editor.toolDefaults.boxVanishingY,
-                editor.toolDefaults.boxDepth,
-                editor.toolDefaults.boxPerspective,
-                editor.toolDefaults.boxSecondVanishingX,
-                editor.toolDefaults.boxSecondVanishingY,
-              )
-            : [
-                { kind: 'M', values: [0.05, 0.8] },
-                { kind: 'C', values: [0.25, 0.05, 0.75, 0.95, 0.95, 0.2] },
-              ]),
-      ...(options.generator
-        ? { generator: options.generator }
-        : type === 'spiral'
-          ? {
-              generator: {
-                kind: 'spiral' as const,
-                turns: editor.toolDefaults.turns,
-                divergence: editor.toolDefaults.divergence,
-                innerRadius: editor.toolDefaults.spiralInnerRadius,
-                reverse: false,
-              },
-            }
-          : type === 'box3d'
-            ? {
-                generator: {
-                  kind: 'box3d' as const,
-                  perspective: editor.toolDefaults.boxPerspective,
-                  vanishingX: editor.toolDefaults.boxVanishingX,
-                  vanishingY: editor.toolDefaults.boxVanishingY,
-                  depth: editor.toolDefaults.boxDepth,
-                  secondVanishingX: editor.toolDefaults.boxSecondVanishingX,
-                  secondVanishingY: editor.toolDefaults.boxSecondVanishingY,
-                  faceFills: ['#ffffff', '#e8e8e8', '#d0d0d0', '#b8b8b8'],
-                },
-              }
-            : type === 'dipPen'
-              ? {
-                  generator: {
-                    kind: 'dipPen' as const,
-                    widthMm: editor.toolDefaults.dipWidth,
-                    thinning: editor.toolDefaults.dipThinning,
-                    angle: editor.toolDefaults.dipAngle,
-                    mass: editor.toolDefaults.dipMass,
-                    fixation: editor.toolDefaults.dipFixation,
-                  },
-                }
-              : {}),
+        (generator && generator.kind !== 'dipPen'
+          ? generatedPathCommands(generator)
+          : [
+              { kind: 'M', values: [0.05, 0.8] },
+              { kind: 'C', values: [0.25, 0.05, 0.75, 0.95, 0.95, 0.2] },
+            ]),
+      ...(generator ? { generator } : {}),
     };
-  else
+  } else
     element = {
       ...base,
       type,
-      strokeWidth: editor.toolDefaults.strokeWidth,
-      filled: editor.toolDefaults.fillDefault,
-      fillColor: editor.toolDefaults.fillColor,
+      ...paint,
     };
   editor.execute(addElement(element));
   editor.select([element.id]);
   return element;
+}
+
+/** A tool colour as the model holds colours: hex, read as CSS reads it, black when it is not a colour. */
+function toolColour(text: string): string {
+  const colour = cssColour(text);
+  return colour ? hexColour(colour) : BLACK;
 }

@@ -28,6 +28,7 @@ import {
 } from './editor-metadata.js';
 import { fromPermille, toMicrometres, toMillidegrees, toPermille, type Micrometres } from '../model/units.js';
 import { printsAsSvg, thermalSvgResource } from './thermal-svg.js';
+import { fromV4Painted, isPainted, toV4Painted, type V4Painted } from '../core/v5-paint.js';
 import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
 import { normalizeRuns } from '../core/text/text-runs.js';
@@ -340,7 +341,13 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
   // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
   const written = writeResources(document, carry, data);
   const units = new Map(document.elements.map((element) => [element.id, v4Units(element, carry.elements[element.id])]));
-  const generatedResources = document.elements.filter(printsAsSvg).map((element) => {
+  // Shapes and paths in the v4 form, with the paint the file held while unedited (story E3-11).
+  const painted = new Map(
+    document.elements
+      .filter(isPainted)
+      .map((element) => [element.id, toV4Painted(element, carry.elements[element.id])]),
+  );
+  const generatedResources = [...painted.values()].filter(printsAsSvg).map((element) => {
     const { transform, opacity } = units.get(element.id)!;
     return thermalSvgResource(element, { width: transform.width, height: transform.height, opacity: opacity ?? 1 });
   });
@@ -398,24 +405,28 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
         };
       case 'svg':
         return { ...base, type: 'svg', resource: written.idOf(element) };
-      case 'line':
+      case 'line': {
+        const shape = painted.get(element.id)!;
         return {
           ...base,
           type: 'line',
-          strokeWidth: mm(element.strokeWidth),
-          ...optional('strokeColor', sdkColour(element.strokeColor)),
+          strokeWidth: mm(shape.strokeWidth),
+          ...optional('strokeColor', sdkColour(shape.strokeColor)),
         };
+      }
       case 'rectangle':
       case 'ellipse':
-      case 'triangle':
+      case 'triangle': {
+        const shape = painted.get(element.id)!;
         return {
           ...base,
           type: element.type,
-          strokeWidth: mm(element.strokeWidth),
-          fill: element.filled,
-          ...optional('fillColor', element.filled ? sdkColour(element.fillColor) : undefined),
-          ...optional('strokeColor', sdkColour(element.strokeColor)),
+          strokeWidth: mm(shape.strokeWidth),
+          fill: shape.filled,
+          ...optional('fillColor', shape.filled ? sdkColour(shape.fillColor) : undefined),
+          ...optional('strokeColor', sdkColour(shape.strokeColor)),
         };
+      }
       case 'polygon':
       case 'star':
       case 'path':
@@ -542,6 +553,17 @@ function inPermille(element: LabelElement, carry: V5Carry | undefined): LabelEle
   return { ...element, opacity };
 }
 /**
+ * A shape or path read from its v4 form, with the v6 paint the print gave it (story E3-11, `fromV4Painted`): `drawn`
+ * tells whether the file printed it as a drawing. The carry, when given, keeps the v4 values the model's would not
+ * write back. An element of another type is returned as it is.
+ */
+function withV6Paint(element: V4Painted, drawn: boolean, carry: V5Carry | undefined): LabelElement {
+  if (!isPainted(element as unknown as LabelElement)) return element as unknown as LabelElement;
+  const read = fromV4Painted(element, drawn);
+  if (carry && read.forms) carry.elements[element.id] = { ...carry.elements[element.id], paint: read.forms };
+  return read.element;
+}
+/**
  * The editor state keeps exact editor values (any CSS colour, unrounded millimetres); the SDK
  * fields keep their printable form. The saved value wins while it still encodes to the SDK
  * field, so a document changed by another program reads back with that program's change.
@@ -628,7 +650,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
       // and its transform from the file's; its opacity, a fraction, stays when the editor state holds none.
       const { zIndex: _zIndex, groupId: _groupId, ...element } = { ...saved.fallback, ...base };
       if (carry) carry.elements[base.id] = { ...carry.elements[base.id], fallbackKeys: Object.keys(saved.fallback) };
-      return element;
+      return withV6Paint(element as unknown as V4Painted, true, carry);
     }
     const type = String(raw.type);
     if (type === 'text') {
@@ -701,7 +723,8 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
       fromSdkColour,
     );
     const strokeColor = lossless(saved.paint?.strokeColor, raw.strokeColor, sdkColour, fromSdkColour);
-    return {
+    // The v4 element the editor held, whose paint the SDK printed itself (story E3-11).
+    const shape = {
       ...base,
       ...gradient,
       ...pattern,
@@ -712,6 +735,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
       strokeWidth: fromMm(Number(raw.strokeWidth ?? 0)),
       filled: raw.fill === true,
     };
+    return withV6Paint(shape as unknown as V4Painted, false, carry);
   }) as LabelElement[];
   const stateFonts = new Set(complete.fonts.map((font) => font.id));
   const read = readResources(

@@ -27,7 +27,7 @@ describe('local persistence', () => {
   });
   it('keeps shape paint and element opacity through a save', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
-    const common = { visible: true, locked: false, strokeWidth: 0.3 };
+    const common = { visible: true, locked: false };
     doc.elements = [
       {
         ...common,
@@ -35,11 +35,9 @@ describe('local persistence', () => {
         name: 'Box',
         type: 'rectangle',
         transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
-        filled: true,
-        fillColor: '#839AF7',
-        strokeColor: '#3D3B3A',
         // Dashes and rounded corners send a shape as SVG (see thermal-svg tests); this one stays native.
-        strokeJoin: 'round',
+        stroke: { paint: { type: 'solid', color: '#3d3b3a' }, width: 300, join: 'round' },
+        fill: { type: 'solid', color: '#839af7' },
         cornerRadius: 0,
         opacity: 700,
       },
@@ -49,9 +47,7 @@ describe('local persistence', () => {
         name: 'Rule',
         type: 'line',
         transform: transformFromMm({ x: 1, y: 15, width: 30, height: 0.3, rotation: 0 }),
-        filled: false,
-        strokeColor: '#FF0000',
-        strokeCap: 'round',
+        stroke: { paint: { type: 'solid', color: '#ff0000' }, width: 300, cap: 'round' },
       },
       {
         id: 'label',
@@ -87,7 +83,11 @@ describe('local persistence', () => {
     sdk.elements[0].opacityPermille = 250;
     sdk.elements[2].lineHeightPermille = 2000;
     const edited = parseDocument(JSON.stringify(sdk));
-    expect(edited.elements[0]).toMatchObject({ fillColor: '#00ff00', strokeColor: '#3D3B3A', opacity: 250 });
+    expect(edited.elements[0]).toMatchObject({
+      fill: { type: 'solid', color: '#00ff00' },
+      stroke: { paint: { type: 'solid', color: '#3d3b3a' } },
+      opacity: 250,
+    });
     expect(edited.elements[2]).toMatchObject({ lineHeight: 2, letterSpacing: 0.1234 });
   });
   it('keeps barcode, QR and page colours through a save', async () => {
@@ -171,10 +171,8 @@ describe('local persistence', () => {
         type: 'rectangle',
         visible: true,
         locked: false,
-        strokeWidth: 0.3,
         transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
-        filled: true,
-        fillColor: 'navy',
+        fill: { type: 'solid', color: '#000080' },
         opacity: 400,
       },
     ];

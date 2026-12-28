@@ -1,0 +1,406 @@
+{
+  "version": 5,
+  "name": "Untitled label",
+  "media": {
+    "width": 50000,
+    "height": 30000,
+    "unit": "micrometre",
+    "dpi": 203,
+    "orientation": "landscape",
+    "printableBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 50000,
+      "height": 30000
+    },
+    "shape": "rectangle",
+    "continuous": false,
+    "zones": []
+  },
+  "coordinateSystem": {
+    "unit": "micrometre",
+    "origin": "top-left",
+    "rounding": "half-away-from-zero"
+  },
+  "elements": [
+    {
+      "id": "bare-rectangle",
+      "transform": {
+        "x": 1000,
+        "y": 2000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 0,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "svg",
+      "resource": "thermal-svg-bare-rectangle"
+    },
+    {
+      "id": "bare-ellipse",
+      "transform": {
+        "x": 11000,
+        "y": 2000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 1,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "svg",
+      "resource": "thermal-svg-bare-ellipse"
+    },
+    {
+      "id": "bare-triangle",
+      "transform": {
+        "x": 21000,
+        "y": 2000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 2,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "svg",
+      "resource": "thermal-svg-bare-triangle"
+    },
+    {
+      "id": "bare-polygon",
+      "transform": {
+        "x": 31000,
+        "y": 2000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 3,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "svg",
+      "resource": "thermal-svg-bare-polygon"
+    },
+    {
+      "id": "bare-line",
+      "transform": {
+        "x": 41000,
+        "y": 2000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 4,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "svg",
+      "resource": "thermal-svg-bare-line"
+    },
+    {
+      "id": "outlined-triangle",
+      "transform": {
+        "x": 1000,
+        "y": 16000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 5,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "triangle",
+      "strokeWidth": 500,
+      "fill": false
+    },
+    {
+      "id": "outlined-rectangle",
+      "transform": {
+        "x": 11000,
+        "y": 16000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 6,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 500,
+      "fill": false
+    },
+    {
+      "id": "outlined-ellipse",
+      "transform": {
+        "x": 21000,
+        "y": 16000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 7,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "ellipse",
+      "strokeWidth": 500,
+      "fill": false
+    },
+    {
+      "id": "outlined-line",
+      "transform": {
+        "x": 31000,
+        "y": 16000,
+        "width": 8000,
+        "height": 10000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 8,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "line",
+      "strokeWidth": 500
+    }
+  ],
+  "resources": [
+    {
+      "id": "thermal-svg-bare-rectangle",
+      "mediaType": "image/svg+xml",
+      "sha256": "a9d384f6627244b0303e0b355c159857404465419e33006eb29c3ead34d9f54b",
+      "dataBase64": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4IDEwIiB3aWR0aD0iOG1tIiBoZWlnaHQ9IjEwbW0iPjxkZWZzPjwvZGVmcz48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iOCIgaGVpZ2h0PSIxMCIgcng9IjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iYmxhY2siIHN0cm9rZS13aWR0aD0iMCIgc3Ryb2tlLWRhc2hhcnJheT0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIG9wYWNpdHk9IjEiLz48L3N2Zz4="
+    },
+    {
+      "id": "thermal-svg-bare-ellipse",
+      "mediaType": "image/svg+xml",
+      "sha256": "93806687caa1cce972179522f859cf3d15487cf3cf69cf64fdee70532656c2b8",
+      "dataBase64": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4IDEwIiB3aWR0aD0iOG1tIiBoZWlnaHQ9IjEwbW0iPjxkZWZzPjwvZGVmcz48ZWxsaXBzZSBjeD0iNCIgY3k9IjUiIHJ4PSI0IiByeT0iNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIwIiBzdHJva2UtZGFzaGFycmF5PSJub25lIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgb3BhY2l0eT0iMSIvPjwvc3ZnPg=="
+    },
+    {
+      "id": "thermal-svg-bare-triangle",
+      "mediaType": "image/svg+xml",
+      "sha256": "f3d0c54500d79fa16fcd7d59e01899259f053254a5afc6ea8d7f801f316428a3",
+      "dataBase64": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4IDEwIiB3aWR0aD0iOG1tIiBoZWlnaHQ9IjEwbW0iPjxkZWZzPjwvZGVmcz48cG9seWdvbiBwb2ludHM9IjQsMCA4LDEwIDAsMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iYmxhY2siIHN0cm9rZS13aWR0aD0iMCIgc3Ryb2tlLWRhc2hhcnJheT0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIG9wYWNpdHk9IjEiLz48L3N2Zz4="
+    },
+    {
+      "id": "thermal-svg-bare-polygon",
+      "mediaType": "image/svg+xml",
+      "sha256": "bbe2f5980eeb45d298e753539147ce1520a3561c1fd03d6c4821a5b082fd4799",
+      "dataBase64": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4IDEwIiB3aWR0aD0iOG1tIiBoZWlnaHQ9IjEwbW0iPjxkZWZzPjwvZGVmcz48cG9seWdvbiBwb2ludHM9IjQsMCA3LjQ2NCwyLjUgNy40NjQsNy41IDQsMTAgMC41MzYsNy41IDAuNTM2LDIuNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIwIiBzdHJva2UtZGFzaGFycmF5PSJub25lIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgb3BhY2l0eT0iMSIvPjwvc3ZnPg=="
+    },
+    {
+      "id": "thermal-svg-bare-line",
+      "mediaType": "image/svg+xml",
+      "sha256": "64a235752514919473fc90eb27fbc992720e1044762ee10be2e0a585274c1424",
+      "dataBase64": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4IDEwIiB3aWR0aD0iOG1tIiBoZWlnaHQ9IjEwbW0iPjxkZWZzPjwvZGVmcz48bGluZSB4MT0iMCIgeTE9IjUiIHgyPSI4IiB5Mj0iNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIwIiBzdHJva2UtZGFzaGFycmF5PSJub25lIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgb3BhY2l0eT0iMSIvPjwvc3ZnPg=="
+    }
+  ],
+  "fields": [],
+  "extensions": {
+    "makersbrain.render:dither": {
+      "algorithm": "auto",
+      "threshold": 128
+    },
+    "makersbrain.editor:state": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-28T00:00:00Z",
+      "modifiedAt": "2026-12-28T00:00:00Z",
+      "mediaLayout": {
+        "safeArea": {
+          "x": 0,
+          "y": 0,
+          "width": 50,
+          "height": 30
+        },
+        "showCutLine": false
+      },
+      "fonts": [],
+      "resourceNames": {
+        "thermal-svg-bare-rectangle": "bare-rectangle.svg",
+        "thermal-svg-bare-ellipse": "bare-ellipse.svg",
+        "thermal-svg-bare-triangle": "bare-triangle.svg",
+        "thermal-svg-bare-polygon": "bare-polygon.svg",
+        "thermal-svg-bare-line": "bare-line.svg"
+      },
+      "elements": {
+        "bare-rectangle": {
+          "name": "bare-rectangle",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          },
+          "fallback": {
+            "zIndex": 0,
+            "visible": true,
+            "locked": false,
+            "id": "bare-rectangle",
+            "name": "bare-rectangle",
+            "type": "rectangle",
+            "strokeWidth": 0,
+            "filled": false,
+            "fillColor": "#000000",
+            "transform": {
+              "x": 1,
+              "y": 2,
+              "width": 8,
+              "height": 10,
+              "rotation": 0
+            }
+          }
+        },
+        "bare-ellipse": {
+          "name": "bare-ellipse",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          },
+          "fallback": {
+            "zIndex": 1,
+            "visible": true,
+            "locked": false,
+            "id": "bare-ellipse",
+            "name": "bare-ellipse",
+            "type": "ellipse",
+            "strokeWidth": 0,
+            "filled": false,
+            "fillColor": "#000000",
+            "transform": {
+              "x": 11,
+              "y": 2,
+              "width": 8,
+              "height": 10,
+              "rotation": 0
+            }
+          }
+        },
+        "bare-triangle": {
+          "name": "bare-triangle",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          },
+          "fallback": {
+            "zIndex": 2,
+            "visible": true,
+            "locked": false,
+            "id": "bare-triangle",
+            "name": "bare-triangle",
+            "type": "triangle",
+            "strokeWidth": 0,
+            "filled": false,
+            "fillColor": "#000000",
+            "transform": {
+              "x": 21,
+              "y": 2,
+              "width": 8,
+              "height": 10,
+              "rotation": 0
+            }
+          }
+        },
+        "bare-polygon": {
+          "name": "bare-polygon",
+          "visible": true,
+          "locked": false,
+          "fallback": {
+            "zIndex": 3,
+            "visible": true,
+            "locked": false,
+            "id": "bare-polygon",
+            "name": "bare-polygon",
+            "type": "polygon",
+            "strokeWidth": 0,
+            "filled": false,
+            "fillColor": "#000000",
+            "sides": 6,
+            "transform": {
+              "x": 31,
+              "y": 2,
+              "width": 8,
+              "height": 10,
+              "rotation": 0
+            }
+          }
+        },
+        "bare-line": {
+          "name": "bare-line",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          },
+          "fallback": {
+            "zIndex": 4,
+            "visible": true,
+            "locked": false,
+            "id": "bare-line",
+            "name": "bare-line",
+            "type": "line",
+            "strokeWidth": 0,
+            "filled": false,
+            "fillColor": "#000000",
+            "transform": {
+              "x": 41,
+              "y": 2,
+              "width": 8,
+              "height": 10,
+              "rotation": 0
+            }
+          }
+        },
+        "outlined-triangle": {
+          "name": "outlined-triangle",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "outlined-rectangle": {
+          "name": "outlined-rectangle",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "outlined-ellipse": {
+          "name": "outlined-ellipse",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "outlined-line": {
+          "name": "outlined-line",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        }
+      }
+    }
+  }
+}

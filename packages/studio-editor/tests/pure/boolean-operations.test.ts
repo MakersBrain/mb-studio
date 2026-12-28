@@ -15,8 +15,8 @@ const rectangle = (
   transform: { x, y, width, height, rotation: 0 },
   visible: true,
   locked: false,
-  strokeWidth: 0.3,
-  filled: true,
+  stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+  fill: { type: 'solid', color: '#000000' },
 });
 
 describe('boolean shape operations', () => {
@@ -63,8 +63,8 @@ describe('boolean shape operations', () => {
           { kind: 'C', values: [0, 0, 1, 1, 1, 1] },
           { kind: 'Z', values: [] },
         ],
-        strokeWidth: 0.3,
-        filled: true,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+        fill: { type: 'solid', color: '#000000' },
       },
     ];
     const result = booleanElements(['a', 'b'], 'union').apply(document);

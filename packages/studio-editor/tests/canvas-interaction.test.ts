@@ -28,8 +28,7 @@ function fixture() {
       transform: transformFromMm({ x: 1, y: 2, width: 10, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: false,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
     }),
   );
   editor.select(['box']);

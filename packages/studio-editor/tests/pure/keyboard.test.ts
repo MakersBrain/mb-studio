@@ -102,8 +102,7 @@ function addPath(editor: ReturnType<typeof plainEditor>) {
     transform: transformFromMm({ x: 5, y: 5, width: 10, height: 10, rotation: 0 }),
     visible: true,
     locked: false,
-    strokeWidth: 0.3,
-    filled: false,
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
     commands: [
       { kind: 'M', values: [0, 0] },
       { kind: 'L', values: [1, 0] },
