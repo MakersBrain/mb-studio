@@ -618,7 +618,8 @@ export function printParts(source: PrintSource): PrintSource[] {
  * has fired and a call made meanwhile, a preview's, runs before the next part; the last part also plans, in one call
  * of the printer module that runs to its end once started, and a cancelled call's plan is dropped. A job that fails
  * or is cancelled at any part drops the pages kept for it (`dropPrintV6`). It rejects only with an `EngineError`
- * (`engine.cancelled` for a cancelled job), or a trap in one host.
+ * (`engine.cancelled` for a cancelled job, `engine.unknown` for a source that is no `PrintSource`), or a trap in one
+ * host.
  */
 export function createV6PrintMethods(planner: V6PrintPlanner): V6PrintMethods {
   let jobs = 0;
@@ -628,11 +629,12 @@ export function createV6PrintMethods(planner: V6PrintPlanner): V6PrintMethods {
   return {
     async planPrintV6(source, model, options, call) {
       started(call);
-      const parts = printParts(source);
-      const last = parts.pop()!;
       const job = ++jobs;
       let start = 0;
       try {
+        // A source that is no `PrintSource` fails here, as `engine.unknown`.
+        const parts = printParts(source);
+        const last = parts.pop()!;
         for (const part of parts) {
           started(call);
           start = await planner.renderPrintPartV6(job, start, part, call);

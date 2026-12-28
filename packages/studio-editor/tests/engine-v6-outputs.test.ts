@@ -30,6 +30,7 @@ import {
   type SdkProtocolPlan,
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
+import { unknownError } from '../src/engine/host.js';
 import { adaptSdkProtocolPlan } from '../src/engine/sdk-types.js';
 import { hostToday, printProfile } from '../src/engine/v6-methods.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
@@ -520,6 +521,12 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     expect(
       printProfile({ ...document, outputs: document.outputs!.filter((profile) => profile.kind !== 'thermal') }),
     ).toBeUndefined();
+  });
+
+  it('rejects a source that is no PrintSource with engine.unknown, in either host', async () => {
+    for (const sdk of [worker, oneHost])
+      for (const source of [{ template: template(), records: {} }, null])
+        expect(await failure(sdk.planPrintV6(source as never, 'ql-1100', { copies: 1 }))).toEqual(unknownError());
   });
 
   it('rejects with EngineErrors only: a document without a thermal profile, a cancelled print, a printer refusal', async () => {
