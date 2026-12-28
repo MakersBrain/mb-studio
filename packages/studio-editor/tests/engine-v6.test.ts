@@ -11,6 +11,8 @@ import { documentFields, documentInputs } from '../src/core/template/placeholder
 import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
 import { isEngineError, type DataRecord, type EngineError, type RgbaImage } from '../src/engine/engine.js';
 import { createInlineHost } from '../src/engine/inline-host.js';
+import { openPackage } from '../src/engine/package/reader.js';
+import { bytesSource } from '../src/engine/package/source.js';
 import {
   createPrinterMethods,
   createStudioMethods,
@@ -18,10 +20,13 @@ import {
   type PrinterSdkWasm,
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
+import { createResourceStore } from '../src/engine/resource-store.js';
 import { hostToday } from '../src/engine/v6-methods.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import type { StudioDocument } from '../src/model/generated.js';
 import type { LabelDocument } from '../src/model/model.js';
+import { pagesPackage } from './helpers/package/cases.js';
+import { sdkFolder } from './helpers/package/sdk.js';
 
 /**
  * Story E3-04: the v6 methods of the `Engine` on the Studio module's Node build, inline (`fields` and `resolveRecord`)
@@ -470,5 +475,57 @@ describe('the v6 methods in the worker (E3-04)', () => {
       { records: { indices: [0] }, currentDate: '2026-01-02', locale: 'fr' },
     ]);
     expect(hostToday(new Date(2026, 0, 2, 23, 59))).toBe('2026-01-02');
+  });
+});
+
+describe("the package reader puts each page's resources into the worker's store (E3-04)", () => {
+  it('puts the resources of the pages loaded, page by page, and none at open', async () => {
+    const putResource = vi.fn((hash: string, type: string, bytes: Uint8Array) =>
+      studioNode.putResource(hash, type, bytes),
+    );
+    const store = createResourceStore({ putResource });
+    const { bytes, document } = pagesPackage(3, 1000);
+    const opened = await openPackage(bytesSource(bytes), {
+      validate: (json) => oneHost.validateV6(json, { container: 'package' }),
+      checkFloor: false,
+      sinks: { putResource: store.putResource },
+    });
+    expect(putResource).not.toHaveBeenCalled();
+    for (const page of [2, 0]) {
+      putResource.mockClear();
+      await opened.loadPage(page);
+      expect(putResource.mock.calls.map(([hash]) => hash).sort()).toEqual(
+        opened
+          .pageResources(page)
+          .map((item) => document.resources[item].sha256)
+          .sort(),
+      );
+    }
+  });
+
+  it("renders a package's page from the store once its page is loaded", async () => {
+    const label = sdkFolder('fixtures/package/valid').find(([name]) => name === 'label-thermal.mbs')![1];
+    studioNode.retainResources('[]');
+    const store = createResourceStore(studio);
+    const opened = await openPackage(bytesSource(label), {
+      validate: (json) => oneHost.validateV6(json, { container: 'package' }),
+      checkFloor: false,
+      sinks: { putResource: store.putResource },
+    });
+    const document = opened.document;
+    const page = document.pages[0].id;
+    const profile = { dpi: 203, profile: document.outputs[0].id };
+    expect(document.resources!.length).toBeGreaterThan(0);
+    expect(await outcome(() => oneHost.renderPage(document, page, profile))).toEqual({
+      error: expect.objectContaining({ code: 'resource.missing' }) as unknown,
+    });
+    await opened.loadPage(0);
+    const rendered = await oneHost.renderPage(document, page, profile);
+    // The same page as the document with its resources inline, as a flat file holds them.
+    const flat = copy(document);
+    for (const [index, resource] of flat.resources!.entries())
+      resource.dataBase64 = Buffer.from(await opened.readResource(index)).toString('base64');
+    studioNode.retainResources('[]');
+    expect(rasterOf(rendered)).toEqual(rasterOf(await oneHost.renderPage(flat, page, profile)));
   });
 });
