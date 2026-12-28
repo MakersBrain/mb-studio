@@ -88,3 +88,25 @@ test('a continuous label opened after another has its own length from its first 
   const box = (await page.locator('.media').boundingBox())!;
   expect(box.width / box.height).toBeCloseTo(50 / 60, 2);
 });
+
+test('an empty label switched to fit its content is as long as its margins, and the Media dialog says why', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await expect(page.locator('.elements button[data-id]')).toHaveCount(0);
+  await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
+  await page.getByRole('button', { name: 'Media & zones…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Media & zones' });
+  await dialog.getByLabel('Shape').selectOption('continuous');
+  await dialog.getByLabel('Length mode').selectOption('fit-content');
+  // The default margins, 2 mm before and 2 mm after, where the label was 0.1 mm or the printer's minimum.
+  await expect(dialog.getByLabel('Leading safe margin (mm)')).toHaveValue('2');
+  await expect(dialog.getByLabel('Trailing margin (mm)')).toHaveValue('2');
+  await expect(dialog.getByText('Calculated length (mm)')).toContainText('4.00', { timeout: 10000 });
+  await expect(dialog.getByText('This label is empty, so it is as long as its margins.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close Media & zones' }).click();
+  await expect(page.locator('.cut-label')).toHaveText('Cut at 4.00 mm');
+  const box = (await page.locator('.media').boundingBox())!;
+  expect(box.width / box.height).toBeCloseTo(50 / 4, 1);
+});

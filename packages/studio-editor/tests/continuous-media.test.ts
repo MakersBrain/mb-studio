@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import * as printerNode from '@makersbrain/printer-sdk/node';
 import { describe, expect, it } from 'vitest';
 import {
   ContinuousMediaError,
+  continuousLimitsForPrinter,
   continuousSettings,
+  defaultContinuousSettings,
   defaultDocument,
   documentLayoutFingerprint,
   fromSdkDocument,
@@ -19,6 +22,7 @@ import {
   type DocumentMeasurement,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { createPrinterMethods, type PrinterSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 
 const measurement = (bottom: number, top = 3): DocumentMeasurement => ({
   layoutVersion: 'test-layout-v1',
@@ -134,6 +138,59 @@ describe('continuous media resolution', () => {
     );
     expect(result.resolvedLengthMm).toBe(15);
     expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'continuous.empty_content' }));
+  });
+
+  /** An empty fit-content label with the margins `leading` and `trailing`, 2 and 2 mm by default. */
+  function emptyLabel(leading?: number, trailing?: number) {
+    const source = continuous();
+    const settings = { ...defaultContinuousSettings(source), lengthMode: 'fit-content' as const };
+    source.media.continuousSettings = {
+      ...settings,
+      leadingMarginMm: leading ?? settings.leadingMarginMm,
+      trailingMarginMm: trailing ?? settings.trailingMarginMm,
+    };
+    return source;
+  }
+  const nothing: DocumentMeasurement = { layoutVersion: 'test', elements: [] };
+
+  it('makes an empty label as long as its margins, and no shorter than the minimum', () => {
+    // Generic export limits, 0.1 to 1,000 mm, while no printer is selected: the default margins make 4 mm, not 0.1.
+    const result = resolveContinuousDocument(emptyLabel(), nothing);
+    expect(result.naturalLengthMm).toBe(4);
+    expect(result.resolvedLengthMm).toBe(4);
+    expect(result.document.media.height).toBe(4);
+    expect(result.warnings).toContainEqual({
+      code: 'continuous.empty_content',
+      severity: 'information',
+      message: 'This label is empty, so it is as long as its margins.',
+    });
+    expect(resolveContinuousDocument(emptyLabel(1.25, 0.5), nothing).resolvedLengthMm).toBe(1.75);
+    // Without margins it keeps the minimum, and says so.
+    const bare = resolveContinuousDocument(emptyLabel(0, 0), nothing);
+    expect(bare.naturalLengthMm).toBe(0);
+    expect(bare.resolvedLengthMm).toBe(0.1);
+    expect(bare.warnings).toContainEqual({
+      code: 'continuous.empty_content',
+      severity: 'information',
+      message: 'The empty continuous label uses its minimum length.',
+    });
+  });
+
+  it('makes an empty label as long as its margins on each printer, or its minimum where that is longer', async () => {
+    const printers = await createPrinterMethods(printerNode as unknown as PrinterSdkWasm).printerDefinitions();
+    const lengths = (source: ReturnType<typeof emptyLabel>) =>
+      Object.fromEntries(
+        printers.map((printer) => [
+          printer.id,
+          resolveContinuousDocument(source, nothing, continuousLimitsForPrinter(printer)).resolvedLengthMm,
+        ]),
+      );
+    const brother = (id: string) => id.startsWith('ql-');
+    expect(printers.filter((printer) => brother(printer.id))).toHaveLength(3);
+    // 4 mm where most printers made 1 mm; the QL printers keep their 25.4 mm.
+    for (const [id, length] of Object.entries(lengths(emptyLabel()))) expect(length, id).toBe(brother(id) ? 25.4 : 4);
+    for (const [id, length] of Object.entries(lengths(emptyLabel(0, 0))))
+      expect(length, id).toBe(brother(id) ? 25.4 : 1);
   });
 
   it('warns instead of expanding fixed labels whose content crosses the cut line', () => {
