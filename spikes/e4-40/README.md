@@ -37,7 +37,8 @@ a hidden `textarea` kept under the caret.
   faces, on port 4197 (`E40_PORT`), on 127.0.0.1 or, with `E40_HOST=0.0.0.0`,
   on the LAN.
 - `run.mjs` (through `run.sh`): `checks`, `bench`, `bench-other`,
-  `bench-cdp` and `ax`, described at its top. `phone-run.sh`: the phone gate.
+  `edit-cost`, `bench-cdp` and `ax`, described at its top. `phone-run.sh`:
+  the phone gate.
 - `results/`: every run the record cites.
 
 ## Setup
@@ -58,10 +59,12 @@ nix develop --no-write-lock-file "$S/makersbrain" -c bash -c 'cd engine && cargo
 ./run.sh checks chromium firefox webkit
 ./run.sh bench 5 1 4 6
 ./run.sh bench-other 3 firefox webkit
+./run.sh edit-cost 1 4
 ./run.sh ax
 ```
 
-Chromium is the `web` shell's (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, Chromium
+`E40_PROXIES` and `E40_FRAMES` choose the bench's proxies and frames
+(`E40_FRAMES=long` for the long story). Chromium is the `web` shell's (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, Chromium
 156), which has `EditContext`. The shell's Firefox and WebKit builds are
 Playwright 1.59's, older than mb-studio's Playwright 1.62.1, whose protocol
 they do not speak; give run.mjs a playwright-core 1.59 for them:
