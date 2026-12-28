@@ -39,7 +39,8 @@ mkdirSync(results, { recursive: true });
 async function launch(name) {
   if (name === 'chromium') return pw.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   if (process.env.E40_PLAYWRIGHT_CORE) {
-    console.log(`${name}: playwright-core ${pwOther.chromium ? (process.env.E40_PLAYWRIGHT_CORE.match(/playwright-core-[\d.]+/)?.[0] ?? 'from E40_PLAYWRIGHT_CORE') : ''}`);
+    const version = process.env.E40_PLAYWRIGHT_CORE.match(/playwright-core-[\d.]+/)?.[0] ?? 'E40_PLAYWRIGHT_CORE';
+    console.log(`${name}: ${version}`);
     return pwOther[name].launch();
   }
   try {
@@ -658,7 +659,8 @@ async function bench(browserName, runs, rates, proxies, remote) {
       }
     }
   } finally {
-    if (!remote) await browser.close();
+    // On a browser reached over CDP this disconnects, as S2's run-phone.mjs does.
+    await browser.close().catch(() => {});
   }
   const tag = process.env.E40_TAG ? `-${process.env.E40_TAG}` : '';
   writeFileSync(`${results}/bench-${browserName}${tag}.json`, `${JSON.stringify(out)}\n`);
@@ -871,4 +873,6 @@ try {
   }
 } finally {
   server.close();
+  // A browser reached over CDP keeps its connections to the server open.
+  server.closeAllConnections();
 }
