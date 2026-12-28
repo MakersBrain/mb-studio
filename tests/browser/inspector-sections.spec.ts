@@ -45,6 +45,7 @@ for (const shape of ['Rectangle', 'Ellipse', 'Star'] as const) {
 const olderPaints = new URL('../../packages/studio-editor/tests/fixtures/older-paints.mbs.json', import.meta.url);
 
 const bareShapes = new URL('../../packages/studio-editor/tests/fixtures/bare-shapes.mbs.json', import.meta.url);
+const outlineWidths = new URL('../../packages/studio-editor/tests/fixtures/outline-widths.mbs.json', import.meta.url);
 async function openFile(page: Page, buffer: Buffer, name: string) {
   await page
     .locator('input[type=file][accept*=".mbs.json"]')
@@ -157,13 +158,7 @@ test('the canvas draws a shape as it prints, no outline where it has none and no
     drawn.set(`${id} centre`, await page.screenshot({ clip: centre(boxes.get(id)!) }));
   }
   drawn.set('base', await page.screenshot({ clip: base }));
-  // An outline shows at the width it prints, 0.5 mm, and a line in its outline's colour.
-  for (const id of ['outlined-rectangle', 'outlined-line']) {
-    const width = await page
-      .locator(`.elements button[data-id="${id}"]`)
-      .evaluate((element) => parseFloat((element as HTMLElement).style.getPropertyValue('--mb-stroke-width')));
-    expect(width, id).toBeCloseTo(0.5 * 3.7795275591, 3);
-  }
+  // A line is drawn in its outline's colour.
   await expect(page.locator('.elements button[data-id="outlined-line"] span')).toHaveCSS(
     'background-color',
     'rgb(0, 0, 0)',
@@ -179,6 +174,122 @@ test('the canvas draws a shape as it prints, no outline where it has none and no
       expect(drawn.get(`${id} centre`)!.equals(await page.screenshot({ clip: centre(boxes.get(id)!) })), id).toBe(true);
   }
   expect(drawn.get('base')!.equals(await page.screenshot({ clip: base }))).toBe(false);
+});
+
+type Clip = { x: number; y: number; width: number; height: number };
+/** The brightness of every pixel of a part of the page, row by row, and how many pixels a CSS pixel spans. */
+async function brightness(page: Page, clip: Clip): Promise<{ rows: number[][]; scale: number }> {
+  const png = await page.screenshot({ clip });
+  return page.evaluate(
+    async ({ data, width }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      const rows: number[][] = [];
+      for (let y = 0; y < image.height; y += 1) {
+        const row: number[] = [];
+        for (let x = 0; x < image.width; x += 1) {
+          const index = (y * image.width + x) * 4;
+          row.push(0.299 * pixels[index] + 0.587 * pixels[index + 1] + 0.114 * pixels[index + 2]);
+        }
+        rows.push(row);
+      }
+      return { rows, scale: image.width / width };
+    },
+    { data: png.toString('base64'), width: clip.width },
+  );
+}
+async function openOutlineWidths(page: Page) {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(outlineWidths), 'outline-widths.mbs.json');
+}
+async function zoomTo(page: Page, zoom: number) {
+  await page.getByLabel('Zoom level').fill(String(zoom));
+  await expect(page.getByLabel('Zoom level')).toHaveValue(String(zoom));
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(300);
+}
+const elementBox = async (page: Page, id: string) =>
+  (await page.locator(`.elements button[data-id="${id}"]`).boundingBox())!;
+
+test('the canvas draws an outline as wide as it prints, at any zoom', async ({ page }) => {
+  await openOutlineWidths(page);
+  const outlines = {
+    'rectangle-0-5': 0.5,
+    'rectangle-1-0': 1,
+    'ellipse-0-5': 0.5,
+    'ellipse-1-0': 1,
+    'line-0-5': 0.5,
+    'line-1-0': 1,
+  };
+  for (const zoom of [1, 2]) {
+    await zoomTo(page, zoom);
+    // Across the left side of each 14 mm wide shape, five rows at its middle; down a line, five columns at its middle.
+    const clips = new Map<string, Clip>();
+    const drawn = new Map<string, number[][]>();
+    for (const id of Object.keys(outlines)) {
+      const box = await elementBox(page, id);
+      const middle = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+      const clip = id.startsWith('line')
+        ? { x: middle.x - 2, y: middle.y - 12 * zoom, width: 5, height: 24 * zoom }
+        : { x: Math.floor(box.x) - 4, y: middle.y - 2, width: 40, height: 5 };
+      clips.set(id, clip);
+      drawn.set(id, (await brightness(page, clip)).rows);
+    }
+    const hidden = await page.addStyleTag({ content: '.elements { visibility: hidden !important; }' });
+    for (const [id, want] of Object.entries(outlines)) {
+      const { rows, scale } = await brightness(page, clips.get(id)!);
+      // How much of the label the outline covers, from how much darker it makes it, over the rows or columns crossed.
+      let covered = 0;
+      rows.forEach((row, y) =>
+        row.forEach((under, x) => (covered += Math.max(0, (under - drawn.get(id)![y][x]) / Math.max(1, under)))),
+      );
+      const crossed = id.startsWith('line') ? rows[0].length : rows.length;
+      const pxPerMm = (await elementBox(page, id)).width / 14;
+      const width = covered / crossed / scale / pxPerMm;
+      expect(Math.abs(width - want), `${id} at ${zoom * 100}% draws ${width.toFixed(3)} mm`).toBeLessThan(0.05);
+    }
+    await hidden.evaluate((node) => node.remove());
+  }
+});
+
+test('the canvas draws a filled rectangle as wide as the thermal preview prints it', async ({ page }) => {
+  await openOutlineWidths(page);
+  const mode = (name: string) => page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name });
+  // The pixels darker than mid-grey along the middle row of the 14 mm wide rectangle, whose element the preview
+  // hides.
+  const span = async (clip: Clip) => {
+    const { rows, scale } = await brightness(page, clip);
+    return { dark: rows[0].filter((value) => value < 128).length, scale };
+  };
+  for (const zoom of [1, 2]) {
+    await mode('SVG editor').click();
+    await zoomTo(page, zoom);
+    const box = await elementBox(page, 'filled-rectangle');
+    const clip = {
+      x: Math.floor(box.x) - 10,
+      y: Math.round(box.y + box.height / 2),
+      width: Math.ceil(box.width) + 20,
+      height: 1,
+    };
+    const canvas = await span(clip);
+    await mode('Thermal preview').click();
+    await expect.poll(async () => (await span(clip)).dark, { timeout: 20000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const thermal = await span(clip);
+    expect(
+      Math.abs(canvas.dark - thermal.dark),
+      `at ${zoom * 100}%: ${canvas.dark} and ${thermal.dark}`,
+    ).toBeLessThanOrEqual(Math.round(canvas.scale));
+  }
 });
 
 test('an older file’s filled shape gets an outline as wide as its file held when a stroke colour is chosen', async ({

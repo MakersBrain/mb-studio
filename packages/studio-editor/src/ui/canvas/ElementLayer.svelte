@@ -20,6 +20,8 @@
   import type { EditorStore } from '../store.svelte.js';
   import {
     fillColour,
+    insetOutline,
+    outlineViewBox,
     pathD,
     pathDCommands,
     rootPathD,
@@ -27,6 +29,7 @@
     strokeColour,
     strokeDashArray,
     styleFor,
+    svgFill,
     textPathFor,
   } from './element-style.js';
   import type { CanvasInteractions } from './interaction.svelte.js';
@@ -226,20 +229,45 @@
             >▥ {merged(element.data)}</span
           >
         {:else if element.type === 'qr-code'}<span class="placeholder" style:color={element.color}>▦</span>
-        {:else if element.type === 'rectangle'}<span class="shape-preview rectangle-preview"></span>
-        {:else if element.type === 'ellipse'}<span class="shape-preview ellipse-preview"></span>
+        {:else if element.type === 'rectangle' || element.type === 'ellipse'}{@const outline =
+            insetOutline(element)}<span class="shape-preview {element.type}-preview"></span><svg
+            class="shape-outline"
+            viewBox={outlineViewBox(element)}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            >{#if element.type === 'rectangle'}<rect
+                x={outline.inset}
+                y={outline.inset}
+                width={outline.width}
+                height={outline.height}
+                rx={outline.radius}
+                fill={svgFill(element)}
+                stroke={strokeColour(element)}
+                stroke-width={strokeWidthMm(element)}
+                stroke-dasharray={strokeDashArray(element)}
+                stroke-linejoin={element.stroke?.join ?? 'miter'}
+              />{:else}<ellipse
+                cx={outline.inset + outline.width / 2}
+                cy={outline.inset + outline.height / 2}
+                rx={outline.width / 2}
+                ry={outline.height / 2}
+                fill={svgFill(element)}
+                stroke={strokeColour(element)}
+                stroke-width={strokeWidthMm(element)}
+                stroke-dasharray={strokeDashArray(element)}
+              />{/if}</svg
+          >
         {:else if element.type === 'triangle' || element.type === 'polygon' || element.type === 'star'}
           <span class="shape-preview {element.type}-preview"></span><svg
             class="shape-outline"
-            viewBox="0 0 1 1"
+            viewBox={outlineViewBox(element)}
             preserveAspectRatio="none"
             aria-hidden="true"
             ><path
               d={shapeOutlineD(element)}
               fill={fillColour(element)}
               stroke={strokeColour(element)}
-              stroke-width={strokeWidthMm(element) /
-                fromMicrometres(Math.max(element.transform.width, element.transform.height))}
+              stroke-width={strokeWidthMm(element)}
               stroke-dasharray={strokeDashArray(element)}
               stroke-linecap={element.stroke?.cap ?? 'butt'}
               stroke-linejoin={element.stroke?.join ?? 'miter'}
@@ -281,7 +309,10 @@
               stroke={strokeColour(element)}
               stroke-width={strokeWidthMm(element) /
                 fromMicrometres(Math.max(element.transform.width, element.transform.height))}
-              stroke-dasharray={strokeDashArray(element)}
+              stroke-dasharray={strokeDashArray(
+                element,
+                fromMicrometres(Math.max(element.transform.width, element.transform.height)),
+              )}
               stroke-linecap={element.stroke?.cap ?? 'butt'}
               stroke-linejoin={element.stroke?.join ?? 'miter'}
               ondblclick={(event) => onpathdblclick(event, element)}
@@ -365,6 +396,22 @@
     border-color: transparent;
     outline: 0;
   }
+  /* A shape draws to the edges of its box, as it prints: its element has no border, which would put the drawing a
+     pixel inside, and its hover mark is drawn over it instead (story E3-11). Text keeps the border. */
+  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path) {
+    border: 0;
+  }
+  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path)::after {
+    position: absolute;
+    inset: 0;
+    border: 1px dashed transparent;
+    border-radius: inherit;
+    content: '';
+    pointer-events: none;
+  }
+  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path):not(.selected):hover::after {
+    border-color: var(--mble-border-strong);
+  }
   .element.locked {
     cursor: not-allowed;
   }
@@ -395,12 +442,13 @@
     height: auto;
     overflow: visible;
   }
+  /* The preview draws a gradient or a pattern fill, and a polygon's or a star's fill; the outline, and a rectangle's or
+     an ellipse's solid fill, are drawn over it in millimetres (`.shape-outline`), where a CSS border would be rounded
+     to whole pixels before the zoom. */
   .element span.shape-preview {
     box-sizing: border-box;
     display: block;
-    border-width: var(--mb-stroke-width, 1px);
-    border-style: var(--mb-stroke-style, solid);
-    border-color: var(--mb-stroke, var(--mble-ink));
+    border: 0;
     background: var(--mb-fill, transparent);
   }
   .rectangle-preview {
@@ -416,11 +464,6 @@
   .star-preview {
     clip-path: var(--mb-polygon);
   }
-  .element span.triangle-preview,
-  .element span.polygon-preview,
-  .element span.star-preview {
-    border: 0;
-  }
   .shape-outline {
     position: absolute;
     inset: 0;
@@ -430,12 +473,14 @@
     overflow: visible;
     pointer-events: none;
   }
-  /* A line is its outline, centred on the element's 1px box: it has no fill, and nothing shows without an outline. */
+  /* A line is its outline, centred on the element's 1px box: it has no fill, and nothing shows without an outline. It
+     is scaled to its width, which a transform keeps exact where a box's height is rounded to whole pixels before the
+     zoom (story E3-11). */
   .element span.line-preview {
-    height: var(--mb-stroke-width, 1px);
-    margin-top: calc(0.5px - var(--mb-stroke-width, 1px) / 2);
+    height: 1px;
     border: 0;
     background: var(--mb-stroke, transparent);
+    transform: scaleY(var(--mb-stroke-scale, 1));
   }
   .path-preview {
     display: block;
@@ -462,6 +507,7 @@
   }
   /* With the exact printer raster on the label, the browser's own rendering stays hidden even when selected: the selection box marks the element and the inline editor takes over for text edits. */
   .element.exact span,
+  .element.exact .shape-outline,
   .element.exact .asset {
     visibility: hidden;
   }

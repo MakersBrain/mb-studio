@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * How the canvas draws an element: its box and CSS paint, the clip of polygons and stars, and the
- * SVG path data of paths, including a path in label space for text set along it.
+ * How the canvas draws an element: its box and CSS paint, the clip of polygons and stars, the SVG outlines of shapes
+ * in millimetres, and the SVG path data of paths, including a path in label space for text set along it.
  */
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { shapeOutline, shapePathData, shapeVertices } from '../../core/geometry/shape-geometry.js';
@@ -35,33 +35,90 @@ export const styleFor = (element: LabelElement, offset: Point, preview: Point | 
     element.type === 'path'
       ? element
       : undefined;
+  // A rectangle or an ellipse draws a solid fill in its SVG drawing (`svgFill`), the CSS background only a gradient or
+  // a pattern.
+  const background =
+    shape?.fill && !(shape.fill.type === 'solid' && (shape.type === 'rectangle' || shape.type === 'ellipse'))
+      ? fillPaint(shape.fill)
+      : 'transparent';
   const visual = shape
-    ? `--mb-fill:${shape.fill ? fillPaint(shape.fill) : 'transparent'};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-width:${strokeWidthMm(shape) * pxPerMm}px;--mb-stroke-style:${shape.stroke?.dash === 'dashed' ? 'dashed' : shape.stroke?.dash === 'dotted' ? 'dotted' : 'solid'};--mb-stroke-cap:${shape.stroke?.cap ?? 'butt'};--mb-stroke-join:${shape.stroke?.join ?? 'miter'};--mb-radius:${fromMicrometres(Math.max(0, ('cornerRadius' in shape ? shape.cornerRadius : 0) ?? 0)) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
+    ? `--mb-fill:${background};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-scale:${strokeWidthMm(shape) * pxPerMm};--mb-radius:${(shape.type === 'rectangle' ? fillRadius(shape) : 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
     : '';
-  return `${visual}left:${(box.x + offset.x + delta.x) * pxPerMm}px;top:${(box.y + offset.y + delta.y) * pxPerMm}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:rotate(${box.rotation}deg);opacity:${fromPermille(element.opacity ?? 1000)};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
+  const left = (box.x + offset.x + delta.x) * pxPerMm;
+  const top = (box.y + offset.y + delta.y) * pxPerMm;
+  // A shape's element sits on whole pixels and its transform moves it the rest of the way. Chrome rounds the place of
+  // an element with a transform to whole pixels, before the canvas's zoom, which would draw the shape up to half a
+  // pixel times the zoom off its box (story E3-11). Text keeps its place, and the visual baselines with it.
+  const [x, y, shift] = shape
+    ? [Math.floor(left), Math.floor(top), `translate(${left - Math.floor(left)}px,${top - Math.floor(top)}px) `]
+    : [left, top, ''];
+  return `${visual}left:${x}px;top:${y}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:${shift}rotate(${box.rotation}deg);opacity:${fromPermille(element.opacity ?? 1000)};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
 };
 /** The colour the canvas fills an element's SVG outline with, `none` when it is not filled. */
 export const fillColour = (element: PaintedElement): string =>
   element.fill ? colourHex(paintColour(element.fill)) : 'none';
+/**
+ * The colour a rectangle or an ellipse fills its SVG drawing with: a solid fill, which the drawing places as exactly
+ * as its outline, where a CSS background is rounded to whole pixels before the zoom. A gradient or a pattern is drawn
+ * by the CSS background instead (`styleFor`).
+ */
+export const svgFill = (element: PaintedElement): string =>
+  element.fill?.type === 'solid' ? colourHex(element.fill.color) : 'none';
 /** The colour the canvas strokes an element's SVG outline with, `none` without an outline. */
 export const strokeColour = (element: PaintedElement): string =>
   element.stroke ? colourHex(paintColour(element.stroke.paint)) : 'none';
 /**
- * The outline the canvas draws a triangle, polygon or star with, in a drawing 1 unit square. A triangle fills its box,
- * its apex at the top centre, as it prints (`engine/thermal-svg.ts` and the SDK's own triangle) and exports.
+ * The drawing a shape's outline is drawn in on the canvas: its box in millimetres, so that the outline's width, dashes
+ * and corners are in millimetres and drawn at the zoom, as the SVG scales them, unlike a CSS border.
  */
-export function shapeOutlineD(element: ShapeElement): string {
-  return element.type === 'triangle' ? 'M0.5 0L1 1L0 1Z' : shapePathData(shapeOutline(element));
+export function outlineViewBox(element: LabelElement): string {
+  const box = transformInMm(element.transform);
+  return `0 0 ${box.width} ${box.height}`;
 }
 /**
- * The dashes of an element's SVG outline on the canvas, whose drawing is 1 unit across its longer side: the lengths
- * the thermal drawing prints (`engine/thermal-svg.ts`, 3 mm on and 2 mm off, or 0.6 mm and 1.4 mm), `none` for a solid
- * outline or none.
+ * Where a rectangle's or ellipse's outline runs, in millimetres: inside its box by half its width, as both routes
+ * print it (the SDK's own rectangle, and `engine/thermal-svg.ts`), with the rectangle's corner radius as the drawing
+ * gives it.
  */
-export function strokeDashArray(element: PaintedElement): string {
+export function insetOutline(element: ShapeElement): { inset: number; width: number; height: number; radius: number } {
+  const box = transformInMm(element.transform);
+  const stroke = strokeWidthMm(element);
+  return {
+    inset: stroke / 2,
+    width: Math.max(0, box.width - stroke),
+    height: Math.max(0, box.height - stroke),
+    radius: cornerRadiusMm(element),
+  };
+}
+/** A rectangle's corner radius as the drawing gives it: at most half its shorter side (`engine/thermal-svg.ts`). */
+function cornerRadiusMm(element: ShapeElement): number {
+  const box = transformInMm(element.transform);
+  return Math.max(0, Math.min(Math.min(box.width, box.height) / 2, fromMicrometres(element.cornerRadius ?? 0)));
+}
+/** The radius of a rectangle's filled corners, which meet the outer edge of its outline. */
+function fillRadius(element: ShapeElement): number {
+  const radius = cornerRadiusMm(element);
+  return radius > 0 ? radius + strokeWidthMm(element) / 2 : 0;
+}
+/**
+ * The outline the canvas draws a triangle, polygon or star with, in its box in millimetres (`outlineViewBox`). A
+ * triangle fills its box, its apex at the top centre, as it prints (`engine/thermal-svg.ts` and the SDK's own triangle)
+ * and exports.
+ */
+export function shapeOutlineD(element: ShapeElement): string {
+  const { width, height } = transformInMm(element.transform);
+  return element.type === 'triangle'
+    ? `M${width / 2} 0L${width} ${height}L0 ${height}Z`
+    : shapePathData(shapeOutline(element), width, height);
+}
+/**
+ * The dashes of an element's SVG outline on the canvas, in millimetres over `unit` (a path's drawing is 1 unit across
+ * its longer side): the lengths the thermal drawing prints (`engine/thermal-svg.ts`, 3 mm on and 2 mm off, or 0.6 mm
+ * and 1.4 mm), `none` for a solid outline or none.
+ */
+export function strokeDashArray(element: PaintedElement, unit = 1): string {
   const dash = element.stroke?.dash;
   if (dash !== 'dashed' && dash !== 'dotted') return 'none';
-  const unit = fromMicrometres(Math.max(element.transform.width, element.transform.height));
   const [on, off] = dash === 'dashed' ? [3, 2] : [0.6, 1.4];
   return `${on / unit} ${off / unit}`;
 }
