@@ -1437,7 +1437,13 @@ by hash, outside the stored document, so that autosave stays instant (plan
 - **Test level:** unit, browser, perf.
 - **Size:** M.
 - **Depends on:** E3-13, E3-07.
-- **English copy:** none.
+- **English copy:** the footer's status while the upgrade waits for a tab
+  of an earlier build: "Close the other Studio tabs to finish updating.
+  Your changes here are saved once they close."; and once it goes on, when
+  the tab was used meanwhile: "Kept the changes made here; the autosave
+  from {time} was not opened". Opening a listed design that can no longer
+  be read reuses the asset chooser's "{title} is no longer in this
+  browser."
 
 ### E3-20 Keep resources as blobs by hash: readers
 
@@ -3085,6 +3091,7 @@ French it replaces is given, so the batch can start from it.
 | E3-09 | Position in the paint order. 1 is the bottom. | |
 | E3-16 | {name} uses an older Studio format and cannot be opened. / {name} is not a Studio file. / {name} is not a valid Studio document. / {name} is larger than 16 MiB, the limit for a .mbs.json file. | |
 | E3-17 | Could not open {name}: and the contract's fixed messages / This browser cannot open Studio designs (.mbs) safely. Update it, or open a .mbs.json file. | |
+| E3-19 | Close the other Studio tabs to finish updating. Your changes here are saved once they close. / Kept the changes made here; the autosave from {time} was not opened | |
 | E3-23 | MakersBrain Studio design / MakersBrain Studio flat file / Export flat JSON / Export flat JSON with records / Exported flat JSON. / the two 16 MiB messages / Showing page 1 of {n}. The other pages are kept and saved with the design. / This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet. | (English only today: "Export JSON", "Export JSON with records", `App.svelte:645`, `:785`) |
 | E3-24 | Studio now uses a new file format. ... Your assets and settings are still here. | |
 | E3-28 | Choose a .mbs or .mbs.json file in Drive. | Choisissez un fichier .mbs.json dans Drive. (`session.svelte.ts:169`) |

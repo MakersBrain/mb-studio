@@ -15,6 +15,7 @@ import type { CharacterChange } from '../core/text/text-runs.js';
 import { clampZoom, type ViewportSize } from '../core/view.js';
 import { defaultToolDefaults, type InsertType, type ToolDefaults } from '../core/insert.js';
 import { copyCarryEntries, emptyCarry, type V5Carry } from '../core/v5-carry.js';
+import { keepChecks } from '../persistence/blob-store.js';
 
 /**
  * A text element being edited in place: its draft and selected characters, so the Inspector can
@@ -130,7 +131,10 @@ export class EditorStore implements EditorPort {
   replace(next: LabelDocument, carry: V5Carry): void {
     this.carry = carry;
     this.#documentSession += 1;
-    this.#sync(this.#history.replace(next));
+    const state = this.#history.replace(next);
+    // The history keeps a copy: it keeps the checks the browser's database made of the bytes (story E3-19).
+    keepChecks(next.resources, state.document.resources);
+    this.#sync(state);
     this.selection.clear();
     this.view.zoomMode = 'fit';
   }

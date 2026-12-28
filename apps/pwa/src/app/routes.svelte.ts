@@ -14,14 +14,12 @@
 import { tick } from 'svelte';
 import { SvelteDate } from 'svelte/reactivity';
 import {
-  cloneCarry,
   createEditorStore,
   emptyCarry,
   type AssetKind,
   type DataDraft,
   type EditorStore,
   type LabelDocument,
-  type V5Carry,
 } from '@makersbrain/studio-editor';
 import type { EditorDatabase } from '@makersbrain/studio-editor/persistence';
 import type { DriveLaunch } from '../integrations/google-drive/launch.js';
@@ -36,7 +34,7 @@ export interface RoutesConfig {
   /** The original editor store. It keeps the autosave and the linked Drive file while a working copy is open. */
   original: EditorStore;
   /** Lists the designs saved in this browser for Home, and records the one opened from there. */
-  database: Pick<EditorDatabase, 'listDocuments' | 'saveRecent'>;
+  database: Pick<EditorDatabase, 'listDocuments' | 'getDocument' | 'saveRecent'>;
   /** The Drive session that opens a launch; undefined without a Drive service. */
   drive: Pick<DriveSession, 'busy' | 'open' | 'disconnect'> | undefined;
   /** The status line in the footer. */
@@ -78,8 +76,6 @@ export function createRoutes(config: RoutesConfig) {
   /** The Home button that opened the chooser, which gets focus back when it closes. */
   let homeAssetsOpener: AssetKind = 'graphic';
   let recent = $state.raw<LabelDocument[]>([]);
-  /** The carry each recent design was stored with (story E3-07), which opening it keeps. */
-  let recentCarries = new WeakMap<LabelDocument, V5Carry>();
 
   /** Studio Home is the landing page; a reload returns to the editor when the user left it there. */
   function startsAtHome() {
@@ -103,7 +99,6 @@ export function createRoutes(config: RoutesConfig) {
     void config.database
       .listDocuments()
       .then((documents) => {
-        recentCarries = new WeakMap(documents.map(({ document, carry }) => [document, carry]));
         recent = documents.slice(0, 6).map(({ document }) => document);
       })
       .catch(() => (recent = []));
@@ -163,9 +158,15 @@ export function createRoutes(config: RoutesConfig) {
     startTab = tab;
     home = false;
   }
-  async function openRecent(document: LabelDocument) {
-    const carry = recentCarries.get(document);
-    editor.replace(structuredClone(document), carry ? cloneCarry(carry) : emptyCarry());
+  async function openRecent(listed: LabelDocument) {
+    // The list reads the designs without checking their bytes (story E3-19): open the one chosen as stored now.
+    const stored = await config.database.getDocument(listed.id).catch(() => undefined);
+    if (!stored) {
+      status(`${listed.title} is no longer in this browser.`);
+      return;
+    }
+    const { document, carry } = stored;
+    editor.replace(document, carry);
     leaveHome();
     status(`Opened ${document.title} from this browser.`);
     await config.database

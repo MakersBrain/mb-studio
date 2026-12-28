@@ -2,10 +2,19 @@
 import type { FontFile, LabelDocument, Resource, TemplateData } from '../model/model.js';
 import { base64ByteLength, portableOrigins, portableResource, resourceOrigin } from '../core/resources.js';
 import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
+import { blobData, markStorable, resourceBlob, storableResources } from './blob-store.js';
+
+/** The bytes of each blob read in one call, as `blobData` gives them, each read once. */
+type BlobReads = Map<string, ReturnType<typeof blobData>>;
 
 const DB_NAME = 'makersbrain-studio';
-const DB_VERSION = 1;
-export type StoreName = 'documents' | 'autosaves' | 'templates' | 'assets' | 'recent' | 'preferences' | 'jobs';
+/**
+ * Version 1, which every build before story E3-19 wrote, has the seven stores below other than `blobs`; version 2 adds
+ * `blobs`. An upgrade only adds the stores a database lacks, so it keeps every store and entry of an older version.
+ */
+const DB_VERSION = 2;
+export type StoreName =
+  'documents' | 'autosaves' | 'templates' | 'assets' | 'recent' | 'preferences' | 'jobs' | 'blobs';
 export interface PersistedJob {
   id: string;
   documentId: string;
@@ -27,11 +36,15 @@ export interface RecentItem {
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- filled in by module augmentation
 export interface StoredPreferences {}
 type Preferences = StoredPreferences extends { editor: infer P } ? P : unknown;
-const stores: StoreName[] = ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'];
+const stores: StoreName[] = ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs', 'blobs'];
 /**
  * How `documents` and `autosaves` hold a document (story E3-07): the v5 file's JSON value, which the editor's changes
  * to its in-memory model never break. `formats/files.ts` gives the editor's (`storedDocuments`): this layer cannot
  * import the engine, which writes v5.
+ *
+ * Since story E3-19 the bytes of the document's resources are kept once, by SHA-256, in the store `blobs`, and the
+ * stored value holds the rest of the file: `detach` takes the bytes out, `detached` names them and `attach` puts them
+ * back, so that `decode(attach(detach(encode(document))))` reads the same document as `decode(encode(document))`.
  */
 export interface StoredDocumentCodec {
   /** The value to store for `document`, written with `carry`. */
@@ -41,6 +54,26 @@ export interface StoredDocumentCodec {
    * and `upgraded` is the value to store in its place.
    */
   decode(value: unknown): CarriedDocument & { upgraded?: unknown };
+  /**
+   * The value to store for the encoded `value`, without the bytes that `data` holds under the same SHA-256 with the
+   * same base64, which the blob store keeps.
+   */
+  detach(value: unknown, data: ReadonlyMap<string, string>): unknown;
+  /** The SHA-256 of each resource whose bytes a stored value leaves to the blob store. Never throws. */
+  detached(value: unknown): string[];
+  /**
+   * The encoded value a stored value holds, with the base64 `data` gives for each SHA-256 `detached` names. Throws
+   * when `data` lacks one.
+   */
+  attach(value: unknown, data: ReadonlyMap<string, string>): unknown;
+}
+/** The opens of the database that another tab's connection holds up, and who is told when that changes. */
+let blockedOpens = 0;
+const blockedListeners = new Set<(blocked: boolean) => void>();
+function changeBlocked(change: 1 | -1) {
+  const was = blockedOpens > 0;
+  blockedOpens += change;
+  if (blockedOpens > 0 !== was) for (const listener of blockedListeners) listener(blockedOpens > 0);
 }
 /** A document stored in the browser, as `listDocuments` and `getDocument` read it (story E3-07). */
 export type StoredDocument = CarriedDocument;
@@ -49,20 +82,78 @@ export type StoredAutosave = CarriedDocument & { savedAt: string };
 export class EditorDatabase {
   #database?: Promise<IDBDatabase>;
   /**
+   * The last document write of this instance, which its next one waits for, so that its writes land in the order they
+   * were made. Writes of different instances, as the app's and its panels', are not ordered with each other beyond
+   * IndexedDB's own order of transactions; the app autosaves through one instance.
+   */
+  #writes: Promise<unknown> = Promise.resolve();
+  /** The last clean-up of the blob store, and the next one while it waits for it (`collectBlobs`). */
+  #collection: Promise<void> = Promise.resolve();
+  #nextCollection?: Promise<void>;
+  /**
+   * Set once the browser refuses to store a `Blob` in the blob store, as some private windows do: this instance then
+   * stores documents with their bytes, as before story E3-19.
+   */
+  #blobsRefused = false;
+  /**
    * `documents` reads and writes the stores `documents` and `autosaves`; a database for assets, preferences, records
    * or jobs alone needs none.
    */
   constructor(readonly documents?: StoredDocumentCodec) {}
+  /**
+   * Calls `listener` with true while an upgrade of the database waits for another tab to close its connection, and
+   * with false once it goes on; at once with true if one waits now. A tab of a build before story E3-19 holds version
+   * 1 open until it closes: every call of every `EditorDatabase` of this page waits until then, and nothing is lost.
+   * Returns the function that stops the calls.
+   */
+  static onBlocked(listener: (blocked: boolean) => void): () => void {
+    blockedListeners.add(listener);
+    if (blockedOpens > 0) listener(true);
+    return () => blockedListeners.delete(listener);
+  }
   private open() {
-    return (this.#database ??= new Promise((resolve, reject) => {
+    if (this.#database) return this.#database;
+    const opened = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
+      let blocked = false;
+      const unblock = () => {
+        if (blocked) changeBlocked(-1);
+        blocked = false;
+      };
+      request.onblocked = () => {
+        if (!blocked) changeBlocked(1);
+        blocked = true;
+      };
       request.onupgradeneeded = () => {
+        unblock();
         for (const name of stores)
           if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    }));
+      request.onsuccess = () => {
+        unblock();
+        const db = request.result;
+        // A newer build in another tab upgrades the database, or the browser closes it: let go of it, so that the
+        // upgrade is not blocked, and open it again on the next call.
+        const forget = () => {
+          if (this.#database === opened) this.#database = undefined;
+        };
+        db.onversionchange = () => {
+          db.close();
+          forget();
+        };
+        db.onclose = forget;
+        resolve(db);
+      };
+      request.onerror = () => {
+        unblock();
+        reject(request.error);
+      };
+    });
+    this.#database = opened;
+    opened.catch(() => {
+      if (this.#database === opened) this.#database = undefined;
+    });
+    return opened;
   }
   async put<T>(store: StoreName, key: IDBValidKey, value: T) {
     const db = await this.open();
@@ -103,47 +194,63 @@ export class EditorDatabase {
     return this.documents;
   }
   /**
-   * Stores `document` as its v5 file's value, written with `carry` (story E3-07). Resource origins are stored without
-   * their account, as in files; the open document keeps full keys.
+   * Stores `document` as its v5 file's value, written with `carry` (story E3-07), with its resources' bytes in the
+   * blob store (story E3-19). Resource origins are stored without their account, as in files; the open document keeps
+   * full keys. The blob store is then cleaned up, as after every change to the library (`collectBlobs`).
    */
   saveDocument(document: LabelDocument, carry: V5Carry) {
-    return this.put('documents', document.id, this.#codec().encode(portableOrigins(document), carry));
+    const saved = this.#storeDocument(this.#codec(), 'documents', document, carry, (value) => value);
+    void saved.then(() => this.collectBlobs()).catch(() => {});
+    return saved;
   }
   /**
-   * The stored documents, newest first, each read with its carry. One that cannot be read is left out; one stored in
-   * the old form is converted and written back.
+   * The stored documents, newest first, each read with its carry, to list them. One that cannot be read, or whose bytes
+   * the blob store lacks, is left out; one stored in the old form is converted and written back. The bytes the blob
+   * store gives back are not checked against their SHA-256 here, which would hash every image of the library each
+   * time a list is shown: open a design with `getDocument`, which checks them.
    */
   async listDocuments(): Promise<StoredDocument[]> {
-    return (await this.entries<unknown>('documents'))
-      .flatMap(({ key, value }) => {
-        const read = this.#readDocument(key, value);
-        return read ? [read] : [];
-      })
+    const { entries, blobs } = await this.#readEntries('documents', undefined, (value) => this.#detached(value));
+    const reads: BlobReads = new Map();
+    const read = await Promise.all(
+      entries.map(({ key, value }) => this.#readDocument('documents', key, value, value, blobs, reads, false)),
+    );
+    return read
+      .flatMap((item) => (item ? [{ document: item.document, carry: item.carry }] : []))
       .sort((a, b) => b.document.modifiedAt.localeCompare(a.document.modifiedAt));
   }
-  /** The stored document `id`, read as `listDocuments` reads it, or undefined. */
+  /**
+   * The stored document `id`, read as `listDocuments` reads it, or undefined, with the bytes the blob store gives back
+   * checked against their SHA-256 (each blob once per page load, `blobData`): the read that opens a design.
+   */
   async getDocument(id: string): Promise<StoredDocument | undefined> {
-    const value = await this.get<unknown>('documents', id);
-    return value === undefined ? undefined : this.#readDocument(id, value);
+    const { entries, blobs } = await this.#readEntries('documents', id, (value) => this.#detached(value));
+    if (!entries.length) return undefined;
+    const read = await this.#readDocument('documents', id, entries[0].value, entries[0].value, blobs, new Map());
+    return read && { document: read.document, carry: read.carry };
   }
+  /** Removes the document `id` and its autosave, then cleans up the blob store (`collectBlobs`). */
   async removeDocument(id: string) {
     await this.delete('documents', id);
     await this.delete('autosaves', id);
+    void this.collectBlobs().catch(() => {});
   }
   /** Keeps a draft of `document`, stored as `saveDocument` stores it. */
   autosave(document: LabelDocument, carry: V5Carry) {
-    return this.put('autosaves', document.id, {
-      document: this.#codec().encode(portableOrigins(document), carry),
-      savedAt: new Date().toISOString(),
-    });
+    const savedAt = new Date().toISOString();
+    return this.#storeDocument(this.#codec(), 'autosaves', document, carry, (value) => ({ document: value, savedAt }));
   }
-  /** The newest draft that can be read, read as `listDocuments` reads a document. */
+  /** The newest draft that can be read, read as `getDocument` reads a document. */
   async latestAutosave(): Promise<StoredAutosave | undefined> {
-    const entries = (await this.entries<{ document: unknown; savedAt: string }>('autosaves')).sort((a, b) =>
-      b.value.savedAt.localeCompare(a.value.savedAt),
+    const { entries, blobs } = await this.#readEntries<{ document: unknown; savedAt: string }>(
+      'autosaves',
+      undefined,
+      (value) => this.#detached(value?.document),
     );
+    entries.sort((a, b) => b.value.savedAt.localeCompare(a.value.savedAt));
+    const reads: BlobReads = new Map();
     for (const { key, value } of entries) {
-      const read = this.#read(value.document);
+      const read = await this.#readDocument('autosaves', key, value.document, value, blobs, reads);
       if (!read) continue;
       if (read.upgraded !== undefined)
         this.#writeBack('autosaves', key, value, { document: read.upgraded, savedAt: value.savedAt });
@@ -151,23 +258,223 @@ export class EditorDatabase {
     }
     return undefined;
   }
-  #read(value: unknown) {
+  /**
+   * The bytes the blob store keeps under `sha256` (story E3-19), or undefined. E3-18's package writer takes them as a
+   * resource's source through `blobStoreResources(database)` (engine/package/writer.ts).
+   */
+  async blob(sha256: string): Promise<Blob | undefined> {
+    const value = await this.get<unknown>('blobs', sha256);
+    return value instanceof Blob ? value : undefined;
+  }
+  /**
+   * Deletes the blobs that no stored document or autosave names (story E3-19). It runs after every change to the
+   * library (`saveDocument`, `removeDocument`), in the background, and one call at a time: a call made while one runs
+   * runs once more after it, and calls made meanwhile share that run.
+   *
+   * It reads what every entry names and deletes in one transaction over `documents`, `autosaves` and `blobs`, and every
+   * write of a document stores its entry and the blobs it names in one transaction over its store and `blobs`, so
+   * IndexedDB runs one entirely before the other: a write in flight either has stored its entry, which keeps its
+   * blobs, or writes after the clean-up the blobs the store no longer has. The other stores name no blob: `templates`
+   * holds data rows, `jobs` keeps each print request whole, bytes included (the exact submission the agent and the
+   * cloud accept until C2), and `assets` keeps its own entries with their bytes. A store whose entries come to name
+   * blobs joins this transaction, and so do the hashes of blobs written before an entry names them, as E3-20 and
+   * E3-23 will write them. Without a document codec it deletes nothing, since it cannot tell what a document names.
+   */
+  collectBlobs(): Promise<void> {
+    if (this.#nextCollection) return this.#nextCollection;
+    const next = this.#collection
+      .catch(() => {})
+      .then(() => {
+        this.#nextCollection = undefined;
+        return this.#collect();
+      });
+    this.#nextCollection = next;
+    this.#collection = next;
+    return next;
+  }
+  async #collect() {
+    const codec = this.documents;
+    if (!codec) return;
+    const db = await this.open();
+    const transaction = db.transaction(['documents', 'autosaves', 'blobs'], 'readwrite');
+    const done = transactionComplete(transaction);
+    const named = new Set<string>();
+    const name = (value: unknown) => {
+      for (const sha256 of this.#detached(value)) named.add(sha256);
+    };
+    // Requests in one transaction complete in the order they were made, so both stores are read before the keys.
+    const documents = transaction.objectStore('documents').getAll();
+    documents.onsuccess = () => documents.result.forEach(name);
+    const autosaves = transaction.objectStore('autosaves').getAll();
+    autosaves.onsuccess = () =>
+      autosaves.result.forEach((value: { document?: unknown } | undefined) => name(value?.document));
+    const blobs = transaction.objectStore('blobs');
+    const keys = blobs.getAllKeys();
+    keys.onsuccess = () => {
+      for (const key of keys.result) if (typeof key !== 'string' || !named.has(key)) blobs.delete(key);
+    };
+    await done;
+  }
+  /** The hashes a stored value leaves to the blob store, as the codec reads them; none for a value it cannot read. */
+  #detached(value: unknown): string[] {
     try {
-      return this.#codec().decode(value);
+      return this.documents?.detached(value) ?? [];
+    } catch {
+      return [];
+    }
+  }
+  /**
+   * Stores `wrap` of `document`'s value under its id in `store` (story E3-19): the value without the bytes of each
+   * resource the blob store may keep (`storableResources`), and, in the same transaction, each of those blobs that the
+   * store does not hold yet. A stored entry therefore never names a blob the store lacks (see `collectBlobs`), and an
+   * autosave after the first one writes only the blobs that are new. Writes wait for the one before of this instance, so
+   * that a write that checks a new resource's bytes never lands after a later one.
+   */
+  #storeDocument(
+    codec: StoredDocumentCodec,
+    store: 'documents' | 'autosaves',
+    document: LabelDocument,
+    carry: V5Carry,
+    wrap: (value: unknown) => unknown,
+  ): Promise<void> {
+    const value = codec.encode(portableOrigins(document), carry);
+    const written = this.#writes
+      .catch(() => {})
+      .then(async () => {
+        const storable = this.#blobsRefused ? new Map() : await storableResources(document.resources);
+        const data = new Map([...storable].map(([sha256, resource]) => [sha256, resource.dataBase64]));
+        const detached = codec.detach(value, data);
+        const entry = structuredClone(wrap(detached));
+        const db = await this.open();
+        const transaction = db.transaction([store, 'blobs'], 'readwrite');
+        const done = transactionComplete(transaction);
+        const blobs = transaction.objectStore('blobs');
+        let refused = false;
+        for (const sha256 of codec.detached(detached)) {
+          const resource = storable.get(sha256)!;
+          const present = blobs.getKey(sha256);
+          present.onsuccess = () => {
+            if (present.result !== undefined) return;
+            try {
+              blobs.put(resourceBlob(resource), sha256).onerror = () => (refused = true);
+            } catch {
+              refused = true;
+              transaction.abort();
+            }
+          };
+        }
+        transaction.objectStore(store).put(entry, document.id);
+        try {
+          await done;
+        } catch (error) {
+          if (!refused) throw error;
+          // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
+          // later one with its bytes, as before E3-19.
+          if (!this.#blobsRefused)
+            console.warn('This browser refused to store resource bytes as blobs; storing them in each entry.');
+          this.#blobsRefused = true;
+          await this.put(store, document.id, wrap(value));
+        }
+      });
+    this.#writes = written;
+    return written;
+  }
+  /**
+   * The entries of `store`, or its entry `key`, with the blobs their values name (`names`), read in one transaction, so
+   * that a clean-up never deletes a blob between reading an entry and reading what it names.
+   */
+  async #readEntries<T = unknown>(
+    store: 'documents' | 'autosaves',
+    key: IDBValidKey | undefined,
+    names: (value: T) => string[],
+  ): Promise<{ entries: { key: IDBValidKey; value: T }[]; blobs: Map<string, Blob> }> {
+    const db = await this.open();
+    const transaction = db.transaction([store, 'blobs']);
+    const done = transactionComplete(transaction);
+    const objectStore = transaction.objectStore(store);
+    const blobStore = transaction.objectStore('blobs');
+    const entries: { key: IDBValidKey; value: T }[] = [];
+    const blobs = new Map<string, Blob>();
+    const asked = new Set<string>();
+    const fetch = (value: T) => {
+      for (const sha256 of names(value)) {
+        if (asked.has(sha256)) continue;
+        asked.add(sha256);
+        const request = blobStore.get(sha256);
+        request.onsuccess = () => {
+          if (request.result instanceof Blob) blobs.set(sha256, request.result);
+        };
+      }
+    };
+    if (key === undefined) {
+      const keys = objectStore.getAllKeys();
+      const values = objectStore.getAll();
+      values.onsuccess = () =>
+        keys.result.forEach((item, index) => {
+          entries.push({ key: item, value: values.result[index] as T });
+          fetch(values.result[index] as T);
+        });
+    } else {
+      const request = objectStore.get(key);
+      request.onsuccess = () => {
+        if (request.result === undefined) return;
+        entries.push({ key, value: request.result as T });
+        fetch(request.result as T);
+      };
+    }
+    await done;
+    return { entries, blobs };
+  }
+  /**
+   * Reads the stored `value` of the entry `key` of `store` (`entry`, the whole entry), its bytes put back from `blobs`,
+   * each made base64 once in `reads` and, with `check`, checked against its SHA-256 (`blobData`); undefined when it
+   * cannot be read or a blob it names is missing or holds other bytes. An entry stored in the old form is written back
+   * from `documents`; `latestAutosave` writes back its own.
+   */
+  async #readDocument(
+    store: 'documents' | 'autosaves',
+    key: IDBValidKey,
+    value: unknown,
+    entry: unknown,
+    blobs: ReadonlyMap<string, Blob>,
+    reads: BlobReads,
+    check = true,
+  ) {
+    const codec = this.documents;
+    if (!codec) return undefined;
+    const data = new Map<string, string>();
+    const checked = new Set<string>();
+    try {
+      for (const sha256 of this.#detached(value)) {
+        const blob = blobs.get(sha256);
+        if (!blob) return undefined;
+        let pending = reads.get(sha256);
+        if (!pending) reads.set(sha256, (pending = blobData(sha256, blob, check)));
+        const bytes = await pending;
+        if (!bytes) return undefined;
+        data.set(sha256, bytes.dataBase64);
+        if (bytes.checked) checked.add(sha256);
+      }
     } catch {
       return undefined;
     }
-  }
-  #readDocument(key: IDBValidKey, value: unknown): StoredDocument | undefined {
-    const read = this.#read(value);
-    if (!read) return undefined;
-    if (read.upgraded !== undefined) this.#writeBack('documents', key, value, read.upgraded);
-    return { document: read.document, carry: read.carry };
+    let read: (CarriedDocument & { upgraded?: unknown }) | undefined;
+    try {
+      read = codec.decode(codec.attach(value, data));
+    } catch {
+      return undefined;
+    }
+    // The bytes the store gave back, checked as they were read, need no check before they are stored again.
+    for (const resource of read.document.resources)
+      if (checked.has(resource.sha256) && data.get(resource.sha256) === resource.dataBase64) markStorable(resource);
+    if (read.upgraded !== undefined && store === 'documents') this.#writeBack(store, key, entry, read.upgraded);
+    return read;
   }
   /**
    * Stores `next` under `key` where an entry in the old form was read, unless a write since has replaced that entry:
    * the read and the write are one transaction, so a newer save or autosave is never overwritten. A write that fails
-   * leaves the old entry, which the next read converts again.
+   * leaves the old entry, which the next read converts again. An entry in the old form holds its own bytes, and so does
+   * the value it is written back as: its bytes go to the blob store when the document is next saved.
    */
   #writeBack(store: StoreName, key: IDBValidKey, read: unknown, next: unknown) {
     const unchanged = (value: unknown) => JSON.stringify(value) === JSON.stringify(read);

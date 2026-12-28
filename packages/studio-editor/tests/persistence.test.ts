@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'fake-indexeddb/auto';
-import { describe, expect, it, vi } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   createAutosaver,
   defaultDocument,
@@ -395,17 +396,22 @@ describe('stored preferences', () => {
     },
   };
   const stores = ['assets', 'autosaves', 'documents', 'jobs', 'preferences', 'recent', 'templates'];
-  const openRaw = () =>
+  // A database of their own, which the first test creates at version 1, as every build before E3-19 created it.
+  beforeAll(() => {
+    globalThis.indexedDB = new IDBFactory();
+  });
+  /** The database at `version`, created as version 1 was when it does not exist yet; the current one by default. */
+  const openRaw = (version?: number) =>
     new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('makersbrain-studio', 1);
+      const request = indexedDB.open('makersbrain-studio', version);
       request.onupgradeneeded = () => {
         for (const name of stores) request.result.createObjectStore(name);
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-  const raw = async (mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest) => {
-    const db = await openRaw();
+  const raw = async (mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest, version?: number) => {
+    const db = await openRaw(version);
     try {
       const request = run(db.transaction('preferences', mode).objectStore('preferences'));
       return await new Promise<unknown>((resolve, reject) => {
@@ -418,10 +424,14 @@ describe('stored preferences', () => {
   };
 
   it('loads preferences that an earlier version of the app saved', async () => {
-    await raw('readwrite', (store) => store.put(structuredClone(saved), 'editor'));
+    await raw('readwrite', (store) => store.put(structuredClone(saved), 'editor'), 1);
     expect(await new EditorDatabase().getPreferences()).toEqual(saved);
+    // Opening it upgraded the database to version 2, which adds the blob store of story E3-19 and keeps the rest.
     const db = await openRaw();
-    expect({ version: db.version, stores: [...db.objectStoreNames].sort() }).toEqual({ version: 1, stores });
+    expect({ version: db.version, stores: [...db.objectStoreNames].sort() }).toEqual({
+      version: 2,
+      stores: [...stores, 'blobs'].sort(),
+    });
     db.close();
   });
   it('saves preferences in the shape and place that earlier versions read', async () => {

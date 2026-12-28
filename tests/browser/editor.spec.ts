@@ -2955,7 +2955,7 @@ for (const [pending, reopen] of [
           page.evaluate(
             () =>
               new Promise<string[]>((resolve, reject) => {
-                const request = indexedDB.open('makersbrain-studio', 1);
+                const request = indexedDB.open('makersbrain-studio');
                 request.onerror = () => reject(request.error);
                 request.onsuccess = () => {
                   const db = request.result;
