@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Spike E4-40 (text input on an engine-drawn canvas). A standalone workspace, not part of any build: spike S2's
+# parley module (mb-printer-sdk `spike/s2-text-layout`, 3398782, `spikes/s2/textlayout/`) with the parley engine
+# only, plus what an editor needs from the engine: each line's box and every cluster's x, advance and flags, in
+# UTF-16 offsets, and E4-10's shrink-to-fit search. Same crate versions as S2 (Cargo.lock copied from S2).
+[workspace]
+
+[package]
+name = "e40-textlayout"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parley = { version = "0.14", default-features = false, features = ["std"] }
+
+# S2's release profile.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
