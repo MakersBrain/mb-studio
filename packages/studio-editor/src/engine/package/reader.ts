@@ -32,12 +32,12 @@
  */
 import type { StudioDocument } from '../../model/generated.js';
 import type { ValidationResult } from '../engine.js';
-import { crc32 } from './crc32.js';
+import { crc32 } from '../zip/crc32.js';
 import { PACKAGE_NOTICES, PACKAGE_UNSUPPORTED_BROWSER, PackageError, type PackageWireError } from './errors.js';
 import { checkDeflateFloor } from './floor.js';
 import { inflateRaw } from './inflate.js';
 import { jsonEqual, parseStrictJson } from './json.js';
-import type { PackageSource } from './source.js';
+import type { BlobPackageSource, PackageSource } from './source.js';
 import {
   COMPARED_FLAGS,
   equalBytes,
@@ -193,6 +193,12 @@ export interface OpenedPackage {
   /** The validated document, as `validate` returned it. */
   readonly document: StudioDocument;
   readonly source: PackageSource;
+  /**
+   * The source's `Blob` (`BlobPackageSource.blob`) as it was when the package was opened, where it has one of the
+   * source's size: the file a writer copies checked entries from as slices (`openedPackageResources`, E3-18), the same
+   * bytes `blobSource` reads even if the source's `blob` is replaced afterwards.
+   */
+  readonly blob?: Blob;
   /** Every entry, in central-directory order. */
   entries(): PackageEntry[];
   /** Step 9: the notices, sorted by item (none first), then code. Reads `meta.json` and `thumbnail.png` once. */
@@ -304,6 +310,7 @@ export async function openPackage(source: PackageSource, options: OpenPackageOpt
 /** The reader behind `openPackage`. */
 class PackageReader implements OpenedPackage {
   readonly source: PackageSource;
+  readonly blob?: Blob;
   private readonly options: OpenPackageOptions;
   private readonly mergeGap: number;
   private readonly mergeLimit: number;
@@ -320,6 +327,8 @@ class PackageReader implements OpenedPackage {
 
   constructor(source: PackageSource, options: OpenPackageOptions) {
     this.source = source;
+    const blob = (source as Partial<BlobPackageSource>).blob;
+    if (blob instanceof Blob && blob.size === source.size) this.blob = blob;
     this.options = options;
     this.mergeGap = options.mergeGap ?? DEFAULT_MERGE_GAP;
     this.mergeLimit = options.mergeLimit ?? DEFAULT_MERGE_LIMIT;

@@ -112,6 +112,28 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   types; `checkDeflateFloor`; and `PACKAGE_MIMETYPE`, `PACKAGE_LIMITS`,
   `DEFAULT_MERGE_GAP`, `DEFAULT_MERGE_LIMIT`, `DEFAULT_READ_CHUNK` and
   `DEFAULT_TAIL`.
+- **The engine can write Studio packages (`.mbs`)** (story E3-18), though
+  nothing saves one yet: E3-23 adds saving. The writer follows the package
+  contract's writer rules, with no zip library: the document, `meta.json`,
+  the thumbnail when given, then each image and font once, stored, in the
+  order of their SHA-256. The document's text is deflated with the
+  browser's `CompressionStream`, but stored where deflate would make it more
+  than 100 times smaller, which Studio's reader refuses. The package is a
+  `Blob` built from the opened file's own bytes: an image already checked
+  since the file was opened is copied without being read again, and one not
+  checked yet is checked first, so a damaged file is refused with the
+  reader's message instead of being saved. A package too large for Studio
+  to read is refused before any image is read. The `/engine` exports gain
+  `writePackage` with `WritePackageInput` and `WrittenPackage`; the
+  resource sources `PackageResourceSource`, `PackageResourceSources`,
+  `CheckedResourceBytes` and `openedPackageResources`;
+  `packageDocumentJson`, `packageMetaJson`, `PACKAGE_GENERATOR_NAME`,
+  `PACKAGE_WRITE_ERRORS` and `PackageWriteErrorCode`; and `OpenedPackage`
+  gains `blob`, the file the package was opened from, which the writer
+  copies from. The owner's Drive
+  conversion tool gains `--package`, which writes a file over 16 MiB as a
+  package and renames it to `.mbs` in place; it needs a converter newer than
+  the current Studio SDK pin, and says so.
 - **The browser stores documents as their v5 file** (story E3-07). The
   library, the autosaves and Sheets library templates in IndexedDB hold the
   value of the document's `.mbs.json` file instead of the in-memory model.

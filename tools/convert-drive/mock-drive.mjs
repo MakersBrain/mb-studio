@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A mock of the Drive v3 calls convert-drive makes, as an injected `fetch`: it never opens a socket, and it refuses
-// any host but www.googleapis.com. Files have revisions, Drive's `version` counter, `headRevisionId`,
+// any host but www.googleapis.com. Uploads are media uploads, or multipart ones that also rename the file and change
+// its media type (`--package`, story E3-18). Files have revisions, Drive's `version` counter, `headRevisionId`,
 // `sha256Checksum` and `keepForever`; `expire()` drops what Drive drops 30 days after newer content. Every request is
 // recorded, and any call that would create, copy or delete a file is refused and recorded in `forbidden`.
 import { createHash } from 'node:crypto';
@@ -8,6 +9,33 @@ import { createHash } from 'node:crypto';
 const HOST = 'www.googleapis.com';
 const FOLDER = 'application/vnd.google-apps.folder';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * The metadata and content of a `multipart/related` upload (`uploadType=multipart`): a JSON part that may set only
+ * `name` and `mimeType`, then the content, whose type must be the new `mimeType`. Anything else is `undefined`.
+ */
+function multipart(type, body) {
+  const boundary = /^multipart\/related; boundary=([A-Za-z0-9_-]{1,70})$/.exec(type ?? '')?.[1];
+  if (!boundary || !body) return undefined;
+  const text = body.toString('latin1');
+  const parts = text.split(`--${boundary}`);
+  // '', the metadata, the content, '--\r\n'.
+  if (parts.length !== 4 || parts[0] !== '' || parts[3] !== '--\r\n') return undefined;
+  const part = (raw) => {
+    const split = raw.indexOf('\r\n\r\n');
+    if (!raw.startsWith('\r\n') || !raw.endsWith('\r\n') || split < 0) return undefined;
+    const head = raw.slice(2, split).toLowerCase();
+    return { type: /^content-type: (.+)$/m.exec(head)?.[1], data: Buffer.from(raw.slice(split + 4, -2), 'latin1') };
+  };
+  const meta = part(parts[1]);
+  const media = part(parts[2]);
+  if (!meta || !media || meta.type !== 'application/json; charset=utf-8') return undefined;
+  const renamed = JSON.parse(meta.data.toString('utf8'));
+  const keys = Object.keys(renamed).sort().join(',');
+  if (keys !== 'mimeType,name' || typeof renamed.name !== 'string' || media.type !== renamed.mimeType.toLowerCase())
+    return undefined;
+  return { content: media.data, renamed };
+}
 
 export function mockDrive({ token, files = [], pageSize = 1000, incomplete = false }) {
   const state = new Map();
@@ -115,16 +143,33 @@ export function mockDrive({ token, files = [], pageSize = 1000, incomplete = fal
     if (method === 'PATCH' && parts[0] === 'upload' && parts[3] === 'files' && parts.length === 5) {
       const file = state.get(parts[4]);
       if (!file) return error(404, 'notFound');
-      if (params.get('uploadType') !== 'media' || params.get('supportsAllDrives') !== 'true')
+      const type = params.get('uploadType');
+      if (!['media', 'multipart'].includes(type) || params.get('supportsAllDrives') !== 'true')
         return error(400, 'badRequest');
-      if (headers['content-type'] !== 'application/json') return error(400, 'badContentType');
+      let content = body;
+      let renamed;
+      if (type === 'media') {
+        if (headers['content-type'] !== 'application/json') return error(400, 'badContentType');
+      } else {
+        const parsed = multipart(headers['content-type'], body);
+        if (!parsed) return error(400, 'badMultipartBody');
+        ({ content, renamed } = parsed);
+      }
       const previous = head(file);
-      uploads.push({ id: file.id, previousHead: previous.id, previousHeadKept: previous.keepForever });
+      uploads.push({
+        id: file.id,
+        previousHead: previous.id,
+        previousHeadKept: previous.keepForever,
+        ...(renamed ? { renamed } : {}),
+      });
       // A mangled upload stores other bytes than it was sent, as a damaged transfer would.
-      file.revisions.push(revision(mock.mangleUploads ? Buffer.concat([body, Buffer.from(' ')]) : Buffer.from(body)));
+      file.revisions.push(
+        revision(mock.mangleUploads ? Buffer.concat([content, Buffer.from(' ')]) : Buffer.from(content)),
+      );
       file.version += 1;
-      const { id, version, headRevisionId, sha256Checksum, size } = metadata(file);
-      return json({ id, version, headRevisionId, sha256Checksum, size });
+      if (renamed) Object.assign(file, renamed);
+      const { id, name, mimeType, version, headRevisionId, sha256Checksum, size } = metadata(file);
+      return json({ id, ...(renamed ? { name, mimeType } : {}), version, headRevisionId, sha256Checksum, size });
     }
     forbidden.push(`${method} ${path}`);
     return error(403, 'forbiddenByTheMock');

@@ -7,7 +7,7 @@
  * dynamic-Huffman block, whichever is shorter), so no compression library is needed and the bytes never change.
  * `tests/package-differential.test.ts` holds the port to the SDK's bytes where the reference results are given.
  */
-import { crc32 } from '../../../src/engine/package/crc32.js';
+import { crc32 } from '../../../src/engine/zip/crc32.js';
 
 /** 2026-12-20 10:00:00 in MS-DOS format, the `createdAt` of the v6 fixtures. */
 const DOS_TIME = 10 << 11;
