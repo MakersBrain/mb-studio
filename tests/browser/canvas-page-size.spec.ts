@@ -1,45 +1,90 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /** An 80 by 40 mm label holding a triangle `tri-open`, opened after the 50 by 30 mm label the page starts with. */
 const triangleHits = new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url);
+/**
+ * A continuous roll 50 mm wide whose length fits its content, a rectangle `roll-mark`: stored 44.67 mm long, the length
+ * its preview measures.
+ */
+const continuousFit = new URL('../../packages/studio-editor/tests/fixtures/continuous-fit.mbs.json', import.meta.url);
 
-test('a label opened after another is drawn at its own size from its first frame', async ({ page }) => {
+/** Opens the page and prepares the preview of the label it starts with: the thermal preview shows it. */
+async function startWithPreview(page: Page) {
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   await expect(page.getByTitle('Label media')).toContainText('50 × 30 mm');
-  // The preview of the label the page starts with is prepared: the thermal preview shows it.
   const modes = page.getByRole('group', { name: 'Rendering mode' });
   await modes.getByRole('button', { name: 'Thermal preview' }).click();
   await expect(page.getByLabel('Exact thermal SDK preview')).toBeAttached();
   await modes.getByRole('button', { name: 'SVG editor' }).click();
-  // The ratio of the page's width to its height in every frame for a second from the first that draws the new label.
-  await page.evaluate(() => {
-    const frames: number[] = [];
-    (window as unknown as { pageRatios: Promise<number[]> }).pageRatios = new Promise((resolve) => {
+}
+/**
+ * Opens `file`, and returns the ratio of the page's width to its height, with the text of its cut label, in every frame
+ * for a second from the first that draws the element `id` of the new label.
+ */
+async function openAndRecord(page: Page, file: URL, name: string, id: string) {
+  await page.evaluate((id) => {
+    const frames: { ratio: number; cut: string }[] = [];
+    (window as unknown as { pageFrames: Promise<typeof frames> }).pageFrames = new Promise((resolve) => {
       let first: number | undefined;
       const frame = (now: number) => {
-        if (document.querySelector('.elements button[data-id="tri-open"]')) {
+        if (document.querySelector(`.elements button[data-id="${id}"]`)) {
           first ??= now;
           const box = document.querySelector('.media')!.getBoundingClientRect();
-          frames.push(box.width / box.height);
+          frames.push({ ratio: box.width / box.height, cut: document.querySelector('.cut-label')?.textContent ?? '' });
         }
         if (first !== undefined && now - first > 1000) resolve(frames);
         else requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
     });
-  });
-  await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
-    name: 'triangle-hits.mbs.json',
-    mimeType: 'application/json',
-    buffer: await readFile(triangleHits),
-  });
+  }, id);
+  await page
+    .locator('input[type=file][accept*=".mbs.json"]')
+    .setInputFiles({ name, mimeType: 'application/json', buffer: await readFile(file) });
   await expect(page.locator('footer')).toContainText('Opened');
+  const frames = await page.evaluate(
+    () => (window as unknown as { pageFrames: Promise<{ ratio: number; cut: string }[]> }).pageFrames,
+  );
+  expect(frames.length).toBeGreaterThan(0);
+  return frames;
+}
+
+test('a label opened after another is drawn at its own size from its first frame', async ({ page }) => {
+  await startWithPreview(page);
+  const frames = await openAndRecord(page, triangleHits, 'triangle-hits.mbs.json', 'tri-open');
   await expect(page.getByTitle('Label media')).toContainText('80 × 40 mm');
-  const ratios = await page.evaluate(() => (window as unknown as { pageRatios: Promise<number[]> }).pageRatios);
-  expect(ratios.length).toBeGreaterThan(0);
   // 80 by 40 mm, never the 30 mm the label before was tall.
-  for (const ratio of ratios) expect(ratio).toBeCloseTo(2, 2);
+  for (const { ratio } of frames) expect(ratio).toBeCloseTo(2, 2);
+});
+
+test('a continuous label opened after another has its own length from its first frame', async ({ page }) => {
+  await startWithPreview(page);
+  const frames = await openAndRecord(page, continuousFit, 'continuous-fit.mbs.json', 'roll-mark');
+  // Its stored length until its own preview arrives, which measures the same: never the 30 mm of the label before.
+  expect(frames.map(({ cut }) => cut)).not.toContain('Cut at 30.00 mm');
+  for (const { ratio, cut } of frames) {
+    expect(cut).toBe('Cut at 44.67 mm');
+    expect(ratio).toBeCloseTo(50 / 44.667, 2);
+  }
+  // The preview of the roll sizes it once it arrives: an edit that moves its content changes the length.
+  await page.locator('.elements button[data-id="roll-mark"]').click();
+  await page.getByLabel('Y (mm)').fill('20');
+  await page.getByLabel('Y (mm)').press('Tab');
+  await expect
+    .poll(async () => Number((await page.locator('.cut-label').textContent())?.match(/[\d.]+/)?.[0]))
+    .toBeLessThan(30);
+  // And so does the preview of a fixed cut.
+  await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
+  await page.getByRole('button', { name: 'Media & zones…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Media & zones' });
+  await dialog.getByLabel('Length mode').selectOption('fixed');
+  await dialog.getByLabel('Cut length (mm)').fill('60');
+  await dialog.getByLabel('Cut length (mm)').press('Tab');
+  await dialog.getByRole('button', { name: 'Close Media & zones' }).click();
+  await expect(page.locator('.cut-label')).toHaveText('Cut at 60.00 mm');
+  const box = (await page.locator('.media').boundingBox())!;
+  expect(box.width / box.height).toBeCloseTo(50 / 60, 2);
 });
