@@ -28,7 +28,7 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   prints with its outline's own width: a 0.3 mm line across a 12 by 12 mm
   box printed 484 dots and prints 374, and with every line edited in place
   the corpus's `colours` label prints 28,193 black dots for 28,220 (293 dots
-  differ), `elements` 64,166 for 64,188 (148) and `media-continuous-fit`
+  differ), `elements` 64,170 for 64,192 (148) and `media-continuous-fit`
   3,175 for 3,185 (226), its length 23.271 mm for 23.146 mm. A dashed,
   dotted or capped line, which prints as a drawing, keeps its place: its
   drawing goes in a box as tall as its outline, so the 0.3 mm line above,
