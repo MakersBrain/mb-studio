@@ -129,8 +129,8 @@ It builds the test's 3,315 packages, reads each with the SDK's reference reader
 the pin and the packages' SHA-256, once the editor's reader agrees with them
 but for the divergences listed in `package-divergences.json` beside it. Until
 then the test fails, as it does when the packages it builds change. The reader
-runs as the SDK's own test over a folder (`tests/package_folder.rs`) when the
-pin has it, and from a small crate of the script's own at an older pin.
+runs as the SDK's own test over a folder (`tests/package_folder.rs`), in a copy
+of the SDK at the pin.
 `MB_PACKAGE_WRITER_DIR=<folder>` makes the package writer's tests
 (`packages/studio-editor/tests/package-writer.test.ts`) write their packages
 to a folder for the second command (story E3-18).
