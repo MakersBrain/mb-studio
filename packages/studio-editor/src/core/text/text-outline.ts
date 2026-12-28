@@ -82,10 +82,8 @@ export function outlineTextElement(
     sourceText: element.text,
     sourceFontResourceId: font.id,
     transform: structuredClone(element.transform),
-    zIndex: element.zIndex,
     visible: element.visible,
     locked: element.locked,
-    groupId: element.groupId,
     constraints: structuredClone(element.constraints),
   };
 }

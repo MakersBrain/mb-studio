@@ -1,50 +1,100 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * The in-memory model of version 4 as a build before story E3-07 stored it in IndexedDB, read into today's model so
- * that `storedDocuments` (files.ts) converts such an entry to the v5 file it was (`checkStoredEntries` in
- * tools/convert-v5-corpus/check.ts). The stored form is frozen, and E3-08 to E3-15 change the model: each story that
- * renames or moves a field the writer reads maps the stored field here, from the types below, never from `model.ts`.
+ * The in-memory model of version 4 as a build before story E3-07 stored it in IndexedDB, read into today's model and a
+ * carry, so that `storedDocuments` (files.ts) converts such an entry to the v5 file it was. The stored form is frozen,
+ * and E3-08 to E3-15 change the model: each story that renames or moves a field the writer reads adds a step here,
+ * over the frozen types below, never over `model.ts`. The steps run in a fixed order on one carry, each from what the
+ * one before gave, and each adds to an element's carry entry without replacing what an earlier step put there.
+ *
+ * Two guards check the result, since the cast to `LabelDocument` is not checked: `checkStoredEntries`
+ * (tools/convert-v5-corpus/check.ts) converts each corpus entry and compares it with its v5 file, and
+ * `tests/paint-order.test.ts` converts an entry whose `zIndex` values have gaps, a repeat and an order unlike the
+ * array's, which no corpus entry has: every one has them in array order and contiguous from 0.
  */
+import { emptyCarry, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import type { LabelDocument } from '../model/model.js';
 
+/** An element as it was stored: the fields some story moved. The others are today's, until a story moves them. */
+interface StoredElement {
+  id: string;
+  type: string;
+  /** The paint order, lowest first; the writer of the time wrote it as `zOrder`. */
+  zIndex: number;
+  /** The group that lists the element, which repeated the group's `childIds`. */
+  groupId?: string;
+  /** A group's children. */
+  childIds?: string[];
+}
 /** A barcode as it was stored: the v4 names, before story E3-08 gave the model the v6 ones. */
-interface StoredBarcode {
+interface StoredBarcode extends StoredElement {
   type: 'barcode';
   value: string;
   symbology: 'code128' | 'ean13' | 'upca' | 'code39';
   showText: boolean;
 }
 /** A QR code as it was stored, before story E3-08. */
-interface StoredQr {
+interface StoredQr extends StoredElement {
   type: 'qr';
   value: string;
 }
 
-/** Today's element for a stored one: the fields each story renamed, mapped as the writer read them before. */
-function readStoredElement(element: unknown): unknown {
-  if (!element || typeof element !== 'object') return element;
-  const stored = element as { type?: unknown };
-  if (stored.type === 'barcode') {
-    const { value, symbology, showText, ...rest } = stored as StoredBarcode;
+const isElement = (value: unknown): value is StoredElement => !!value && typeof value === 'object';
+/** The carry entry of `id`, made when no step made it yet: a step adds to it, never replaces it. */
+function entryOf(carry: V5Carry, id: string): V5ElementCarry {
+  return (carry.elements[id] ??= {});
+}
+
+/**
+ * Step 1, story E3-09: the order of each element's fields as stored, before any step renames one. The writer of the
+ * time kept the element whole as the thermal fallback of a shape it printed as a drawing, so the file it saved held
+ * the fallback's keys in that order (`fallbackKeys`, `core/v5-carry.ts`), with `zIndex` and `groupId` among them.
+ */
+function keyOrder(elements: readonly unknown[], carry: V5Carry): void {
+  for (const element of elements)
+    if (isElement(element)) entryOf(carry, element.id).fallbackKeys = Object.keys(element);
+}
+
+/**
+ * Step 2, story E3-09: the paint order and the groups. The writer of the time wrote each `zIndex` as the element's
+ * `zOrder` and kept the array order, and the v5 reader paints by a stable sort on `zOrder`; so the elements take the
+ * stable sort on `zIndex`, ties in array order, the order `v5PaintOrder` (`engine/sdk-document.ts`) gives that file.
+ * A group's `childIds` become its `children`, in their order; `zIndex` and `groupId` go.
+ */
+function paintOrder(elements: readonly unknown[]): unknown[] {
+  const rank = (element: unknown) => (isElement(element) && Number.isFinite(element.zIndex) ? element.zIndex : 0);
+  return elements
+    .map((element, index) => ({ element, index }))
+    .sort((a, b) => rank(a.element) - rank(b.element) || a.index - b.index)
+    .map(({ element }) => {
+      if (!isElement(element)) return element;
+      const { zIndex: _zIndex, groupId: _groupId, childIds, ...rest } = element;
+      return element.type === 'group' ? { ...rest, children: [...(childIds ?? [])] } : rest;
+    });
+}
+
+/** Step 3, story E3-08: the v6 names of the code elements, mapped as the writer read the v4 ones. */
+function codeNames(element: unknown): unknown {
+  if (!isElement(element)) return element;
+  if (element.type === 'barcode') {
+    const { value, symbology, showText, ...rest } = element as StoredBarcode;
     return { ...rest, data: value, symbology: symbology === 'upca' ? 'upc-a' : symbology, humanReadable: showText };
   }
-  if (stored.type === 'qr') {
-    const { value, ...rest } = stored as StoredQr;
+  if (element.type === 'qr') {
+    const { value, ...rest } = element as StoredQr;
     return { ...rest, type: 'qr-code', data: value };
   }
   return element;
 }
 
 /**
- * Today's model for an entry stored in the old form (`version: 4`), without changing the entry. Only the input is
- * typed, by the frozen types above: the rest of the entry is taken as stored, so the cast to `LabelDocument` is not
- * checked, and `checkStoredEntries`, which converts each corpus entry and compares it with its v5 file, is the only
- * guard on the result. That guard cannot see a change to the paint order: every corpus entry's `zIndex` values are
- * already in array order and contiguous from 0.
+ * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
+ * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
  */
-export function readStoredModel(value: object): LabelDocument {
+export function readStoredEntry(value: object): { document: LabelDocument; carry: V5Carry } {
   const stored = value as { elements?: unknown };
-  return (
-    Array.isArray(stored.elements) ? { ...stored, elements: stored.elements.map(readStoredElement) } : stored
-  ) as LabelDocument;
+  const carry = emptyCarry();
+  if (!Array.isArray(stored.elements)) return { document: stored as LabelDocument, carry };
+  keyOrder(stored.elements, carry);
+  const elements = paintOrder(stored.elements).map(codeNames);
+  return { document: { ...stored, elements } as LabelDocument, carry };
 }

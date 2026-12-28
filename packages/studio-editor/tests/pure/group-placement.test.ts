@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { moveToGroup, removeElements, ungroup } from '../../src/core/commands.js';
-import { defaultDocument, type LabelElement } from '../../src/model/model.js';
+import { defaultDocument, parentGroup, type LabelElement } from '../../src/model/model.js';
 import { elementRootBounds } from '../../src/core/geometry/zones.js';
 
 function fixture() {
@@ -14,23 +14,21 @@ function fixture() {
     id,
     name: id,
     transform: { x: 1, y: 2, width: 5, height: 5, rotation: 0 },
-    zIndex: 0,
     visible: true,
     locked: false,
   });
   doc.elements = [
-    { ...base('outer'), type: 'group', childIds: ['inner'], constraints: [{ kind: 'zone', value: 'left' }] },
-    { ...base('inner'), type: 'group', groupId: 'outer', childIds: ['a', 'b'] },
-    { ...base('a'), type: 'rectangle', groupId: 'inner', strokeWidth: 0.2, filled: false },
+    { ...base('outer'), type: 'group', children: ['inner'], constraints: [{ kind: 'zone', value: 'left' }] },
+    { ...base('inner'), type: 'group', children: ['a', 'b'] },
+    { ...base('a'), type: 'rectangle', strokeWidth: 0.2, filled: false },
     {
       ...base('b'),
       type: 'rectangle',
-      groupId: 'inner',
       strokeWidth: 0.2,
       filled: false,
       constraints: [{ kind: 'zone', value: 'right' }],
     },
-    { ...base('target'), type: 'group', childIds: [], constraints: [{ kind: 'zone', value: 'right' }] },
+    { ...base('target'), type: 'group', children: [], constraints: [{ kind: 'zone', value: 'right' }] },
   ] as LabelElement[];
   return doc;
 }
@@ -43,7 +41,7 @@ describe('group zone inheritance', () => {
     expect(next.elements.filter((item) => item.type !== 'group').map((item) => elementRootBounds(next, item))).toEqual(
       before,
     );
-    expect(doc.elements.find((item) => item.id === 'inner')?.groupId).toBe('outer');
+    expect(parentGroup(doc, 'inner')?.id).toBe('outer');
   });
   it.each(['ungroup', 'delete'])('preserves descendants when a zone-assigned parent is removed with %s', (action) => {
     const doc = fixture();

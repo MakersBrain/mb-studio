@@ -92,7 +92,6 @@ export function prepareDraft(
       type: 'text',
       name,
       text: `{{${name}}}`,
-      zIndex: i,
       visible: true,
       locked: false,
       transform: { x: width * 0.06, y: step * (i + 0.55), width: width * 0.88, height: step * 0.9, rotation: 0 },

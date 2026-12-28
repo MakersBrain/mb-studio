@@ -11,7 +11,7 @@
     regenerateGeneratedPath,
     convertGeneratedPath,
     ungroup,
-    addElement,
+    addElements,
     type Alignment,
   } from '../../core/commands.js';
   import { copyElements, pasteElements } from '../../core/clipboard.js';
@@ -59,7 +59,7 @@
   }
   function paste() {
     const items = pasteElements(undefined, editor.carry);
-    for (const item of items) editor.execute(addElement(item));
+    if (items.length) editor.execute(addElements(items));
     editor.select(items.map((item) => item.id));
   }
   const selectedPath = $derived(

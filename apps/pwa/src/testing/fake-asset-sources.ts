@@ -87,7 +87,6 @@ function template(source: string, id: string, title: string, width: number, heig
       verticalAlign: 'top',
       overflow: 'word-wrap',
       transform: { x: 3, y: 3, width: width - 6, height: 7, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
     },
