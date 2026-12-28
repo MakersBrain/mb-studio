@@ -776,7 +776,8 @@ export interface Autosaver {
 }
 /**
  * Debounces autosaves by `intervalMs`, but never waits longer than `maxWaitMs`
- * after the first unsaved change, so continuous editing still lands on disk.
+ * after the first unsaved change, so continuous editing still lands on disk. `onSaved` gets the draft stored, with the
+ * carry it was written with.
  * Documents are treated as immutable; `put()` clones what it stores. The page's index keeps the bytes of a draft
  * until it is stored (`ResourceData.pin`, story E3-20), even when another design replaces it meanwhile.
  */
@@ -785,7 +786,7 @@ export function createAutosaver(
   intervalMs = 1500,
   onError: (error: unknown) => void = () => {},
   maxWaitMs = 5000,
-  onSaved: (document: LabelDocument) => void = () => {},
+  onSaved: (document: LabelDocument, carry: V5Carry) => void = () => {},
   data: ResourceData = resourceData,
 ) {
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -802,7 +803,7 @@ export function createAutosaver(
       .catch(() => {})
       .then(() => database.autosave(draft.document, draft.carry))
       .finally(draft.release)
-      .then(() => onSaved(draft.document));
+      .then(() => onSaved(draft.document, draft.carry));
     return inFlight;
   };
   const autosaver = ((document: LabelDocument, carry: V5Carry) => {

@@ -146,3 +146,20 @@ test('Show cut line draws the trim line, takes no undo step, and is saved with t
   await dialog.getByLabel('Bleed (mm)').press('Tab');
   await expect(undo).toBeEnabled();
 });
+
+test('Show cut line alone marks the label unsaved, and the autosave keeps it', async ({ page }) => {
+  // Story E3-14: switching it changes no document, but the saved file holds it, as the editor state always has.
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await expect(page.locator('.save-state')).toHaveText('Saved', { timeout: 10000 });
+  await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
+  await page.getByRole('button', { name: 'Media & zones…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Media & zones' });
+  await dialog.getByLabel('Show cut line').check();
+  await dialog.getByRole('button', { name: 'Close Media & zones' }).click();
+  await expect(page.locator('.save-state')).toHaveText('Unsaved changes');
+  await expect(page.locator('.save-state')).toHaveText('Saved', { timeout: 10000 });
+  await page.reload();
+  await expect(page.locator('footer')).toContainText('Recovered autosave', { timeout: 20000 });
+  await expect(page.getByLabel('Trim line')).toBeVisible();
+});
