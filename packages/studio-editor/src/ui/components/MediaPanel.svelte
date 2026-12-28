@@ -117,6 +117,11 @@
   );
   let calculatedLength: number | undefined = $state();
   let calculationWarnings: string[] = $state([]);
+  /**
+   * Why an empty label is as long as it is (`continuous.empty_content`). The note that the length was checked against
+   * generic export limits is left out: the Hard range hint says so.
+   */
+  let calculationNotes: string[] = $state([]);
   let calculationError = $state('');
   let calculationGeneration = 0;
   // The calculated length depends on the document, the SDK and the printer only; everything else is read untracked.
@@ -135,6 +140,7 @@
     if (document.media.shape !== 'continuous' || !currentSdk?.measure) {
       calculatedLength = undefined;
       calculationWarnings = [];
+      calculationNotes = [];
       calculationError = '';
       return;
     }
@@ -157,12 +163,16 @@
         )
           warnings = [...warnings, 'Visible content extends past the fixed cut line.'];
         calculationWarnings = warnings;
+        calculationNotes = result.warnings
+          .filter((item) => item.code === 'continuous.empty_content')
+          .map((item) => item.message);
         calculationError = '';
       }
     } catch (error) {
       if (generation === calculationGeneration) {
         calculatedLength = undefined;
         calculationWarnings = [];
+        calculationNotes = [];
         calculationError = error instanceof Error ? error.message : String(error);
       }
     }
@@ -484,6 +494,7 @@
           ? `${hardMinimum}–${hardMaximum} mm for ${selectedPrinter.displayName}`
           : 'generic export limits until a printer is selected'}.
       </p>
+      {#each calculationNotes as note}<p class="mb-notice" role="status">{note}</p>{/each}
       {#each calculationWarnings as warning}<p class="mb-notice warn" role="status">{warning}</p>{/each}
       {#if calculationError}<p class="mb-notice bad" role="alert">{calculationError}</p>{/if}
       {#if selectedPrinter}<button type="button" onclick={resetRollLimits}>Reset to printer defaults</button>{/if}

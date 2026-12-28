@@ -67,6 +67,20 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   font on the canvas and in the print image, named in the font list by its
   file's name. Typing in long text and moving many text frames are as
   quick as before.
+- **An empty label that fits its content is as long as its margins.**
+  Switching an empty continuous label to fit its content made it as short as
+  allowed: 0.1 mm while no printer is selected, which the canvas showed as
+  "Cut at 0.10 mm", or 1 mm on most printers. It is now as long as its
+  leading and trailing margins together, 4 mm with the default 2 mm margins,
+  and never shorter than the printer's minimum, so a QL printer keeps
+  25.4 mm. The preview, the canvas, print, export, batches and the Google
+  Sheets preview give the same length, and the Media dialog says "This label
+  is empty, so it is as long as its margins." A batch set to Match longest
+  that holds an empty record is therefore at least as long as that record's
+  margins: on a printer with a 1 mm minimum, two 3 mm labels whose content
+  crosses the leading margin now print 4 mm long. Margins longer than the
+  maximum refuse the label with "The margins require ...", where the message
+  spoke of content.
 - **Shapes and paths hold v6's paints** (story E3-11): a `fill` paint and a
   `stroke`, colours as `#RRGGBB` or `#RRGGBBAA`, as a file prints them. A
   filled rectangle, ellipse or triangle with no outline colour of its own no
