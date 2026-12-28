@@ -3750,33 +3750,40 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   that merge. A native line whose box has a height reads as the diagonal the
   SDK prints (`diagonalLine`, `core/geometry/line-geometry.ts`): as long and
   as turned as it, about the same centre, in a box of no height, which is 2
-  µm (1 µm for an odd height) since v5 and v6 refuse 0. The carry keeps the
-  file's box with the line as read (`lineBox`, `core/v5-line.ts`), so an
-  unedited file saves and prints byte for byte (`check:v5-corpus`, 18
-  files), and any change to the line, its paint or name included, writes the
-  box of no height, which both routes print alike (the 12 by 12 mm review
-  line: 484 dots unedited, then 390 on both routes once moved 1 mm, 178 once
-  dashed, `tests/line-box.test.ts`). A drawn line in a box of no height is
-  written as tall as its outline, so its drawing is not cut to one row. The
-  module route prints the line the model holds even unedited: the preview of
-  `colours`, `elements` and `media-continuous-fit` loses 27, 22 and 10 dots
-  and equals the converter's new v6 records
-  (`tests/pure/v5-corpus.test.ts`), whose goldens hold the editor's
-  transforms. The canvas draws a line across the middle of its box, moved
-  there by its transform (`--mb-middle`), and in Chromium at 200% every
-  corpus line lies within one screen pixel of the thermal preview, as does
-  the review line unedited and turned about its centre, with the click strip
-  kept and the rest of a tall box letting clicks through
-  (`inspector-sections.spec.ts`). The Line tool and the Line button make
-  boxes of no height, and a Height typed for a line grows the box about it.
-  For users: an older file's line shows where it prints, a 20 mm Line-tool
-  line of before (0.5 mm box) opens 20.006 mm long and turned 1.432 degrees
-  with its print unchanged, and the preview of an unedited file with such a
-  line differs from its saved print by a few dots. Left open: the v5 writer
-  keeps no typed height on a line the SDK draws, which saves and reopens as
-  a box of no height on the same line; a thick outline in a thin drawn box
-  with a height is still cut to the box; the diagonal's angle uses
-  `Math.atan2`, which matched Rust's on 737,000 boxes in V8, but another
-  engine's last bit could round a half millidegree the other way; the re-pin
-  also runs `npm run generate:model-types` and
-  `scripts/package-reference.sh`, which stamp the pin.
+  µm (1 µm for an odd height) since v5 and v6 refuse 0. The document, not
+  the carry, keeps the file's box with the line as read
+  (`LabelDocument.lineBoxes`, `core/v5-line.ts`), so every route writes it,
+  the engine worker's too: an unedited file saves, previews, prints, exports
+  and measures as before (`check:v5-corpus`, 18 files; the module's raster
+  equals the carried one for every corpus file, and media-continuous-fit
+  resolves to 23.146 mm, `tests/pure/v5-corpus.test.ts`). As E4 decision 4
+  amends the story, any change to a line, its paint or name included, writes
+  a box of no height through the middle of the box the model holds, drawn
+  lines too. A native line then prints the diagonal drawn about its middle
+  with the outline's own width: the 12 by 12 mm review line prints 374 dots
+  where its box's diagonal printed 484 (390 once moved 1 mm,
+  `tests/line-box.test.ts`), and with every line edited `colours` prints
+  28,193 black dots for 28,220 (293 dots differ), `elements` 64,166 for
+  64,188 (148), `media-continuous-fit` 3,175 for 3,185 (226), its length
+  23.271 mm. A drawn line's drawing goes in a box as tall as its outline,
+  which the editor state's line of no height reads back from
+  (`drawnLineBox`): the review line dashed keeps rows 63 and 64 dot for dot
+  and loses rows 65 and 67, which its 12 mm drawing also printed (224 dots,
+  then 126), and `shapes-drawn` with its four drawn lines edited prints
+  24,864 for 24,798 (66 differ). Resizing keeps a line's height about its
+  middle (`resizeElements`, `resizeElement`), and Alt-click cycling hits a
+  line only between its ends. The canvas draws a line across the middle of
+  its box (`--mb-middle`); in Chromium at 200% every corpus line lies within
+  one screen pixel of the thermal preview (`inspector-sections.spec.ts`).
+  The Line tool and the Line button make boxes of no height. Left open:
+  align, distribute, snapping and group boxes ignore rotation
+  (`zones.ts:30-37`), so a read diagonal behaves as a horizontal strip; the
+  canvas draws a dashed, dotted or capped line as a solid bar, as before; a
+  Height typed for a line grows its box in the model but saves as no height;
+  the converter reads a drawn line from its drawing's box, so one the editor
+  saved with no height converts as tall as its outline, which prints the
+  same in v6; the diagonal's angle uses `Math.atan2`, which matched Rust's
+  on 737,000 boxes in V8, but another engine's last bit could round a half
+  millidegree the other way; the re-pin also runs
+  `npm run generate:model-types` and `scripts/package-reference.sh`, which
+  stamp the pin.

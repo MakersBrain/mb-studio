@@ -171,11 +171,17 @@ rectangle, ellipse, text or line at that size, and Escape puts the tool away.
 Double-click a text element to edit it in place; Ctrl+Enter commits and Escape
 cancels.
 
-A line runs across the middle of its box and turns about its centre. A line
-from an older file whose box is taller than its outline shows where it prints:
-along the box's diagonal, or across its middle when it is dashed, dotted or
-has rounded or square ends. Such a file prints as before until the line is
-changed.
+A line runs across the middle of its box and turns about its centre. A line from
+an older file whose box is taller than its outline shows where it prints: along
+the box's diagonal, or across its middle when it is dashed, dotted or has
+rounded or square ends. Until such a line is changed, the file saves, previews,
+prints, exports and measures exactly as before. Once it is changed in any way,
+its name and colour included, it is saved as a line through the middle of its
+box and prints the line the canvas shows. A line along a box's diagonal then
+prints with its outline's own width, which can be clearly lighter: a 0.3 mm line
+across a 12 by 12 mm box printed 484 dots and prints 374. A dashed, dotted or
+capped line prints the rows its outline covers: the same 0.3 mm line, dashed,
+printed four rows and prints the middle two.
 
 The layer list shows an icon per element kind and a short description taken
 from the content (the text, the barcode value, the image name or the group

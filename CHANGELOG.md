@@ -9,24 +9,32 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 - **A line shows where it prints** (story E3-52). A line of a v5 file whose
   box has a height, which the SDK prints along the box's diagonal, opens as
   that diagonal: as long and as turned as it, about the same centre, in a
-  box of no height, so the canvas, the selection handles and the
-  inspector's Width and Rotation show the line that prints. Saved
-  unedited, the file keeps its bytes and its print. Once the line is
-  changed in any way, it is saved in a box of no height and prints the line
-  the canvas shows, as the preview, print and exports already do for
-  the unedited file: the diagonal drawn about its middle, up to a few dots
-  apart from the box's diagonal (27 dots of the corpus's `colours` label,
-  110 of a 12 by 12 mm box with a 0.3 mm outline). A dashed, dotted or
-  round- or square-ended line, which prints as a drawing, is drawn across
-  the middle of its box as before, and a box of no height is saved as tall
-  as its outline. The canvas draws a line across the middle of its box and
-  turns it about the box's centre, where it drew the line along the top,
-  and still takes clicks a few screen pixels either side of it. The Line
-  tool and the Line button make a line in a box of no height, and a Height
-  typed for a line grows its box about it. A line drawn with the Line tool
-  before, in a 0.5 mm box, opens as its box's diagonal: a 20 mm line is
-  20.006 mm long, turned 1.432 degrees, with its ends a quarter millimetre
-  from where the canvas showed them, and prints as before.
+  box of no height, so the canvas, the selection handles and the inspector's
+  Width and Rotation show the line that prints. Unedited, the file keeps its
+  bytes, its print, its preview, its exports and the length of a fit-content
+  label on every route, the engine worker's included. Once a line is changed
+  in any way, its name and paint included, it is saved in a box of no height
+  through the middle of its box, dashed, dotted and capped lines too, and
+  prints the line the canvas shows. A line along its box's diagonal then
+  prints with its outline's own width: a 0.3 mm line across a 12 by 12 mm
+  box printed 484 dots and prints 374, and with every line edited the
+  corpus's `colours` label prints 28,193 black dots for 28,220 (293 dots
+  differ), `elements` 64,166 for 64,188 (148) and `media-continuous-fit`
+  3,175 for 3,185 (226), its length 23.271 mm for 23.146 mm. A dashed,
+  dotted or capped line, which prints as a drawing, keeps its place: its
+  drawing goes in a box as tall as its outline, so the 0.3 mm line above,
+  dashed, keeps its two middle rows dot for dot and loses the two its 12 mm
+  drawing also printed below them (224 dots, then 126); the four drawn lines
+  of `shapes-drawn`, edited, print 24,864 dots for 24,798 (66 differ). The
+  canvas draws a line across the middle of its box and turns it about the
+  box's centre, where it drew the line along the top, and still takes clicks
+  a few screen pixels either side of it, only between its ends when
+  Alt-clicking through elements. Resizing a selection keeps a line's height.
+  The Line tool and the Line button make a line in a box of no height. A
+  line drawn with the Line tool before, in a 0.5 mm box, opens as its box's
+  diagonal: a 20 mm line is 20.006 mm long, turned 1.432 degrees, with its
+  ends a quarter millimetre from where the canvas showed them, and prints as
+  before.
 - **Shapes and paths hold v6's paints** (story E3-11): a `fill` paint and a
   `stroke`, colours as `#RRGGBB` or `#RRGGBBAA`, as a file prints them. A
   filled rectangle, ellipse or triangle with no outline colour of its own no
