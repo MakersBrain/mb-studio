@@ -82,10 +82,40 @@ function changeBlocked(change: 1 | -1) {
 /**
  * The indexes of resource bytes, one per page, whose browser refused to store a `Blob` in the blob store, as some
  * private windows do: every database of that page then stores documents with their bytes, as before story E3-19. Not
- * each database for itself: WebKit at times never ends a write that tries a Blob again after refusing one, which then
- * holds up every later read and write of its stores, the library's list and saves too.
+ * each database for itself, nor two at once (`tryBlobsAlone`): WebKit at times never ends a write that tries a Blob
+ * again after refusing one, which then holds up every later read and write of its stores, the library's list and saves
+ * too.
  */
 const blobsRefused = new WeakSet<ResourceData>();
+/** The indexes, one per page, whose browser stored a `Blob` in the blob store: their writes no longer take turns. */
+const blobsStored = new WeakSet<ResourceData>();
+/**
+ * The write of each page that may try a `Blob` first, while it runs (`tryBlobsAlone`). Two databases of a page
+ * writing at the same moment, as an autosave and a Library save, would otherwise both try a Blob before either learnt
+ * that the browser refuses them.
+ */
+const blobTrials = new WeakMap<ResourceData, Promise<void>>();
+/**
+ * Until the browser of `data`'s page has stored or refused a `Blob`, the writes of its databases that may try one take
+ * turns: this waits for the one running, then makes the caller's write the one running, unless the browser's answer is
+ * known by then. Returns the function that ends the caller's turn, to call however its write ends, or undefined when
+ * it takes none.
+ */
+async function tryBlobsAlone(data: ResourceData): Promise<(() => void) | undefined> {
+  for (;;) {
+    if (blobsRefused.has(data) || blobsStored.has(data)) return undefined;
+    const running = blobTrials.get(data);
+    if (!running) break;
+    await running;
+  }
+  let end!: () => void;
+  const trial = new Promise<void>((resolve) => (end = resolve));
+  blobTrials.set(data, trial);
+  return () => {
+    if (blobTrials.get(data) === trial) blobTrials.delete(data);
+    end();
+  };
+}
 /** A document stored in the browser, as `listDocuments` reads it (story E3-07). */
 export type StoredDocument = CarriedDocument;
 /**
@@ -420,7 +450,8 @@ export class EditorDatabase {
    * left out once it does not, as files leave it out (`documentTexts`, engine/sdk-document.ts). The index keeps the
    * document's bytes until the write ends (`pin`); bytes a resource of `document` carries itself, as from a caller
    * outside the editor, go into the index first (`adoptDocument`). Writes wait for the one before of this instance, so
-   * that a write that checks a new resource's bytes never lands after a later one.
+   * that a write that checks a new resource's bytes never lands after a later one, and, until the page's browser has
+   * stored or refused a Blob, for a write of another database of the page that may try one (`tryBlobsAlone`).
    */
   #storeDocument(
     codec: StoredDocumentCodec,
@@ -432,9 +463,12 @@ export class EditorDatabase {
     document = adoptDocument(document, this.#data);
     const portable = portableOrigins(document);
     const release = this.#data.pin(document.resources.map((resource) => resource.sha256));
+    let turn: (() => void) | undefined;
     const written = this.#writes
       .catch(() => {})
       .then(async () => {
+        // A document without resources stores no blob, and takes no turn.
+        if (document.resources.length) turn = await tryBlobsAlone(this.#data);
         const texts = new Map<string, string | null | undefined>();
         const stored = new Map<string, Blob>();
         const used = usedFaces(document).resources;
@@ -476,6 +510,7 @@ export class EditorDatabase {
           await done;
           // Only bytes the store now holds count as checked there.
           for (const [sha256, blob] of put) markChecked(sha256, blob.size);
+          if (put.length) blobsStored.add(this.#data);
         } catch (error) {
           if (!refused) throw error;
           // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
@@ -492,7 +527,10 @@ export class EditorDatabase {
           );
         }
       })
-      .finally(release);
+      .finally(() => {
+        turn?.();
+        release();
+      });
     this.#writes = written;
     return written;
   }

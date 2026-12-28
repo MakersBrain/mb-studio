@@ -622,6 +622,45 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(detachedResources(await other.database.get('documents', next.id))).toEqual([next.resources[0].sha256]);
   });
 
+  it('tries a Blob once where the browser refuses them, when two databases of the page write at the same moment', async () => {
+    // As an autosave and a Library save started together, before the page knows that its browser refuses Blobs: the
+    // second waits for the first one's try (WebKit at times never ends a write that tries a Blob after a refusal).
+    const { data, database } = tab();
+    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const image = await resource('at-once.png', someBytes(59, 4096));
+    const document = design('Refused at once', [image], [], data);
+    const put = IDBObjectStore.prototype.put;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let tried = 0;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (!(args[0] instanceof Blob)) return put.apply(this, args);
+      tried += 1;
+      throw new DOMException('Blobs are not supported here.', 'DataCloneError');
+    });
+    try {
+      await Promise.all([
+        database.autosave(document, emptyCarry()),
+        library.saveDocument({ ...document, title: 'Saved from the library at once' }, emptyCarry()),
+        // A document without resources stores no blob, and waits for no other write.
+        library.saveDocument({ ...design('No images', []), id: 'plain' }, emptyCarry()),
+      ]);
+      expect(tried).toBe(1);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+    // Both are stored with their bytes, and the store holds no blob.
+    const autosaved = await database.get<{ document: unknown }>('autosaves', document.id);
+    expect(detachedResources(autosaved?.document)).toEqual([]);
+    expect(detachedResources(await database.get('documents', document.id))).toEqual([]);
+    expect(await database.get('documents', 'plain')).toBeDefined();
+    expect(await blobKeys(database)).toEqual([]);
+  });
+
   it('stores writes in the order they were made, even when the first checks new bytes', async () => {
     const { data, database } = tab();
     const document = design('First', [await resource('big.png', someBytes(10, 1 << 20))], [], data);
