@@ -180,7 +180,8 @@ function startEngineWorker(): EngineWorkerEndpoint {
   latestWorker = worker;
   worker.addEventListener(
     'message',
-    ({ data }: MessageEvent<{ type?: unknown; name?: unknown; json?: unknown } | null>) => {
+    ({ data }: MessageEvent<{ type?: unknown; name?: unknown; json?: unknown; event?: unknown } | null>) => {
+      if (data?.type === 'mb-perf-pdf-worker' && typeof data.event === 'string') perf.pdfWorkers.push(data.event);
       if (data?.type !== 'mb-perf-worker-call' || typeof data.name !== 'string') return;
       perf.worker.push(data.name);
       perf.workerJson.push(typeof data.json === 'number' ? data.json : 0);
@@ -226,8 +227,10 @@ function cloneBytes(value: unknown): number {
 /** The engine worker, with the size of each message posted to it and from it recorded (test mode only). */
 function countedWorker(worker: Worker, counters: NonNullable<Window['__mbPerf']>): EngineWorkerEndpoint {
   worker.addEventListener('message', (event) => {
-    // The test-mode call log is not an answer of the engine, so it is left out of the sizes.
-    if ((event.data as { type?: unknown } | null)?.type === 'mb-perf-worker-call') return;
+    // The test-mode call log, and that of the PDF calls' workers, are not answers of the engine, so they are left out
+    // of the sizes.
+    const type = (event.data as { type?: unknown } | null)?.type;
+    if (type === 'mb-perf-worker-call' || type === 'mb-perf-pdf-worker') return;
     counters.received.push(cloneBytes(event.data));
   });
   return {
@@ -241,7 +244,7 @@ function countedWorker(worker: Worker, counters: NonNullable<Window['__mbPerf']>
   };
 }
 
-/** The engine worker started last, for `trapNext` (test mode only). */
+/** The engine worker started last, for `trapNext` and `holdNext` (test mode only). */
 let latestWorker: Worker | undefined;
 
 /**
@@ -261,9 +264,13 @@ const perf =
         posted: [],
         received: [],
         workers: 0,
+        pdfWorkers: [],
         trapNext(name: string) {
           // Straight to the worker: the test's message is not counted among the engine's.
           latestWorker?.postMessage({ type: 'mb-test-trap', name });
+        },
+        holdNext(name: string) {
+          latestWorker?.postMessage({ type: 'mb-test-hold', name });
         },
         reset() {
           this.render = 0;
@@ -275,6 +282,7 @@ const perf =
           this.posted.length = 0;
           this.received.length = 0;
           this.workers = 0;
+          this.pdfWorkers.length = 0;
           this.crashOn = undefined;
         },
       })

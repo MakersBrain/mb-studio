@@ -8,6 +8,7 @@ import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as pdfNode from '@makersbrain/studio-sdk/pdf/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { pdfWrapper } from './helpers/pdf-wrapper.js';
 import { resolvedRecords } from '../src/core/template/derived.js';
 import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
 import {
@@ -69,7 +70,11 @@ const printerSdkRoot = checkoutOf('@makersbrain/printer-sdk/node');
 const sdkJson = <T>(path: string) => JSON.parse(readFileSync(join(sdkRoot, path), 'utf8')) as T;
 const sdkBytes = (path: string) => new Uint8Array(readFileSync(join(sdkRoot, path)));
 const studio = studioNode as unknown as StudioSdkWasm;
-const pdf = pdfNode as unknown as PdfSdkWasm;
+/**
+ * The PDF module's wrapper (story E3-51), as the app's engine worker runs it: each call in a worker and an instance of
+ * its own. Its results are the module's own (`pdfNode`), which the imports are checked against.
+ */
+const pdf: PdfSdkWasm = pdfWrapper;
 const printerModule = printerNode as unknown as PrinterSdkWasm;
 const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const copy = <T>(value: T): T => structuredClone(value);

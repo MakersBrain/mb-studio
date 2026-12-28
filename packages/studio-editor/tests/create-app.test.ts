@@ -30,8 +30,10 @@ declare global {
       posted: number[];
       received: number[];
       workers: number;
+      pdfWorkers: string[];
       crashOn?: string;
       trapNext(name: string): void;
+      holdNext(name: string): void;
       reset(): void;
     };
   }

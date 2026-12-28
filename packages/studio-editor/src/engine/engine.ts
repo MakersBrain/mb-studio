@@ -85,10 +85,11 @@ export interface EngineErrorDetails {
   /** The printer dots a fitted QR code needs (`render.qr_too_small`, story E3-02), which its message shows. */
   dots?: number;
   /**
-   * The limit a print job is over (`print.too_large`, story E3-06, which C2 deletes): the whole request, or one
-   * document, whose index in the result is `item`.
+   * The limit a call is over: for a print job (`print.too_large`, story E3-06, which C2 deletes) the whole request, or
+   * one document, whose index in the result is `item`; for a PDF import (`pdf.too_large`, story E3-51) the PDF module's
+   * memory, `memory`, or its time limit, `time`.
    */
-  limit?: 'request' | 'document';
+  limit?: 'request' | 'document' | 'memory' | 'time';
   /** The bytes of JSON of the request or the document over the limit (`print.too_large`). */
   bytes?: number;
   /** The limit in bytes (`print.too_large`). */
@@ -114,6 +115,12 @@ export interface EngineError {
 
 const ERROR_KEYS = new Set(['version', 'code', 'message', 'details']);
 const DETAIL_KEYS = new Set(['item', 'page', 'action', 'field', 'dots', 'limit', 'bytes', 'limitBytes']);
+const LIMITS: ReadonlySet<string> = new Set<NonNullable<EngineErrorDetails['limit']>>([
+  'request',
+  'document',
+  'memory',
+  'time',
+]);
 const ERROR_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 const MAX_CODE = 64;
 const MAX_MESSAGE = 1_024;
@@ -132,7 +139,7 @@ const isDetails = (value: unknown) =>
   (value.page === undefined || isIndex(value.page)) &&
   (value.action === undefined || isIndex(value.action)) &&
   (value.dots === undefined || isIndex(value.dots)) &&
-  (value.limit === undefined || value.limit === 'request' || value.limit === 'document') &&
+  (value.limit === undefined || LIMITS.has(value.limit as string)) &&
   (value.bytes === undefined || isIndex(value.bytes)) &&
   (value.limitBytes === undefined || isIndex(value.limitBytes)) &&
   (value.field === undefined ||

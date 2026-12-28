@@ -3929,3 +3929,183 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   proxy, and E4-44 L if a screen reader's touch exploration needs the copy
   laid over the drawn lines; E4-10, E4-14, E4-41, E4-42 and E4-44 gain what
   the record found. Nothing changes for users.
+- 2026-12-28 — E3-51 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#23,
+  `56682ee`), by bounding the PDF module rather than what hayro decodes. The
+  module is linked with a memory maximum of 512 MiB, which every instance
+  enforces in Node and browsers. `@makersbrain/studio-sdk/pdf` is now a
+  wrapper: `normalizePdf`, `extractLaPostePdf`, `importPdf` and
+  `importLaPoste` return promises, take an optional `{signal}`, and each call
+  runs in a fresh worker and instance (a module worker in browsers,
+  `worker_threads` in Node) that is terminated once the call is answered, with
+  a time limit of 32 s and one call at a time for each importer;
+  `createPdfImporter({module, startWorker, timeMs})` and the new export
+  `@makersbrain/studio-sdk/pdf/worker` serve a host that compiles the module
+  or starts the worker itself. `./pdf/web` and `./pdf/node` stay the raw
+  module, synchronous, with the memory maximum but no worker or time limit,
+  and an instance is dropped after a refusal, a panic or a trap. A PDF that
+  runs out of memory is `pdf.too_large` with `details.limit: "memory"`, one
+  out of time `"time"`, any other trap `pdf.invalid`; no error code is added,
+  and the next call imports. A call copies its PDF bytes, transfers the copy
+  to its worker, and refuses more than 16 MiB (`PDF_INPUT_BYTES`) at once with
+  the module's `request.too_large`. The 30 PDFs of `fixtures/pdf-bombs` (the
+  review's 15 of bombs/ (b01 to b13), its 3 bypass PDFs of bombs2/ and 3 t01
+  of bombs3/ with the 683-byte hang, and 9 of our own, among them 3 GiB of
+  content, 65,535 by 65,535 JPEG and JBIG2 images, and a soft-masked JPEG that
+  reaches the allocator's failure flag) are answered within 5 s in Node and
+  Chromium (0.7 s on an idle desktop), 17 refused with `"memory"`, the others
+  read within the cap; a Node process grows by 508 MiB at most and Chromium's
+  renderer by 493 MiB, of which about 9 MiB is the worker's own. Legitimate
+  PDFs peak at 240 MiB (a 600 dpi CMYK scan; 167 MiB over the review's 396
+  PDFs), so the cap is 2.13 times that; the time limit is 3 times the slowest
+  legitimate import measured when it was set (2.64 s on an i7-13700K) at the 4
+  times slower CPU of a mid-range phone, and 2 to 2.5 times the 600 dpi CMYK
+  scan's import found later; Firefox's own time is not measured. Against main,
+  1,188 corpus results and the fixtures' are unchanged; the one change is that
+  a 600 dpi A4 scan with a page-sized soft mask is refused at 300 dpi with
+  `"memory"` (531 MiB grey, 601 MiB colour, which is refused at 203 dpi too),
+  because hayro expands such an image to RGBA at its own resolution before
+  scaling it, which rendering in parts cannot avoid; the fix is upstream in
+  hayro (scale the image and its mask separately). A 600 dpi 16-bit RGB PNG is
+  refused with `"memory"` too. A worker adds 29 to 48 ms to a call in Node and
+  6 ms in Chromium, and the PDF module grows by 1,106 bytes raw (brotli 922
+  bytes smaller). `import::pdf::Limits` is main's, unchanged, and no
+  25-megapixel refusal of images in a PDF exists. Natively `import::pdf` stays
+  unbounded, as the crate docs and the CHANGELOG say: a native caller of
+  untrusted PDFs runs it in a child process with a memory rlimit and a
+  timeout. For users: a PDF that would take gigabytes now shows "The PDF is
+  larger than the label engine imports." instead of restarting the editor's
+  worker. Open for the mb-studio re-pin: (1) in
+  `packages/studio-editor/src/engine/engine.ts`, widen
+  `EngineErrorDetails.limit` to `'request' | 'document' | 'memory' | 'time'`
+  with its comment, and the `limit` check of `isDetails` with it; until then
+  `isEngineError` rejects these refusals and `host.ts` (`engineErrorOf`, line
+  138) turns them into `engine.unknown`. (2) In
+  `apps/pwa/src/app/engine-worker.ts`, `loadPdf` returns `createPdfImporter({
+  module: await compileModule(fetch(pdfModuleUrl)), startWorker })` instead of
+  initialising `/pdf/web`, where `startWorker` starts
+  `@makersbrain/studio-sdk/pdf/worker` as a module worker that Vite bundles as
+  a worker chunk (its `?worker` or `?worker&url` import, for example; not
+  tried here), so each import runs in a worker nested in the engine worker
+  (allowed by `worker-src 'self'`). The service worker must cache that chunk
+  for offline imports, as it caches the PDF module on the first import; the
+  test-mode `reported(pdf)` and `mb-test-trap` hooks must move to the
+  importer. `vite.config.ts`'s module alias, which resolves
+  `@makersbrain/studio-sdk/pdf/web`, needs no change: that export and the
+  module's file name stay. (3) `PdfSdkWasm` in `printer-sdk-adapter.ts` (lines
+  150 to 157) becomes promise-returning, and its callers await it:
+  `normalizePdf` and `extractLaPostePdf` (lines 842, 852, 873),
+  `createV6Methods` in `v6-methods.ts`, and `worker-sdk.ts`; passing the
+  call's `AbortSignal` lets a cancelled import stop its worker. (4) A PDF that
+  exhausts the module is now a wire error, not `engine.crashed`, and does not
+  restart the engine worker. Until (2) lands, the re-pinned engine worker
+  keeps one raw instance: its memory stops at 512 MiB instead of growing to
+  gigabytes, a bomb gives `pdf.too_large` or traps (`engine.crashed`), there
+  is no time limit, and an import after a refusal on the same instance can
+  trap, so (2) is needed for the bound to be clean. (5) Tests that use
+  `@makersbrain/studio-sdk/pdf/node` keep the raw module and need no change,
+  but `tests/studio-sdk-wasm-types.ts` (line 29, `realPdfModule`) must check
+  `@makersbrain/studio-sdk/pdf` instead of `/pdf/web` once `PdfSdkWasm` is the
+  wrapper's. (6) `withStudioErrors` in `studio-errors.ts` (line 122) and
+  `engineCall` in `v6-methods.ts` (line 93) catch only synchronous throws:
+  once `PdfSdkWasm` is async, a rejection skips `StudioSdkError` and
+  `unknownError()`, so both must handle rejected promises (or the PDF calls be
+  awaited inside them). (7) `./pdf` has lost its `require` condition: CommonJS
+  code loads it with `import()`, or `require` from Node 20.19 and 22.12. (8)
+  The wrapper inside a module worker was checked in Chromium 156 only;
+  mb-studio's Firefox and WebKit runs are the first to run it nested. Open:
+  the soft-masked 600 dpi scans (hayro), and on a phone the tab may be stopped
+  before the module reaches 512 MiB; nothing here measured a phone.
+- 2026-12-28 — The Studio SDK's native ellipse prints its outline as the
+  canvas draws it (merged as MakersBrain/mb-studio-sdk#24, merge `8270e78`):
+  `ellipse()` in `crates/mb-studio-render/src/v5/render.rs` paints the stroke
+  band, the dots within half the outline's width of the ellipse inset by half
+  of it, as an SVG stroke and the canvas's `insetOutline` cover them, so a 15
+  by 9 mm ellipse with a 0.6 mm outline prints 1,464 dots at 203 dpi where it
+  printed 4, and one with a 0.2 mm outline 592 where it printed none; the band
+  is t wide all round, one- and two-dot outlines are closed rings on flat
+  ellipses (tested to 8 to 1), an outline that meets itself (2t >= min(w, h))
+  prints its whole stroke, the box's ellipse and a little past it, so a
+  thicker outline never prints fewer dots (6 by 4 mm with 2 mm: 1,224 dots),
+  one as wide as the shorter side fills, a filled ellipse prints as before,
+  and the native outline prints where the drawn route's (`printsAsSvg`) does,
+  within its 96 dpi grid. For users: an unfilled ellipse, and a filled one
+  with an outline colour, print the outline the canvas shows; this
+  deliberately breaks thermal byte identity for those labels, and the SDK
+  re-records `common`, `elements`, `groups`, `media-round` and the `shapes`
+  golden. It merges before E3-52. Left open: the `studio-sdk-ref` re-pin needs
+  mb-printer-sdk's `page-plans.json` case `defaults v5/media-round m04s-53`
+  re-recorded with the new page (`print-through-pages.test.ts`) and
+  `printer-sdk-ref` moved with it; mb-printer-cli's pin bump rewrites 19 plan
+  records; as a stroke's, the band reaches under a dot past the inscribed
+  ellipse at the shoulders and fills a turn tighter than half the outline;
+  follow-ups: rendering an outline costs 2 to 7 times more (200 ellipses at 40
+  by 25 mm and 300 dpi: 14 ms to 97 ms), which a per-row column span would cut
+  without changing a dot; and for t >= min(w, h) the canvas and the drawn
+  route show nothing where native fills, which predates this PR and belongs
+  with E3-11 and E3-21.
+- 2026-12-28 — The mb-studio re-pin of E3-51 and the ellipse fix is done.
+  `.github/studio-sdk-ref` moves from e1d7730 to 8270e78, over E4-47 (the PDF
+  tools in the SDK's CI), E3-51 (`56682ee`), mb-studio-sdk#28 (a PDF refusal's
+  time bound in an unoptimised build) and the ellipse fix (`8270e78`);
+  `.github/printer-sdk-ref` moves from d7d1a3b to 13fe0f7, the merge of
+  mb-printer-sdk#59, which re-records `defaults v5/media-round m04s-53` in
+  `page-plans.json`, and no further: mb-printer-sdk#60 (E4-20) adds error
+  codes that `printer-errors.test.ts` rejects, which E4-21 takes. E3-51's
+  eight points for this re-pin are done. `EngineErrorDetails.limit` takes
+  `memory` and `time`, which `isEngineError` accepts. The engine worker's
+  `loadPdf` compiles the PDF module and gives `createPdfImporter({ module,
+  startWorker })`, whose `startWorker` starts
+  `@makersbrain/studio-sdk/pdf/worker` as a module worker that Vite bundles as
+  a worker chunk (`?worker`); the chunk, 6 KB, is precached with the engine,
+  which the build checks, and the module is still cached on the first import
+  (E2 question 11), so a release that changes the worker and keeps the module
+  still imports offline. `PdfSdkWasm` returns promises and takes
+  `PdfCallOptions` (`signal`), the adapter awaits it, a v6 import passes the
+  call's signal, and the engine worker passes the host's, so a cancelled
+  import terminates its worker; `withStudioErrors` and the v6 imports
+  (`pdfCall` in `v6-methods.ts`) handle rejections; the PDF functions stay
+  behind the trap guard, but the importer answers the module's traps as wire
+  errors, so a PDF never stops the engine worker. In test mode the engine
+  worker reports each PDF worker's start and end (`__mbPerf.pdfWorkers`), and
+  `holdNext` keeps a call from its worker until it is cancelled; `trapNext`
+  names a function of the Studio or printer module only, since a PDF bomb
+  makes a call's worker trap for real. `tests/studio-sdk-wasm-types.ts` checks
+  `PdfSdkWasm` against `@makersbrain/studio-sdk/pdf`, an importer and its
+  worker type. Nothing in mb-studio loads `./pdf` through CommonJS; the unit
+  tests load the wrapper's Node entry with Node's `require`
+  (`tests/helpers/pdf-wrapper.ts`), as Node 20.19 and 22.12 allow, since their
+  `browser` condition would give the browser build. Tests: every PDF case of
+  `engine-errors.json` through the Node wrapper and `withStudioErrors`;
+  `createV6Methods` on a fake importer gives `engine.unknown` for an `Error`,
+  a wire error as it is, and `engine.cancelled` once the call's signal fires;
+  through the engine worker, `content-3gib.pdf` and `jpeg-65535.pdf` give
+  `pdf.too_large` with `limit: "memory"` and the code's message, each call in
+  a worker that stops, and the next imports read their PDF; a v6 import
+  cancelled while it runs terminates its worker; `engine-v6-outputs` checks
+  the wrapper's imports against the module's own results; in Chromium, in the
+  app's own engine worker (a spec that imports `printer-sdk.js` gets a second
+  instance, with an engine worker of its own, which the test hooks do not
+  reach), the bomb shows its message in the asset import and the La Poste
+  panel and gives its details to a v6 import without restarting the engine
+  worker, a held import that is cancelled terminates its worker within 2 s and
+  the next runs, the service worker holds the PDF worker chunk and not the
+  module as it installs, and the release build imports a PDF offline after one
+  online import. The ellipse fix changes no record of mb-studio's own: the
+  tests read the re-recorded records at the pins and pass unchanged
+  (`print-through-pages.test.ts` against `page-plans.json`, which fails on its
+  `media-round m04s-53` case at the old printer pin, and the 27 changed plan
+  records of `thermal-plan/records.json`; `engine-v6-outputs.test.ts` against
+  the same plan records; `engine-v6.test.ts` and the worker's `renderPage`
+  spec against the four changed pages of `engine-v6.json`); `check:v5-corpus`
+  compares the thermal input, which the fix leaves as it was; the converter's
+  `*.thermal.json` rasters and the `shapes` hash of `wasm/render-goldens.json`
+  are the SDK's own checks; `package-reference.json` changes only its pin; and
+  the visual baselines draw no ellipse. For users: a PDF that would exhaust
+  the reader shows "The PDF is larger than the label engine imports." instead
+  of restarting the label engine, the next import works, and unfilled
+  ellipses, and filled ones with an outline colour, print their outline. Left
+  open: Firefox and WebKit run the nested PDF worker, the bomb, cancel and
+  offline specs first in CI's engines job; the soft-masked 600 dpi scans stay
+  refused (hayro); the v5 imports (`importFirstPdfPage`, `inspectLaPoste`)
+  take no signal, as before; E3-52's re-pin brings E4-03, E4-01 and E4-04;
+  E4-21 moves the printer pin past mb-printer-sdk#60.
