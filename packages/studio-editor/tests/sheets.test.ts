@@ -11,6 +11,7 @@ import {
   type SheetDefinition,
   type SheetLayoutPreset,
 } from '../src/output/sheets/types.js';
+import { setPage } from './helpers/page.js';
 
 describe('classic sheet domain', () => {
   it('normalizes physical dimensions to exact integer micrometres', () => {
@@ -66,9 +67,7 @@ describe('classic sheet domain', () => {
   });
 
   it('builds lightweight plans and deterministic copy/record jobs', () => {
-    const document = defaultDocument();
-    document.media.width = 70;
-    document.media.height = 36;
+    const document = setPage(defaultDocument(), { width: 70, height: 36 });
     expect(sheetPlanInput(document, 3)).toEqual({ itemCount: 3, labelWidthUm: 70_000, labelHeightUm: 36_000 });
     expect(materializeSheetJob(document, { mode: 'copies', copies: 2 })).toHaveLength(2);
     document.template = { fields: ['name'], records: [{ name: 'Ada' }, { name: 'Grace' }], currentRecord: 0 };

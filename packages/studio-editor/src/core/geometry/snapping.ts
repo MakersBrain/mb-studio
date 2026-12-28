@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Bounds, LabelDocument, LabelElement, Point, Zone } from '../../model/model.js';
-import { isEffectivelyVisible } from '../../model/model.js';
+import type { Bounds, LabelDocument, LabelElement, Point } from '../../model/model.js';
+import { isEffectivelyVisible, pageSizeMm } from '../../model/model.js';
 import { transformInMm } from '../../model/units.js';
 import { elementRootBounds } from './zones.js';
 
@@ -10,7 +10,8 @@ export interface SnapOptions {
   threshold: number;
   gridEnabled: boolean;
   guides: { axis: 'x' | 'y'; value: number }[];
-  zones?: Zone[];
+  /** The zones' bounds in millimetres (`zoneBoundsMm`). */
+  zones?: Bounds[];
   mode?: SnapMode;
 }
 export interface SnapResult {
@@ -147,12 +148,7 @@ export function snapMove(
 ): SnapResult {
   return snapWithTargets(snapTargets(elements, selected, media, options, document), delta, options);
 }
-export const mediaBounds = (document: LabelDocument): Bounds => ({
-  x: 0,
-  y: 0,
-  width: document.media.width,
-  height: document.media.height,
-});
+export const mediaBounds = (document: LabelDocument): Bounds => ({ x: 0, y: 0, ...pageSizeMm(document) });
 export const guidesEqual = (a: SnapResult['guides'], b: SnapResult['guides']): boolean =>
   a.length === b.length && a.every((guide, index) => guide.axis === b[index].axis && guide.value === b[index].value);
 

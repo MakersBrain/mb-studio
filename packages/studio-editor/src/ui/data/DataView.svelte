@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { defaultDocument, type LabelDocument } from '../../model/model.js';
+  import { activePage, defaultDocument, type LabelDocument } from '../../model/model.js';
   import { cloneCarry, emptyCarry, type CarriedDocument, type V5Carry } from '../../core/v5-carry.js';
   import { EditorDatabase } from '../../persistence/database.js';
   import { storedDocuments } from '../../formats/files.js';
@@ -438,7 +438,7 @@
           <button onclick={leave}>Cancel</button>
           <span>{selection.length} selected</span>
           <button class="primary" disabled={!selection.length} onclick={map}
-            >{current.elements.length
+            >{activePage(current).elements.length
               ? `Map ${selection.length} ${selection.length === 1 ? 'row' : 'rows'}`
               : 'Choose template'}</button
           >

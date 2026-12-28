@@ -15,7 +15,14 @@
   import { resourceData } from '../../core/resource-data.js';
   import { screenToLabel } from '../../core/view.js';
   import type { LabelDocument, LabelElement } from '../../model/model.js';
-  import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible, parentGroup } from '../../model/model.js';
+  import {
+    activePage,
+    elementAncestry,
+    isEffectivelyLocked,
+    isEffectivelyVisible,
+    pageSizeMm,
+    parentGroup,
+  } from '../../model/model.js';
   import { fromMicrometres, fromMillidegrees, fromPermille } from '../../model/units.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
   import { fontFace } from '../../core/text/faces.js';
@@ -81,7 +88,7 @@
       const point = screenToLabel(
         { x: event.clientX - viewportRect.left, y: event.clientY - viewportRect.top },
         editor.view,
-        { width: editor.document.media.width, height: displayHeight },
+        { width: pageSizeMm(editor.document).width, height: displayHeight },
       );
       const tolerance = Math.max(1.5 / editor.view.zoom, 0.35);
       if (!event.altKey && !hitTestElement(element, point, tolerance)) {
@@ -124,7 +131,7 @@
     if (event.altKey && viewportElement) {
       const rect = viewportElement.getBoundingClientRect();
       const point = screenToLabel({ x: event.clientX - rect.left, y: event.clientY - rect.top }, editor.view, {
-        width: editor.document.media.width,
+        width: pageSizeMm(editor.document).width,
         height: displayHeight,
       });
       const candidates = sortedElements
@@ -173,7 +180,7 @@
     return resourcesByHash.has(sha256) ? resourceData.url(sha256) : undefined;
   }
   /** The list is the paint order, bottom first (story E3-09). */
-  const sortedElements = $derived(displayDocument.elements);
+  const sortedElements = $derived(activePage(displayDocument).elements);
   const movedIds = $derived(drag?.kind === 'move' ? new Set(drag.ids) : undefined);
   const currentRecord = $derived(currentResolvedRecord(editor.document.template));
   const { merged, displayRuns, runsFit, textStyle, registerFonts } = createTextFit({ record: () => currentRecord });
@@ -340,7 +347,7 @@
           {@const url = resourceUrl(element.resource)}
           {#if url}<img
               class="asset"
-              style={`object-fit:${element.type === 'image' && element.fit === 'stretch' ? 'fill' : element.type === 'image' && element.fit === 'cover' ? 'cover' : 'contain'};filter:${element.type === 'image' && element.invert ? 'invert(1)' : 'none'}`}
+              style={`object-fit:${element.type === 'image' && element.fit === 'stretch' ? 'fill' : element.type === 'image' && element.fit === 'cover' ? 'cover' : 'contain'};filter:${element.type === 'image' && element.rasterHint?.invert ? 'invert(1)' : 'none'}`}
               alt={element.name}
               src={url}
             />{:else}<span class="placeholder">Missing asset</span>{/if}
@@ -349,7 +356,7 @@
     {/if}
   {/each}
 </div>
-<svg class="text-path-layer" viewBox={`0 0 ${editor.document.media.width} ${displayHeight}`} aria-hidden="true">
+<svg class="text-path-layer" viewBox={`0 0 ${pageSizeMm(editor.document).width} ${displayHeight}`} aria-hidden="true">
   <defs
     >{#each sortedElements as pathOwner (pathOwner.id)}{#if pathOwner.type === 'text'}{@const path = textPathFor(
           displayDocument,

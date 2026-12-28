@@ -8,7 +8,7 @@
   import { CANVAS_PX_PER_MM, type ResizeHandle } from '../../../core/geometry/canvas-geometry.js';
   import { selectionBounds as rootSelectionBounds } from '../../../core/geometry/zones.js';
   import type { Bounds, LabelDocument, LabelElement, Point } from '../../../model/model.js';
-  import { isEffectivelyLocked } from '../../../model/model.js';
+  import { activePage, isEffectivelyLocked } from '../../../model/model.js';
   import { fromMillidegrees } from '../../../model/units.js';
   import type { EditorStore } from '../../store.svelte.js';
   import type { CanvasInteractions } from '../interaction.svelte.js';
@@ -92,8 +92,8 @@
   const selectionBounds = $derived(
     rootSelectionBounds(
       displayDocument,
-      displayDocument.elements
-        .filter((item) => editor.selection.has(item.id) && !isEffectivelyLocked(displayDocument, item))
+      activePage(displayDocument)
+        .elements.filter((item) => editor.selection.has(item.id) && !isEffectivelyLocked(displayDocument, item))
         .map((item) => item.id),
     ),
   );

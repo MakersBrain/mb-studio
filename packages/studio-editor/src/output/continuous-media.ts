@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { DocumentMeasurement, PrinterDefinition } from '../engine/sdk-types.js';
 import {
+  activePage,
   cloneDocument,
+  defaultProfile,
+  pageShape,
+  pageSizeMm,
+  printableBoundsMm,
   type Bounds,
   type ContinuousMediaSettingsV1,
   type LabelDocument,
-  type Media,
 } from '../model/model.js';
+import { toMicrometres } from '../model/units.js';
+import { continuousMediaFromSettings } from '../core/continuous.js';
 import {
   ContinuousMediaError,
   continuousSettings,
@@ -76,56 +82,15 @@ export interface ContinuousResolution {
   warnings: ContinuousMediaWarning[];
 }
 
+/** The layout as a digest: the active page with its elements, and the default profile (story E3-14). */
 export function documentLayoutFingerprint(document: LabelDocument): string {
   return hashStable({
     id: document.id,
-    media: document.media,
-    elements: document.elements,
+    page: activePage(document),
+    profile: defaultProfile(document),
     resources: document.resources.map(({ sha256 }) => sha256),
     fonts: document.fonts.map(({ id, source }) => ({ id, source })),
   });
-}
-
-/** Resize media without silently discarding its physical non-printable insets. */
-export function printableBoundsForResizedMedia(media: Media, width: number, height: number): Bounds {
-  const printable = media.printableBounds;
-  const rightInset = media.width - printable.x - printable.width;
-  const bottomInset = media.height - printable.y - printable.height;
-  return {
-    x: printable.x,
-    y: printable.y,
-    width: width - printable.x - rightInset,
-    height: height - printable.y - bottomInset,
-  };
-}
-
-/** Keep the designer's safe guide independent of the printer's physical insets. */
-export function safeAreaForResizedMedia(media: Media, width: number, height: number): Bounds {
-  const area = media.safeArea;
-  if (!area) return printableBoundsForResizedMedia(media, width, height);
-  const printable = media.printableBounds;
-  // The old New Label form wrote bleed and registration marks but kept the default
-  // printable bounds. Switching stock then copied the same extra right and bottom
-  // margins into the zero-inset guide. Leave the actual print bounds untouched.
-  if (
-    media.bleedMm !== undefined &&
-    media.registrationMarks !== undefined &&
-    area.x === 0 &&
-    area.y === 0 &&
-    printable.x === 0 &&
-    printable.y === 0 &&
-    area.width === printable.width &&
-    area.height === printable.height &&
-    area.width < media.width &&
-    media.width - area.width === media.height - area.height
-  )
-    return { x: 0, y: 0, width, height };
-  return {
-    x: area.x,
-    y: area.y,
-    width: Math.max(0, width - (media.width - area.width)),
-    height: Math.max(0, height - (media.height - area.height)),
-  };
 }
 
 /** Returns authoritative root-media physical bounds; zone offsets are already applied by the SDK. */
@@ -139,8 +104,8 @@ export function validateContinuousMedia(
   limits: ContinuousMediaLimits = GENERIC_CONTINUOUS_LIMITS,
 ): ContinuousMediaWarning[] {
   validateLimits(limits);
-  if (document.media.shape !== 'continuous') return [];
-  if (!finitePositive(document.media.width))
+  if (pageShape(document) !== 'continuous') return [];
+  if (!finitePositive(pageSizeMm(document).width))
     throw new ContinuousMediaError('continuous.invalid_width', 'Continuous roll width must be greater than zero.');
   const settings = continuousSettings(document);
   const minimum = Math.max(limits.minimumLengthMm, settings.preferredMinimumLengthMm ?? limits.minimumLengthMm);
@@ -160,8 +125,8 @@ export function validateContinuousMedia(
       'continuous.invalid_fixed_length',
       `Fixed cut length must be between ${minimum} and ${maximum} mm.`,
     );
-  const printable = document.media.printableBounds;
-  const bottomInset = document.media.height - printable.y - printable.height;
+  const printable = printableBoundsMm(document);
+  const bottomInset = pageSizeMm(document).height - printable.y - printable.height;
   if (![printable.y, bottomInset].every(Number.isFinite) || printable.y < 0 || bottomInset < 0)
     throw new ContinuousMediaError(
       'continuous.invalid_printable_bounds',
@@ -186,7 +151,7 @@ export function resolveContinuousDocument(
   recordIndex?: number,
 ): ContinuousResolution {
   validateLimits(limits);
-  if (!finitePositive(document.media.width))
+  if (!finitePositive(pageSizeMm(document).width))
     throw new ContinuousMediaError('continuous.invalid_width', 'Continuous roll width must be greater than zero.');
   const copy = cloneDocument(document) as ResolvedLabelDocument;
   const warnings: ContinuousMediaWarning[] = validateContinuousMedia(document, limits);
@@ -207,10 +172,11 @@ export function resolveContinuousDocument(
   }
 
   let bounds: Bounds | undefined;
-  let naturalLength = document.media.height;
-  let resolvedLength = document.media.height;
-  if (document.media.shape === 'continuous') {
-    copy.media.continuousSettings = settings;
+  let naturalLength = pageSizeMm(document).height;
+  let resolvedLength = pageSizeMm(document).height;
+  if (pageShape(document) === 'continuous') {
+    // The roll settings it was resolved with, as v5 kept them in the resolved copy's editor state (`toV5Media`).
+    defaultProfile(copy).media!.continuous = continuousMediaFromSettings(settings);
     if (settings.lengthMode === 'fixed') {
       if (!finitePositive(settings.fixedLengthMm))
         throw new ContinuousMediaError(
@@ -284,6 +250,8 @@ export function resolveContinuousDocument(
     recordIndex,
     layoutVersion: measurement?.layoutVersion ?? CONTINUOUS_LAYOUT_VERSION,
     qualifiedPrinterModel: limits.source === 'printer' ? limits.printerModel : undefined,
+    pageId: activePage(document).id,
+    profileId: defaultProfile(document).id,
   };
   attachResolutionStamp(copy, stamp);
   return {
@@ -317,6 +285,8 @@ export function resolveContinuousBatch(
       recordIndex: index,
       layoutVersion: measurements[index]?.layoutVersion ?? CONTINUOUS_LAYOUT_VERSION,
       qualifiedPrinterModel: limits.source === 'printer' ? limits.printerModel : undefined,
+      pageId: activePage(documents[index]).id,
+      profileId: defaultProfile(documents[index]).id,
     });
     return { ...result, document: resized, resolvedLengthMm: longest };
   });
@@ -347,14 +317,15 @@ function unionBounds(bounds: Bounds[]): Bounds | undefined {
   return { x, y, width: right - x, height: bottom - y };
 }
 
+/** Sets the page's length, and the default profile's printable bounds' with the same insets (story E3-14). */
 function updateMediaLength(document: LabelDocument, height: number): void {
   if (!finitePositive(height))
     throw new ContinuousMediaError(
       'continuous.invalid_fixed_length',
       'Resolved media length must be greater than zero.',
     );
-  const oldHeight = document.media.height;
-  const printable = document.media.printableBounds;
+  const oldHeight = pageSizeMm(document).height;
+  const printable = printableBoundsMm(document);
   const topInset = printable.y;
   const bottomInset = oldHeight - printable.y - printable.height;
   const nextPrintableHeight = height - topInset - bottomInset;
@@ -369,8 +340,11 @@ function updateMediaLength(document: LabelDocument, height: number): void {
       'Continuous media printable bounds cannot preserve their top and bottom insets at the resolved length.',
     );
   }
-  document.media.height = height;
-  document.media.printableBounds.height = nextPrintableHeight;
+  const page = activePage(document);
+  const heightUm = toMicrometres(height);
+  const bounds = defaultProfile(document).media?.printableBounds;
+  if (bounds) bounds.height = heightUm - bounds.y - (page.size.height - bounds.y - bounds.height);
+  page.size.height = heightUm;
 }
 
 function roundMillimetres(value: number): number {

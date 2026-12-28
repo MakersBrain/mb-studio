@@ -114,7 +114,7 @@ test("Home's recent list shows 50 stored documents in under 1 s at 4x CPU thrott
 async function installLargeDesign(page: Page) {
   await page.evaluate(() =>
     Reflect.set(window, 'largeDesign', async (base: string, id: string) => {
-      const { defaultDocument } = await import(`${base}packages/studio-editor/src/model/model.ts`);
+      const { defaultDocument, withPageElements } = await import(`${base}packages/studio-editor/src/model/model.ts`);
       const resources = [];
       for (let index = 0; index < 5; index++) {
         const bytes = new Uint8Array(10_000_000);
@@ -132,12 +132,9 @@ async function installLargeDesign(page: Page) {
           dataBase64: btoa(binary),
         });
       }
-      return {
-        ...defaultDocument(),
-        id,
-        title: '50 MB of images',
-        resources,
-        elements: resources.map((resource, index) => ({
+      return withPageElements(
+        { ...defaultDocument(), id, title: '50 MB of images', resources },
+        resources.map((resource, index) => ({
           id: `photo-${index}`,
           name: resource.name,
           type: 'image' as const,
@@ -147,7 +144,7 @@ async function installLargeDesign(page: Page) {
           resource: resource.sha256,
           fit: 'contain' as const,
         })),
-      };
+      );
     }),
   );
 }
@@ -191,7 +188,7 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
   await throttle(page);
   const { times, inline } = await page.evaluate(async (runs) => {
     type Perf = {
-      document: { id: string; elements: { transform: { x: number } }[] } & Record<string, unknown>;
+      document: { id: string; pages: { elements: { transform: { x: number } }[] }[] } & Record<string, unknown>;
       carry: unknown;
       database: {
         autosave(document: unknown, carry: unknown): Promise<void>;
@@ -209,11 +206,16 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
     // Each autosave is of an edited document, as the autosaver sees it: an image moved.
     const edited = (run: number) => ({
       ...document,
-      elements: document.elements.map((element, index) =>
-        index === 0
-          ? { ...element, transform: { ...element.transform, x: element.transform.x + (run + 1) * 1000 } }
-          : element,
-      ),
+      pages: [
+        {
+          ...document.pages[0],
+          elements: document.pages[0].elements.map((element, index) =>
+            index === 0
+              ? { ...element, transform: { ...element.transform, x: element.transform.x + (run + 1) * 1000 } }
+              : element,
+          ),
+        },
+      ],
     });
     const times: number[] = [];
     for (let run = 0; run < runs; run++) {

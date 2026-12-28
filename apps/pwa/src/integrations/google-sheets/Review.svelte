@@ -6,10 +6,13 @@
   import PrintPanel from './PrintPanel.svelte';
   import workshop from '../../../../../integrations/google-sheets/example-label.json?raw';
   import {
+    activePage,
+    withPageElements,
     EditorDatabase,
     DataGrid,
     Modal,
     cloneCarry,
+    documentDpi,
     downloadBytes,
     emptyCarry,
     emptyLayout,
@@ -98,18 +101,18 @@
         ? local
         : library.find((doc) => doc.id === templateId),
   );
-  const hasQr = $derived(template?.elements.some((element) => element.type === 'qr-code'));
+  const hasQr = $derived(template && activePage(template).elements.some((element) => element.type === 'qr-code'));
   let qrSize = $state('template');
   let originalQrSize = 'template';
   const printLayout = $derived.by(() => {
     if (!template || !hasQr || qrSize === 'template') return template;
     const quietZone = qrSize === 'full' ? 0 : 1;
-    return {
-      ...template,
-      elements: template.elements.map((element) =>
+    return withPageElements(
+      template,
+      activePage(template).elements.map((element) =>
         element.type === 'qr-code' ? { ...element, fitToBox: true, quietZone } : element,
       ),
-    };
+    );
   });
   const review = $derived(
     edited
@@ -474,7 +477,7 @@
   <div class="mb-panel-head">
     <h2 class="mb-panel-title">{addon ? 'MakersBrain Studio' : tr('Ceramics', 'Céramique')}</h2>
     {#if template}
-      <span>{mediaSize(template)} · {template.media.dpi} dpi</span>
+      <span>{mediaSize(template)} · {documentDpi(template)} dpi</span>
     {/if}
   </div>
   <div class="controls">

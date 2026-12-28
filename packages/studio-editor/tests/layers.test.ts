@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, layerIcon, layerLabel, layerTypeTitle, type LabelElement } from '../src/index.js';
+import { activePage, defaultDocument, layerIcon, layerLabel, layerTypeTitle, type LabelElement } from '../src/index.js';
 import { withElements } from './helpers/text.js';
 import { transformFromMm } from '../src/model/units.js';
 
@@ -31,7 +31,7 @@ describe('layer labels', () => {
           overflow: 'word-wrap',
         },
       ]);
-      return layerLabel(withText.elements[0], withText);
+      return layerLabel(activePage(withText).elements[0], withText);
     };
     expect(textLabel('Blueberry jam  {{price}}')).toEqual({ name: 'Text', meta: 'Blueberry jam {{price}}' });
     expect(textLabel('Text')).toEqual({ name: 'Text' });

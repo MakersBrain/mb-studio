@@ -4,6 +4,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { EditorStore } from '../store.svelte.js';
   import {
+    activePage,
     indexDocument,
     isEffectivelyLocked,
     isEffectivelyVisible,
@@ -43,7 +44,7 @@
   }
   /** Rows list the top of the paint order first, each group's children under it in the same order (story E3-09). */
   function rows(document: LabelDocument, folded: Set<string>): Row[] {
-    const elements = document.elements;
+    const elements = activePage(document).elements;
     const { byId, order, parent } = indexDocument(document);
     const byPaint = (a: LabelElement, b: LabelElement) => order.get(b.id)! - order.get(a.id)!;
     const out: Row[] = [];
@@ -63,7 +64,7 @@
     return out;
   }
   const list = $derived(rows(editor.document, collapsed));
-  const layerCount = $derived(editor.document.elements.length);
+  const layerCount = $derived(activePage(editor.document).elements.length);
   function toggle(id: string) {
     if (collapsed.has(id)) collapsed.delete(id);
     else collapsed.add(id);

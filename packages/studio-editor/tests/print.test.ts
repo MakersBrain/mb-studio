@@ -2,6 +2,7 @@
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  pageSizeMm,
   adaptSdkProtocolPlan,
   ContinuousPrintError,
   DeviceError,
@@ -21,6 +22,7 @@ import {
 } from '../src/index.js';
 import { createPrinterMethods, type PrinterSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { setPage } from './helpers/page.js';
 const printer: PrinterDefinition = {
   id: 'p',
   displayName: 'P',
@@ -523,8 +525,7 @@ it('never emulates cut-after-job with separate print jobs', async () => {
 });
 
 it('uses stable capability error codes before continuous bytes can be sent', () => {
-  const document = defaultDocument();
-  document.media.shape = 'continuous';
+  const document = setPage(defaultDocument(), { shape: 'continuous' });
   const resolved = resolveContinuousDocument(document).document;
   const options = { cutMode: 'after-job' as const, extraFeedBeforeMm: 0, extraFeedAfterMm: 0, chainCopies: false };
   expect(() => validateContinuousPrintOptions(resolved, printer, options)).toThrowError(
@@ -606,7 +607,7 @@ it('direct native batch asks the SDK for one plan and executes it once', async (
   const fake = sdk();
   let plannedHeights: number[] = [];
   const planBatch = vi.fn(async (documents: Parameters<NonNullable<PrinterSdk['planBatch']>>[0]) => {
-    plannedHeights = documents.map((document) => document.media.height);
+    plannedHeights = documents.map((document) => pageSizeMm(document).height);
     return {
       protocol: 'brother',
       totalBytes: 1,
@@ -624,9 +625,7 @@ it('direct native batch asks the SDK for one plan and executes it once', async (
   });
   fake.planBatch = planBatch;
   const route = new DirectPrintRoute(fake, async () => transport, 'usb');
-  const second = defaultDocument();
-  second.media.height = 45;
-  second.media.printableBounds.height = 45;
+  const second = setPage(defaultDocument(), { height: 45 });
   const documents = [defaultDocument(), second];
   expect((await route.printBatch!({ carry: emptyCarry(), documents, printer, copies: 1 })).outcome).toBe('completed');
   expect(planBatch).toHaveBeenCalledOnce();
@@ -704,9 +703,7 @@ describe('a direct print through planPrint (E2-45a)', () => {
 describe('a direct batch of labels too large for one plan', () => {
   // 217,304 bytes each: one `plan` call takes 230 of them.
   const label = () => {
-    const document = defaultDocument();
-    Object.assign(document.media, { width: 62, height: 200, dpi: 300 });
-    return document;
+    return setPage(defaultDocument(), { width: 62, height: 200, dpi: 300 });
   };
   const brother: PrinterDefinition = { ...printer, protocols: ['brother'] };
   const setup = () => {
@@ -759,7 +756,7 @@ describe('a direct batch of labels too large for one plan', () => {
   it('prints nothing when a label of a later job is unfit or the whole batch is refused', async () => {
     const { planBatch, transport, route } = setup();
     const documents = Array.from({ length: 240 }, label);
-    documents[239].media.shape = 'continuous';
+    setPage(documents[239], { shape: 'continuous' });
     await expect(
       executeBatch({ carry: emptyCarry(), documents, route, printer: brother, copies: 1 }),
     ).rejects.toThrow();

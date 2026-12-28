@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { createAssetPlacement } from '../../sources/asset-placement.js';
+  import { documentDpi } from '../../model/model.js';
   import type { createAssetLibrary } from '../assets/asset-library.svelte.js';
   import { downloadBytes } from '../../formats/browser-files.js';
   import type { CatalogueAsset } from '../../sources/catalogue.js';
@@ -98,8 +99,8 @@
         ><option value="photo">Photo · smooth tones</option><option value="logo">Logo · crisp ordered dots</option
         ><option value="line-art">Line art · solid black/white</option></select
       ><small
-        >The original stays intact. Rendering happens at the selected printer's {editor.document.media.dpi} dpi and can be
-        changed later in Properties.</small
+        >The original stays intact. Rendering happens at the selected printer's {documentDpi(editor.document)} dpi and can
+        be changed later in Properties.</small
       ></label
     >
   </details>

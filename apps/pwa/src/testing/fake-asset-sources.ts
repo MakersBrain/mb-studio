@@ -5,6 +5,8 @@
  * external catalog always fails. Replace with the real adapters once roadmap step 1 lands.
  */
 import {
+  withPageSetup,
+  activePage,
   assetKey,
   createAssetRegistry,
   createMemoryAssetSource,
@@ -66,16 +68,13 @@ function font(source: string, id: string, family: string, file: string): MemoryA
 }
 
 function template(source: string, id: string, title: string, width: number, height: number): MemoryAssetEntry {
-  const document: LabelDocument = defaultDocument();
-  document.title = title;
-  document.media = {
-    ...document.media,
+  const document: LabelDocument = withPageSetup(defaultDocument(), {
     width,
     height,
-    orientation: width < height ? 'portrait' : 'landscape',
     printableBounds: { x: 0, y: 0, width, height },
     safeArea: { x: 0, y: 0, width, height },
-  };
+  });
+  document.title = title;
   const heading = newText(
     document.fonts,
     {
@@ -87,7 +86,7 @@ function template(source: string, id: string, title: string, width: number, heig
     },
     { text: title, weight: 700 },
   );
-  document.elements = [heading.frame];
+  activePage(document).elements = [heading.frame];
   document.stories = [heading.story];
   document.fonts = [...document.fonts, ...heading.fonts];
   return {

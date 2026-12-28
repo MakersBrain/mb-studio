@@ -13,9 +13,17 @@ import { reviewDraft, startDraft } from '../../../apps/pwa/src/integrations/goog
 import { preparePreviews } from '../../../apps/pwa/src/integrations/google-sheets/preview.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
 import { transformFromMm } from '../src/model/units.js';
-import { defaultDocument, type ResourceFile } from '../src/model/model.js';
+import {
+  documentDpi,
+  pageSizeMm,
+  withPage,
+  activePage,
+  defaultDocument,
+  type ResourceFile,
+} from '../src/model/model.js';
 import type { V4Text } from '../src/core/v5-text.js';
 import { withElements } from './helpers/text.js';
+import { setPage } from './helpers/page.js';
 
 const script = readFileSync(resolve(import.meta.dirname, '../../../integrations/google-sheets/Code.gs'), 'utf8');
 const headers = ['Note', 'Internal Reference', 'Sales Price', 'Name', 'Quantity On Hand', "Qté d'étiquettes"];
@@ -342,7 +350,7 @@ describe('ceramics review', () => {
       // The story's font and size, at most the frame's height (story E3-12).
       expect(row.stories[0].defaults).toMatchObject({ font: 'dejavu', size: 3000 });
       expect(row.stories.slice(1)).toEqual(doc.stories.slice(1));
-      expect(row.elements).toEqual(doc.elements);
+      expect(activePage(row).elements).toEqual(activePage(doc).elements);
       expect(row.resources).toHaveLength(1);
       expect(row.fonts).toEqual(doc.fonts);
     }
@@ -355,7 +363,7 @@ describe('ceramics review', () => {
     const rows = counts.map((quantityOnHand, i) => ({ ...row, row: i + 2, quantityOnHand }));
     const input = reviewInventory(rows, 'quantityOnHand', '');
     const template = defaultDocument();
-    Object.assign(template.media, { width: 30, height: 20, dpi: 203 });
+    setPage(template, { width: 30, height: 20, dpi: 203 });
     const sdk = {
       printerDefinitions: vi.fn(async () => [
         {
@@ -400,19 +408,20 @@ describe('ceramics review', () => {
   it('accepts custom dimensions and separates PDF previews from direct printer limits', async () => {
     const { sdk, template, input } = fixture();
     const signal = new AbortController().signal;
-    Object.assign(template.media, { width: 70, height: 45, dpi: 300 });
+    setPage(template, { width: 70, height: 45, dpi: 300 });
     const pdf = await preparePreviews(template, input, sdk, signal, null);
-    expect(pdf[2].document.media).toMatchObject({ width: 70, height: 45, dpi: 300 });
+    expect(pageSizeMm(pdf[2].document)).toEqual({ width: 70, height: 45 });
+    expect(documentDpi(pdf[2].document)).toBe(300);
     expect(pdf[2].printIssue).toBeUndefined();
     expect(sdk.printerDefinitions).not.toHaveBeenCalled();
     expect(sdk.plan).not.toHaveBeenCalled();
     const highResolution = await preparePreviews(template, input, sdk, signal);
     expect(highResolution[2].printIssue).toContain('203 dpi');
-    template.media.dpi = 203;
+    setPage(template, { dpi: 203 });
     const wide = await preparePreviews(template, input, sdk, signal);
     expect(wide[2].printIssue).toContain('70 × 45 mm');
     expect(sdk.plan).not.toHaveBeenCalled();
-    template.media.width = 40;
+    setPage(template, { width: 40 });
     const printable = await preparePreviews(template, input, sdk, signal);
     expect(printable[2].printIssue).toBeUndefined();
     expect(sdk.plan).toHaveBeenCalledTimes(input.printable.length);
@@ -425,7 +434,7 @@ describe('ceramics review', () => {
       '1 000',
     );
     for (const width of [0, -1, NaN, Infinity]) {
-      const invalid = { ...template, media: { ...template.media, width } };
+      const invalid = withPage(template, { size: { ...activePage(template).size, width: width * 1000 } });
       await expect(preparePreviews(invalid, input, sdk, signal)).rejects.toThrow('positives');
     }
     const heavy = { ...template, extensions: { artwork: 'a'.repeat(2 * 1024 * 1024) } };

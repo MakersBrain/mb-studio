@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { LabelDocument } from '../../model/model.js';
+import { activePage, pageShape, pageSizeMm, type LabelDocument } from '../../model/model.js';
 import type { EditorStore } from '../store.svelte.js';
 
 /** The editor a preview was prepared for, its open document then, and its `documentSession` then. */
@@ -24,9 +24,10 @@ export function pageHeight(
   source: PreviewSource | undefined,
 ): number {
   const { document, documentSession } = editor;
-  if (document.media.shape !== 'continuous' || !prepared || source?.editor !== editor) return document.media.height;
+  if (pageShape(document) !== 'continuous' || !prepared || source?.editor !== editor)
+    return pageSizeMm(document).height;
   const current =
     source.session === documentSession ||
-    (source.document.media === document.media && source.document.elements === document.elements);
-  return current ? prepared.media.height : document.media.height;
+    (activePage(source.document) === activePage(document) && source.document.outputs === document.outputs);
+  return current ? pageSizeMm(prepared).height : pageSizeMm(document).height;
 }

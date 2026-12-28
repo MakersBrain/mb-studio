@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { expect, test } from '@playwright/test';
 import { defaultDocument } from '../../packages/studio-editor/src/model/model.js';
+import { withPageSetup } from '../../packages/studio-editor/src/core/page-setup.js';
 import { emptyCarry } from '../../packages/studio-editor/src/core/v5-carry.js';
 import { LocalApiPrintRoute } from '../../packages/studio-editor/src/output/print/local-api.js';
 import { resolveContinuousDocument } from '../../packages/studio-editor/src/output/continuous-media.js';
@@ -138,21 +139,22 @@ test('real CLI process supports pairing, preflight, jobs, restart, and revocatio
       model: 'ql-1110nwb',
       transport: { kind: 'file', path: join(directory, 'continuous.capture') },
     });
-    const source = defaultDocument();
-    source.media.shape = 'continuous';
-    source.media.width = 62;
-    source.media.height = 30;
-    source.media.printableBounds = { x: 0, y: 0, width: 62, height: 30 };
+    // A roll without settings of its own, its fixed length its height (story E3-14 writes the defaults out).
+    const roll = (height: number) =>
+      withPageSetup(defaultDocument(), {
+        shape: 'continuous',
+        width: 62,
+        height,
+        printableBounds: { x: 0, y: 0, width: 62, height },
+      });
     const limits = {
       minimumLengthMm: 25.4,
       maximumLengthMm: 3000,
       source: 'printer' as const,
       printerModel: 'ql-1110nwb',
     };
-    const first = resolveContinuousDocument(source, undefined, limits).document;
-    source.media.height = 45;
-    source.media.printableBounds.height = 45;
-    const second = resolveContinuousDocument(source, undefined, limits).document;
+    const first = resolveContinuousDocument(roll(30), undefined, limits).document;
+    const second = resolveContinuousDocument(roll(45), undefined, limits).document;
     const ql: PrinterDefinition = {
       id: 'ql-1110nwb',
       displayName: 'Brother QL-1110NWB',

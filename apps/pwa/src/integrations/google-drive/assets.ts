@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  documentDpi,
+  pageSizeMm,
+  activePage,
   addElement,
   addFont,
   addResource,
@@ -242,7 +245,7 @@ export async function placeAsset(
   asText = false,
 ): Promise<void> {
   const doc = editor.document;
-  const { media } = doc;
+  const media = pageSizeMm(doc);
   const name = asset.link?.title ?? asset.file.name;
   const role = asset.kind;
   let resource: ResourceFile | undefined;
@@ -255,7 +258,7 @@ export async function placeAsset(
           y: Math.max(0, Math.min(media.height - height, at.y - height / 2)),
         }
       : insertPlacement(
-          doc.elements,
+          activePage(doc).elements,
           type,
           { width, height },
           { x: 0, y: 0, width: media.width, height: media.height },
@@ -286,13 +289,13 @@ export async function placeAsset(
         content = { stories: [text.story], fonts: text.fonts };
       } else {
         const qr = base('qr-code', 1);
-        if (encodeQr(value, 'M').size + 8 > (fromMicrometres(qr.transform.width) * media.dpi) / 25.4)
+        if (encodeQr(value, 'M').size + 8 > (fromMicrometres(qr.transform.width) * documentDpi(doc)) / 25.4)
           throw new DriveError(tr('QR code is too dense for this label.', 'Code QR trop dense pour cette étiquette.'));
         element = { ...qr, type: 'qr-code', data: value, errorCorrection: 'M', quietZone: 4, fitToBox: true };
       }
     } else {
       resource = {
-        ...(await importAsset(asset.file, undefined, media.dpi, { preserveSvg: true })).resource,
+        ...(await importAsset(asset.file, undefined, documentDpi(doc), { preserveSvg: true })).resource,
         ...origin,
       };
       const svg = resource.mediaType === 'image/svg+xml';
@@ -303,7 +306,7 @@ export async function placeAsset(
             ...props,
             type: 'image',
             fit: 'contain',
-            dither: { algorithm: role === 'photos' ? 'floyd-steinberg' : 'bayer', threshold: 128 },
+            rasterHint: { dither: role === 'photos' ? 'floyd-steinberg' : 'bayer', threshold: 128 },
           };
     }
     const insert = addElement(element, content);

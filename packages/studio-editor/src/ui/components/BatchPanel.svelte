@@ -6,7 +6,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import { downloadBytes } from '../../formats/browser-files.js';
   import type { DocumentMaterializer, ZoneBatchPlacement } from '../../engine/materialization.js';
-  import type { LabelDocument } from '../../model/model.js';
+  import { pageShape, pageZones, type LabelDocument } from '../../model/model.js';
   import { emptyCarry, type V5Carry } from '../../core/v5-carry.js';
   import { executeHeldBatch } from '../../output/print/batch.js';
   import { materializeBatchPages, type BatchPage } from '../../output/print/batch-documents.js';
@@ -69,9 +69,7 @@
   );
   const measurementCache = new SvelteMap<string, Promise<DocumentMeasurement>>();
   let lengthGeneration = 0;
-  const zones = $derived(
-    zone === 'all' ? (document.media.zones ?? []) : (document.media.zones ?? []).filter((item) => item.id === zone),
-  );
+  const zones = $derived(zone === 'all' ? pageZones(document) : pageZones(document).filter((item) => item.id === zone));
   const planKey = $derived(
     `${document.id}:${document.modifiedAt}:${quantities?.counts.join(',') ?? document.template?.records.length ?? 0}:${zones.map((item) => item.id).join(',')}`,
   );
@@ -81,7 +79,7 @@
   const operatorFeedPerLabel = $derived(continuous.extraFeedBeforeMm + continuous.extraFeedAfterMm);
   const invalidLengths = $derived(lengthRows.some((row) => !row.valid));
   const continuousPrinterUnsupported = $derived(
-    document.media.shape === 'continuous' && !printer?.continuousMedia?.supported,
+    pageShape(document) === 'continuous' && !printer?.continuousMedia?.supported,
   );
   $effect(() => {
     const key = planKey;
@@ -92,7 +90,7 @@
     const run =
       !!source.document.template?.records.length &&
       !source.quantities?.error &&
-      (!!source.quantities || source.document.media.shape === 'continuous');
+      (!!source.quantities || pageShape(source.document) === 'continuous');
     untrack(() => {
       prepared = [];
       lengthRows = [];
@@ -140,7 +138,7 @@
       { signal },
     );
     signal?.throwIfAborted();
-    if (document.media.shape !== 'continuous') {
+    if (pageShape(document) !== 'continuous') {
       lengthRows = [];
       return pages;
     }
@@ -208,7 +206,7 @@
       const pages = await resolvedDocuments(active.signal);
       if (active.signal.aborted) return;
       if (quantities) prepared = pages;
-      status = document.media.shape === 'continuous' ? `Calculated ${pages.length} batch label length(s).` : '';
+      status = pageShape(document) === 'continuous' ? `Calculated ${pages.length} batch label length(s).` : '';
     } catch (error) {
       if (!active.signal.aborted) status = message(error);
     } finally {
@@ -247,7 +245,7 @@
         route,
         printer,
         ...(quantities ? { copies: pages.map((page) => page.copies) } : { copies }),
-        continuous: document.media.shape === 'continuous' ? continuous : undefined,
+        continuous: pageShape(document) === 'continuous' ? continuous : undefined,
         signal: controller.signal,
         onProgress: (value) =>
           (status = `Printing ${value.item + 1}/${value.items}, copy ${value.copy + 1}/${value.copies}: ${value.current.phase}`),
@@ -284,11 +282,11 @@
   {:else}
     <p>{document.template?.records.length ?? 0} records</p>
   {/if}
-  {#if !quantities || document.media.zones?.length}
+  {#if !quantities || pageZones(document).length}
     <label
       >Batch zone layout<select bind:value={zone} disabled={busy}
-        ><option value="all">Fill all zones by page</option>{#each document.media.zones ?? [] as item (item.id)}<option
-            value={item.id}>Only {item.name}</option
+        ><option value="all">Fill all zones by page</option>{#each pageZones(document) as item (item.id)}<option
+            value={item.id}>Only {item.name ?? item.id}</option
           >{/each}</select
       ></label
     >{#if placements.length}<p class="placements">
@@ -303,7 +301,7 @@
   {#if !quantities}<label
       >Copies per record<input type="number" min="1" max="100" bind:value={copies} disabled={busy} /></label
     >{/if}
-  {#if document.media.shape === 'continuous'}{#if continuousPrinterUnsupported}<p class="summary invalid">
+  {#if pageShape(document) === 'continuous'}{#if continuousPrinterUnsupported}<p class="summary invalid">
         The selected printer is not qualified for continuous-media printing.
       </p>{/if}{#if printer?.continuousMedia?.automaticCutter}<label
         >Batch cutting<select bind:value={continuous.cutMode} disabled={busy}

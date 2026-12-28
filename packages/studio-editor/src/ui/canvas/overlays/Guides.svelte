@@ -7,7 +7,7 @@
 <script lang="ts">
   import { CANVAS_PX_PER_MM } from '../../../core/geometry/canvas-geometry.js';
   import { RULER_SIZE, screenToLabel } from '../../../core/view.js';
-  import type { Point } from '../../../model/model.js';
+  import { pageSizeMm, type Point } from '../../../model/model.js';
   import type { EditorStore } from '../../store.svelte.js';
   interface Props {
     editor: EditorStore;
@@ -23,9 +23,9 @@
   let draftGuide: { axis: 'x' | 'y'; value: number; pointerId: number; over: boolean } | undefined = $state();
   function guidePosition(event: PointerEvent, axis: 'x' | 'y') {
     const point = viewportPoint(event);
-    const label = screenToLabel(point, editor.view, editor.document.media);
+    const label = screenToLabel(point, editor.view, pageSizeMm(editor.document));
     const value = Math.round((axis === 'x' ? label.x : label.y) * 10) / 10;
-    const size = axis === 'x' ? editor.document.media.width : editor.document.media.height;
+    const size = axis === 'x' ? pageSizeMm(editor.document).width : pageSizeMm(editor.document).height;
     const { width, height } = editor.view.viewport;
     // Only a release over the canvas, past the ruler and within the label's extent places a guide.
     const inside = point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height;

@@ -13,6 +13,7 @@ import { documentTexts, toThermalDocument } from '../../src/engine/sdk-document.
 import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { isPainted } from '../../src/core/v5-paint.js';
 import * as studioNode from '@makersbrain/studio-sdk/node';
+import { activePage } from '../../src/model/model.js';
 
 /**
  * `npm run check:v5-corpus` in the form story E3-07 gives it: today's editor must open, save and print every corpus
@@ -191,7 +192,7 @@ describe('the thermal input the printer module receives', () => {
       const carry = emptyCarry();
       const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
       // A carry with an entry for every element, as E3-08 to E3-13 fill it.
-      for (const element of document.elements)
+      for (const element of activePage(document).elements)
         carry.elements[element.id] = {
           ...carry.elements[element.id],
           exact: { marker: { value: undefined, exact: 'carry-sentinel' } },
@@ -199,9 +200,13 @@ describe('the thermal input the printer module receives', () => {
       const data = await documentTexts(document);
       const checked = toThermalDocument(document, carry, data);
       const received = toThermalDocument(document, moduleCarry(), data);
-      if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
+      if (activePage(document).elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
       expect(JSON.stringify(received), name).not.toContain('carry-sentinel');
-      const painted = new Set(document.elements.filter(isPainted).map((element) => element.id));
+      const painted = new Set(
+        activePage(document)
+          .elements.filter(isPainted)
+          .map((element) => element.id),
+      );
       drawn = new Map([...drawingsOf(checked, painted), ...drawingsOf(received, painted)]);
       expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(checked));
       const printedPage = page(received);

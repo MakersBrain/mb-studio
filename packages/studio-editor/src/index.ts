@@ -5,6 +5,13 @@ export * from './core/geometry/boolean-operations.js';
 export * from './core/geometry/path-operations.js';
 export * from './core/text/text-outline.js';
 export * from './core/history.js';
+export {
+  printableBoundsForResizedMedia,
+  safeAreaForResizedMedia,
+  updatePageSetup,
+  withPageSetup,
+  type PageSetup,
+} from './core/page-setup.js';
 export * from './core/view.js';
 export * from './core/layers.js';
 export * from './core/print-products.js';

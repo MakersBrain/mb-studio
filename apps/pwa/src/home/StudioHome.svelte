@@ -22,6 +22,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import {
+    pageSizeMm,
     findStock,
     PRINT_PRODUCT_KINDS,
     PRINT_PRODUCTS,
@@ -356,7 +357,9 @@
             <li>
               <button type="button" onclick={() => onOpenRecent(document)}
                 ><strong>{document.title}</strong><small
-                  >{document.media.width} × {document.media.height} mm · {modified(document.modifiedAt)}</small
+                  >{pageSizeMm(document).width} × {pageSizeMm(document).height} mm · {modified(
+                    document.modifiedAt,
+                  )}</small
                 ></button
               >
             </li>

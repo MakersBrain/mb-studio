@@ -4,7 +4,7 @@
   import type { EditorStore } from '../store.svelte.js';
   import { moveToPaintPosition, patchElement } from '../../core/commands.js';
   import { executeSelectionRequest } from '../../core/selection-operations.js';
-  import { paintIndex, type LabelElement } from '../../model/model.js';
+  import { activePage, paintIndex, type LabelElement } from '../../model/model.js';
   import { elementRootBounds } from '../../core/geometry/zones.js';
   import { fromMicrometres, fromMillidegrees, toMicrometres, toMillidegrees } from '../../model/units.js';
   import { millimetres, number } from './fields.js';
@@ -86,7 +86,7 @@
       title="Position in the paint order. 1 is the bottom."
       step="1"
       min="1"
-      max={editor.document.elements.length}
+      max={activePage(editor.document).elements.length}
       value={paintIndex(editor.document, element.id) + 1}
       onchange={(e) => {
         editor.execute(moveToPaintPosition(element.id, number(e.currentTarget.value)));

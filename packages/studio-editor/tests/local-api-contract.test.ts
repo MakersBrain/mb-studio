@@ -10,6 +10,7 @@ import {
 } from '../src/index.js';
 import { EditorDatabase, isLocalApiJobDetails, JobJournal } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { setPage } from './helpers/page.js';
 const printer: PrinterDefinition = {
   id: 'm110',
   displayName: 'M110',
@@ -456,8 +457,7 @@ it('preserves capability-checked continuous options in the local-service wire sn
       supportsChainedRaster: false,
     },
   };
-  const source = defaultDocument();
-  source.media.shape = 'continuous';
+  const source = setPage(defaultDocument(), { shape: 'continuous' });
   const document = resolveContinuousDocument(source, undefined, {
     minimumLengthMm: 25.4,
     maximumLengthMm: 1000,
@@ -513,25 +513,27 @@ it('submits a continuous document array as one native local-service batch', asyn
       supportsChainedRaster: true,
     },
   };
-  const source = defaultDocument();
-  source.media.shape = 'continuous';
-  source.media.width = 62;
-  source.media.height = 30;
-  source.media.printableBounds = { x: 0, y: 0, width: 62, height: 30 };
+  // A roll without settings of its own, its fixed length its height (story E3-14 writes the defaults out).
+  const roll = (height: number) =>
+    setPage(defaultDocument(), {
+      shape: 'continuous',
+      width: 62,
+      height,
+      printableBounds: { x: 0, y: 0, width: 62, height },
+    });
+  const source = roll(30);
   const first = resolveContinuousDocument(source, undefined, {
     minimumLengthMm: 25.4,
     maximumLengthMm: 3000,
     source: 'printer',
     printerModel: definition.id,
   }).document;
-  const second = resolveContinuousDocument(
-    {
-      ...source,
-      media: { ...source.media, height: 45, printableBounds: { ...source.media.printableBounds, height: 45 } },
-    },
-    undefined,
-    { minimumLengthMm: 25.4, maximumLengthMm: 3000, source: 'printer', printerModel: definition.id },
-  ).document;
+  const second = resolveContinuousDocument(roll(45), undefined, {
+    minimumLengthMm: 25.4,
+    maximumLengthMm: 3000,
+    source: 'printer',
+    printerModel: definition.id,
+  }).document;
   let body: Record<string, unknown> = {};
   vi.stubGlobal(
     'fetch',

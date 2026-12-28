@@ -6,7 +6,7 @@
 <script lang="ts">
   import type { EditorStore } from '../store.svelte.js';
   import { editStory, patchElement, replaceElement, setStoryText } from '../../core/commands.js';
-  import { storyOf, type Font, type Story, type TextElement } from '../../model/model.js';
+  import { activePage, storyOf, type Font, type Story, type TextElement } from '../../model/model.js';
   import { fromMicrometres, toMicrometres } from '../../model/units.js';
   import { fontById, fontFile, fontHash } from '../../core/resources.js';
   import { FontTable, fontFace } from '../../core/text/faces.js';
@@ -315,7 +315,7 @@
         fontStatus = `${family} ${face.style} embedded from this device; it prints exactly.`;
         return;
       }
-      const element = editor.document.elements.find((item) => item.id === id);
+      const element = activePage(editor.document).elements.find((item) => item.id === id);
       const embedded = element?.type === 'text' && shownFace(element).embedded === true;
       if (embedded) character(id, { italic });
       else builtinFace(id, family, weight, italic);
@@ -433,7 +433,7 @@
             : undefined,
         })}
       ><option value="">None</option
-      >{#each editor.document.elements.filter((item) => item.type === 'path' && item.id !== element.id) as path (path.id)}<option
+      >{#each activePage(editor.document).elements.filter((item) => item.type === 'path' && item.id !== element.id) as path (path.id)}<option
           value={path.id}>{path.name}</option
         >{/each}</select
     ></label

@@ -6,7 +6,7 @@
 <script lang="ts">
   import { CANVAS_PX_PER_MM } from '../../../core/geometry/canvas-geometry.js';
   import { elementRootBounds } from '../../../core/geometry/zones.js';
-  import type { LabelDocument } from '../../../model/model.js';
+  import { activePage, pageSizeMm, type LabelDocument } from '../../../model/model.js';
   import { fromMillidegrees } from '../../../model/units.js';
   import type { EditorStore } from '../../store.svelte.js';
   interface Props {
@@ -21,8 +21,8 @@
   const measured = $derived.by(() => {
     if (!editor.view.showMeasure || !editor.selection.size || previewMode === 'thermal') return undefined;
     // Rotated elements count by the box around their visible corners, as the rotation is drawn about the centre.
-    const boxes = displayDocument.elements
-      .filter((item) => editor.selection.has(item.id))
+    const boxes = activePage(displayDocument)
+      .elements.filter((item) => editor.selection.has(item.id))
       .map((item) => {
         const box = elementRootBounds(displayDocument, item);
         const turn = (fromMillidegrees(item.transform.rotation ?? 0) * Math.PI) / 180;
@@ -47,7 +47,7 @@
       width: Math.max(...boxes.map((box) => box.x + box.width)) - left0,
       height: Math.max(...boxes.map((box) => box.y + box.height)) - top0,
     };
-    const { width, height } = displayDocument.media;
+    const { width, height } = pageSizeMm(displayDocument);
     const midX = bounds.x + bounds.width / 2;
     const midY = bounds.y + bounds.height / 2;
     const mm = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)} mm`;

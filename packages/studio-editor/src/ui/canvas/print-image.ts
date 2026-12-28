@@ -11,7 +11,18 @@ import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { resolveRun, storyRuns } from '../../core/text/text-runs.js';
 import { fontFace as faceOf } from '../../core/text/faces.js';
 import { exportSvg } from '../../formats/svg-export.js';
-import { storyOf, type Bounds, type FaceResource, type LabelDocument, type TextElement } from '../../model/model.js';
+import {
+  activePage,
+  defaultProfile,
+  pageBleedMm,
+  pageSizeMm,
+  storyOf,
+  withProfile,
+  type Bounds,
+  type FaceResource,
+  type LabelDocument,
+  type TextElement,
+} from '../../model/model.js';
 import { fontFiles } from '../../core/resources.js';
 import { resourceTexts } from '../../core/resource-data.js';
 import { ownTexts } from '../../engine/sdk-document.js';
@@ -38,9 +49,10 @@ export interface PrintImage {
 /** The page of a document prepared for output, bleed included, as a PNG at `dpi` (300 when absent). */
 export async function exportPrintPng(source: LabelDocument, options: { dpi?: number } = {}): Promise<PrintImage> {
   const dpi = options.dpi ?? PRINT_DPI;
-  const bleed = Math.max(0, source.media.bleedMm ?? 0);
-  const width = Math.max(1, Math.round(((source.media.width + bleed * 2) / 25.4) * dpi));
-  const height = Math.max(1, Math.round(((source.media.height + bleed * 2) / 25.4) * dpi));
+  const bleed = Math.max(0, pageBleedMm(source) ?? 0);
+  const size = pageSizeMm(source);
+  const width = Math.max(1, Math.round(((size.width + bleed * 2) / 25.4) * dpi));
+  const height = Math.max(1, Math.round(((size.height + bleed * 2) / 25.4) * dpi));
   if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS)
     throw new Error(`This page is too large for a PNG at ${dpi} DPI (${width} × ${height} pixels).`);
   // Shared, so each face is registered with the page once however often a design is exported.
@@ -71,12 +83,12 @@ export async function exportPrintPng(source: LabelDocument, options: { dpi?: num
  */
 export async function printImageSvg(source: LabelDocument, fit: TextFit): Promise<string> {
   // Registration marks are for cutters; a print shop would print them.
-  const page = { ...source, media: { ...source.media, registrationMarks: false } };
+  const page = withProfile(source, { marks: { ...defaultProfile(source).marks, registration: 'none' } });
   const fonts = usedFonts(source);
   const texts = await resourceTexts(fonts.filter((font) => !ownTexts(font)));
   return new TextDecoder().decode(
     await exportSvg(page, {
-      bleed: source.media.bleedMm,
+      bleed: pageBleedMm(source),
       css: fonts.map((font) => fontFace(font, ownTexts(font) || texts.get(font.sha256))).join(''),
       text: (element, box) => textMarkup(source, element, box, fit),
     }),
@@ -108,7 +120,7 @@ function textMarkup(source: LabelDocument, element: TextElement, box: Bounds, fi
 /** The embedded faces of the families the text names, so an unused face does not weigh the image down. */
 function usedFonts(source: LabelDocument): FaceResource[] {
   const families = new Set<string>();
-  for (const element of source.elements) {
+  for (const element of activePage(source).elements) {
     const story = element.type === 'text' ? storyOf(source, element) : undefined;
     if (story)
       for (const run of [{}, ...storyRuns(story)])

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type ShapeElement } from '../src/model/model.js';
+import { activePage, type ShapeElement } from '../src/model/model.js';
+import { storedDefault } from './helpers/stored.js';
 import { storedDocuments } from '../src/formats/files.js';
 import { readStoredEntry } from '../src/formats/stored-model.js';
 
@@ -16,7 +17,7 @@ function storedEntry() {
     transform: { x: 1, y: 1, width: 30, height: 12, rotation: 0 },
   };
   return {
-    ...defaultDocument('2030-01-01T00:00:00Z'),
+    ...storedDefault('2030-01-01T00:00:00Z'),
     elements: [
       { ...common, id: 'upc', name: 'UPC', type: 'barcode', value: '036000291452', symbology: 'upca', showText: false },
       { ...common, id: 'bars', name: 'Bars', type: 'barcode', value: '{{sku}}', symbology: 'code128', showText: true },
@@ -45,7 +46,7 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
     // The carry keeps each element's keys as stored, before the renames (story E3-09's first step).
     expect(carry.elements.upc.fallbackKeys).toEqual(Object.keys(before.elements[0]));
     expect(carry.elements.qr.fallbackKeys).toContain('value');
-    const [upc, bars, qr, box] = model.elements;
+    const [upc, bars, qr, box] = activePage(model).elements;
     // The transform in micrometres (story E3-10, the step after the renames).
     const transform = { x: 1_000, y: 1_000, width: 30_000, height: 12_000, rotation: 0 };
     expect(upc).toEqual({
@@ -91,7 +92,7 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
     ]);
     const state = file.extensions['makersbrain.editor:state'] as { elements: Record<string, { fitToBox?: boolean }> };
     expect(state.elements.qr.fitToBox).toBe(true);
-    expect(document.elements.slice(0, 3)).toMatchObject([
+    expect(activePage(document).elements.slice(0, 3)).toMatchObject([
       { type: 'barcode', data: '036000291452', symbology: 'upc-a', humanReadable: false },
       { type: 'barcode', data: '{{sku}}', symbology: 'code128', humanReadable: true },
       { type: 'qr-code', data: '{{link}}', errorCorrection: 'H', quietZone: 2, fitToBox: true },
@@ -106,7 +107,7 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
 function unroundedEntry() {
   const common = { visible: true, locked: false, strokeWidth: 0.3, filled: false };
   return {
-    ...defaultDocument('2030-01-01T00:00:00Z'),
+    ...storedDefault('2030-01-01T00:00:00Z'),
     elements: [
       {
         zIndex: 0,
@@ -137,7 +138,7 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
     const before = structuredClone(entry);
     const { document, carry } = readStoredEntry(entry);
     expect(entry).toEqual(before);
-    const [dashed, plain] = document.elements;
+    const [dashed, plain] = activePage(document).elements;
     // Lengths as `mm()` wrote them, half away from zero; millidegrees and permille as `Math.round` did.
     expect(dashed.transform).toEqual({ x: 1_235, y: -1, width: 30_000, height: 12_000, rotation: 12_346 });
     expect(dashed.opacity).toBe(123);
@@ -184,7 +185,7 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
     expect(drawing).toContain('viewBox="0 0 30 12"');
     expect(drawing).toContain('opacity="0.123"');
     // Opened, the editor holds what the file holds, as it did before E3-10: the fallback's transform is the file's.
-    expect(document.elements[0].transform).toEqual({
+    expect(activePage(document).elements[0].transform).toEqual({
       x: 1_235,
       y: -1,
       width: 30_000,
@@ -202,7 +203,7 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
  */
 function paintedEntry() {
   return {
-    ...defaultDocument('2030-01-01T00:00:00Z'),
+    ...storedDefault('2030-01-01T00:00:00Z'),
     elements: [
       {
         zIndex: 0,
@@ -228,7 +229,7 @@ describe('entries stored before E3-07 with paints in the v4 form (story E3-11)',
     const before = structuredClone(entry);
     const { document, carry } = readStoredEntry(entry);
     expect(entry).toEqual(before);
-    const [badge] = document.elements as ShapeElement[];
+    const [badge] = activePage(document).elements as ShapeElement[];
     // The colours as resvg read them from the drawing, each paint field where the first field it stands for was.
     expect(badge.stroke).toEqual({ paint: { type: 'solid', color: '#ff0000' }, width: 400, dash: 'dashed' });
     expect(badge.fill).toEqual({ type: 'solid', color: '#000080' });
@@ -270,7 +271,7 @@ describe('entries stored before E3-07 with paints in the v4 form (story E3-11)',
       ],
     };
     const { document, carry } = readStoredEntry(entry);
-    const [drawn, native] = document.elements as ShapeElement[];
+    const [drawn, native] = activePage(document).elements as ShapeElement[];
     // The drawing kept each colour's alpha; v5 printed the shape it drew itself opaque, and with no outline
     // colour, no outline.
     expect(drawn.fill).toEqual({ type: 'solid', color: '#ff000080' });

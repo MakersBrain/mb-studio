@@ -4,6 +4,7 @@ import type { Command } from '../core/commands.js';
 import type { EditorPort } from '../core/editor-port.js';
 import { DocumentHistory, type HistoryState } from '../core/history.js';
 import {
+  activePage,
   indexDocument,
   type Id,
   type LabelDocument,
@@ -48,6 +49,11 @@ export interface ViewState {
   viewport: ViewportSize;
   /** `fit` keeps the whole label in view until the user zooms or pans by hand. */
   zoomMode: 'fit' | 'manual';
+  /**
+   * The trim line drawn on the canvas, never printed. A view setting since story E3-14, outside the undo history: a v5
+   * file's editor state holds it, so `replace` takes it from the carry and `setShowCutLine` keeps it there.
+   */
+  showCutLine: boolean;
 }
 
 const defaultView = (): ViewState => ({
@@ -62,6 +68,7 @@ const defaultView = (): ViewState => ({
   manualGuides: [],
   viewport: { width: 0, height: 0 },
   zoomMode: 'fit',
+  showCutLine: false,
 });
 
 /**
@@ -102,12 +109,13 @@ export class EditorStore implements EditorPort {
   undoLabel = $state<string | undefined>(undefined);
   redoLabel = $state<string | undefined>(undefined);
   readonly selectedElements: LabelElement[] = $derived(
-    this.document ? this.document.elements.filter((item) => this.selection.has(item.id)) : [],
+    this.document ? activePage(this.document).elements.filter((item) => this.selection.has(item.id)) : [],
   );
   readonly #history: DocumentHistory;
 
   constructor(document: LabelDocument, carry: V5Carry = emptyCarry()) {
     this.carry = carry;
+    this.view.showCutLine = carry.document.showCutLine === true;
     this.#history = new DocumentHistory(document);
     this.#sync(this.#history.state);
   }
@@ -140,6 +148,7 @@ export class EditorStore implements EditorPort {
   /** Opens `next` with the carry it was read with, or `emptyCarry()` for a new design (story E3-07). */
   replace(next: LabelDocument, carry: V5Carry): void {
     this.carry = carry;
+    this.view.showCutLine = carry.document.showCutLine === true;
     this.#documentSession += 1;
     const state = this.#history.replace(next);
     this.#sync(state);
@@ -165,7 +174,18 @@ export class EditorStore implements EditorPort {
     this.tool = tool;
   }
   setView(patch: Partial<ViewState>): void {
-    Object.assign(this.view, patch);
+    const { showCutLine, ...rest } = patch;
+    Object.assign(this.view, rest);
+    // Show cut line is the file's too: a change goes to the carry, and the same value leaves the file as it was read.
+    if (showCutLine !== undefined && showCutLine !== this.view.showCutLine) this.setShowCutLine(showCutLine);
+  }
+  /**
+   * Shows or hides the trim line (story E3-14): a view setting, so it is no undo step, kept in the carry so that the
+   * saved file keeps it, as the editor state has.
+   */
+  setShowCutLine(show: boolean): void {
+    this.view.showCutLine = show;
+    this.carry.document.showCutLine = show;
   }
   /**
    * Zooms by hand, keeping the label point under `anchor` (an offset from the

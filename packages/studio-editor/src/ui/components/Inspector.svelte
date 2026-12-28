@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import Panel from './Panel.svelte';
+  import { pageZones } from '../../model/model.js';
   import TransformSection from '../inspector/TransformSection.svelte';
   import TextSection from '../inspector/TextSection.svelte';
   import ImageSection from '../inspector/ImageSection.svelte';
@@ -58,8 +59,8 @@
                 ...(e.currentTarget.value ? [{ kind: 'zone', value: e.currentTarget.value }] : []),
               ],
             })}
-          ><option value="">None</option>{#each editor.document.media.zones ?? [] as zone}<option value={zone.id}
-              >{zone.name}</option
+          ><option value="">None</option>{#each pageZones(editor.document) as zone}<option value={zone.id}
+              >{zone.name ?? zone.id}</option
             >{/each}</select
         ></label
       >

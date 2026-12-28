@@ -9,21 +9,20 @@ async function printCard(page: Page, points: [number, number][]) {
   return await page.evaluate(
     async ({ root, points }) => {
       const source = `${root}packages/studio-editor/src`;
-      const { defaultDocument } = await import(`${source}/model/model.ts`);
+      const { activePage, defaultDocument } = await import(`${source}/model/model.ts`);
+      const { withPageSetup } = await import(`${source}/core/page-setup.ts`);
       const { exportPrintPng } = await import(`${source}/ui/canvas/print-image.ts`);
       const { adoptTexts } = await import(`${source}/core/resource-data.ts`);
       const bytes = new Uint8Array(
         await (await fetch(`${root}packages/studio-editor/assets/fonts/oswald-700.ttf`)).arrayBuffer(),
       );
-      const document = defaultDocument();
-      document.media = {
-        ...document.media,
+      const document = withPageSetup(defaultDocument(), {
         width: 85,
         height: 55,
         shape: 'rectangle',
         bleedMm: 1.5,
         background: '#c02030',
-      };
+      });
       document.resources = [
         {
           sha256: 'x',
@@ -44,7 +43,7 @@ async function printCard(page: Page, points: [number, number][]) {
         },
       ];
       const common = { visible: true, locked: false };
-      document.elements = [
+      activePage(document).elements = [
         {
           ...common,
           id: 'white',

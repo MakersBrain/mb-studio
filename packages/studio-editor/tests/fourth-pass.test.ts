@@ -7,6 +7,8 @@ import siblingV4Schema from '../../../../mb-studio-sdk/schema/mb-label-v4.schema
 import catalogueJson from '../assets/public-catalogue.json';
 import fixtureJson from './fixtures/sdk-v5-text.mbs.json';
 import {
+  pageZones,
+  activePage,
   AssetCatalogue,
   defaultDocument,
   EditorDatabase,
@@ -27,6 +29,7 @@ import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
 import { frameText } from '../src/core/text/stories.js';
+import { zoneFromMm } from './helpers/page.js';
 describe('authoritative sibling JSON Schema', () => {
   const validate = new Ajv2020({ strict: false }).compile(siblingSchema);
   const validateV4 = new Ajv2020({ strict: false }).compile(siblingV4Schema);
@@ -92,7 +95,7 @@ describe('authoritative sibling JSON Schema', () => {
       locked: false,
       stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 200 },
     });
-    doc.elements = [shape('a', 2), shape('b', 12)];
+    activePage(doc).elements = [shape('a', 2), shape('b', 12)];
     doc = groupElements(['a', 'b']).apply(doc);
     expect(validate(toSdkDocument(doc, emptyCarry())), JSON.stringify(validate.errors)).toBe(true);
   });
@@ -125,11 +128,11 @@ describe('asset publication policy', () => {
 describe('zones, touch and recoverable jobs', () => {
   it('expands clone zones once while preserving zone-local coordinates', () => {
     const doc = defaultDocument();
-    doc.media.zones = [
+    activePage(doc).zones = [
       { id: 'a', name: 'A', x: 0, y: 0, width: 20, height: 20 },
       { id: 'b', name: 'B', x: 25, y: 0, width: 20, height: 20, cloneOf: 'a' },
       { id: 'c', name: 'C', x: 0, y: 22, width: 20, height: 8 },
-    ];
+    ].map(zoneFromMm);
     const element = {
       id: 'x',
       name: 'X',
@@ -140,10 +143,10 @@ describe('zones, touch and recoverable jobs', () => {
       stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
       constraints: [{ kind: 'zone', value: 'a' }],
     } as LabelElement;
-    doc.elements = [element];
+    activePage(doc).elements = [element];
     const expanded = expandClonedZones(doc);
     expect(
-      expanded.elements.map((item) => [
+      activePage(expanded).elements.map((item) => [
         item.id,
         item.transform.x,
         item.constraints?.find((value) => value.kind === 'zone')?.value,
@@ -152,8 +155,8 @@ describe('zones, touch and recoverable jobs', () => {
       ['x', 1_000, 'a'],
       ['x@b', 1_000, 'b'],
     ]);
-    expect(expanded.media.zones?.find((item) => item.id === 'b')?.cloneOf).toBeUndefined();
-    expect(layoutBatch(7, doc.media.zones).at(-1)).toEqual({ record: 6, page: 2, zone: 'a' });
+    expect(pageZones(expanded).find((item) => item.id === 'b')?.cloneOf).toBeUndefined();
+    expect(layoutBatch(7, pageZones(doc)).at(-1)).toEqual({ record: 6, page: 2, zone: 'a' });
   });
   it('tracks one-finger pan and two-finger pinch deterministically', () => {
     const gesture = new GestureTracker();
@@ -172,10 +175,10 @@ describe('zones, touch and recoverable jobs', () => {
 describe('operational zone batches', () => {
   it('materializes records with zone-local coordinates so the SDK applies each origin once', () => {
     const doc = defaultDocument();
-    doc.media.zones = [
+    activePage(doc).zones = [
       { id: 'left', name: 'Left', x: 0, y: 0, width: 20, height: 20 },
       { id: 'right', name: 'Right', x: 25, y: 0, width: 20, height: 20 },
-    ];
+    ].map(zoneFromMm);
     doc.template = { fields: ['name'], records: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], currentRecord: 0 };
     withElements(doc, [
       {
@@ -194,10 +197,10 @@ describe('operational zone batches', () => {
         locked: false,
       },
     ]);
-    const pages = materializeZonePages(doc, doc.media.zones);
+    const pages = materializeZonePages(doc, pageZones(doc));
     expect(pages).toHaveLength(2);
     expect(
-      pages[0].elements.map((item) => [
+      activePage(pages[0]).elements.map((item) => [
         item.type === 'text' ? frameText(pages[0], item) : '',
         item.transform.x,
         item.constraints?.find((value) => value.kind === 'zone')?.value,
@@ -208,7 +211,10 @@ describe('operational zone batches', () => {
     ]);
     expect((toSdkDocument(pages[0], emptyCarry()).elements[1].constraints as { zone: string }).zone).toBe('right');
     expect(
-      pages[1].elements.map((item) => [item.type === 'text' ? frameText(pages[1], item) : '', item.transform.x]),
+      activePage(pages[1]).elements.map((item) => [
+        item.type === 'text' ? frameText(pages[1], item) : '',
+        item.transform.x,
+      ]),
     ).toEqual([['C', 1_000]]);
     expect(pages.every((page) => page.template === undefined)).toBe(true);
   });

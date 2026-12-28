@@ -10,8 +10,8 @@
  *   and of the resources the document still holds. Each convergence story that drops a value from the model moves it
  *   here, with a unit test: E3-09 the key order of the thermal fallbacks, which held `zIndex` and `groupId`; E3-10 the
  *   exact opacity and transform, E3-11 the exact colours; E3-12 the text fields of the v4 element (`text`); E3-13 the
- *   resource ids (`resources`, and each image's and SVG's `resource`); E3-14 the media's orientation and Show cut line;
- *   E3-15 the constraint kinds `inside-media` and `min-size`.
+ *   resource ids (`resources`, and each image's and SVG's `resource`); E3-14 the media's orientation, Show cut line
+ *   and the exact media values (`document`); E3-15 the constraint kinds `inside-media` and `min-size`.
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
  *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
  *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
@@ -24,8 +24,9 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { Id, LabelDocument, Paint, ResourceOrigin, TextRun, Transform } from '../model/model.js';
+import type { ContinuousMedia, Id, LabelDocument, Paint, ResourceOrigin, TextRun, Transform } from '../model/model.js';
 import type { TransformMm } from '../model/units.js';
+import { sameValue } from './same-value.js';
 
 /**
  * A value the v6 model holds rounded or normalised, kept as the v5 file holds it (millimetres with more than three
@@ -39,10 +40,53 @@ export interface ExactForm<Value = unknown, Exact = unknown> {
 }
 
 /**
- * Document values the model has no place for. Empty until E3-14 moves the media's orientation and Show cut line here.
+ * Document values the model has no place for (story E3-14): the media's orientation and Show cut line, which v6 does
+ * not hold, the exact form of each media value of the file the page or the profile holds rounded or normalised, and
+ * the roll settings the editor writes only when the label has its own.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- E3-14 adds the document values
-export interface V5DocumentCarry {}
+export interface V5DocumentCarry {
+  /**
+   * The media's `orientation` as the file held it, or as Home and the rotated print set it for a new document. The
+   * writer writes it while the carry keeps it, and `landscape` without it, as the editor's new documents had
+   * (`defaultDocument`) before E3-14, whatever their size; v6 reads the orientation from the page's size.
+   */
+  orientation?: 'portrait' | 'landscape';
+  /**
+   * Show cut line, as the file's editor state held it and as the view setting has been switched since (a view setting
+   * since E3-14, outside the undo history), so a saved file keeps the user's choice: `null` for a file whose editor
+   * state has none, which the writer leaves out. Without it, as for a new document, the writer writes false, as the
+   * editor's new documents had it (`defaultDocument`) before E3-14.
+   */
+  showCutLine?: boolean | null;
+  /**
+   * Exact forms of the media values the page or the profile holds rounded or normalised, by the key of the editor
+   * state's `mediaLayout` or of the file they stand for: `bleedMm` and `safeArea` (millimetres, with the page's bleed
+   * and safe area), `paperColor` (a CSS colour, with the page's hex), `continuousSettings` (the editor state's roll
+   * settings as written, with the profile's `media.continuous`) and `dither` (the `makersbrain.render:dither` of a
+   * file without the editor state, with the profile's `raster`).
+   */
+  exact?: Record<string, ExactForm>;
+  /**
+   * The extension keys that came before `makersbrain.render:dither` in a file without the editor state, whose dither is
+   * the profile's raster and not one of the model's extensions: the writer puts the dither back after the last of them
+   * the document still has, where the editor wrote it before E3-14, when it kept the extension in place.
+   */
+  beforeDither?: string[];
+  /**
+   * Set when the label has no roll settings of its own, as a continuous v5 file without them or a continuous design
+   * Home makes: it prints with the defaults for its page's height (`defaultContinuousMedia`), which the profile holds
+   * and which follow the page's height when it changes (`core/page-setup.ts`). While the profile holds those defaults
+   * the writer leaves the settings out, as the editor did before E3-14; a resolved copy writes them
+   * (`resolveContinuousDocument`).
+   */
+  rollDefaults?: boolean;
+  /**
+   * The roll settings of a label that is not continuous (a v5 file's editor state can hold them, and switching a
+   * label from continuous keeps them): becoming continuous again takes them back (`core/page-setup.ts`), and the
+   * writer writes them, as the editor kept them in the media before E3-14. Never shown otherwise.
+   */
+  heldContinuous?: ContinuousMedia;
+}
 
 /** What a v5 file holds for one element that the v6 model cannot hold exactly. */
 export interface V5ElementCarry {
@@ -227,20 +271,4 @@ export function exactValue<Value, Exact>(
   written: Exact,
 ): Exact {
   return form && sameValue(form.value, current) ? structuredClone(form.exact) : written;
-}
-
-/** Structural equality of JSON values; undefined object fields are ignored, as JSON leaves them out. */
-function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const other = b as unknown[];
-    return a.length === other.length && a.every((item, index) => sameValue(item, other[index]));
-  }
-  const left = Object.entries(a).filter(([, value]) => value !== undefined);
-  const right = Object.entries(b).filter(([, value]) => value !== undefined);
-  return (
-    left.length === right.length && left.every(([key, value]) => sameValue(value, (b as Record<string, unknown>)[key]))
-  );
 }

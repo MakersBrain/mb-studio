@@ -4,7 +4,7 @@ import { bundledFontName, bundledFonts, loadBundledFont, type BundledFont } from
 import type { CatalogueAsset } from './catalogue.js';
 import { sha256 } from '../formats/files.js';
 import { importFont } from '../formats/imports.js';
-import type { FontFile, Resource, ResourceFile } from '../model/model.js';
+import { pageSizeMm, type FontFile, type Resource, type ResourceFile } from '../model/model.js';
 import type { EditorDatabase } from '../persistence/database.js';
 import type { AssetLibrary } from './library.js';
 import { matchesQuery, pageItems, withOrigin } from './registry.js';
@@ -94,7 +94,7 @@ export function createBrowserAssetSource(options: BrowserAssetSourceOptions): As
       key: key('document/' + document.id),
       kind: 'template',
       title: document.title,
-      detail: `${document.media.width} × ${document.media.height} mm`,
+      detail: `${pageSizeMm(document).width} × ${pageSizeMm(document).height} mm`,
       offline: true,
       search: [document.title],
     }));
