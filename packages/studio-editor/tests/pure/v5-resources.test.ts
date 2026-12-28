@@ -261,8 +261,9 @@ describe('documents stored before E3-07', () => {
     expect(resources(toSdkDocument(read.document, read.carry))).toEqual(resources(upgraded));
   });
 
-  it('read with the code names of E3-08 and the resources of E3-13 in one entry', () => {
-    // A QR code with its v4 names (E3-08) beside two images that name the same bytes by two ids (E3-13).
+  it('read through every step of the stored reader in one entry', () => {
+    // A QR code with its v4 names (E3-08), in a group by `childIds` and `groupId` (E3-09), beside two images that name
+    // the same bytes by two ids (E3-13); the `zIndex` values are not in array order (E3-09).
     const sha = 'f'.repeat(64);
     const base = { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 }, visible: true, locked: false };
     const stored = {
@@ -273,30 +274,64 @@ describe('documents stored before E3-07', () => {
       ],
       fonts: [],
       elements: [
-        { ...base, id: 'a', name: 'a', type: 'image', resourceId: 'r1', fit: 'contain', zIndex: 0 },
-        { ...base, id: 'qr', name: 'QR', type: 'qr', value: '{{link}}', errorCorrection: 'M', quietZone: 1, zIndex: 1 },
-        { ...base, id: 'b', name: 'b', type: 'image', resourceId: 'r2', fit: 'contain', zIndex: 2 },
+        { ...base, id: 'a', name: 'a', type: 'image', resourceId: 'r1', fit: 'contain', zIndex: 1 },
+        { ...base, id: 'g', name: 'Group', type: 'group', childIds: ['qr'], zIndex: 3 },
+        {
+          ...base,
+          id: 'qr',
+          name: 'QR',
+          type: 'qr',
+          value: '{{link}}',
+          errorCorrection: 'M',
+          quietZone: 1,
+          zIndex: 2,
+          groupId: 'g',
+        },
+        { ...base, id: 'b', name: 'b', type: 'image', resourceId: 'r2', fit: 'contain', zIndex: 0 },
       ],
     };
     const read = storedDocuments.decode(stored);
     const upgraded = read.upgraded as ReturnType<typeof toSdkDocument>;
     expect(upgraded.resources.map(({ id }) => id)).toEqual(['r1', 'r2']);
-    expect(upgraded.elements.map(({ type, resource, data }) => [type, resource ?? data])).toEqual([
-      ['image', 'r1'],
-      ['qr-code', '{{link}}'],
-      ['image', 'r2'],
+    expect(
+      upgraded.elements.map(({ id, type, zOrder, groupId, resource, data }) => [
+        id,
+        type,
+        zOrder,
+        groupId,
+        resource ?? data,
+      ]),
+    ).toEqual([
+      ['b', 'image', 0, null, 'r2'],
+      ['a', 'image', 1, null, 'r1'],
+      ['qr', 'qr-code', 2, 'g', '{{link}}'],
+      ['g', 'group', 3, null, undefined],
     ]);
     expect(read.document.resources.map(({ sha256 }) => sha256)).toEqual([sha]);
-    expect(read.document.elements.map((element) => ('resource' in element ? element.resource : element.type))).toEqual([
-      sha,
-      'qr-code',
-      sha,
+    expect(
+      read.document.elements.map((element) => [
+        element.id,
+        'resource' in element ? element.resource : 'data' in element ? element.data : element.type,
+      ]),
+    ).toEqual([
+      ['b', sha],
+      ['a', sha],
+      ['qr', '{{link}}'],
+      ['g', 'group'],
     ]);
-    // Saved with its carry, it writes the resources, ids and code it was converted to; the reader fills the elements'
-    // other fields with their defaults, as for any entry.
+    expect(read.document.elements.find(({ id }) => id === 'g')).toMatchObject({ children: ['qr'] });
+    // Saved with its carry, it writes the order, groups, ids and code it was converted to; the reader fills the
+    // elements' other fields with their defaults, as for any entry.
     const written = (sdk: ReturnType<typeof toSdkDocument>) => ({
       resources: sdk.resources,
-      elements: sdk.elements.map(({ id, type, resource, data }) => ({ id, type, resource, data })),
+      elements: sdk.elements.map(({ id, type, zOrder, groupId, resource, data }) => ({
+        id,
+        type,
+        zOrder,
+        groupId,
+        resource,
+        data,
+      })),
       names: (sdk.extensions['makersbrain.editor:state'] as { resourceNames: unknown }).resourceNames,
     });
     expect(written(toSdkDocument(read.document, read.carry))).toEqual(written(upgraded));
