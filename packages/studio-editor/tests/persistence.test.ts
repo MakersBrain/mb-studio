@@ -25,7 +25,7 @@ describe('local persistence', () => {
   });
   it('keeps shape paint and element opacity through a save', () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
-    const common = { zIndex: 0, visible: true, locked: false, strokeWidth: 0.3 };
+    const common = { visible: true, locked: false, strokeWidth: 0.3 };
     doc.elements = [
       {
         ...common,
@@ -46,7 +46,6 @@ describe('local persistence', () => {
         id: 'rule',
         name: 'Rule',
         type: 'line',
-        zIndex: 1,
         transform: { x: 1, y: 15, width: 30, height: 0.3, rotation: 0 },
         filled: false,
         strokeColor: '#FF0000',
@@ -56,7 +55,6 @@ describe('local persistence', () => {
         id: 'label',
         name: 'Label',
         type: 'text',
-        zIndex: 2,
         visible: true,
         locked: false,
         transform: { x: 1, y: 20, width: 30, height: 5, rotation: 0 },
@@ -95,7 +93,6 @@ describe('local persistence', () => {
     doc.media.background = '#f5f0e6';
     doc.media.paperColor = '#fdf6e3';
     const common = {
-      zIndex: 0,
       visible: true,
       locked: false,
       transform: { x: 1, y: 1, width: 30, height: 15, rotation: 0 },
@@ -155,7 +152,6 @@ describe('local persistence', () => {
       overflow: 'clip' as const,
       ...(fontStyle ? { fontStyle } : {}),
       transform: { x: 1, y: 1, width: 30, height: 5, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
     });
@@ -171,7 +167,6 @@ describe('local persistence', () => {
         id: 'box',
         name: 'Box',
         type: 'rectangle',
-        zIndex: 0,
         visible: true,
         locked: false,
         strokeWidth: 0.3,

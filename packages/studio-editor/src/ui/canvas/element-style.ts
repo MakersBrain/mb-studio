@@ -15,7 +15,7 @@ type PaintedElement = Extract<
 >;
 type PathElement = Extract<LabelElement, { type: 'path' }>;
 
-/** `rank` is the element's dense position in paint order, so a stored zIndex can never outrank the canvas chrome. */
+/** `rank` is the element's place in the paint order, its index in the document's list, below the canvas chrome. */
 export const styleFor = (element: LabelElement, offset: Point, preview: Point | undefined, rank: number) => {
   const delta = preview ?? { x: 0, y: 0 };
   const shape =

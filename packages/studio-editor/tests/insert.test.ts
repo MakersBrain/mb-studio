@@ -7,7 +7,6 @@ const shape = (id: string, x: number, y: number, type: 'rectangle' | 'ellipse' =
   name: id,
   type,
   transform: { x, y, width: 12, height: 12, rotation: 0 },
-  zIndex: 0,
   visible: true,
   locked: false,
   strokeWidth: 0.2,

@@ -251,7 +251,6 @@ export async function placeAsset(
       transform: { ...pos, width, height, rotation: 0 },
       visible: true,
       locked: false,
-      zIndex: doc.elements.length,
     };
   };
   let element: LabelElement | undefined;

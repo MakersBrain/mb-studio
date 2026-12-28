@@ -1016,7 +1016,6 @@ export async function imageDocument(
       resource: resource.sha256,
       fit: 'stretch',
       transform: { ...bounds, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
     },

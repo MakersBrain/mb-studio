@@ -47,7 +47,7 @@
         <CodeSection {editor} {element} />
       {:else if element.type === 'line' || element.type === 'rectangle' || element.type === 'ellipse' || element.type === 'triangle' || element.type === 'polygon' || element.type === 'star' || element.type === 'path'}
         <ShapeSection {editor} {element} bind:pathStatus />
-      {:else if element.type === 'group'}<p>{element.childIds.length} child elements</p>{/if}
+      {:else if element.type === 'group'}<p>{element.children.length} child elements</p>{/if}
       <label
         >Assigned zone<select
           value={String(element.constraints?.find((item) => item.kind === 'zone')?.value ?? '')}

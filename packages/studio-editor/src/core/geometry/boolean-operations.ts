@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { changed, type CreatedElementCommand } from '../commands.js';
 import {
+  parentGroup,
   uuid,
   type Bounds,
   type LabelDocument,
@@ -30,7 +31,8 @@ export function booleanElements(ids: Iterable<string>, operation: BooleanOperati
             'Boolean operations support rectangles, ellipses, triangles, polygons, stars, and simple paths.',
           );
         const [first, second] = elements as [BooleanShape, BooleanShape];
-        if (first.groupId || second.groupId) throw new Error('Ungroup shapes before using a boolean operation.');
+        if (parentGroup(copy, first.id) || parentGroup(copy, second.id))
+          throw new Error('Ungroup shapes before using a boolean operation.');
         const a = contourOf(first);
         const b = contourOf(second);
         const bounds =
@@ -54,8 +56,10 @@ export function booleanElements(ids: Iterable<string>, operation: BooleanOperati
           contours = [clipped];
         }
         const commands = contours.flatMap((points) => contourCommands(points, bounds));
+        // The path takes the place of the upper shape in the paint order (story E3-09).
+        const top = Math.max(copy.elements.indexOf(first), copy.elements.indexOf(second)) - 1;
         copy.elements = copy.elements.filter((item) => !selected.includes(item.id));
-        copy.elements.push({
+        copy.elements.splice(top, 0, {
           id: createdId,
           name: `${operation[0].toUpperCase()}${operation.slice(1)} path`,
           type: 'path',
@@ -69,7 +73,6 @@ export function booleanElements(ids: Iterable<string>, operation: BooleanOperati
           filled: true,
           fillRule: operation === 'subtract' ? 'evenodd' : 'nonzero',
           transform: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, rotation: 0 },
-          zIndex: Math.max(first.zIndex, second.zIndex),
           visible: first.visible && second.visible,
           locked: false,
         });

@@ -305,7 +305,6 @@ describe('ceramics review', () => {
       text: 'Bol',
       visible: true,
       locked: false,
-      zIndex: 0,
       transform: { x: 0, y: 0, width: 18, height: 3, rotation: 0 },
       fontFamily: 'sans-serif',
       fontWeight: 400,

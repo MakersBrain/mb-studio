@@ -36,12 +36,11 @@ export function exportSvg(
   const pageRect = `${bleed ? ` x="${n(page.x)}" y="${n(page.y)}"` : ''} width="${n(page.width)}" height="${n(page.height)}"`;
   const resources = new Map(document.resources.map((resource) => [resource.sha256, resource]));
   const sourceById = new Map((options.templateSource?.elements ?? []).map((element) => [element.id, element]));
-  const visible = document.elements
-    .filter(
-      (element): element is Exclude<LabelElement, { type: 'group' }> =>
-        element.type !== 'group' && isEffectivelyVisible(document, element),
-    )
-    .sort((a, b) => a.zIndex - b.zIndex);
+  // The list is the paint order (story E3-09).
+  const visible = document.elements.filter(
+    (element): element is Exclude<LabelElement, { type: 'group' }> =>
+      element.type !== 'group' && isEffectivelyVisible(document, element),
+  );
   const background = document.media.background
     ? `<rect data-mb="background"${pageRect} fill="${escapeXml(document.media.background)}"/>`
     : '';

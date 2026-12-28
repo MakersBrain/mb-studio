@@ -54,7 +54,6 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
       transform: document.elements[0].transform,
       visible: true,
       locked: false,
-      zIndex: 1,
     });
   }
   const source = removeElements(['removed']).apply(document);
@@ -102,7 +101,6 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
       transform: text.transform,
       visible: true,
       locked: false,
-      zIndex: 2,
       strokeWidth: 0.1,
       filled: false,
       commands: [

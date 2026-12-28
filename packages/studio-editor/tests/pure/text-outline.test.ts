@@ -19,7 +19,6 @@ const text: TextElement = {
   verticalAlign: 'top',
   overflow: 'clip',
   transform: { x: 1, y: 2, width: 20, height: 8, rotation: 0 },
-  zIndex: 0,
   visible: true,
   locked: false,
 };

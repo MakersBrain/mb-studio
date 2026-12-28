@@ -29,6 +29,7 @@ import {
   setVisibility,
   toSdkDocument,
   ungroup,
+  parentGroup,
   type LabelDocument,
   type LabelElement,
 } from '../src/index.js';
@@ -39,7 +40,6 @@ const shape = (id: string, x: number): LabelElement => ({
   name: id,
   type: 'rectangle',
   transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
-  zIndex: x,
   visible: true,
   locked: false,
   strokeWidth: 0.2,
@@ -80,7 +80,6 @@ it('joins compatible path elements into one editable path', () => {
     name: id,
     type: 'path',
     transform: { x, y: 1, width: 2, height: 2, rotation: 0 },
-    zIndex: x,
     visible: true,
     locked: false,
     strokeWidth: 0.2,
@@ -163,7 +162,7 @@ describe('editor commands and history', () => {
     expect(doc.elements[1].transform.x).toBe(15);
     doc = groupElements(['a', 'b']).apply(doc);
     const group = doc.elements.find((item) => item.type === 'group');
-    expect(group && group.type === 'group' && group.childIds).toEqual(['a', 'b']);
+    expect(group && group.type === 'group' && group.children).toEqual(['a', 'b']);
     doc = removeElements(['a']).apply(doc);
     expect(doc.elements.some((item) => item.id === 'a')).toBe(false);
   });
@@ -175,7 +174,6 @@ describe('editor commands and history', () => {
         name: 'path',
         type: 'path',
         transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
         filled: true,
@@ -205,7 +203,6 @@ describe('editor commands and history', () => {
         name: 'path',
         type: 'path',
         transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
         filled: true,
@@ -235,7 +232,6 @@ describe('editor commands and history', () => {
         name: 'path',
         type: 'path',
         transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
         filled: true,
@@ -265,7 +261,6 @@ describe('editor commands and history', () => {
         name: 'path',
         type: 'path',
         transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
         filled: true,
@@ -297,7 +292,6 @@ describe('editor commands and history', () => {
         name: 'path',
         type: 'path',
         transform: { x: 1, y: 2, width: 10, height: 8, rotation: 0 },
-        zIndex: 0,
         visible: true,
         locked: false,
         filled: true,
@@ -355,7 +349,6 @@ describe('editor commands and history', () => {
     doc.resources = [{ sha256: 'art', name: 'art.svg', mediaType: 'image/svg+xml', byteLength: 0, dataBase64: '' }];
     const base = {
       transform: { x: 1, y: 1, width: 20, height: 10, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
     };
@@ -385,21 +378,19 @@ describe('editor commands and history', () => {
     const created = createGroup('Header');
     doc = created.apply(doc);
     const group = doc.elements.find((item) => item.id === created.createdId)!;
-    expect(group).toMatchObject({ type: 'group', name: 'Header', childIds: [], transform: { width: 0, height: 0 } });
+    expect(group).toMatchObject({ type: 'group', name: 'Header', children: [], transform: { width: 0, height: 0 } });
     doc = moveToGroup(['a', 'b'], group.id).apply(doc);
-    expect(doc.elements.find((item) => item.id === 'a')).toMatchObject({
-      groupId: group.id,
-      transform: { x: 0, y: 1 },
-    });
+    expect(doc.elements.find((item) => item.id === 'a')).toMatchObject({ transform: { x: 0, y: 1 } });
+    expect(parentGroup(doc, 'a')?.id).toBe(group.id);
     expect(doc.elements.find((item) => item.id === group.id)).toMatchObject({
-      childIds: ['a', 'b'],
+      children: ['a', 'b'],
       transform: { x: 0, y: 1, width: 15, height: 5 },
     });
     expect(() => assertGroupInvariants(doc)).not.toThrow();
     doc = moveToGroup(['a'], undefined).apply(doc);
-    expect(doc.elements.find((item) => item.id === 'a')?.groupId).toBeUndefined();
+    expect(parentGroup(doc, 'a')).toBeUndefined();
     expect(doc.elements.find((item) => item.id === group.id)).toMatchObject({
-      childIds: ['b'],
+      children: ['b'],
       transform: { x: 10, width: 5 },
     });
     expect(() => moveToGroup([group.id], group.id).apply(doc)).toThrow(/itself/);
@@ -509,7 +500,7 @@ describe('editor commands and history', () => {
     const group = doc.elements.find((item) => item.type === 'group')!;
     doc = removeElements([group.id]).apply(doc);
     expect(doc.elements.map((item) => item.id)).toEqual(['a', 'b']);
-    expect(doc.elements.every((item) => item.groupId === undefined)).toBe(true);
+    expect(doc.elements.every((item) => parentGroup(doc, item.id) === undefined)).toBe(true);
     expect(() => assertGroupInvariants(doc)).not.toThrow();
   });
   it('duplicates a complete group subtree with internally consistent IDs', () => {
@@ -521,10 +512,9 @@ describe('editor commands and history', () => {
     const groups = doc.elements.filter((item) => item.type === 'group');
     expect(groups).toHaveLength(2);
     const duplicate = groups.find((item) => item.id !== original.id)!;
-    expect(duplicate.childIds).toHaveLength(2);
-    expect(duplicate.childIds).not.toEqual(original.childIds);
-    for (const id of duplicate.childIds)
-      expect(doc.elements.find((item) => item.id === id)?.groupId).toBe(duplicate.id);
+    expect(duplicate.children).toHaveLength(2);
+    expect(duplicate.children).not.toEqual(original.children);
+    for (const id of duplicate.children) expect(parentGroup(doc, id)?.id).toBe(duplicate.id);
     expect(() => assertGroupInvariants(doc)).not.toThrow();
   });
   it('promotes children into the parent when ungrouping a nested group', () => {
@@ -536,15 +526,20 @@ describe('editor commands and history', () => {
     const outer = doc.elements.find((item) => item.type === 'group' && item.id !== inner.id)!;
     doc = ungroup(inner.id).apply(doc);
     const savedOuter = doc.elements.find((item) => item.id === outer.id);
-    expect(savedOuter?.type === 'group' && savedOuter.childIds).toEqual(['a', 'b', 'c']);
-    expect(doc.elements.find((item) => item.id === 'a')?.groupId).toBe(outer.id);
+    expect(savedOuter?.type === 'group' && savedOuter.children).toEqual(['a', 'b', 'c']);
+    expect(parentGroup(doc, 'a')?.id).toBe(outer.id);
     expect(() => assertGroupInvariants(doc)).not.toThrow();
   });
   it('rejects generic patches to identity and group links', () => {
     const doc = defaultDocument();
     doc.elements = [shape('a', 0)];
     expect(() => patchElement('a', { id: 'replacement' }).apply(doc)).toThrow(/dedicated command/);
-    expect(() => patchElement('a', { groupId: 'missing' }).apply(doc)).toThrow(/dedicated command/);
+    expect(() => patchElement('a', { children: ['missing'] } as Partial<LabelElement>).apply(doc)).toThrow(
+      /dedicated command/,
+    );
+    expect(() => patchElement('a', { groupId: 'missing' } as Partial<LabelElement>).apply(doc)).toThrow(
+      /dedicated command/,
+    );
   });
   it('keeps one resource, with the first name and origin, when identical bytes are added again (W6)', () => {
     let doc = defaultDocument();

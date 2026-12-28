@@ -59,7 +59,6 @@ const text = (patch: Partial<TextElement> = {}): TextElement => ({
   verticalAlign: 'top',
   overflow: 'word-wrap',
   transform: { x: 1, y: 2, width: 40, height: 10, rotation: 0 },
-  zIndex: 0,
   visible: true,
   locked: false,
   ...patch,

@@ -24,7 +24,6 @@ function fixture() {
       transform: { x: 1, y: 2, width: 10, height: 5, rotation: 0 },
       visible: true,
       locked: false,
-      zIndex: 0,
       strokeWidth: 0.2,
       filled: false,
     }),

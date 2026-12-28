@@ -413,14 +413,13 @@ export function createDriveSession(
 export type DriveSession = ReturnType<typeof createDriveSession>;
 
 function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][number]) {
-  const { media, elements } = editor.document;
+  const { media } = editor.document;
   const size = Math.min(20, media.width * 0.8, media.height * 0.8);
   const base = {
     id: uuid(),
     name: resource.name,
     resource: resource.sha256,
     transform: { x: 0, y: 0, width: size, height: size, rotation: 0 },
-    zIndex: elements.length,
     visible: true,
     locked: false,
   };

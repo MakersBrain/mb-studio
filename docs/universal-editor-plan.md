@@ -2783,6 +2783,49 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   optional; the v5 reader still accepts a QR code typed `qr`, as it always
   has; and the corpus checklist keeps `qr`, the type its recorded entries
   hold. Nothing changes for users.
+- 2026-12-28 — E3-09 is done: the model has no `zIndex` or `groupId`, a
+  group lists its children in `children`, and the element list is the
+  paint order, bottom first; `indexDocument` derives each element's place
+  and parent (`paintIndex`, `parentGroup`, which read the cached index: a
+  caller that edits `elements` or `children` in place invalidates it).
+  Reading v5 sorts the elements stably on `zOrder`, ties in array order
+  (`v5PaintOrder`), and keeps each group's `children` as the file lists
+  them; saving writes `zOrder` from the position and `groupId` from the
+  group that lists the element. The thermal fallback keeps its v4 shape,
+  with `zIndex` and `groupId` written from the list in the key order the
+  file held, which the carry keeps (`fallbackKeys`), so a file's bytes
+  change only where its `zOrder` had gaps, repeats or an array order unlike
+  the paint order: the elements, their editor state and their generated
+  drawings are reordered and `zOrder` renumbered. The fixtures in
+  `packages/studio-editor/tests/fixtures/paint-order/` hold an entry with
+  all three and what the build before made of it: the file saves to that
+  form, prints the same raster, and the converter gives the same v6
+  document before and after, which CI's static job checks with
+  `convert-v5` built and cached at the Studio SDK pin (`MB_CONVERT_V5`;
+  elsewhere the check is skipped unless it is set). An entry stored before
+  E3-07 is read by one frozen reader, `readStoredEntry` in
+  `formats/stored-model.ts`, into today's model and a carry, and written
+  with today's writer: over frozen types it runs fixed steps on one carry,
+  the stored key order (E3-09), the paint order and `children` (E3-09),
+  then the code names (E3-08), and each step adds to an element's carry
+  entry and never replaces it. E3-13 adds its resource step there.
+  `check:v5-corpus` stays byte for byte, and since no corpus entry has its
+  `zIndex` out of order, `tests/paint-order.test.ts` converts one that has.
+  Commands keep `children` in paint order: a new element goes on top,
+  `reorderElement` moves the element in the list, a duplicate goes above
+  its source with each copied tree in one block above the topmost element
+  of its source and the copy of a grouped element in that group, a new
+  group goes above its topmost child, `patchElement` refuses `children`,
+  and a paste is one command (`addElements`), so one undo takes a pasted
+  group back whole. For E3-15: empty groups exist, from `createGroup` and
+  when a group's last child is deleted, and v6 asks `children` for
+  `minItems: 1`. For a later UI story, two behaviours differ from Figma,
+  Illustrator and Affinity: grouping leaves the children where they paint
+  instead of gathering them under the group, and Bring to front on a group
+  moves only the group element, not its children. Users see the Layer
+  field show and edit the paint position, counted from 1 at the bottom, a
+  duplicate appear just above its source, inside its group, and a paste go
+  on top.
 - 2026-12-28 — E3-13 is done: the model keeps each resource once, by the
   SHA-256 of its bytes (`sha256`, `name`, `mediaType`, `byteLength`,
   `origin`, `dataBase64`, no id), and images and SVGs name it by `resource`;
@@ -2803,10 +2846,11 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   other programs write, stays a resource until E3-12, and text names it by
   its SHA-256, so text without a face of its own matches only the editor
   state's fonts by family, weight and style, as before. An entry stored
-  before E3-07 goes through E3-08's `readStoredModel`, then a frozen reader
-  of that model's resources and fonts (`formats/stored-resources.ts`),
-  which becomes the last step of `readStoredEntry` in
-  `formats/stored-model.ts` once E3-09 merges. The browser's `assets` store
+  before E3-07 is read by `readStoredEntry` (`formats/stored-model.ts`),
+  whose last step, after E3-09's and E3-08's, reads that model's resources
+  and fonts, which have ids, as `fromSdkDocument` reads the v5 file the
+  editor wrote for them, and `resourceId` as `resource`, into the same
+  carry. The browser's `assets` store
   reads entries in both forms and stores old ones in the new form
   (`readStoredAsset`). The image inspector's Resource list leaves out font
   files (`shownResources`), and a v5 template in which two ids declare one

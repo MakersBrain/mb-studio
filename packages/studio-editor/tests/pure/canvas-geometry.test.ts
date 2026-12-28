@@ -18,7 +18,7 @@ import {
 } from '../../src/core/geometry/canvas-geometry.js';
 import { shapePathData, shapeVertices } from '../../src/core/geometry/shape-geometry.js';
 
-const base = { id: 'x', name: 'x', zIndex: 0, visible: true, locked: false } as const;
+const base = { id: 'x', name: 'x', visible: true, locked: false } as const;
 
 it('preserves the opposite resize edge and centers aspect-constrained side handles', () => {
   const bounds = { x: 10, y: 20, width: 10, height: 5 };

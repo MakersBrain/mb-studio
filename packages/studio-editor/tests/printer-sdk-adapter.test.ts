@@ -812,7 +812,6 @@ describe('PNG helpers', () => {
       resource: document.resources[0].sha256,
       fit: 'stretch',
       transform: { ...bounds, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
     });

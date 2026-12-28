@@ -44,7 +44,7 @@ export function layerLabel(element: LabelElement, document: LabelDocument): Laye
     case 'svg':
       return withMeta(document.resources.find((item) => item.sha256 === element.resource)?.name);
     case 'group':
-      return withMeta(`${element.childIds.length} ${element.childIds.length === 1 ? 'item' : 'items'}`);
+      return withMeta(`${element.children.length} ${element.children.length === 1 ? 'item' : 'items'}`);
     default:
       return withMeta(`${mm(element.transform.width)} × ${mm(element.transform.height)} mm`);
   }

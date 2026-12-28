@@ -47,7 +47,6 @@ export function createAssetPlacement(options: {
       id: uuid(),
       name: resource.name,
       transform: { ...origin, width, height, rotation: 0 },
-      zIndex: options.editor.document.elements.length,
       visible: true,
       locked: false,
     };

@@ -13,7 +13,7 @@
   import { fontFiles } from '../../core/resources.js';
   import { screenToLabel } from '../../core/view.js';
   import type { LabelDocument, LabelElement, Resource } from '../../model/model.js';
-  import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible } from '../../model/model.js';
+  import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible, parentGroup } from '../../model/model.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
   import type { EditorStore } from '../store.svelte.js';
   import { pathD, pathDCommands, rootPathD, styleFor, textPathFor } from './element-style.js';
@@ -71,15 +71,15 @@
           .find((node) => node.classList.contains('element') && node !== event.currentTarget) as
           HTMLElement | undefined;
         const id = underlying?.dataset.id;
-        if (!element.groupId && id && id !== element.id) {
+        if (!parentGroup(editor.document, element.id) && id && id !== element.id) {
           editor.select([id], event.shiftKey);
           return;
         }
       }
     }
     const target =
-      !event.ctrlKey && !event.metaKey && element.groupId
-        ? (editor.document.elements.find((item) => item.id === element.groupId) ?? element)
+      !event.ctrlKey && !event.metaKey && parentGroup(editor.document, element.id)
+        ? parentGroup(editor.document, element.id)!
         : dragTargetFor(element, event.ctrlKey || event.metaKey);
     if (isEffectivelyLocked(editor.document, target)) return;
     const handle = event.currentTarget as HTMLElement;
@@ -97,9 +97,9 @@
   }
   function clickElement(event: MouseEvent, element: LabelElement) {
     if (event.detail > 1) return;
-    let target =
-      !event.ctrlKey && !event.metaKey && element.groupId
-        ? (editor.document.elements.find((item) => item.id === element.groupId) ?? element)
+    let target: LabelElement =
+      !event.ctrlKey && !event.metaKey && parentGroup(editor.document, element.id)
+        ? parentGroup(editor.document, element.id)!
         : dragTargetFor(element, event.ctrlKey || event.metaKey);
     if (event.altKey && viewportElement) {
       const rect = viewportElement.getBoundingClientRect();
@@ -110,11 +110,7 @@
       const candidates = sortedElements
         .filter((item) => isEffectivelyVisible(displayDocument, item) && !isEffectivelyLocked(displayDocument, item))
         .filter((item) => hitTestElement(item, point, Math.max(1.5 / editor.view.zoom, 0.35)))
-        .map((item) =>
-          !event.ctrlKey && !event.metaKey && item.groupId
-            ? (editor.document.elements.find((candidate) => candidate.id === item.groupId) ?? item)
-            : item,
-        )
+        .map((item) => (!event.ctrlKey && !event.metaKey && parentGroup(editor.document, item.id)) || item)
         .filter((item, index, items) => items.findIndex((candidate) => candidate.id === item.id) === index);
       const ids = candidates.map((item) => item.id);
       const samePoint = cycleState && Math.hypot(cycleState.x - point.x, cycleState.y - point.y) < 0.01;
@@ -147,7 +143,8 @@
     }
     return url;
   }
-  const sortedElements = $derived([...displayDocument.elements].sort((a, b) => a.zIndex - b.zIndex));
+  /** The list is the paint order, bottom first (story E3-09). */
+  const sortedElements = $derived(displayDocument.elements);
   const movedIds = $derived(drag?.kind === 'move' ? new Set(drag.ids) : undefined);
   const currentRecord = $derived(currentResolvedRecord(editor.document.template));
   const { merged, displayRuns, runsFit, textStyle, registerFonts } = createTextFit({ record: () => currentRecord });
@@ -167,7 +164,7 @@
   }
   /** Double-click edits a text element that is already selectable on its own; inside a group it first selects the child. */
   function activateElement(event: MouseEvent, element: LabelElement) {
-    if (element.type === 'text' && (!element.groupId || editor.selection.has(element.id))) {
+    if (element.type === 'text' && (!parentGroup(editor.document, element.id) || editor.selection.has(element.id))) {
       event.stopPropagation();
       startTextEdit(element);
     } else enterElement(event, element);
@@ -184,7 +181,7 @@
         class:exact
         class="element {element.type}"
         data-id={element.id}
-        data-group-id={element.groupId}
+        data-group-id={parentGroup(displayDocument, element.id)?.id}
         style={styleFor(
           element,
           elementRootOffset(displayDocument, element),
