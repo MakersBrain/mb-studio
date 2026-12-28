@@ -3636,20 +3636,25 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   opened after another took the height of the one before for a moment, and
   a save in Playwright's WebKit at times hung.
 - 2026-12-28 — The E4 stories are written
-  ([stories/e4-scene-backends.md](stories/e4-scene-backends.md)): 46
-  stories, 6 S, 29 M and 11 L, about 57 to 97 days, checked against
+  ([stories/e4-scene-backends.md](stories/e4-scene-backends.md)): 49
+  stories, 9 S, 28 M and 12 L, about 61 to 101 days, checked against
   mb-studio ac891d1, mb-studio-sdk e1d7730, mb-printer-sdk d7d1a3b and the
-  MakersBrain parley fork at 29fd529, which E4-01 pins through the
-  workspace `[patch.crates-io]`. The scene's dots backend takes v5's drawing
-  rules, shared with v5 until C2, so thermal bytes hold except in one
-  re-baseline (E4-22) that ships with the canvas's engine lines (E4-37).
-  Dithering moves to the printer module for the editor through a new
-  `prepare` export (E4-20), but v5's copy stays until C2 for mb-printer-cli,
-  the agent and the cloud; `svg-export.ts`, `print-image.ts` and
-  `batch-pdf.ts` go, and `text-runs-svg.ts` stays until C2 unless question
-  2 is answered yes. MakersBrain/krilla does not exist yet: creating it is
-  an owner step. Seven questions are open with recommended answers, among
-  them the engine-driven text editor (7 to 12 days, after a mid-range phone
-  run and an input spike) and which other canvas and print differences join
-  the one re-baseline. Can start now: E4-01 to E4-04, E4-16, E4-20, the
-  phone run and the input spike; every mb-studio story waits for E3.
+  MakersBrain forks of parley (29fd529) and krilla (cff03cf), which E4-01
+  and E4-02 pin through the workspace `[patch.crates-io]`; while a fork is
+  patched in, the crate archive is tested without text layout and PDF
+  export (question 8). The scene's dots backend takes v5's drawing rules,
+  shared with v5 until C2. The thermal records record v5 and stay as they
+  are; E4 adds scene records, and the one re-baseline (E4-22) lists where
+  the scene differs from v5, shipping with the canvas's engine lines
+  (E4-37). Dithering moves to the printer module for the editor through a
+  new `prepare` export (E4-20), but v5's copy stays until C2 for
+  mb-printer-cli, the agent and the cloud; `svg-export.ts`,
+  `print-image.ts` and `batch-pdf.ts` go, pdf-lib becomes a test
+  dependency, and `text-runs-svg.ts` stays until C2 unless question 2 is
+  answered yes. Thirteen questions are open with recommended answers,
+  among them the engine-driven text editor (9 to 15 days, after a
+  mid-range phone run and an input spike), which differences between v5
+  and the scene join the re-baseline (unfitted QR codes, 96 dpi drawings,
+  `cover` and crops), and multiplying group opacity. Can start now: E4-01
+  to E4-04, E4-16, E4-20, E4-47's CI half, the phone run and the input
+  spike; every other mb-studio story waits for E3.

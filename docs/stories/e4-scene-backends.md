@@ -29,7 +29,7 @@ Every claim about the code was checked on 2026-12-28 against mb-studio at
 `d7d1a3b` (the commits mb-studio pins in `.github/studio-sdk-ref` and
 `.github/printer-sdk-ref`), mb-printer-cli at `c36e0f2` (its `main`), the
 spike branches of mb-printer-sdk named in Appendix B, and the MakersBrain
-parley fork at `29fd529`. Paths in mb-studio are under
+forks of parley at `29fd529` and krilla at `cff03cf`. Paths in mb-studio are under
 `packages/studio-editor/src/` unless they start with `apps/`, `docs/` or
 `tests/`. Where the plan or another document disagrees with the code, the
 stories follow the code and Appendix D records the difference.
@@ -38,7 +38,13 @@ E4 starts while E3 is still being built. On 2026-12-28 E3-12, E3-52, E3-51
 and the SDK's ellipse fix are in progress, and E3-14 and everything after it
 wait. The SDK stories below need only what the SDK already has (E3-01 to
 E3-06's SDK halves); the mb-studio stories wait for the E3 stories each
-names.
+names. Two SDK changes in progress move what E4 tests against: the ellipse
+fix (mb-studio-sdk `fix/ellipse-outline`) re-records the v5 records of
+`common`, `groups` and `media-round` and is being switched to a uniform
+stroke band, and E3-46 deletes `tools/convert-v5` and moves the corpus and
+its records to `fixtures/v6/corpus/`. E4 is written against today's layout
+(`tools/convert-v5/fixtures/`); E4-16 reads the corpus through one helper,
+so whichever of E3-46 and E4-16 lands second changes one path.
 
 ## Settled before these stories
 
@@ -59,7 +65,12 @@ names.
   then on. Two deliberate breaks land before E4: E3-11's "print matches the
   canvas everywhere" for edited shapes, and the ellipse outline fix (plan 9,
   settled 2026-12-28). Question 3 asks which other differences between the
-  canvas and the print join the one re-baseline.
+  canvas and the print join the one re-baseline. In the code, the thermal
+  records are records of v5 (`fixtures/v6/converted/README.md`: they "never
+  change, because they record v5"), and v5 does not change in E4. So the
+  v5 records stay as they are; E4 adds records of the scene path, and the
+  re-baseline is the list of records where the scene path differs from v5
+  ("Thermal records", below).
 - **parley, carried in a MakersBrain fork.** S2 chose parley 0.14. The owner
   decided on 2026-12-28 (plan 9) that E4 pins a MakersBrain fork branch,
   linebender/parley#999's head plus the one-line first-opportunity fix and
@@ -68,8 +79,9 @@ names.
   that no mb-studio-render release ships text layout to crate users until
   then. The fork exists: `https://github.com/MakersBrain/parley`, branch
   `makersbrain/soft-hyphen-first-opportunity`, commit
-  `29fd529c2a32b1a7af5052aa7cf28c822a4256b5` (#999's head `8c1b36c` plus one
-  commit with the fix and the regression test
+  `29fd529c2a32b1a7af5052aa7cf28c822a4256b5` (#999's head `8c1b36c`, which
+  sits on about 30 commits after `v0.14.0`, plus one commit with the fix
+  and the regression test
   `soft_hyphen_first_opportunity_stays_in_box_with_overflow_wrap`;
   `parley_tests` pass, 275 and 1 ignored). Proposing the fix upstream is the
   owner's own step and does not block E4.
@@ -77,21 +89,25 @@ names.
   phone. E4 lays out one paragraph per keystroke with a layout cache per
   paragraph, and a mid-range Android phone runs the S2 harness during E4,
   before E4 commits to the engine-driven text editor (plan 9; E4-36).
-- **krilla for the PDF, with an overprint patch** (spike S4): krilla 0.8.2
-  with `default-features = false` and `raster-images`, plus
-  `spikes/s4/patches/krilla-0.8.2-overprint.diff` (90 lines, adding
-  `Surface::push_overprint(fill, stroke)`) on mb-printer-sdk's branch
-  `spike/s4-pdf-backend` (`064af98`). Fonts are subset with ToUnicode; the
-  engine checks the OS/2 `fsType` and draws as outlines a font whose value is
-  2 (restricted) or that sets bit 8 (no subsetting) or bit 9 (bitmap only),
+- **krilla for the PDF, with an overprint switch** (spike S4): krilla 0.8.2
+  with `default-features = false` and `raster-images`, plus S4's patch
+  (`spikes/s4/patches/krilla-0.8.2-overprint.diff` on mb-printer-sdk's
+  branch `spike/s4-pdf-backend`, `064af98`). The fork exists:
+  `https://github.com/MakersBrain/krilla`, branch `makersbrain/overprint`,
+  commit `cff03cf408d9c4997906ed38386faed07ebf9a92`, one commit on krilla
+  0.8.2 (`3ffdf05`) adding `Surface::push_overprint(fill, stroke)`, ended
+  with `pop` (its commit message calls it `set_overprint`); it has no test
+  of its own. Fonts are subset with ToUnicode; the engine checks the OS/2
+  `fsType` and draws as outlines a font whose usage bits (0 to 3) are 2,
+  restricted, or that sets bit 8 (no subsetting) or bit 9 (bitmap only),
   for X5. Spots are Separation colours with an 8-bit tint. PDF/A-3b is
-  possible; PDF/X and output intents wait for E9. S4's first E4 story sets
-  up the fork with a separations test and offers the patch upstream; if
-  upstream has not taken it by the end of E4 the fork stays, reviewed at
-  E6b.
+  possible; PDF/X and output intents wait for E9. Offering the change
+  upstream is an owner step; if upstream has not taken it by the end of E4
+  the fork stays, reviewed at E6b.
 - **Module sizes** (spike S3). The module that opens a document, with
   parley and krilla and without the PDF import, measured 1,429,655 bytes
-  brotli after LTO and `wasm-opt -Oz`. Build with LTO, one codegen unit,
+  brotli after LTO and `wasm-opt -Oz`, before `opt-level = 3` for parley's
+  crates, which adds 40 to 46 KB. Build with LTO, one codegen unit,
   `opt-level = "s"`, `opt-level = 3` for `parley`, `parley_engine`,
   `harfrust`, `read-fonts` and `icu_segmenter`, then `wasm-opt -Oz`. Build a
   small inline module (templates and parley) only if the module that opens
@@ -121,20 +137,24 @@ names.
 
 These apply to every E4 story, in addition to its own criteria:
 
-1. Labels unchanged, except as the story says. Thermal printing through Web
+1. Labels unchanged, except as the story says. The v5 records (the E2-02
+   plan records, `fixtures/thermal-plan/records.json`, and the corpus's
+   `.thermal.json`) are not changed by E4. Thermal printing through Web
    Bluetooth, WebUSB, Web Serial, the local agent and the cloud gives the
-   same plan bytes as the E2-02 records (mb-studio-sdk
-   `fixtures/thermal-plan/records.json`, 397 records), except the records
-   E4-22's re-baseline lists. La Poste printing, label sheets, data batches
-   and the Google Sheets pages work as before.
+   plan bytes of those records, except the records `fixtures/rebaseline-e4.json`
+   lists, which give the scene records of `fixtures/engine-scene.json`
+   ("Thermal records", below). La Poste printing, label sheets, data
+   batches and the Google Sheets pages work as before.
 2. CI of every repository the story touches passes as it runs today.
    mb-studio: `npm test`, `npm run check`, lint with the warning cap not
    raised, `npm run format:check`, `npm run test:package`,
    `npm run check:workflows`, the browser suite, the `engines` job and the
    visual baselines. mb-studio-sdk: `rust-and-packages` and
-   `npm-wasm-runtime`, with the archive test (`cargo package`) and the
-   crate boundary check. mb-printer-sdk: `ci.yml`, including
-   `tests/engine_api.rs`, which needs a docs row for every export.
+   `npm-wasm-runtime`, with the crate boundary check, and the archive job
+   (`cargo package`, then the tests in the unpacked archive) passes or is
+   skipped with the skip named (question 8). mb-printer-sdk: `ci.yml`,
+   including `tests/engine_api.rs`, which needs a docs row for every
+   export.
 3. Two runs of the same input give the same bytes, for every backend.
 4. Every new engine error code joins mb-studio-sdk's
    `fixtures/engine-errors.json` and mb-studio's `STUDIO_ERROR_CODES`
@@ -189,9 +209,28 @@ These apply to every E4 story, in addition to its own criteria:
 | Dots, RGBA, PDF and SVG backends | `src/backend/{dots,raster,pdf,svg}` | E4-17, E4-18, E4-23 to E4-30 |
 | Grey pages with raster hint regions | `PrinterPage` in `engine.ts:675-682`; `raster::prepare` in mb-printer-core; `prepare` in mb-printer-wasm | E4-19, E4-20, E4-21 |
 | The grey conversion | one function in mb-studio-render and one in mb-printer-core, held equal by a shared test vector (`fixtures/grey-vector.json` in both SDKs) | E4-19, E4-20 |
-| Thermal byte identity | E2-02's records and the converted goldens' `.thermal.json`, with the re-baseline list `fixtures/thermal-plan/rebaseline-e4.json` | E4-16, E4-22 |
+| Thermal byte identity | the v5 records (E2-02's and the corpus's `.thermal.json`, unchanged), the scene records `fixtures/engine-scene.json` and the list `fixtures/rebaseline-e4.json` ("Thermal records") | E4-16, E4-22 |
 | Module size ceilings | `scripts/wasm-size-ceilings.json` in mb-studio-sdk | E4-03 |
 | Parley and krilla forks | the workspace `[patch.crates-io]` of mb-studio-sdk; Appendix B | E4-01, E4-02 |
+
+## Thermal records: what E4 changes
+
+Each fixture that holds thermal output, the path it guards, and what E4
+does to it. Paths are mb-studio-sdk's unless marked.
+
+| Fixture | What it guards | E4 |
+| --- | --- | --- |
+| `fixtures/thermal-plan/records.json` (397 records) | v5 documents through the v5 renderer and the plan (`crates/mb-studio-render/tests/thermal_plan.rs`, reading `tools/convert-v5/fixtures/v5/`, `:96-108`) | Unchanged. E4-16 compares the scene path with the 284 records whose documents all have a v6 conversion (the 18 corpus files). The other 113 name v5-only documents (6 render goldens `golden/*`, 2 labels `thermal-plan/*`, 7 `derived/*`); `thermal_plan.rs` keeps guarding them on v5 and E4 does not compare them. |
+| `tools/convert-v5/fixtures/expected/*.thermal.json` (18; `fixtures/v6/corpus/` after E3-46) | v5 rasters: `editor`, `saved`, `editorDrawings`, and a `v6` raster for `images` and `image-crop-small` (`tools/convert-v5/tests/thermal_records.rs`, `projection.rs`; `crates/mb-studio-render/tests/project.rs`) | Unchanged (the ellipse fix re-records them only because it changes v5). E4-16 compares the scene path with `editor`, or `v6` for those two. |
+| `fixtures/v6/converted/*.thermal.json` (4 copies) | the same records; the README says they never change | Unchanged. |
+| `fixtures/wasm/render-goldens.json` (6 cases) | the v5 renderer | Unchanged. |
+| `fixtures/engine-v6.json` | the Studio module's v6 functions, `renderPage` of each golden held to its thermal record (`crates/mb-studio-wasm/tests/engine_v6.rs`, the Node and Chromium equivalence runs) | E4-22 re-records the `pages` entries whose scene output differs; the test holds `renderPage` to `engine-scene.json` instead of the v5 record. |
+| `fixtures/engine-print.json` (18 records) | `renderMonoPageV6` and the plan for `images` and `image-crop-small` (`engine_print.rs`) | E4-22 re-records them through the scene path where they differ. |
+| `fixtures/engine-outputs.json`, `engine-outputs-today.json` | exports byte-equal to today's v5 PDF and PNG (`engine_outputs.rs`) | E4-25 and E4-28 re-record the exports they change (a vector PDF; a mono PDF if its writer changes). |
+| `fixtures/engine-scene.json` (new) | the scene path: for each corpus page and each of the 284 records, the dots (dither, width, height, black dots, SHA-256) and the plan's length and SHA-256 | Written by E4-16, completed by E4-22; byte-identical from then on. |
+| `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from v5, each with its cause (question 3) and dot count | Starts empty in E4-16; E4-22 fills it. |
+| mb-studio `npm run check:v6-corpus` (E3-21 task 6) | `renderPage` and `planPrint` of each golden against the pinned SDK's thermal and plan records | E4-22 makes it read `engine-scene.json` from the pinned commit; E3-46 changes where the goldens are. |
+| mb-studio `packages/studio-editor/tests/print-through-pages.test.ts:158` | the corpus's plans (v5 inputs until E3-46, then the v6 corpus through `planPrint`) | E4-22 holds it to `engine-scene.json`'s plans. |
 
 ## Order
 
@@ -203,39 +242,45 @@ Track B, text                 E4-01 -> E4-09 -> E4-10 -> E4-12 -> E4-13
 (mb-studio-sdk)               E4-10 -> E4-11, E4-14
 Track C, printer module       E4-20 (now)
 (mb-printer-sdk)
-Track D, files                E4-02 -> E4-23 (needs E4-05) -> E4-24 (needs E4-12)
-(mb-studio-sdk)               E4-23 -> E4-25 (needs E4-20) -> E4-26 -> E4-27 -> E4-28
-                              E4-29 (needs E4-05, E4-07, E4-08) -> E4-30 (needs E4-12)
-Track E, editor               E4-36 (owner, now); E4-40 (spike, now)
+Track D, files                E4-47 -> E4-02 -> E4-23 (needs E4-05 to E4-07) -> E4-24 (needs E4-12)
+(mb-studio-sdk)               E4-23 -> E4-25 (needs E4-21) -> E4-26 -> E4-27 -> E4-28
+                              E4-29 (needs E4-05 to E4-08) -> E4-30 (needs E4-12, E4-24)
+Track E, editor               E4-36 (owner, now); E4-40 (spike, now); E4-49 (after question 9)
 (mb-studio)                   after E3: E4-15, E4-21 -> E4-22 + E4-37 (one release)
-                              E4-37 -> E4-38, E4-39; E4-31, E4-32, E4-33, E4-34, E4-35
-                              E4-36 + E4-40 + question 1 -> E4-41 -> E4-42 -> E4-43, E4-44
+                              E4-37 -> E4-38, E4-39; E4-33 -> E4-31; E4-32, E4-34, E4-35
+                              E4-36 + E4-40 + question 1 -> E4-41 -> E4-42 -> E4-48, E4-43, E4-44
 Closing                       E4-03 (first); E4-45 and E4-46 last
 ```
 
-- **Can start now** (SDK or spike work that needs nothing from E3 still
-  being built): E4-01, E4-02's patch branch (the fork itself is an owner
-  step), E4-03, E4-04, E4-16, E4-20, E4-36 (the owner's phone run) and
-  E4-40 (a spike on a kept branch). Then, inside the SDK tracks, E4-05 to
-  E4-14, E4-17 to E4-19 and E4-23 to E4-30 as their E4 predecessors land.
-  E4-05 rebases on the ellipse fix and E3-52's line rule, both in progress.
-- **Waits for E3:** every mb-studio story. E4-15 and E4-37 need the editor
-  to hold v6 text frames and stories (E3-12) and to evaluate templates in
-  the engine (E3-22); E4-21, E4-22, E4-31 and E4-32 need the previews,
-  exports and prints to go through the v6 engine (E3-21) and the switch to
-  v6 files (E3-23); E4-33 needs E3-29 and E3-35; E4-35 needs E3-06's
-  mb-studio half.
+- **Can start now** (work that needs nothing from E3 still being built):
+  E4-01 and E4-02 (their archive task waits for question 8; E4-02's
+  separations test for E4-47's tools), E4-03, E4-04, E4-16 (with its
+  rebase notes), E4-20, E4-47's CI half, E4-36 (the owner's phone run),
+  E4-40 (a spike on a kept branch), and E4-49 once question 9 is answered.
+  Then, inside the SDK tracks, E4-05 to E4-14, E4-17 to E4-19 and E4-23 to
+  E4-30 as their E4 predecessors land. E4-05 rebases on the ellipse fix and
+  E3-52's line rule, both in progress.
+- **Waits for E3:** every other mb-studio story. E4-15 and E4-37 need the
+  editor to hold v6 text frames and stories (E3-12) and to evaluate
+  templates in the engine (E3-22); E4-21, E4-22, E4-31 and E4-32 need the
+  previews, exports and prints to go through the v6 engine (E3-21) and the
+  switch to v6 files (E3-23); E4-33 needs E3-29 and E3-35; E4-35 needs
+  E3-06's mb-studio half. E3-46 moves the corpus E4-16 and E4-22 read;
+  neither waits for it (each states its rebase).
 - **One release for print and canvas.** The canvas and the print must
   break the same lines, so E4-22, which prints outline text through the
   engine, and E4-37, which draws it on the canvas from the engine's lines,
   ship in the same mb-studio release.
 - **Three agents** fit the SDK work: one on tracks A and C, one on track B,
-  one on track D. A fourth starts track E's spike and joins the editor
-  stories when E3 allows.
-- **Questions:** seven, at the end, each with a recommended answer. The
-  stories that read a decision are E4-41 to E4-44 (question 1), E4-35
-  (question 2), E4-08, E4-17 and E4-22 (question 3), E4-05 (question 4),
-  E4-27 (question 5), E4-30 (question 6) and E4-19 (question 7).
+  one on track D. A fourth starts track E's spike and E4-49, and joins the
+  editor stories when E3 allows.
+- **Questions:** thirteen, at the end, each with a recommended answer. The
+  stories that read a decision are E4-40 to E4-44 and E4-48 (question 1),
+  E4-35 (question 2), E4-07, E4-08, E4-17 and E4-22 (question 3), E4-05
+  (question 4), E4-27 (question 5), E4-30 (question 6), E4-19 (question
+  7), E4-01 and E4-02 (question 8), E4-04, E4-23 and E4-49 (question 9),
+  E4-09 and E4-37 (question 10), E4-01 and E4-09 (question 11), Appendix A
+  (question 12) and E4-47 (question 13).
 
 ## Stories
 
@@ -249,28 +294,28 @@ the soft hyphen fixes the owner decided to carry.
 - **Serves:** A, B, labels unchanged (outline text).
 - **Tasks:**
   1. Add `parley = { version = "0.14", optional = true, default-features =
-     false }` to `crates/mb-studio-render/Cargo.toml`, with only the
-     features a layout over fonts we register needs (no system font
-     discovery), behind a new feature `text-layout`. `mb-studio-wasm`'s
-     `studio` feature turns it on.
-  2. Add to the workspace `Cargo.toml`:
+     false, features = ["std"] }` to `crates/mb-studio-render/Cargo.toml`:
+     without parley's default `system` (no system font discovery) and
+     without `complex-scripts` (question 11). A new feature `text-layout`
+     turns it on, and `mb-studio-wasm`'s `studio` feature turns that on.
+  2. Add to the workspace `Cargo.toml` a patch of `parley` alone:
 
      ```toml
      [patch.crates-io]
      parley = { git = "https://github.com/MakersBrain/parley", rev = "29fd529c2a32b1a7af5052aa7cf28c822a4256b5" }
      ```
 
-     plus every sibling crate of the fork's workspace that the build pulls
-     from crates.io (`fontique`, `parley_engine`, `parley_data` and
-     `parley_emoji` are its members at that rev; keep exactly those that
-     `cargo tree -i <name>` shows), each from the same URL and rev. The
-     branch is `makersbrain/soft-hyphen-first-opportunity`; a comment above
-     the patch names it, #999 and the return condition below.
+     The fork's `parley` takes `fontique`, `parlance`, `parley_engine`,
+     `parley_data` and `parley_emoji` from its own workspace by path, so
+     patching them too only adds "patch not used" warnings. A comment above
+     the patch names the branch `makersbrain/soft-hyphen-first-opportunity`,
+     #999 and the return condition below.
   3. Give `parley`, `parley_engine`, `harfrust`, `read-fonts` and
-     `icu_segmenter` `opt-level = 3` in `[profile.wasm-release]` (S3; E2
-     left it to E4, E2 stories `:525`).
+     `icu_segmenter` `opt-level = 3`, one
+     `[profile.wasm-release.package.<name>]` table each (S3; E2 left it to
+     E4, E2 stories `:525`).
   4. Add the two soft hyphen tests in the workspace, in a test file the
-     archive leaves out (the `exclude` list of
+     archive leaves out (the `exclude` list,
      `crates/mb-studio-render/Cargo.toml:22`): #999's case (a soft hyphen
      at a line end draws a hyphen and counts its width) and the
      first-opportunity case (S2's narrow-box corpus, 8 to 17 mm boxes, no
@@ -278,12 +323,21 @@ the soft hyphen fixes the owner decided to carry.
      collapses). Both fail if the patch is removed.
   5. Add `text-layout` to CI's wasm32 build and clippy matrix (S2: "CI's
      wasm32 builds and lints do not enable `text-layout` yet").
-  6. The release guard: `scripts/check_release.py` (or the release job)
-     refuses to publish `mb-studio-render` to crates.io while the workspace
-     patches parley, because `cargo package` drops `[patch]` and the
-     archive would build against crates.io's 0.14.0 without the fixes
-     (S2, "How E4 depends on it"). The npm packages are built in the
-     workspace and carry the fork.
+  6. The crate archive while a fork is patched in. mb-studio-render is
+     never published to crates.io (`publish = false`,
+     `crates/mb-studio-render/Cargo.toml:13-15`; `release.yml:1-5`);
+     releases attach its `.crate`, and CI and the release job package it,
+     unpack it and run `cargo test --all-features --locked` there
+     (`.github/workflows/ci.yml:154-164`, `release.yml:65-74`). `cargo
+     package` drops `[patch]`, so the unpacked archive resolves crates.io's
+     parley 0.14.0, without #999 and with another API (`Run::is_removed`
+     and #1019's removals). While any `[patch]` is in the workspace, as
+     question 8 decides, either (a) both archive steps test an explicit
+     feature list without `text-layout` and `pdf`, the files only those
+     features compile are left out of the archive, and the release notes
+     say the attached crate has no text layout or PDF export; or (b) the
+     release attaches no `.crate` and says so. The release script is
+     `scripts/check_release_version.sh`; nothing else changes there.
   7. Record parley's crates in the dependency inventory with the fork's
      URL and rev (Apache-2.0 OR MIT; `parley_emoji` MIT; `harfrust` MIT).
 - **Acceptance criteria:**
@@ -291,60 +345,55 @@ the soft hyphen fixes the owner decided to carry.
     `29fd529`, and no crate of the fork's workspace comes from crates.io.
   - The two tests pass, and fail with the `[patch.crates-io]` lines
     removed.
-  - `cargo package -p mb-studio-render` still passes, without the soft
-    hyphen tests; the release guard fails a publish while the patch is
-    there.
+  - The archive job passes, or is skipped and the skip is named, in `ci.yml`
+    and `release.yml`.
   - The Studio module's size change is recorded (shared criterion 6).
 - **Test level:** unit, contract.
 - **Size:** S.
-- **Depends on:** none. The return to upstream is a later one-line change:
-  when a parley release carries #999 and the fix, bump the version, drop
-  the patch and the guard (Appendix B).
+- **Depends on:** question 8 (task 6). The return to upstream is a later
+  change: when a parley release carries #999 and the fix, bump the
+  version, drop the patch and restore the archive's `--all-features` test
+  (Appendix B).
 - **English copy:** none.
 
-### E4-02 Fork krilla with the overprint patch
+### E4-02 Pin krilla from the MakersBrain fork
 
-As the Studio developer, I want krilla with the overprint patch pinned from a
-MakersBrain fork and a test that reads the separations back, so that special
-channels print on their own plate and do not knock out the inks below.
+As the Studio developer, I want krilla with the overprint switch pinned from
+the MakersBrain fork and a test that reads the separations back, so that
+special channels print on their own plate and do not knock out the inks
+below.
 
-- **Repository:** mb-studio-sdk; a new fork MakersBrain/krilla (owner step).
+- **Repository:** mb-studio-sdk.
 - **Serves:** A, B.
 - **Tasks:**
-  1. Owner step: create `MakersBrain/krilla` as a fork of krilla
-     (`gh api repos/MakersBrain/krilla` returns 404 today). The developer
-     prepares the branch `makersbrain/overprint` from the `v0.8.2` tag
-     with S4's patch applied as one commit (from mb-printer-sdk's
-     `spike/s4-pdf-backend`, `spikes/s4/patches/krilla-0.8.2-overprint.diff`)
-     and a test in krilla's style, and pushes it once the fork exists.
-  2. Pin it as for parley: `krilla = { git =
-     "https://github.com/MakersBrain/krilla", rev = "<commit>" }` in the
-     workspace `[patch.crates-io]`, and `krilla = { version = "0.8.2",
+  1. Pin the fork in the workspace `[patch.crates-io]`: `krilla = { git =
+     "https://github.com/MakersBrain/krilla", rev =
+     "cff03cf408d9c4997906ed38386faed07ebf9a92" }` (branch
+     `makersbrain/overprint`), and add `krilla = { version = "0.8.2",
      optional = true, default-features = false, features =
      ["raster-images"] }` behind a feature `pdf` of mb-studio-render, on in
      the Studio module.
-  3. A separations test: a page with a process fill, a spot fill that
-     overprints it and a knockout spot, written by a test-only writer
-     (E4-23 replaces it with the backend), rendered with Ghostscript's
+  2. The fork has no test of its own, so the SDK gets one: a page with a
+     process fill, a spot fill that overprints it (`push_overprint(true,
+     true)`, then `pop`) and a knockout spot, written by a test-only writer
+     (E4-23 replaces it with the backend) and rendered with Ghostscript's
      `tiffsep` device. The spot plate holds the spot; the process plates
      keep the fill under the overprinting spot and lose it under the
-     knockout one. Ghostscript joins the CI job's packages and the
-     `makersbrain` dev shell (it is already there if `gs --version` runs
-     in it).
-  4. Owner step: offer the patch upstream (S4: an upstream PR). Whether an
-     agent may draft it is the owner's choice, as for parley.
+     knockout one.
+  3. E4-01's archive rule (question 8) covers `pdf` too: crates.io's krilla
+     0.8.2 has no `push_overprint`.
+  4. Owner step: offer the change upstream (S4), with a message that names
+     `push_overprint`.
 - **Acceptance criteria:**
-  - `cargo tree -i krilla --features pdf` shows the fork at the pinned
-    commit.
-  - The `tiffsep` test passes in CI and fails with the patch's call
-    removed.
-  - Appendix B's row for krilla names the fork, branch, commit and the
-    timebox: keep the fork if upstream has not taken the patch by the end
-    of E4, and review it at E6b (S4).
-  - The release guard of E4-01 also covers the krilla patch.
+  - `cargo tree -i krilla --features pdf` shows the fork at `cff03cf`.
+  - The `tiffsep` test passes in the `rust-and-packages` job and fails
+    with the `push_overprint` call removed.
+  - The archive job passes, or is skipped and the skip is named.
+  - Appendix B's row names the timebox: keep the fork if upstream has not
+    taken the change by the end of E4, and review it at E6b (S4).
 - **Test level:** unit, contract.
-- **Size:** M.
-- **Depends on:** none (the fork's creation is an owner step).
+- **Size:** S.
+- **Depends on:** E4-47 (Ghostscript in CI); question 8.
 - **English copy:** none.
 
 ### E4-03 Check the module sizes in CI
@@ -356,21 +405,31 @@ push the editor's start past X2 without anyone noticing.
 - **Repository:** mb-studio-sdk.
 - **Serves:** A, B, labels unchanged.
 - **Tasks:**
-  1. `scripts/wasm-size-ceilings.json`: per module (`mb_studio_wasm`,
-     `mb_studio_pdf`), raw and brotli (quality 11, lgwin 24, as
-     `build_wasm_packages.sh:115-128` measures) ceilings: E2-05's 6.1 MB
-     raw and 2.0 MB brotli for the Studio module; for the PDF module, its
-     size today plus 10 %.
-  2. `scripts/check_wasm_size.py` reads the built packages after
-     `build_wasm_packages.sh`, fails above a ceiling, and prints a warning
-     with S3's trigger when the module that opens a document (the Studio
-     module) passes 2 MB brotli. CI runs it in `npm-wasm-runtime`.
-  3. Record today's sizes in the PR, built as CI builds them.
+  1. `scripts/wasm-size-ceilings.json`: raw and brotli ceilings for the
+     modules `scripts/build_wasm_packages.sh` writes, the files the npm
+     package ships (`pkg/web/mb_studio_wasm_bg.wasm` and
+     `mb_studio_pdf_bg.wasm`): the `wasm-release` profile (LTO, one codegen
+     unit, `opt-level = "s"`, E4-01's `opt-level = 3` for parley's crates),
+     built as a cdylib, then `wasm-opt -Oz`. The Studio module's ceiling is
+     E2-05's 6.1 MB raw and 2.0 MB brotli; the PDF module's is its size
+     today plus 10 %.
+  2. CI already runs the script through `npm run build` (`ci.yml:265`),
+     whose brotli step (quality 11, window 24,
+     `build_wasm_packages.sh:115-128`) only prints. Make it also write
+     `target/wasm-sizes.json`, and `scripts/check_wasm_size.py` reads it,
+     fails above a ceiling and warns with S3's trigger when the Studio
+     module passes 2 MB brotli.
+  3. Record today's sizes in the PR. When parley and krilla are in, the
+     module carries two copies of the font readers (krilla 0.8.2's skrifa
+     0.42 and read-fonts 0.39, the fork's read-fonts 0.47 and skrifa 0.50,
+     to confirm with `cargo tree -d`); the record names their share until
+     krilla moves up.
 - **Acceptance criteria:**
   - The check fails on a module built 1 byte over a test ceiling and
     passes on today's.
   - No CI script or test checks module size today (`grep` over `.github`,
-    `scripts` and `tests` finds none); after this story one does.
+    `scripts` and `tests` finds none); after this story one does, in
+    `npm-wasm-runtime`.
 - **Test level:** unit, contract.
 - **Size:** S.
 - **Depends on:** none.
@@ -387,42 +446,55 @@ can compare scenes instead of pixels (plan 3.2).
 - **Tasks:**
   1. `src/scene/`: `PageScene { size, trim (rectangle or round, W1),
      bleed, background, items }` in micrometres as `f64`, with items
-     `Shape { geometry, fill, stroke }`, `Image`, `GlyphRun` (filled by
-     E4-12), `BitmapText` (filled by E4-11) and `Group { transform,
-     opacity, clip, items }`. A shape keeps its kind as geometry
-     (`Rect { radius }`, `Ellipse`, `Triangle`, `Line`, `Polygon`, `Path`):
-     the dots backend draws the v5 kinds with v5's integer rules (E4-17),
-     and the PDF and SVG backends write paths.
-  2. Paints are resolved in the scene: a swatch reference becomes its
-     colour (E3-11 left "a swatch reference draws black"), a colour keeps
-     its alpha (the projection drops it, `project.rs:1124-1141`), and a
-     spot colour keeps its swatch id, role and fallback for E4-26.
-  3. The builder walks a materialized page in paint order, with visibility
+     `Shape { geometry, fill, stroke, alpha }`, `Image`, `GlyphRun` (filled
+     by E4-12), `BitmapText` (filled by E4-11) and `Group { transform,
+     clip, items }`. A shape keeps its kind as geometry (`Rect { radius }`,
+     `Ellipse`, `Triangle`, `Line`, `Polygon`, `Path`): the dots backend
+     draws the v5 kinds with v5's integer rules (E4-17), and the PDF and
+     SVG backends write paths.
+  2. Paints are resolved in the scene as the projection resolves them: a
+     swatch reference becomes its swatch's colour (`project.rs:29`,
+     `:1124-1141`), and a spot colour keeps its swatch id, role and
+     fallback for E4-26. A colour keeps its alpha, which the projection
+     drops (`:1124-1141`).
+  3. Opacity multiplies down the chain of groups and is applied to each
+     item, with no isolated group (`schema/studio-v6.md:137`: "Opacities
+     multiply down the chain of groups"; v5 does the same,
+     `v5/render.rs:845-869`). A group carries no opacity of its own in the
+     scene; every backend draws each item with its multiplied alpha
+     (question 9).
+  4. The builder walks a materialized page in paint order, with visibility
      and locking through groups (as `project.rs:854-872` reads them), group
-     transforms, rotation in millidegrees about the box centre, element
-     opacity on a group, and the frame and page clips.
-  4. The page background, a paint: solid, linear or radial gradient, or
+     transforms, rotation in millidegrees about the box centre, and the
+     frame and page clips.
+  5. The page background, a paint: solid, linear or radial gradient, or
      pattern (the projection refuses all but solid, `project.rs:586-590`).
      It is drawn to the bleed edge.
-  5. Every page of a job, zone batch pages included, is checked against
+  6. Every page of a job, zone batch pages included, is checked against
      its profile's `printableBounds` (E3-04 left it open: "a zone batch
      page whose profile is kept does not have that profile's
      `printableBounds` checked again").
-  6. Serialised scenes: a stable JSON form, and
-     `crates/mb-studio-render/fixtures/scene/` with the scene of every
-     corpus page (the 18 converted goldens, `fixtures/v6/valid`), written
-     by `UPDATE_SCENES=1` and compared by a test.
+  7. Serialised scenes: a stable JSON form, and
+     `crates/mb-studio-render/fixtures/scene/` with the scene of every page
+     of two sets, the 18 converted goldens and the five documents of
+     `fixtures/v6/valid` (`label-thermal`, `leaflet-a5`,
+     `price-tags-batch`, `shape-sampler-sheets`,
+     `sticker-print-and-cut`), written by `UPDATE_SCENES=1` and compared by
+     a test.
 - **Acceptance criteria:**
-  - Every corpus page builds a scene; the fixtures are reviewed in the PR
-    for paint order, groups and clips.
-  - A swatch reference, a colour with alpha and a gradient page
-    background reach the scene unchanged.
+  - Every page of both sets builds a scene; the fixtures are reviewed in
+    the PR for paint order, groups and clips.
+  - In the `groups` golden, each child's alpha in the scene is its own
+    opacity times its groups', and no group item has an opacity.
+  - A colour with alpha and a gradient page background reach the scene
+    unchanged.
   - The scene builder makes no `project.unsupported` refusal; what it
     cannot draw yet is a typed error of its own until the story that draws
     it lands, and none is left after E4-13.
 - **Test level:** unit, contract.
 - **Size:** L.
-- **Depends on:** none (uses E3-03's materialize, merged).
+- **Depends on:** none (uses E3-03's materialize, merged); question 9 for
+  task 3.
 - **English copy:** none.
 
 ### E4-05 Draw shapes with solid paints
@@ -511,9 +583,15 @@ crop is not rounded to whole source pixels.
      and reported, as today.
   4. The decoded-pixel limit per image stays 25 megapixels until E4-19
      sets the renderer's limits.
+  5. The scene is exact for every backend. Whether the dots backend draws
+     `cover` and the crop exactly too, which changes the `images` golden
+     (a `cover` image) and `image-crop-small` (a 40 by 30 source cropped at
+     250 and 500 permille, a 7.5 pixel offset that `crop_axis` rounds,
+     `project.rs:1270-1279`), or keeps v5's stretch and rounding in dots
+     only, is question 3, causes (e) and (f).
 - **Acceptance criteria:**
   - The `images` and `image-crop-small` goldens' scenes hold the crop in
-    exact source coordinates.
+    exact source coordinates and the `cover` fit.
   - A placed SVG reaches the PDF as vector paths (E4-23 checks it with
     `pdfimages -list`, which lists none for it).
 - **Test level:** unit, contract.
@@ -536,10 +614,13 @@ every output.
   2. QR codes with one matrix everywhere: the npm-identical encoder of
      `project/qr.rs` (E3-02's port, `qr.rs:38-86`, `:442`) for every QR
      code, fitted or not, instead of the `qrcode` crate's own
-     segmentation and mask (`v5/render.rs:1891-1933`). Question 3: the
-     native encoder picks other masks than npm for most corpus data (plan
-     handoff, left for E4), so non-fitted codes change in the one
-     re-baseline.
+     segmentation and mask (`v5/render.rs:1891-1933`), as question 3,
+     cause (a), decides. Checked with qrcode 0.14 against
+     `npm-qrcode.json`: `{{qr}}` at level M and `{{reference}}` give the
+     same matrix, so `example-label` and `product-label` do not change;
+     `common`'s code, `makersbrain.com/l`, `makersbrain.com/m` and
+     `{{name}}` differ, so the `common` and `elements` goldens do. The
+     alternative keeps the crate's matrix for thermal output only.
   3. A fitted code keeps its modules snapped to whole dots at the
      profile's dpi (`qr.rs:450-491`, `:493`), so its thermal bytes stay as
      today; a code for a vector output is drawn at its box size.
@@ -592,12 +673,18 @@ print and every file show the same lines.
      hashes, in a bounded cache of the module instance (each host has its
      own, S3), so a keystroke lays out one paragraph (plan 9).
   6. A character that no font of its run has draws that face's `.notdef`;
-     there is no fallback across fonts in 1.0, as in v5.
+     there is no fallback across fonts in 1.0, as in v5 (question 10 says
+     what the canvas shows). Latin, Greek and Cyrillic are the scripts
+     1.0 supports, and parley's `complex-scripts` breaking stays off
+     (question 11).
 - **Acceptance criteria:**
-  - The lines of S2's 200-frame set equal the spike's parley lines
-    (`spikes/s2/textlayout/src/parley_impl.rs` on mb-printer-sdk's
-    `spike/s2-text-layout`, `3398782`), carried over as a fixture, except
-    where the first-opportunity fix changes them, each such line listed.
+  - S2's 200-frame set is laid out with the fork and its lines kept as a
+    fixture (`spikes/s2/textlayout/src/parley_impl.rs` on mb-printer-sdk's
+    `spike/s2-text-layout`, `3398782`, ported). S2 used crates.io's parley
+    0.14.0, and the fork is 0.14.0 plus about 30 commits (#983, #998,
+    #1012, #1019 and others, then #999 and the fix), so S2's own lines are
+    kept beside it as a recorded diff, each differing line listed with the
+    commit between `v0.14.0` and `29fd529` that changes it.
   - A justified paragraph's lines, except the last, have the frame's
     width within 1 µm.
   - A second layout of an unchanged paragraph is a cache hit (a counter
@@ -690,14 +777,16 @@ set it, so that a coloured headline does not print black.
   1. Glyph runs from the layout: the font's resource hash, size in
      micrometres, glyph ids and positions in micrometres, and clusters
      mapping glyphs to the text, which the PDF writes as ToUnicode.
-  2. The run's colour, resolved from its swatch (today's TypeScript path
-     forces black, `engine/text-runs-svg.ts:44-149`).
+  2. The run's colour, resolved from its swatch. (Only the cloud's v4
+     downgrade prints text black, `engine/text-runs-svg.ts:72-73`.)
   3. Underline from the face's `post` table, as v5 (`render.rs:1571-1594`).
   4. A run set italic in a face whose `style` is `normal` is slanted by
      213/1000, as v5 (`render.rs:1333-1340`); a document italic face is
      used where the run names it.
-  5. Glyph outlines come from the font with skrifa, the reader krilla
-     uses, so the dots, RGBA, PDF and SVG backends draw the same curves.
+  5. Glyph outlines come from the font with the skrifa that parley's fork
+     brings (0.50, with read-fonts 0.47), so the dots, RGBA, PDF and SVG
+     backends draw the same curves; krilla keeps its own (skrifa 0.42)
+     for subsetting until it moves up (E4-03 records the duplicate).
 - **Acceptance criteria:**
   - The `text` golden's runs (`font-demo`, `font-demo-italic`) and the
     `resources` golden's `shared-face` story build glyph runs whose text,
@@ -793,13 +882,18 @@ inline host, so that the canvas can lay out a frame within one keystroke.
      them with `retainResources` (E2 stories `:1669`: inline store fonts
      arrive with `measureText`).
   3. Errors map to `EngineError` as the other inline calls do.
-  4. The worker host keeps no `measureText` (`engine/worker-sdk.ts:407`
-     says E4 adds it inline only).
+  4. `measureText` runs on the inline host only (`InlineMethod`,
+     `engine.ts:641`; `WorkerInlineMethod`, `:646`, leaves it out). The
+     worker's warm-up, which makes the inline host's calls once before the
+     module is posted, adds a `measureText` call
+     (`engine/worker-sdk.ts:402-407`: "E4 adds `measureText` there"), so the
+     page's first layout does not stall.
 - **Acceptance criteria:**
   - A Vitest test lays out a frame of the corpus through the inline host
     and gets the lines E4-14 returns natively.
   - A browser test opens a design with an embedded font and measures a
-    frame before the first paint finishes.
+    frame before the first paint finishes, and the first `measureText`
+    call on the page takes no longer than the tenth (the warm-up worked).
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E4-14; E3-12 (v6 text frames and stories in the editor)
@@ -809,34 +903,46 @@ inline host, so that the canvas can lay out a frame within one keystroke.
 ### E4-16 Guard thermal bytes through any print path
 
 As the Studio developer, I want one test that prints every corpus label
-through the current print path and compares the bytes with the records, so
-that E4 changes thermal output only where the re-baseline list says.
+through the current print path and compares the bytes with the v5 records,
+so that E4 changes thermal output only where the re-baseline list says.
 
 - **Repository:** mb-studio-sdk.
 - **Serves:** labels unchanged.
 - **Tasks:**
-  1. `crates/mb-studio-render/tests/thermal_identity.rs` runs the 18
-     converted goldens (`tools/convert-v5/fixtures/expected/*.thermal.json`)
-     and the 397 E2-02 plan records (`fixtures/thermal-plan/records.json`,
-     today checked by `tests/thermal_plan.rs`) through one function,
-     `print_page(document, page, profile, record)`, and compares the
-     packed bytes. Today it calls the projection and v5; E4-17 points it
-     at the scene.
-  2. `fixtures/thermal-plan/rebaseline-e4.json` lists the records allowed
-     to differ, each with its reason (one of question 3's causes) and the
-     number of dots that change. It starts empty; E4-22 fills it.
-  3. While both paths exist, the test also runs the projection path and,
+  1. `crates/mb-studio-render/tests/thermal_identity.rs` prints through one
+     function, `print_page(document, page, profile, record)`, the 18
+     converted goldens (compared with their `.thermal.json` `editor`
+     raster, or `v6` for `images` and `image-crop-small`) and the 284 E2-02
+     plan records whose documents all have a v6 conversion (compared with
+     `fixtures/thermal-plan/records.json`). Today `print_page` is the
+     projection and v5; E4-17 points it at the scene. The other 113 records
+     name v5-only documents (render goldens, two `thermal-plan` labels and
+     seven derived documents); `thermal_plan.rs` keeps guarding them on v5,
+     and this test names them as not compared.
+  2. It writes what `print_page` gives to `fixtures/engine-scene.json`
+     (`UPDATE_SCENE_RECORDS=1`): dots as dither, width, height, black dots
+     and SHA-256, and each plan's length and SHA-256. The v5 records are
+     never written by it.
+  3. `fixtures/rebaseline-e4.json` lists the records allowed to differ from
+     v5, each with its cause (question 3) and its dot count. It starts
+     empty; E4-22 fills it.
+  4. While both paths exist, the test also runs the projection path and,
      for each record that differs, names the element kinds on the page and
      writes a before and after PNG under `target/`.
-  4. The test is left out of the archive like the other tests that need
-     mb-printer-core (`Cargo.toml:22`).
+  5. The corpus is read through one helper, today `tools/convert-v5/fixtures/`,
+     so E3-46's move to `fixtures/v6/corpus/` changes one path, in whichever
+     lands second. The test is left out of the archive like the other
+     tests that need mb-printer-core (`Cargo.toml:22`).
 - **Acceptance criteria:**
-  - On today's code every record passes and the list is empty.
+  - On today's code every compared record passes, the list is empty and
+    `engine-scene.json` equals the v5 records it was compared with.
   - Changing one dot of one golden's output fails the test with the
     record's name.
 - **Test level:** unit, contract.
 - **Size:** M.
-- **Depends on:** none.
+- **Depends on:** none. It rebases on the ellipse fix (`fix/ellipse-outline`,
+  which re-records `common`, `groups` and `media-round`) and on E3-46, if
+  either lands first.
 - **English copy:** none.
 
 ### E4-17 Draw the scene to dots
@@ -854,37 +960,49 @@ shapes v5 could not draw print sharp at the printer's resolution.
      (`v5/render.rs:1257-1272`), the ellipse after its fix, the triangle
      (`:1293-1310`), the line (`:1230-1255`), nearest-neighbour images
      (`:1182-1229`), the barcodes and QR codes (E4-08), the bitmap cells
-     (E4-11), grey from colour by Rec.709 luma (`:758-781`), opacity by
-     blending back (`:845-869`) and rotation on a layer by CORDIC
-     (`:553-607`, `:1081-1129`).
+     (E4-11), grey from colour by v5's `rec709_luma` (`v5/resources.rs:80-82`),
+     opacity multiplied down the groups and blended back (`render.rs:845-869`)
+     and rotation on a layer by CORDIC (`:553-607`, `:1081-1129`).
   2. What v5 never drew natively (polygons, stars, paths, rounded
      rectangles, gradients, patterns, dashes and caps other than butt),
      which the projection sends as an SVG sized in millimetres
      (`project/drawing.rs:441-444`) that v5 rasterises at 96 dpi and
-     scales to the box by nearest neighbour (`v5/resources.rs:103-150`,
-     `render.rs:1052-1073`), is drawn from its scene paths at the
-     profile's dpi, with tiny-skia (already in the module through resvg).
+     scales by nearest neighbour (`v5/resources.rs:103-150`,
+     `render.rs:1052-1073`), is drawn from its scene paths at the profile's
+     dpi with tiny-skia (already in the module through resvg): question 3,
+     cause (c). Fitted QR codes are already drawn in dots
+     (`project/qr.rs:450-491`) and stay as they are.
   3. Outline glyph runs are drawn from their outlines (E4-12) with
      tiny-skia into the grey raster.
-  4. An image's transparent areas let what is below show, as on the
-     canvas; v5 flattens an image on white and overwrites the pixels below
-     (`v5/resources.rs:51-102`, `render.rs:1182-1229`). Question 3.
-  5. The result is a grey page with its regions: each image area whose
+  4. An image is composited over what is below with v5's integer rule,
+     `(luma * alpha + below * (255 - alpha) + 127) / 255` with v5's
+     `rec709_luma` (`v5/resources.rs:80-101`, `flatten_on_white`, where
+     `below` is always 255). Over white it gives v5's grey exactly, so no
+     corpus record changes; over ink it shows the ink, as the canvas does,
+     where v5 painted white (cause (d)).
+  5. `cover` and the crop are drawn as question 3, causes (e) and (f),
+     decides; QR matrices as cause (a).
+  6. The result is a grey page with its regions: each image area whose
      `rasterHint` differs from the profile's `raster` setting, with that
      hint's `dither` and `threshold`. `invert` is applied in the grey
      render (E6a Appendix C). The Studio module does not dither on this
      path.
-  6. `print_page` (E4-16) now draws through the scene and dithers with
+  7. `print_page` (E4-16) now draws through the scene and dithers with
      mb-printer-core's `raster::prepare` (E4-20); until E4-20 merges, with
      the v5 copy, whose bits are the same (`tests/dither_copies.rs`).
 - **Acceptance criteria:**
-  - E4-16's test passes for every record not in the re-baseline list, and
-    each listed record's change is shown before and after in the PR.
-  - A page whose images all use the profile's setting gives one region
-    list that is empty.
+  - E4-16's test passes for every compared record not in the re-baseline
+    list, and each listed record's change is shown before and after in
+    the PR.
+  - In the `groups` golden, whose children overlap under a translucent
+    group, those children's dots equal its v5 record's (its one SVG
+    drawing aside, cause (c)).
+  - A page whose images all use the profile's setting has an empty region
+    list.
 - **Test level:** unit, contract.
 - **Size:** L.
-- **Depends on:** E4-16, E4-05, E4-06, E4-07, E4-08, E4-11, E4-12.
+- **Depends on:** E4-16, E4-05, E4-06, E4-07, E4-08, E4-11, E4-12;
+  question 3.
 - **English copy:** none.
 
 ### E4-18 Draw the scene in colour
@@ -938,20 +1056,23 @@ editor's previews, thumbnails and E7's proof all come from the engine.
   3. `RenderOptions.profile` takes an `OutputProfile` as well as an id
      (`engine.ts:299-315`; E7 Appendix B asks for a modified copy of an
      output that is not in the document).
-  4. The grey conversion is one function in mb-studio-render, held equal to
-     mb-printer-core's (E4-20) by `fixtures/grey-vector.json`, about 1,000
-     colours and their grey, kept in both SDKs; mb-studio's E7-09 reads
-     the same vector.
-  5. The renderer's limits, as question 7 decides, replace v5's 25
+  4. The grey conversion is v5's `rec709_luma`, `(2126 r + 7152 g + 722 b)
+     / 10000` truncated (`v5/resources.rs:80-82`), in one function of
+     mb-studio-render, held equal to mb-printer-core's (E4-20) by
+     `fixtures/grey-vector.json`, about 1,000 colours and their grey, kept
+     in both SDKs and shipped in `@makersbrain/studio-sdk`.
+  5. mb-studio: the same conversion in TypeScript, `greyOf(r, g, b)` in
+     `engine/grey.ts`, exported for E7-09 and tested against the vector.
+  6. The renderer's limits, as question 7 decides, replace v5's 25
      megapixels per image and 100 pages per call (`v5/limits.rs:47-50`),
      with today's typed errors.
-  6. mb-studio: the `RgbaImage` comment "Black and white and opaque until
+  7. mb-studio: the `RgbaImage` comment "Black and white and opaque until
      E4 draws colour" goes; `docs/engine-api.md:71` and `:162-177` say what
      `renderPage` draws.
 - **Acceptance criteria:**
   - `renderPage` of the `atelier-products` golden in an sRGB profile
     returns colour pixels equal to E4-18's fixture.
-  - The grey vector passes in both SDKs.
+  - The grey vector passes in both SDKs and in mb-studio's `greyOf`.
   - A modified profile passed as an object renders with its own colour
     space.
 - **Test level:** unit, contract.
@@ -973,8 +1094,8 @@ that dithering happens in one place, as plan 3.2 says.
      settings)`, which turns each page into a packed mono page. None of
      these exist today (`src/raster.rs` has `GrayRaster` `:5`,
      `MonoRaster` `:11` and `PackedMonoRaster` `:358`).
-  2. A colour page is converted to grey with the shared conversion
-     (`fixtures/grey-vector.json`, E4-19).
+  2. A colour page is converted to grey with the shared conversion, v5's
+     `rec709_luma` truncated, held by `fixtures/grey-vector.json` (E4-19).
   3. A page is dithered with its `raster` settings, and each region with
      its own `dither` and `threshold`, inside its rectangle only. A page
      with no regions dithers exactly as `GrayRaster::dither` does today
@@ -1012,7 +1133,7 @@ export renders grey in the Studio module and dithers in the printer module.
   2. The engine worker composes, page by page: `renderGreyPage` (E4-19),
      then `prepare` with the profile's `raster` and the job's
      `JobOptions.raster` (ignored by `planPrint` today,
-     `engine.ts:685-717`), then the plan, the RGBA proof or the mono PDF.
+     `engine.ts:685-711`), then the plan, the RGBA proof or the mono PDF.
   3. `renderPage` with a mono profile returns the prepared dots as RGBA,
      so the proof equals the plan's packed page byte for byte (E7-18).
 - **Acceptance criteria:**
@@ -1037,29 +1158,40 @@ so that the text I see is the text that prints.
      draw through the scene, `backend::dots` and `prepare`. The engine no
      longer calls the projection's thermal form (`renderMonoPageV6` and
      `project_page` for print).
-  2. The one re-baseline: the records whose page holds outline-font text,
-     plus question 3's causes, are written again and listed in
-     `rebaseline-e4.json` with their reason and dot count. That covers the
-     converted goldens' `.thermal.json`, `fixtures/thermal-plan/records.json`,
-     `fixtures/engine-print.json`, `fixtures/engine-v6.json` and
-     `fixtures/wasm/render-goldens.json`. Each changed record gets a before
-     and after PNG in the PR.
-  3. mb-studio: pin, and update the visual baselines and print tests that
-     hold outline text. This lands in the same release as E4-37.
-  4. Print each golden into `mb-printer-emulator` and compare with the new
-     records.
-  5. mb-printer-cli is not changed: it renders v5 documents with
+  2. The one re-baseline, in the scene records only: every compared record
+     whose scene output differs from v5 (outline-font text, and question
+     3's causes) is listed in `fixtures/rebaseline-e4.json` with its cause
+     and dot count, and its scene output is kept in
+     `fixtures/engine-scene.json`. Each gets a before and after PNG in the
+     PR. The v5 records (`fixtures/thermal-plan/records.json`, the
+     corpus's `.thermal.json`, `fixtures/v6/converted/`,
+     `fixtures/wasm/render-goldens.json`) are not touched, since v5 does
+     not change.
+  3. The engine fixtures that guard the engine path are re-recorded where
+     the scene changes them: the `pages` of `fixtures/engine-v6.json`, with
+     `engine_v6.rs` holding `renderPage` to `engine-scene.json`, and
+     `fixtures/engine-print.json` (table "Thermal records").
+  4. mb-studio: pin; `npm run check:v6-corpus` (E3-21 task 6) reads
+     `engine-scene.json` from the pinned commit for the rasters and plans
+     it compares; `packages/studio-editor/tests/print-through-pages.test.ts:158` holds its plans
+     to the same file; the visual baselines and print tests that hold
+     outline text are updated. This lands in the same release as E4-37.
+  5. Print each golden into `mb-printer-emulator` and compare with its
+     scene record.
+  6. mb-printer-cli is not changed: it renders v5 documents with
      `mb_studio_render::v5` until C2 (`Cargo.toml:41`, `src/raster.rs`).
 - **Acceptance criteria:**
-  - E4-16's test passes with the list; every record outside it is
-    byte-identical, the bitmap face and the shapes v5 drew natively among
-    them.
-  - The emulator prints every golden byte for byte as its new record.
+  - E4-16's test passes with the list; every compared record outside it is
+    byte-identical to v5, the bitmap face and the shapes v5 drew natively
+    among them.
+  - `git diff` of the PR shows no change to a v5 record.
+  - The emulator prints every golden byte for byte as its scene record.
   - The plan's handoff line gives the number of records re-baselined for
     each cause.
 - **Test level:** unit, contract, browser, emulator.
 - **Size:** L.
-- **Depends on:** E4-17, E4-21; E3-23; question 3.
+- **Depends on:** E4-17, E4-21; E3-21, E3-23; question 3. It works on
+  whichever corpus layout the SDK has (before or after E3-46).
 - **English copy:** none.
 
 ### E4-23 Write PDF pages with krilla
@@ -1076,8 +1208,10 @@ prints it sharp.
      bleed boxes at the bleed.
   2. Shapes as paths, fills and strokes with alpha, linear and radial
      gradients as shadings, patterns as tiling patterns, dashes, clips,
-     opacity as transparency groups, placed SVGs as their vector items and
-     bitmap cells as rectangles.
+     placed SVGs as their vector items and bitmap cells as rectangles.
+     Opacity is each item's multiplied alpha (E4-04, question 9), never a
+     transparency group, which would composite overlapping children
+     differently from the thermal print.
   3. Images embedded once per resource hash in the document: a JPEG passed
      through without decoding where krilla allows, others compressed
      without loss, the crop as a clip.
@@ -1094,9 +1228,12 @@ prints it sharp.
     tolerance of E4-18's render.
   - A placed SVG adds no image (`pdfimages -list`), and an image used on
     ten pages is embedded once.
+  - The `groups` golden's poppler render matches E4-18's render where its
+    translucent children overlap.
+  - The PDF checks run in the CI job E4-47 equips.
 - **Test level:** unit, contract.
 - **Size:** L.
-- **Depends on:** E4-02, E4-05, E4-06, E4-07.
+- **Depends on:** E4-02, E4-05, E4-06, E4-07, E4-47.
 - **English copy:** none.
 
 ### E4-24 Embed fonts in the PDF, or draw them as outlines
@@ -1112,10 +1249,12 @@ draws as shapes and tells me about.
      clusters (E4-12), each font embedded once per document; colour,
      underline, synthetic italic (a skewed text matrix) and text on a
      path as positioned glyphs.
-  2. X5: read the font's OS/2 `fsType`. A font whose value is 2
-     (restricted licence) or that sets bit 8 (no subsetting) or bit 9
-     (bitmap embedding only) is drawn as outlines (S4's rule). No code
-     reads `fsType` today (`grep` over the SDKs and mb-studio finds none).
+  2. X5: read the font's OS/2 `fsType`. A font whose usage bits
+     (`fsType & 0x000F`) are 2, a restricted licence, or that sets bit 8
+     (`0x0100`, no subsetting) or bit 9 (`0x0200`, bitmap embedding only)
+     is drawn as outlines (S4's rule); preview and print (4) and editable
+     (8) fonts are embedded in a PDF. No code reads `fsType` today (`grep`
+     over the SDKs and mb-studio finds none).
   3. The export reports each outlined font as the notice
      `export.font_outlined` with the family in `details.font`. `Engine.export`
      returns `{ bytes, notices }` instead of bytes alone (`engine.ts:584`),
@@ -1125,8 +1264,9 @@ draws as shapes and tells me about.
 - **Acceptance criteria:**
   - `pdftotext` of each corpus PDF gives its stories' text in order, and
     `pdffonts` lists every font as embedded and subset.
-  - A test font with `fsType` 2 is drawn as outlines (`pdffonts` lists no
-    font for it) and the export returns the notice.
+  - Test fonts with `fsType` 2, `0x0102` and `0x0200` are drawn as
+    outlines (`pdffonts` lists no font for them) and the export returns the
+    notice; fonts with 0, 4 and 8 are embedded.
 - **Test level:** unit, contract, browser.
 - **Size:** M.
 - **Depends on:** E4-23, E4-12.
@@ -1147,8 +1287,12 @@ label's PDF to show the dots it prints, so that the PDF is what I get.
   2. A `mono` profile (every thermal profile) writes each page as its
      prepared dots, one 1-bit image at the profile's dpi, as today's
      raster PDF does (`v5/export.rs:171-222`). The engine worker composes
-     it (E4-21): grey page, `prepare`, then a new Studio export that
-     writes the dots into the PDF (E6a Appendix C).
+     it (E4-21): grey page, `prepare`, then a new Studio export,
+     `writeMonoPdf(pages, options)` (Rust `backend::pdf::mono_pages`),
+     which writes the packed pages at their physical size, with its row in
+     mb-studio-sdk's `docs/engine-api.md`. E6a-04b calls the same export
+     for mono sheets (E6a Appendix C). If its writer is krilla rather than
+     today's, `fixtures/engine-outputs.json` is re-recorded for it.
   3. A `cmyk` profile is refused with a typed error until E9, a new code
      if none fits (shared criterion 4).
 - **Acceptance criteria:**
@@ -1176,6 +1320,8 @@ gets it on its own plate.
      perforation, engrave) overprint, with the krilla patch's
      `push_overprint` (E4-02); ink spots knock out.
   3. `process` and `omit` follow the schema (`studio-v6.schema.json:800`).
+  4. If the patched krilla cannot be used, S4's 1.0 rule applies: special
+     channels are left out of `separate` and the export warns.
 - **Acceptance criteria:**
   - Ghostscript's `tiffsep` shows each spot on its plate, the process
     plates keep the ink under an overprinting special spot, and they lose
@@ -1183,7 +1329,7 @@ gets it on its own plate.
   - `process` leaves the special roles out and `omit` every spot.
 - **Test level:** unit, contract.
 - **Size:** M.
-- **Depends on:** E4-23, E4-02.
+- **Depends on:** E4-23, E4-02, E4-47.
 - **English copy:** none.
 
 ### E4-27 Attach the Studio package to the PDF
@@ -1197,11 +1343,14 @@ editable, so that the PDF is the only file I need to keep.
   1. `ExportRequest` gains an attachment (the `.mbs` bytes and its name),
      which mb-studio's package writer gives (E3-18). The engine writes it
      as an embedded file in the EmbeddedFiles name tree, with `/Subtype`
-     `application/vnd.makersbrain.studio+zip`, a name ending `.mbs`, and
-     the relationship `Source` (S4; E5-22 reads it).
+     `application/vnd.makersbrain.studio+zip` and a name ending `.mbs`,
+     which is all E5-22 reads; E5-22 does not need `/AFRelationship
+     /Source`.
   2. The PDF claims PDF/A-3b when krilla's validation passes, which X5's
      outlines make possible for every font; otherwise it is written
-     without the claim (question 5).
+     without the claim (question 5). krilla writes `/AF` and the
+     relationship only for PDF 2.0 or PDF/A-3, so only a PDF that claims
+     PDF/A-3b has them.
   3. Which exports attach it, as question 5 decides.
 - **Acceptance criteria:**
   - `qpdf --show-attachment` extracts bytes equal to the package.
@@ -1232,12 +1381,19 @@ one go with a progress bar I can cancel, so that I do not have to split it.
      page.
   4. The Studio module carries krilla and is precached with the app, so
      the export works offline (S3; E6a-09 asks for it).
-  5. mb-studio: `docs/engine-api.md` (`:72`, `:319-399`) and
-     `engine.ts`'s `ExportRequest` comment say what `export` writes.
+  5. mb-studio-sdk's `docs/engine-api.md` (`:72`, `:319-399`) and
+     mb-studio's `ExportRequest` comment in `engine.ts` say what `export`
+     writes.
+  6. This story owns X2's PDF measurement (E4-45 records it). CDP's CPU
+     throttling slows only the page's main thread, not a worker (S3), so
+     the 30 s budget at 4x is measured with the export run on the page's
+     own module instance, and the worker gets a budget of its own,
+     unthrottled on the desktop reference machine: 7.5 s, a quarter of
+     30 s. The owner's phone run (E4-45) times the worker on the phone.
 - **Acceptance criteria:**
   - X2: a 100-page vector PDF of the leaflet corpus with images and text
-    exports in under 30 s at 4x, with rising progress (see E4-45 for how
-    a worker is throttled).
+    exports in under 30 s at 4x on the page, and in under 7.5 s
+    unthrottled in the worker, with rising progress.
   - Cancelling at page 50 stops within one page and frees the memory.
   - Peak memory of the 100-page export stays under 2 times that of a
     10-page export.
@@ -1296,9 +1452,11 @@ into shapes, so that I can edit it elsewhere or be sure it looks the same.
      question 6 decides.
   2. `keep`: piece mode, one `<text>` per line piece at the engine's x and
      baseline, with `word-spacing` on justified lines (S2), the family
-     names kept, and each font embedded as an `@font-face` subset where
-     `fsType` allows (question 6). A font that may not be embedded is
-     drawn as outlines with E4-24's notice.
+     names kept, and each font embedded as an `@font-face` subset only
+     when its usage bits allow editing: installable (0) or editable (8),
+     since an SVG is an editable file. A preview and print (4) or
+     restricted (2) font is drawn as outlines with E4-24's notice
+     (question 6).
   3. `outlines`: every glyph as a path, the same curves as the PDF.
 - **Acceptance criteria:**
   - In Chromium, an SVG with kept text lands within 1 px of its outlined
@@ -1330,10 +1488,13 @@ fitted as the print does.
   4. Delete `formats/svg-export.ts` (345 lines; it wraps no text, ignores
      crops and draws gradient strokes solid, `:138-161`, `:275-285`) and
      `ui/canvas/print-image.ts` (159 lines; text through a
-     `foreignObject`), their exports (`src/index.ts:40`,
-     `formats/index.ts:17`) and their tests; `tests/browser/print-shop.spec.ts:103`
-     tests the engine's PNG. The removal is recorded as a breaking change
-     in the package's changelog.
+     `foreignObject`), their exports (`src/index.ts:34-35` for
+     `exportPrintPng` and `PrintImage`, `src/index.ts:40` and
+     `formats/index.ts:17` for `exportSvg`), their entries in
+     `packages/studio-editor/tests/fixtures/root-exports.json:149-150`, and
+     their tests; `tests/browser/print-shop.spec.ts:103` tests the
+     engine's PNG. The removal is recorded as a breaking change in the
+     package's changelog.
 - **Acceptance criteria:**
   - The three paths give the engine's output in browser tests, and no
     import of `svg-export` or `print-image` is left.
@@ -1360,11 +1521,21 @@ export, so that it does not take seconds of merging in the browser.
      copies (E4-28), with progress and cancel.
   2. Delete `output/print/batch-pdf.ts`, which merges chunks of 100 pages
      or 4 MiB with pdf-lib, its exports (`src/index.ts:100`,
-     `output/index.ts:32`) and the `pdf-lib` dependency, which nothing
-     else imports (`package.json:150`).
+     `output/index.ts:32`), `exportBatchPdf` in
+     `packages/studio-editor/tests/fixtures/root-exports.json:147`, and
+     `packages/studio-editor/tests/batch-pdf.test.ts`.
+  3. pdf-lib leaves production code: nothing outside tests imports it once
+     `batch-pdf.ts` is gone. Tests still read PDFs with it
+     (`packages/studio-editor/tests/quantities.test.ts` and
+     `resource-store.test.ts`, and the browser specs `tests/browser/data-view`,
+     `stored-documents`, `google-sheets` and `editor`), so it moves from `dependencies` to `devDependencies` of
+     `packages/studio-editor/package.json` (`:150`), and its notices leave
+     `packages/studio-editor/THIRD_PARTY_NOTICES.md:24-26` and the root
+     `THIRD_PARTY_NOTICES.md:25-27`.
 - **Acceptance criteria:**
-  - A 1,000-record batch exports as one PDF with rising progress, and
-    `npm ls pdf-lib` finds nothing.
+  - A 1,000-record batch exports as one PDF with rising progress.
+  - `npm ls pdf-lib --omit=dev` finds nothing, and the production build
+    holds no pdf-lib code.
   - The Sheets review's export gives the same pages as before, one PDF.
 - **Test level:** unit, browser.
 - **Size:** M.
@@ -1488,7 +1659,11 @@ spacing the print has, so that nothing reflows when I print.
      or none; S2 says the canvas must not always draw U+2010), instead of
      the DOM spans of `ui/canvas/ElementLayer.svelte:227-241`.
   2. Fonts are registered as `FontFace` from the same bytes the engine
-     lays out with (`ui/canvas/text-fit.ts:134-155` does it today).
+     lays out with (`ui/canvas/text-fit.ts:134-155` does it today). A
+     character the frame's fonts lack shows as the engine draws it, as
+     question 10 decides: recommended, a `.notdef` box from a small
+     fallback face (such as Adobe NotDef, SIL OFL) last in each frame's
+     `font-family`, so the browser never substitutes a system font.
   3. On opening a page or switching a record, the frames in view are laid
      out and drawn first and the rest in idle time (S2).
   4. A keystroke re-measures only the edited frame; the engine relays out
@@ -1499,7 +1674,7 @@ spacing the print has, so that nothing reflows when I print.
      frames; question 1).
   6. A browser test compares, for each corpus page, the canvas with
      `renderPage` at 200 %: text, and the shapes and text on a path of
-     E4-05, E4-06 and E4-13.
+     E4-05, E4-06 and E4-13. Group opacity is E4-49's.
 - **Acceptance criteria:**
   - Each glyph lands within 1 px of the engine's render at 200 % (S2: 0.88
     px at 100 %).
@@ -1509,8 +1684,9 @@ spacing the print has, so that nothing reflows when I print.
   - This story ships in the same release as E4-22.
 - **Test level:** browser, perf.
 - **Size:** L.
-- **Depends on:** E4-15, E4-13; E3-12, E3-22, E3-23.
-- **English copy:** none.
+- **Depends on:** E4-15, E4-13; E3-12, E3-22, E3-23; question 10.
+- **English copy:** if question 10 adds the notice, the text inspector
+  shows "Some characters in this text are not in {font}."
 
 ### E4-38 Size frames from the engine
 
@@ -1563,7 +1739,7 @@ see, so that converting does not move my text.
 
 As the Studio developer, I want to know how to take typing, IME composition,
 touch selection and screen readers on a canvas whose text the engine draws,
-so that E4-41 to E4-44 are sized on evidence.
+so that E4-41 to E4-44 and E4-48 are sized on evidence.
 
 - **Repository:** mb-studio (a decision record in
   `docs/spikes/e4-40-text-input.md`; the harness on a kept branch, as for
@@ -1575,15 +1751,29 @@ so that E4-41 to E4-44 are sized on evidence.
      selection drawn from the engine's cluster positions, using the S2
      harness's module.
   2. Measure in Chromium, Firefox and WebKit on Linux: typing, dead keys,
-     a desktop IME (ibus or fcitx), undo, and the keystroke cost with the
-     proxy. Owner step: Gboard on a mid-range Android phone (predictive
-     text, voice input, touch handles) and Safari on iPadOS or iOS
-     (Japanese and Chinese keyboards), as E6a-01's device rows.
+     a desktop IME (ibus or fcitx) and where its candidate window opens,
+     undo, and the keystroke cost with the proxy, also in a shrink-to-fit
+     frame. Owner step: Gboard on a mid-range Android phone (predictive
+     text and autocorrect, voice input, touch handles) and Safari on
+     iPadOS or iOS (Japanese and Chinese keyboards), as E6a-01's device
+     rows.
   3. Write the decision: the proxy per browser, what the engine must
-     return for carets and selections, what a screen reader reads, and
-     the sizes of E4-41 to E4-44.
+     return for carets and selections, what a screen reader reads, the
+     sizes of E4-41 to E4-44 and E4-48, and the scope below.
+- **Scope of the engine-driven editor**, which the record confirms or
+  moves:
+  - In scope: IME composition and its candidate window placed at the
+    caret (E4-48); autocorrect and predictive text where the proxy
+    receives them as text replacements (E4-48), otherwise turned off on
+    that browser, recorded; auto-height while typing (E4-42).
+  - Fallback: shrink-to-fit while typing lays out at the frame's current
+    scale on each keystroke and searches the new scale when typing pauses,
+    if the search does not fit in the 16 ms budget.
+  - Deferred to 1.1: editing text set along a path on the canvas; such a
+    frame keeps today's editor, with the jump.
 - **Acceptance criteria:**
-  - The record covers every browser above, or names one not measured.
+  - The record covers every browser above, or names one not measured,
+    and each scope item.
 - **Test level:** manual, browser.
 - **Size:** M.
 - **Depends on:** none (device rows: the owner).
@@ -1615,10 +1805,10 @@ the real layout.
 - **Depends on:** E4-37, E4-40, E4-36; question 1.
 - **English copy:** none.
 
-### E4-42 Type and compose through the input proxy
+### E4-42 Type through the input proxy
 
-As a maker, I want to type, delete and compose text in any language on the
-canvas without the lines jumping, so that what I edit is what prints.
+As a maker, I want to type and delete on the canvas without the lines
+jumping, so that what I edit is what prints.
 
 - **Repository:** mb-studio.
 - **Serves:** A, B.
@@ -1626,18 +1816,19 @@ canvas without the lines jumping, so that what I edit is what prints.
   1. The input proxy of E4-40 replaces the `contenteditable` of
      `ui/components/RichTextEditor.svelte:378-399`, mounted by
      `TextEditOverlay.svelte:73`: typing, Backspace and Delete with their
-     word forms, Enter for a new paragraph, and the run styling commands
-     (bold by face, italic, underline) the editor has today.
-  2. IME composition drawn from the engine's layout of the composing
-     text, underlined.
+     word forms, Enter for a new paragraph, and the run styling the editor
+     has today (bold, italic, underline).
+  2. A keystroke relays out the edited paragraph and repaints the frame;
+     an auto-height frame grows as you type (E4-38); a shrink-to-fit frame
+     follows E4-40's fallback if it needs it.
   3. Edits commit through `patchElement` as today
      (`TextEditOverlay.svelte:53-63`), one history step per typing burst.
+  4. A frame set along a path keeps today's editor (E4-40, deferred).
 - **Acceptance criteria:**
   - No line moves when editing starts or ends, in the 120 wrapping frames
     S2 used.
   - X2 at 4x: a keystroke with the proxy relays out and repaints within
     16 ms p95.
-  - A composition in a desktop IME commits the right text.
 - **Test level:** unit, browser, engines, perf.
 - **Size:** L.
 - **Depends on:** E4-41.
@@ -1677,7 +1868,8 @@ read to me, so that the new editor is as accessible as the old one.
 - **Tasks:**
   1. The proxy is a named multi-line text box holding the paragraph's
      text and the selection, so screen readers read and follow them; a
-     style change is announced.
+     style change is announced. Its name replaces the `contenteditable`'s
+     `aria-label="Edit text"` (`RichTextEditor.svelte:383`).
   2. Check with Orca on Linux and, as an owner step, VoiceOver and
      TalkBack; axe runs in the browser test.
 - **Acceptance criteria:**
@@ -1689,9 +1881,9 @@ read to me, so that the new editor is as accessible as the old one.
 - **English copy:** the text box's name: "Text: {frame name}", or "Text"
   when the frame has no name.
 
-### E4-45 Measure X2 for E4
+### E4-45 Record X2 for E4
 
-As the Studio developer, I want E4's budgets measured on the finished code,
+As the Studio developer, I want E4's budgets recorded on the finished code,
 so that 1.0's X2 check starts from known numbers.
 
 - **Repository:** mb-studio.
@@ -1699,22 +1891,20 @@ so that 1.0's X2 check starts from known numbers.
 - **Tasks:**
   1. Perf specs, run with `MB_STUDIO_PERF=1` at 4x as
      `tests/browser/stored-documents-perf.spec.ts` is: the keystroke, the
-     frames in view and the 200 frames (E4-37, E4-42), the 100-page PDF
-     (E4-28) and a thumbnail.
-  2. S3 found that CDP throttling slows only the page's main thread, not
-     workers. The PDF time is therefore measured with the export run on
-     the page's own module instance at 4x, or in the worker with its own
-     target throttled where Chromium allows it; the record says which.
-  3. The module sizes from E4-03, against S3's numbers, and the inline
+     frames in view and the 200 frames (E4-37, E4-42), and a thumbnail.
+     The 100-page PDF is measured by E4-28, which owns it; this story
+     records its numbers.
+  2. The module sizes from E4-03, against S3's numbers, and the inline
      host's time to ready.
-  4. Owner step: if E4-36 measured the spike build, rerun the keystroke on
-     the same phone with the E4 build.
+  3. Owner step: on the mid-range phone of E4-36, rerun the keystroke with
+     the E4 build if E4-36 measured the spike's, and time the 100-page PDF
+     in the worker.
 - **Acceptance criteria:**
   - Each X2 budget E4 owns is recorded as passed or missed, with the
     numbers, in the plan's handoff.
 - **Test level:** perf, manual.
 - **Size:** M.
-- **Depends on:** E4-28, E4-37 (E4-42 if built).
+- **Depends on:** E4-28, E4-37 (E4-42 and E4-48 if built).
 - **English copy:** none.
 
 ### E4-46 Update the guides and the docs
@@ -1742,36 +1932,115 @@ that I know why a label's text moved once and how to export SVG and PDF.
 - **Depends on:** the user-facing stories.
 - **English copy:** in the guide.
 
+### E4-47 Give the SDK's PDF checks their tools
+
+As the Studio developer, I want Ghostscript, poppler's tools and qpdf where
+the PDF tests run, so that the PDF criteria of E4 can be checked in CI and in
+the dev shell.
+
+- **Repository:** mb-studio-sdk (CI); the shared dev shells
+  (`~/projects-caddy/nix-dev-shells`), if the owner agrees (question 13).
+- **Serves:** A, B.
+- **Tasks:**
+  1. Today neither the `makersbrain` nor the `web` shell has `gs`,
+     `pdfinfo`, `pdffonts`, `pdftotext`, `pdftoppm` or `pdfimages` (each
+     `command -v` fails in `nix develop`), `qpdf` comes only from the
+     host's PATH, and the SDK's CI installs none of them.
+  2. The SDK's `rust-and-packages` job installs `ghostscript`,
+     `poppler-utils` and `qpdf` and runs the PDF tests (E4-02, E4-23 to
+     E4-28) there.
+  3. With the owner's agreement, the `makersbrain` shell gains
+     `ghostscript`, `poppler_utils` and `qpdf`; otherwise the PDF tests
+     run locally in a shell the story names.
+- **Acceptance criteria:**
+  - `rust-and-packages` runs a test that calls each tool and passes.
+  - The tools run inside `nix develop` in the shell question 13 decides.
+- **Test level:** contract.
+- **Size:** S.
+- **Depends on:** question 13 (the shell only).
+- **English copy:** none.
+
+### E4-48 Compose text with an IME, and take autocorrect
+
+As a maker typing Japanese, Chinese or with a phone keyboard, I want
+composition, the candidate list and autocorrect to work on the canvas, so
+that I can type my language there.
+
+- **Repository:** mb-studio.
+- **Serves:** A, B.
+- **Tasks:**
+  1. IME composition drawn from the engine's layout of the composing text,
+     underlined, and committed as one edit.
+  2. The candidate window opens at the caret: `EditContext`'s control and
+     selection bounds where the proxy is `EditContext`, the hidden
+     `textarea` moved to the caret elsewhere.
+  3. Autocorrect, predictive text and voice input arrive as text
+     replacements through the proxy and are applied to the story; on a
+     browser where E4-40 found they cannot, they are turned off and the
+     record says so.
+- **Acceptance criteria:**
+  - A composition in a desktop IME commits the right text, with the
+    candidate window within one line of the caret.
+  - On the owner's phone, an autocorrected word replaces the typed one
+    (manual).
+- **Test level:** browser, engines, manual.
+- **Size:** L.
+- **Depends on:** E4-42.
+- **English copy:** none.
+
+### E4-49 Show group opacity on the canvas
+
+As a maker, I want a translucent group to look translucent on the canvas, as
+it prints, so that what I see matches the print.
+
+- **Repository:** mb-studio.
+- **Serves:** A, B.
+- **Tasks:**
+  1. Groups are not drawn on the canvas (`ui/canvas/ElementLayer.svelte:68`),
+     and each element's CSS opacity is its own only
+     (`ui/canvas/element-style.ts:56`), while the schema and v5 multiply
+     opacities down the chain of groups. Each element's CSS opacity
+     becomes its own times its groups', the rule E4-04 gives the scene
+     (question 9).
+- **Acceptance criteria:**
+  - A child at 50 % in a group at 50 % shows at 25 % on the canvas (a
+    unit test of `element-style.ts`); once E4-37's comparison exists, it
+    covers the `groups` golden.
+- **Test level:** unit, browser.
+- **Size:** S.
+- **Depends on:** question 9.
+- **English copy:** none.
+
 ## Summary
 
 | Story | Title | Repository | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| E4-01 | Pin parley from the MakersBrain fork | mb-studio-sdk | S | none |
-| E4-02 | Fork krilla with the overprint patch | mb-studio-sdk, MakersBrain/krilla (owner creates) | M | none |
+| E4-01 | Pin parley from the MakersBrain fork | mb-studio-sdk | S | question 8 (task 6) |
+| E4-02 | Pin krilla from the MakersBrain fork | mb-studio-sdk | S | E4-47; question 8 |
 | E4-03 | Check the module sizes in CI | mb-studio-sdk | S | none |
-| E4-04 | Build the page scene | mb-studio-sdk | L | none |
+| E4-04 | Build the page scene | mb-studio-sdk | L | question 9 (task 3) |
 | E4-05 | Draw shapes with solid paints | mb-studio-sdk | M | E4-04; ellipse fix, E3-52; question 4 |
 | E4-06 | Draw gradients, patterns and dashes | mb-studio-sdk | M | E4-05 |
-| E4-07 | Draw images and placed SVGs | mb-studio-sdk | M | E4-04 |
+| E4-07 | Draw images and placed SVGs | mb-studio-sdk | M | E4-04; question 3 |
 | E4-08 | Draw barcodes and QR codes | mb-studio-sdk | M | E4-04; question 3 |
-| E4-09 | Lay out paragraphs with parley | mb-studio-sdk | L | E4-01 |
+| E4-09 | Lay out paragraphs with parley | mb-studio-sdk | L | E4-01; questions 10, 11 |
 | E4-10 | Fit text frames | mb-studio-sdk | M | E4-09 |
 | E4-11 | Keep the bitmap face on whole dots | mb-studio-sdk | M | E4-10, E4-16 |
 | E4-12 | Draw text in the scene | mb-studio-sdk | M | E4-10 |
 | E4-13 | Set text along a path | mb-studio-sdk | M | E4-12 |
 | E4-14 | Measure text in the engine | mb-studio-sdk | M | E4-10 |
 | E4-15 | Measure text on the editor's inline host | mb-studio | M | E4-14; E3-12, E3-22 |
-| E4-16 | Guard thermal bytes through any print path | mb-studio-sdk | M | none |
+| E4-16 | Guard thermal bytes through any print path | mb-studio-sdk | M | none (rebases on the ellipse fix and E3-46) |
 | E4-17 | Draw the scene to dots | mb-studio-sdk | L | E4-16, E4-05 to E4-08, E4-11, E4-12; question 3 |
 | E4-18 | Draw the scene in colour | mb-studio-sdk | L | E4-17 |
 | E4-19 | Render pages through the scene | mb-studio-sdk, mb-studio | M | E4-18; question 7 |
 | E4-20 | Dither in the printer module | mb-printer-sdk | L | none |
 | E4-21 | Prepare pages in the editor | mb-studio | M | E4-19, E4-20; E3-21 |
-| E4-22 | Print through the scene, and re-baseline once | mb-studio-sdk, mb-studio | L | E4-17, E4-21; E3-23; question 3 |
-| E4-23 | Write PDF pages with krilla | mb-studio-sdk | L | E4-02, E4-05 to E4-07 |
+| E4-22 | Print through the scene, and re-baseline once | mb-studio-sdk, mb-studio | L | E4-17, E4-21; E3-21, E3-23; question 3 |
+| E4-23 | Write PDF pages with krilla | mb-studio-sdk | L | E4-02, E4-05 to E4-07, E4-47; question 9 |
 | E4-24 | Embed fonts in the PDF, or draw them as outlines | mb-studio-sdk, mb-studio | M | E4-23, E4-12 |
 | E4-25 | Write PDFs in sRGB, grey and mono | mb-studio-sdk, mb-studio | M | E4-23, E4-21 |
-| E4-26 | Keep spot channels on their own plates | mb-studio-sdk | M | E4-23, E4-02 |
+| E4-26 | Keep spot channels on their own plates | mb-studio-sdk | M | E4-23, E4-02, E4-47 |
 | E4-27 | Attach the Studio package to the PDF | mb-studio-sdk, mb-studio | M | E4-24; E3-18; question 5 |
 | E4-28 | Export a PDF of any length | mb-studio-sdk, mb-studio | L | E4-24 to E4-27 |
 | E4-29 | Write SVG pages | mb-studio-sdk | M | E4-05 to E4-08 |
@@ -1782,48 +2051,54 @@ that I know why a label's text moved once and how to export SVG and PDF.
 | E4-34 | Retire what the scene replaced | mb-studio-sdk, mb-studio | S | E4-22, E4-31 |
 | E4-35 | Print the engine's lines through the agent and the cloud | mb-studio-sdk, mb-studio | M | E4-22; E3-06; question 2 |
 | E4-36 | Run the S2 harness on a mid-range phone (owner) | none (a record in mb-studio) | S | a phone |
-| E4-37 | Draw text frames from the engine's lines | mb-studio | L | E4-15, E4-13; E3-12, E3-22, E3-23 |
+| E4-37 | Draw text frames from the engine's lines | mb-studio | L | E4-15, E4-13; E3-12, E3-22, E3-23; question 10 |
 | E4-38 | Size frames from the engine | mb-studio | M | E4-37 |
 | E4-39 | Convert text to outlines with the engine | mb-studio-sdk, mb-studio | S | E4-37 |
 | E4-40 | Spike: text input on an engine-drawn canvas | mb-studio | M | none (device rows: the owner) |
 | E4-41 | Place the caret and selection from the engine | mb-studio-sdk, mb-studio | L | E4-37, E4-40, E4-36; question 1 |
-| E4-42 | Type and compose through the input proxy | mb-studio | L | E4-41 |
+| E4-42 | Type through the input proxy | mb-studio | L | E4-41 |
 | E4-43 | Select by touch, copy and paste, and move by keyboard | mb-studio | M | E4-42 |
 | E4-44 | Read the engine-drawn editor with a screen reader | mb-studio | M | E4-42 |
-| E4-45 | Measure X2 for E4 | mb-studio | M | E4-28, E4-37 (E4-42 if built) |
+| E4-45 | Record X2 for E4 | mb-studio | M | E4-28, E4-37 (E4-42, E4-48 if built) |
 | E4-46 | Update the guides and the docs | mb-studio, mb-studio-sdk, mb-printer-sdk | M | the user-facing stories |
+| E4-47 | Give the SDK's PDF checks their tools | mb-studio-sdk (CI), the shared dev shells | S | question 13 (the shell only) |
+| E4-48 | Compose text with an IME, and take autocorrect | mb-studio | L | E4-42 |
+| E4-49 | Show group opacity on the canvas | mb-studio | S | question 9 |
 
 | Size | Stories | Count |
 | --- | --- | --- |
-| S | E4-01, E4-03, E4-33, E4-34, E4-36, E4-39 | 6 |
-| M | E4-02, E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-19, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-43, E4-44, E4-45, E4-46 | 29 |
-| L | E4-04, E4-09, E4-17, E4-18, E4-20, E4-22, E4-23, E4-28, E4-37, E4-41, E4-42 | 11 |
+| S | E4-01, E4-02, E4-03, E4-33, E4-34, E4-36, E4-39, E4-47, E4-49 | 9 |
+| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-19, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-43, E4-44, E4-45, E4-46 | 28 |
+| L | E4-04, E4-09, E4-17, E4-18, E4-20, E4-22, E4-23, E4-28, E4-37, E4-41, E4-42, E4-48 | 12 |
 
-That is 46 stories, about 57 to 97 developer days, counted as in E0 to E3
+That is 49 stories, about 61 to 101 developer days, counted as in E0 to E3
 (S as one day, M as one to two, L as two to three). The engine-driven editor
-(E4-40 to E4-44: 3 M and 2 L) is 7 to 12 of them; with question 1 answered
-the other way, E4 is 41 stories and about 50 to 85 days. E4-35 (M) depends
-on question 2. E4-36 is an owner story, and E4-02, E4-40, E4-43, E4-44 and
-E4-45 have owner steps. Twelve stories change more than one repository and
-need linked issues (shared criterion 7): E4-19, E4-22, E4-24, E4-25, E4-27,
-E4-28, E4-30, E4-34, E4-35, E4-39 and E4-41 change mb-studio-sdk and then
-mb-studio, and E4-46 changes all three; E4-20 is mb-printer-sdk's alone and
-E4-21 takes it into mb-studio. No story changes mb-printer-cli (Appendix D,
-P1).
+(E4-40 to E4-44 and E4-48: 3 M and 3 L) is 9 to 15 of them; with question 1
+answered the other way, E4 is 43 stories and about 52 to 86 days. E4-35 (M)
+depends on question 2. E4-36 is an owner story, and E4-02, E4-40, E4-43,
+E4-44, E4-45, E4-47 and E4-48 have owner steps. Twelve stories change more
+than one of the four repositories and need linked issues (shared criterion
+7): E4-19, E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35, E4-39
+and E4-41 change mb-studio-sdk and then mb-studio, and E4-46 changes all
+three; E4-20 is mb-printer-sdk's alone and E4-21 takes it into mb-studio;
+E4-47 may also change the shared dev shells. No story changes mb-printer-cli
+(Appendix D, P1).
 
 The longest chain in the SDK is E4-01, E4-09, E4-10, E4-12, E4-17, E4-18,
 E4-19, E4-21 and E4-22 (1 S, 4 M and 4 L), about 13 to 21 days, with E4-37
 shipping beside E4-22. With the engine-driven editor, the longest chain is
-E4-01, E4-09, E4-10, E4-14, E4-15, E4-37, E4-41, E4-42, E4-43 and E4-45 (1
-S, 5 M and 4 L), about 14 to 23 days, and from E4-15 on it waits for E3-12,
+E4-01, E4-09, E4-10, E4-14, E4-15, E4-37, E4-41, E4-42, E4-48 and E4-45 (1
+S, 4 M and 5 L), about 15 to 24 days, and from E4-15 on it waits for E3-12,
 E3-22 and E3-23. Tracks A, C and D (scene and dots, printer module, files)
 fit beside it, with three agents in the SDKs and one on track E.
 
-**Can start now:** E4-01, E4-02's patch branch, E4-03, E4-04, E4-16, E4-20,
-E4-36 (owner) and E4-40 (spike). E4-05 to E4-14, E4-17 to E4-19 and E4-23
-to E4-30 follow inside the SDKs as their E4 predecessors land; none needs an
-E3 story still being built except E4-05, which rebases on the ellipse fix
-and E3-52. Every mb-studio story waits for E3 (see Order).
+**Can start now:** E4-01, E4-02, E4-03, E4-04, E4-16, E4-20, E4-47's CI
+half, E4-36 (owner) and E4-40 (spike); E4-49 once question 9 is answered.
+E4-01's and E4-02's archive task waits for question 8. E4-05 to E4-14,
+E4-17 to E4-19 and E4-23 to E4-30 follow inside the SDKs as their E4
+predecessors land; none needs an E3 story still being built except E4-05,
+which rebases on the ellipse fix and E3-52. Every other mb-studio story
+waits for E3 (see Order).
 
 ## Appendix A: what the plan left for E4, and where each went
 
@@ -1843,19 +2118,24 @@ list (`universal-editor-plan.md:1329` onwards) and of section 9:
 | E6a waits for E4's PDF backend and export | `:2417`, `:2419` | E4-23 to E4-28; Appendix C |
 | X2's 100-page PDF is E4's | `:2447`; plan 10.6 | E4-28, E4-45 |
 | Non-solid page background, text inset, `justify` and paragraph settings refused until E4 | `:2541` | E4-04, E4-09, E4-10 |
-| The soft hyphen gate; the engine-driven editor still to size | `:2566`, `:2659-2664`; S2 follow-up 4 | E4-01, E4-09; E4-40 to E4-44 and question 1 |
+| The soft hyphen gate; the engine-driven editor still to size | `:2566`, `:2659-2664`; S2 follow-up 4 | E4-01, E4-09; E4-40 to E4-44, E4-48 and question 1 |
 | The native QR encoder's masks (left for E4) | `:2740` | E4-08, question 3 |
 | Shrink-to-fit with runs steps one dot at a time (E3-04, open) | `:3235-3236` | E4-10 |
 | A zone batch page's `printableBounds` not checked again (E3-04, open) | `:3236-3237` | E4-04 |
 | Batch exports stop at 100 pages; a 1,000-label sheet takes about 8 s | `:3297-3299` | batch: E4-28, E4-32. The sheet is E6a's (E6a-04b replaces the raster sheet path; imposition keeps its own budget, plan 9) |
-| A swatch reference draws black; the projection's limits (no gradient stroke, alpha dropped) | `:3604-3608` | E4-04, E4-06 |
+| A swatch reference draws black | `:3604-3605` | Out of scope: the projection already resolves swatches (`project.rs:29`, `:1124-1141`), and the scene does the same (E4-04); "draws black" is the editor's model and canvas until they have swatches (E3, E7) |
+| The projection's limits: no gradient stroke, alpha dropped from a native shape's colours | `:3606-3608` | E4-04, E4-06 |
 | A gradient triangle, polygon or star shows its first stop's colour on the canvas | `:3617-3618` | Out of scope: the canvas draws shapes in the DOM, and whether it draws from the scene is still open (plan 9). The print is right after E4-06; the canvas fix belongs to a canvas story (E7 or later) |
 | The line whose box has a height | `:3613-3616` | E3-52; the scene's reading is question 4 |
 | A mid-range phone runs S2 during E4; one paragraph per keystroke with a cache | plan 9, 2026-12-28 | E4-36; E4-09 |
 | The MakersBrain parley fork; no crate release with text layout until upstream | plan 9, 2026-12-28 | E4-01, Appendix B |
 | The canvas must draw the engine's hyphen character (S2) | S2, "How E4 depends on it" | E4-14, E4-37 |
 | S2 follow-up 5, the run spans' `display: flex` | S2 follow-ups | Done on `main` (`02893e1`, `ElementLayer.svelte:446-473`); Appendix D.2 |
-| The 3D box face fills printed without the element's opacity | E1 Appendix D, P14 | E4-17, E4-22, question 3 |
+| The 3D box face fills printed without the element's opacity | E1 Appendix D, P14 | Decided in E1 (P14). No corpus record changes: the two 3D boxes of `shapes-drawn` are at opacity 1000. E4-04 keeps the element's opacity |
+| Group opacity: the canvas ignores it, the schema and v5 multiply it | found in E4's review; `element-style.ts:56`, `ElementLayer.svelte:68`, `studio-v6.md:137` | E4-04, E4-23, E4-49, question 9 |
+| E3-46 moves the corpus and its records to `fixtures/v6/corpus/` | E3 stories `:2742-2788` | E4-16, E4-22 (rebase notes) |
+| The v5 dithering copy, kept "on both sides until phase 4" | E2 stories `:221-231` | Out of scope: it stays until C2 (question 12; Appendix D, P1) |
+| The crate archive while a fork is patched in | `ci.yml:154-164`, `release.yml:65-74` | E4-01, E4-02, question 8 |
 | The renderer's own limits | E1 question 10, P13 | E4-19, question 7 |
 | `parley`'s `opt-level = 3` | E2 stories `:525`; S3 | E4-01 |
 | v5 keeps 8 MiB per resource until E4 | E2 stories `:1708` | already raised to 50 MB for v6 by E3-04 (E3 stories, E3-04 task 5); v5's own limit stays until C2 |
@@ -1871,15 +2151,15 @@ list (`universal-editor-plan.md:1329` onwards) and of section 9:
 
 | What | Where | Notes |
 | --- | --- | --- |
-| parley 0.14 and its sibling crates | `https://github.com/MakersBrain/parley` (public fork of linebender/parley), branch `makersbrain/soft-hyphen-first-opportunity`, commit `29fd529c2a32b1a7af5052aa7cf28c822a4256b5` | #999's head `8c1b36c` plus one commit: the change `prev_boundary.is_some() \|\| style.overflow_wrap != OverflowWrap::Normal` and the test `soft_hyphen_first_opportunity_stays_in_box_with_overflow_wrap`. The fork's workspace is 0.14.0 with `fontique`, `parley`, `parley_engine`, `parley_data` and `parley_emoji`; E4-01 patches those the build uses, from the same rev. Apache-2.0 OR MIT (`parley_emoji` MIT). Return: when a parley release carries #999 and the fix, bump the version and drop the patch and E4-01's release guard. Proposing the fix upstream is the owner's step. |
-| krilla 0.8.2 | to be created: `MakersBrain/krilla`, branch `makersbrain/overprint` (owner step, E4-02) | S4's 90-line patch adding `Surface::push_overprint(fill, stroke)`, from mb-printer-sdk `spike/s4-pdf-backend` (`064af98`), `spikes/s4/patches/krilla-0.8.2-overprint.diff`; call site `spikes/s4/with-krilla/src/lib.rs:145-156`. `default-features = false`, `raster-images`. Keep the fork if upstream has not taken the patch by the end of E4; review at E6b. MIT OR Apache-2.0. |
+| parley 0.14 | `https://github.com/MakersBrain/parley` (public fork of linebender/parley), branch `makersbrain/soft-hyphen-first-opportunity`, commit `29fd529c2a32b1a7af5052aa7cf28c822a4256b5` | linebender/parley `v0.14.0` plus about 30 commits (#983, #998, #1012, #1019 and others), #999's head `8c1b36c`, and one commit: the change `prev_boundary.is_some() \|\| style.overflow_wrap != OverflowWrap::Normal` and the test `soft_hyphen_first_opportunity_stays_in_box_with_overflow_wrap` (`parley_tests`: 275 passed, 1 ignored). E4-01 patches `parley` alone; it takes `fontique`, `parlance`, `parley_engine`, `parley_data` and `parley_emoji` from the fork's workspace by path. Features used: `std`, not `system` (the default) and not `complex-scripts` (question 11). Apache-2.0 OR MIT (`parley_emoji` MIT). Return: when a parley release carries #999 and the fix, bump the version, drop the patch and restore the archive's `--all-features` test. Proposing the fix upstream is the owner's step. |
+| krilla 0.8.2 | `https://github.com/MakersBrain/krilla` (fork of LaurenzV/krilla), branch `makersbrain/overprint`, commit `cff03cf408d9c4997906ed38386faed07ebf9a92` | One commit on krilla 0.8.2 (`3ffdf05`), S4's patch: `Surface::push_overprint(fill, stroke)`, ended with `pop`, in `surface.rs`, `content.rs` and `graphics/graphics_state.rs`. Its commit message names it `set_overprint`. No test in the fork; E4-02 adds one in the SDK. `default-features = false`, `raster-images`. Keep the fork if upstream has not taken the change by the end of E4; review at E6b. MIT OR Apache-2.0. |
 | tiny-skia 0.11.4, usvg and resvg 0.45.1 | already in the Studio module (`Cargo.lock:1665`, `:1783`); resvg without `text` | E4-07, E4-17, E4-18. usvg has no fonts, so text in a placed SVG is not drawn, as today. |
-| skrifa and read-fonts | today only through hayro in the PDF module (`Cargo.lock:1311`, `:1545`); parley and krilla bring them into the Studio module | glyph outlines (E4-12) and `fsType` (E4-24) |
+| skrifa and read-fonts | today only through hayro in the PDF module (`Cargo.lock:1311`, `:1545`); the fork's parley brings read-fonts 0.47 and skrifa 0.50, krilla 0.8.2 skrifa 0.42 and read-fonts 0.39 | The scene uses parley's (E4-12, E4-24); krilla subsets with its own. The duplicate is recorded by E4-03 until krilla moves up. |
 | wuff 0.2.9 | already a dependency | WOFF and WOFF2 for the font store (E4-09) |
-| rustybuzz 0.20.1, fontdue 0.9.4, font8x8 0.3.1, qrcode 0.14.1, barcoders 2 | already, for v5 | stay until C2; the scene uses v5's barcode encoders and font8x8 (E4-08, E4-11) and the npm-identical QR port (`project/qr.rs`) instead of `qrcode`'s own masks |
+| rustybuzz 0.20.1, fontdue 0.9.4, font8x8 0.3.1, qrcode 0.14.1, barcoders 2 | already, for v5 | stay until C2; the scene uses v5's barcode encoders and font8x8 (E4-08, E4-11) and, as question 3 decides, the npm-identical QR port (`project/qr.rs`) instead of `qrcode`'s own masks |
 | mb-printer-core as a dev-dependency | `crates/mb-studio-render/Cargo.toml:124`, `crates/mb-studio-wasm/Cargo.toml:71`, `tools/convert-v5/Cargo.toml:54`, at `fb3c2e7` | moves to the commit that adds `raster::prepare` (E4-20) for E4-16 and E4-17; `scripts/check_printer_core_revision.py` checks it is on mb-printer-sdk's `main` |
-| Ghostscript | CI and the `makersbrain` shell | `tiffsep` for E4-02 and E4-26 |
-| S2 harness | mb-printer-sdk `spike/s2-text-layout` at `3398782` (`spikes/s2/textlayout/`, `spikes/s2/web/run.mjs`, `run-phone.mjs`, `phone-run.sh`) | E4-09's line fixture, E4-36, E4-40 |
+| Ghostscript, poppler's tools, qpdf | not in the `makersbrain` or `web` shell (qpdf only on the host's PATH), not in the SDK's CI | E4-47 adds them to `rust-and-packages` and, if the owner agrees, to the shell (question 13) |
+| S2 harness | mb-printer-sdk `spike/s2-text-layout` at `3398782` (`spikes/s2/textlayout/`, `spikes/s2/web/run.mjs`, `run-phone.mjs`, `phone-run.sh`), built on crates.io's parley 0.14.0 | E4-09's line fixture, E4-36, E4-40 |
 | S2 soft hyphen evidence | mb-printer-sdk `spike/s2-soft-hyphen` at `ce49ea3` (`outputs/src/shy.rs`) | E4-01's tests |
 | S4 spike | mb-printer-sdk `spike/s4-pdf-backend` at `064af98` (`spikes/s4/common/src/lib.rs`, with its `fsType` check, and `spikes/s4/with-krilla/`) | E4-02, E4-23, E4-24, E4-26 |
 | S3 spike | mb-printer-sdk `spike/s3-wasm-size` | E4-03's ceilings |
@@ -1901,13 +2181,13 @@ Each row is a contract E4 delivers; the later epic's stories build on it.
 | E5 (all adapters) | Export notices | E4-24's `{ bytes, notices }` |
 | E6a-04b, E6a-05 | The page scene and `renderPage` for any output | E4-04, E4-19 |
 | E6a-04b | The krilla PDF for sRGB, grey and spots | E4-23 to E4-26 |
-| E6a-04b | Mono by composition: the Studio module renders grey at the profile's dpi, mb-printer-wasm dithers, the Studio module writes the dots into the PDF, and the worker composes the two | E4-19 (`renderGreyPage`), E4-20 (`prepare`: E6a-04b need not add it), E4-25, E4-21 |
+| E6a-04b | Mono by composition: the Studio module renders grey at the profile's dpi, mb-printer-wasm dithers, the Studio module writes the dots into the PDF, and the worker composes the two | E4-19 (`renderGreyPage`), E4-20 (`prepare`: E6a-04b need not add it), E4-25 (`writeMonoPdf`), E4-21 |
 | E6a-04b | `rasterHint` areas: the grey render returns each image area whose hint differs, and applies `invert` | E4-17, with areas from the first version |
 | E6a-01, E6a-09 | `/ViewerPreferences /PrintScaling /None` if E6a-01 asks; the PDF backend precached | E4-23; E4-28 |
 | E6a-09, E6a-10 | `Engine.export` pdf with pages, records, copies, progress and cancellation | E4-28 |
 | E7 (Appendix B) | `renderPage` through a profile, also a modified copy not in the document | E4-19 |
 | E7 | Page thumbnails | E4-19, E4-33 |
-| E7-09 | The grey conversion with a shared test vector | E4-19 (`fixtures/grey-vector.json`, shipped in `@makersbrain/studio-sdk`) |
+| E7-09 | The grey conversion, in TypeScript, with a shared test vector | E4-19 (v5's `rec709_luma`; `fixtures/grey-vector.json`, shipped in `@makersbrain/studio-sdk`; `greyOf` in mb-studio's `engine/grey.ts`) |
 | E7-18 | A thermal proof raster equal to the plan's packed page byte for byte | E4-21 |
 | E7 | Export progress and cancellation | E4-28 |
 | E7 | Spot channels per profile | E4-18, E4-26 |
@@ -1920,15 +2200,17 @@ Each row is a contract E4 delivers; the later epic's stories build on it.
 
 | # | The plan says | The code |
 | --- | --- | --- |
-| P1 | Phase 4: "Move dithering to `mb-printer-core`"; 3.2: `raster/` is "the only place it happens". | The editor's path moves (E4-20, E4-21), but the copy in mb-studio-render stays until C2: v5's `render_with_limits` dithers inside the Studio module (`src/v5/render.rs:114-122`), mb-printer-cli renders v5 with `mb_studio_render::v5::raster::Dither` (`src/raster.rs:4-51`, `Cargo.toml:41` at `c36e0f2`), and the agent and cloud take v5 and v4 documents (E3-06). `tests/dither_copies.rs` keeps the two equal until then. |
+| P1 | Phase 4: "Move dithering to `mb-printer-core`"; 3.2: `raster/` is "the only place it happens". | The editor's path moves (E4-20, E4-21), but the copy in mb-studio-render stays until C2: v5's `render_with_limits` dithers inside the Studio module (`src/v5/render.rs:114-122`), mb-printer-cli renders v5 with `mb_studio_render::v5::raster::Dither` (`src/raster.rs:4-51`, `Cargo.toml:41` at `c36e0f2`), and the agent and cloud take v5 and v4 documents (E3-06). `tests/dither_copies.rs` keeps the two equal until then (question 12). |
 | P2 | Phase 4: "Delete `svg-export.ts` and `text-runs-svg.ts`". | `svg-export.ts` goes (E4-31). `text-runs-svg.ts`'s only export, `runsDrawing`, is the drawing of the cloud's v4 downgrade (`engine/sdk-document.ts:271` in `downgradeSdkDocument`, used by `cloud.ts:144`, `:190` and `local-api.ts:334`), which E3-06 moves to `output/print/v4-downgrade.ts` (not there yet: E3-06's mb-studio half has not landed) and C2 deletes. E4 deletes it only through E4-35 (question 2). |
 | P3 | Phase 4 names two TypeScript paths. | Three more draw outputs in TypeScript: `ui/canvas/print-image.ts` (the print shop PNG, text through a `foreignObject`, `App.svelte:417-427`), `output/print/batch-pdf.ts` (pdf-lib merging chunks of 100 pages, `BatchPanel.svelte:227`, Sheets `Review.svelte:233`) and the mapping preview's use of `exportSvg` (`DataMapping.svelte:89`). E4-31 and E4-32 take them. |
-| P4 | 3.2: thermal output stays byte-identical "for every element that is not text". | v5 prints what it cannot draw through the projection's SVG drawings rasterised at 96 dpi and scaled by nearest neighbour (`v5/resources.rs:103-150`, `project/drawing.rs:441-444`), prints QR codes not fitted to dots with the `qrcode` crate's masks, and paints an image's transparent areas white (`render.rs:1182-1229`). Drawing these natively, as the canvas shows them, changes their bytes. Question 3. |
+| P4 | 3.2: thermal output stays byte-identical "for every element that is not text", and the outline-text "fixtures are re-baselined once". | The thermal records are records of v5 (`fixtures/v6/converted/README.md`: they "never change, because they record v5"; `records.json` holds v5 documents rendered by v5, `tests/thermal_plan.rs`), and v5 does not change in E4. E4 leaves them and adds scene records ("Thermal records"). Besides outline text, the scene differs from v5 for unfitted QR codes, shapes v5 draws through an SVG at 96 dpi (`v5/resources.rs:103-150`, `project/drawing.rs:441-444`), `cover` images (`project.rs:628-632`) and rounded crops (`:1270-1279`): question 3. |
 | P5 | 3.2: the PDF backend supports "output intents (section 4)". | S4: PDF/X and print output intents wait for E9; E4 writes sRGB and grey. |
 | P6 | 3.2: "The render package is large because of fonts, hayro and resvg." | S3 measured hayro at 59 % of the module after brotli, and hayro is now its own lazily loaded module (`mb_studio_pdf`, `scripts/build_wasm_packages.sh:108`; `CHANGELOG.md:158-161`); no font is compiled in except `font8x8` (W7). |
-| P7 | 10.6: X2 is measured "at 4x CPU throttling in desktop Chromium". | S3 found that CDP throttling slows only the page's main thread; workers run at full speed. The 100-page PDF runs in the worker, so a "4x" worker timing is a 1x timing. E4-45 says how it measures. |
+| P7 | 10.6: X2 is measured "at 4x CPU throttling in desktop Chromium". | S3 found that CDP throttling slows only the page's main thread; workers run at full speed. The 100-page PDF runs in the worker, so a "4x" worker timing is a 1x timing. E4-28 measures on the page at 4x and gives the worker its own unthrottled budget. |
 | P8 | Handoff `:2395`: "E4 owns the page thumbnails". | No code draws a thumbnail: the package writer accepts one (`writer.ts:105-106`), only tests call it, and E3-29 and E3-35 are not built. E4-33 waits for them. |
 | P9 | 3.3: `renderPage(document, page, { dpi, profile, record })`. | `RenderOptions.profile` is an id only (`engine.ts:299-315`); E7 needs an `OutputProfile` too. E4-19. |
+| P10 | Plan 9: "No mb-studio-render release ships text layout to crate users until then." | mb-studio-render is never published (`publish = false`, `Cargo.toml:13-15`; `release.yml:1-5`); releases attach its `.crate`, and CI and the release test the unpacked archive with `--all-features` (`ci.yml:154-164`, `release.yml:65-74`). Since `cargo package` drops `[patch]`, that archive resolves crates.io's parley and krilla, which lack the forks' changes. E4-01 and E4-02, question 8. |
+| P11 | E3-46 keeps the goldens and their records "as the v6 corpus that E3-01, E3-02 and E4 test against". | 113 of the 397 E2-02 records name documents with no v6 form (render goldens, two `thermal-plan` labels, seven derived documents); E4-16 compares the 284 others and leaves those to `thermal_plan.rs` on v5. |
 
 ### D.2 The SDK documents and code comments
 
@@ -1938,9 +2220,12 @@ Each row is a contract E4 delivers; the later epic's stories build on it.
 | S2 | `docs/printer-client-api.md:288` puts `executePlan` "near line 670". | It is at `bindings.rs:852`. E4-20 fixes the line. |
 | S3 | The schema's `builtin` font description (`studio-v6.schema.json:700-701`): "font8x8 in mb-printer-core". | Since the split it is in mb-studio-render (`src/v5/render.rs:8`, `v5/render/runs.rs:16`). E4-46. |
 | S4 | S2 follow-up 5: fix the run spans' `display: flex` rule on `main`. | Fixed (`02893e1`, "fix(canvas): keep styled text runs on one line"; `ElementLayer.svelte:446-473`). |
-| S5 | S2, "How E4 depends on it": a `[patch.crates-io]` pin to the #999 commit. | Superseded by the decision of 2026-12-28 and the fork at `29fd529` (Appendix B); the spike branches carry no `[patch]` (`spike/s2-text-layout`) or rename the git crates (`spike/s2-soft-hyphen`). |
+| S5 | S2, "How E4 depends on it": a `[patch.crates-io]` pin to the #999 commit; its line counts come from crates.io's parley 0.14.0. | Superseded by the decision of 2026-12-28 and the fork at `29fd529`, which is 0.14.0 plus about 30 commits as well as #999 and the fix, so E4-09 records S2's lines as a diff. |
 | S6 | `docs/engine-api.md:71`: `renderPage` wraps `scene` and `backend::raster`, "`v5::render::render_with_limits` until E4". | Today it expands the 1-bit v5 render to black and white RGBA (`crates/mb-studio-wasm/src/v6.rs:575-626`). E4-19. |
 | S7 | v5 draws a line along its box's diagonal (`render.rs:903-911`, `:1230-1255`); the projection's drawing puts it at mid-height (`drawing.rs:335-340`). | E3-52 reads native lines as their diagonal; the scene follows question 4. |
+| S8 | The krilla fork's commit message: `Surface::set_overprint(fill, stroke)`. | The method is `push_overprint`, ended with `pop` (`surface.rs` in `cff03cf`). The upstream offer corrects the message (E4-02). |
+| S9 | The schema multiplies opacity down the chain of groups (`studio-v6.md:137`), as v5 does (`render.rs:845-869`). | The canvas does not draw groups (`ElementLayer.svelte:68`) and gives each element its own opacity only (`element-style.ts:56`). E4-49. |
+| S10 | `engine/worker-sdk.ts:402-407`: "E4 adds `measureText` there", to the warm-up. | E4-15 adds it; `measureText` is inline only (`engine.ts:641`, `:646`). |
 
 ### D.3 The prototype
 
@@ -1956,8 +2241,12 @@ Each question has a recommended answer and the reason for it.
    (S2 follow-up 4)?** With engine lines on the canvas (E4-37), typing still
    happens in a `contenteditable` that breaks lines its own way, so lines
    jump when editing starts and ends (S2: 8 of 120 wrapping frames).
-   Recommended: build it in E4 (E4-40 to E4-44, about 7 to 12 days), after
-   the mid-range phone run (E4-36) and the input spike (E4-40). If the
+   Recommended: build it in E4 (E4-40 to E4-44 and E4-48, about 9 to 15
+   days), after the mid-range phone run (E4-36) and the input spike
+   (E4-40), with the scope E4-40 sets: IME composition and its candidate
+   window, autocorrect where the proxy receives it, and auto-height while
+   typing in scope; shrink-to-fit searching its scale when typing pauses
+   as the fallback; editing text set along a path deferred to 1.1. If the
    phone misses the keystroke budget with the proxy, or the spike finds no
    reliable IME on Android, 1.0 ships with the jump (E4-37 alone) and the
    editor moves to 1.1. Reason: InDesign, Illustrator, Affinity, Figma and
@@ -1973,21 +2262,39 @@ Each question has a recommended answer and the reason for it.
    paths at the printer's dots (M). Reason: the decision of 2026-12-28 that
    the print matches the canvas everywhere; it also lets E4 delete
    `text-runs-svg.ts`.
-3. **Which other thermal changes join the one re-baseline?** The plan keeps
-   everything but outline text byte-identical, but four other prints differ
-   from the canvas today. Recommended: re-baseline them in the same change
-   (E4-22), each listed with its records: (a) QR codes not fitted to dots
-   take the npm-identical matrix the canvas shows (left for E4, plan
-   `:2740`); (b) a 3D box's face fills take the element's opacity (E1 P14);
-   (c) shapes v5 printed through an SVG drawing at 96 dpi (rounded
-   rectangles, polygons, stars, paths, gradients, patterns, dashes, round
-   caps) are drawn at the printer's dpi: seven goldens hold such drawings
-   (atelier-products 1, common 1, elements 5, groups 1, shapes-drawn 20,
-   template 1, text 1); (d) an image's transparent areas show what is below
-   instead of white. Everything else stays byte-identical, which E4-16
-   checks. Reason: keeping them would mean drawing new shapes at 96 dpi and
-   scaling them up, and printing QR codes other than the ones on screen,
-   against "the print matches the canvas everywhere".
+3. **Which differences between v5 and the scene join the one re-baseline
+   (E4-07, E4-08, E4-17, E4-22)?** The plan keeps everything but outline
+   text byte-identical. Checked on the corpus, these differ, each to be
+   listed with its records in `rebaseline-e4.json`:
+   - (a) QR codes not fitted to dots: the npm-identical matrix the canvas
+     shows changes the `common` and `elements` goldens (`example-label`
+     and `product-label` match). Avoidable by keeping the `qrcode` crate's
+     matrix for thermal output, which prints other modules than the canvas
+     shows.
+   - (c) Shapes v5 prints through an SVG at 96 dpi, scaled by nearest
+     neighbour: 26 drawings in 5 goldens (`common` 1, `elements` 3,
+     `groups` 1, `shapes-drawn` 20, `text` 1). Fitted QR codes are already
+     drawn in dots and do not change. Avoidable only by emulating 96 dpi
+     and nearest-neighbour scaling in the dots backend.
+   - (e) `cover` images: v5 stretches them (`project.rs:628-632`); the
+     `images` golden has one. Avoidable by stretching in dots only, unlike
+     the canvas.
+   - (f) Crops: `crop_axis` rounds to whole source pixels
+     (`project.rs:1270-1279`), so `image-crop-small` (a 7.5 pixel offset)
+     changes. Avoidable by rounding in dots only.
+   - (g) Group opacity: no change if question 9 multiplies, as v5 does.
+   - No record changes for (b), a 3D box's face opacity (decided in E1
+     P14; the two boxes of `shapes-drawn` are at opacity 1000), or for
+     (d), image transparency (the dots backend composites with v5's
+     integer rule, which gives v5's grey over white, and no corpus image
+     covers ink).
+
+   Recommended: accept (a), (c), (e) and (f) in the one re-baseline, with
+   outline text. Reason: avoiding them means printing other QR modules,
+   coarser shapes and other crops than the canvas shows, against the
+   decision that the print matches the canvas everywhere; they touch seven
+   goldens (`common`, `elements`, `groups`, `shapes-drawn`, `text`,
+   `images`, `image-crop-small`) and the plan records that print them.
 4. **What does a line whose stored box has a height mean in the scene
    (E4-05)?** v5 prints a native line along its box's diagonal; the
    projection's drawing (a dashed or round-capped line) prints it at
@@ -1996,21 +2303,28 @@ Each question has a recommended answer and the reason for it.
    exactly (a solid, butt-capped line is its box's diagonal; any other line
    runs through the middle of its box), and the schema's description of
    `line` says so. Reason: every unedited file keeps its bytes, and every
-   line prints where the canvas shows it.
+   line prints where the canvas shows it. The alternative, a line is
+   always its box's diagonal, is simpler to state but needs the converter
+   (before E3-46) and the editor to normalise drawn lines to boxes of no
+   height too, as E3-52 does for native ones.
 5. **Which PDFs carry the Studio package, and do they claim PDF/A-3b
    (E4-27)?** Recommended: every PDF exported from a `pdf` output or from
    Export PDF carries it, unless the maker turns it off in E7's export
    dialog; system print, label sheet and thermal PDFs do not. A PDF claims
-   PDF/A-3b when krilla's validation passes. Reason: plan 3.2 wants a PDF
-   that reopens with full editing, and E5-22 depends on it; a print PDF is
+   PDF/A-3b when krilla's validation passes, and only such a PDF has `/AF`
+   and the `Source` relationship (krilla writes them only for PDF 2.0 and
+   PDF/A-3), which E5-22 does not need. Reason: plan 3.2 wants a PDF that
+   reopens with full editing, and E5-22 depends on it; a print PDF is
    thrown away and would only grow by the package's size.
-6. **Does an SVG keep its text by default, and with its fonts embedded
-   (E4-30)?** Recommended: keep as text by default, with each font embedded
-   as a subset `@font-face` where its `fsType` allows, and the family names
-   kept. Reason: the prototype lists "Keep as text" first and calls the
-   format "Editable vector files"; browsers show the embedded fonts, design
-   tools that ignore `@font-face` use the family when it is installed, and
-   outlines stay one choice away.
+6. **Does an SVG keep its text by default, and which fonts does it embed
+   (E4-30)?** Recommended: keep as text by default, with the family names
+   kept, embedding a subset `@font-face` only for fonts whose usage bits
+   allow editing, installable (0) or editable (8); preview and print (4)
+   and restricted (2) fonts are drawn as outlines with the notice. A PDF,
+   which is not edited, also embeds preview and print fonts (E4-24).
+   Reason: the prototype lists "Keep as text" first and calls the format
+   "Editable vector files", and `fsType` 4 allows embedding only in a
+   document that is viewed and printed, not edited.
 7. **What are the renderer's limits (E1 question 10)?** Recommended: X3 for
    the document (200 pages, 1,000 records per job); no limit on pages per
    call for exports and prints, which E4 writes one page at a time; at most
@@ -2020,6 +2334,57 @@ Each question has a recommended answer and the reason for it.
    decided that the renderer's limits follow in E4, measured against X2,
    and v5's 25 megapixels per image and 100 pages per call (`limits.rs:47-50`)
    refuse files that X3 accepts.
+8. **What does an SDK release attach while a fork is patched in (E4-01,
+   E4-02)?** `cargo package` drops `[patch]`, so the attached `.crate`, and
+   the archive tests of CI and the release, build against crates.io's
+   parley 0.14.0 and krilla 0.8.2, without #999, the fix or
+   `push_overprint`. Recommended: (a) keep attaching the `.crate`, test it
+   without `text-layout` and `pdf`, leave out the files only those
+   features compile, and say in the release notes that the attached crate
+   has no text layout or PDF export until the forks are gone. Reason:
+   crate users keep a crate that builds and passes its tests, with the v5
+   and import paths they have today, as plan 9's rule asks; the npm
+   packages, built in the workspace, carry the forks. (b), attaching no
+   `.crate`, would take those paths away.
+9. **How does opacity combine through groups (E4-04, E4-23, E4-49)?**
+   Recommended: multiply, as the schema (`studio-v6.md:137`) and v5 do:
+   each item is drawn with its own opacity times its groups', and no
+   backend composites a group in isolation; the canvas does the same
+   (E4-49). Reason: the thermal print already works this way, so the
+   `groups` golden keeps its bytes. Isolated groups, as many design tools
+   draw them, would make the PDF and the canvas differ from the thermal
+   print where children overlap, and would change the schema's rule.
+10. **What shows for a character the frame's fonts do not have?** The
+    engine draws the face's `.notdef`, with no fallback across fonts
+    (E4-09); the canvas today falls back to a browser font, so the screen
+    shows letters where the print shows boxes. Recommended: the canvas
+    draws `.notdef` too, through a small fallback face last in each frame's
+    font list (E4-37), and the text inspector says "Some characters in
+    this text are not in {font}." Reason: it is exactly the mismatch
+    between canvas and print that E4 removes, and the notice tells the
+    maker why.
+11. **Which scripts does 1.0 lay out?** parley's `complex-scripts` feature
+    adds dictionary breaking for CJK, Thai, Khmer, Lao and Myanmar, at a
+    cost in module size. Recommended: 1.0 supports Latin, Greek and
+    Cyrillic, with `complex-scripts` off; CJK text breaks between
+    characters, right-to-left text is laid out by parley but not tested,
+    and the user guide says so (E4-46). Reason: S2 tested one Latin
+    family, D2's makers write in European languages first, and the module
+    is near S3's trigger.
+12. **Does E4 delete the v5 dithering copy?** E2 kept the copy "on both
+    sides until phase 4", with a test that the two give the same bits (E2
+    stories `:221-231`). Recommended: no, it is out of scope for E4 and
+    goes with v5 in C2. Reason: mb-printer-cli dithers with
+    `mb_studio_render::v5::raster::Dither` (`src/raster.rs:4-51`) and v5's
+    renderer dithers inside the Studio module; removing the copy means
+    moving the CLI to mb-printer-core and v5 to grey output, which is C2's
+    work. The equality test stays until then.
+13. **May E4-47 add the PDF tools to the shared `makersbrain` dev shell?**
+    Ghostscript, poppler's tools and qpdf are not in the shell, and E4's
+    PDF criteria need them. Recommended: yes, add `ghostscript`,
+    `poppler_utils` and `qpdf` to the `makersbrain` shell. Reason: every
+    tool runs in a dev shell, and the shell is shared, so the change is the
+    owner's to allow; the SDK's CI job is ours and gets them either way.
 
 ## Decisions on the open questions
 
