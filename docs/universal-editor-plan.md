@@ -2946,3 +2946,45 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   that has no `Blob`, `openedPackageResources` keeps every checked
   resource's bytes in memory until the `Blob` is built, so E3-28 should ask
   E3-19's store first. Nothing changes for users.
+- 2026-12-28 — E3-19 is done: the browser's database `makersbrain-studio` is
+  at version 2, which adds the store `blobs` (a `Blob` of each resource's
+  bytes, with its media type, keyed by SHA-256) and keeps every store and
+  entry of version 1, the only version any build has written (the database
+  before it, `makersbrain-label-editor`, is a separate one that no build
+  reads). A stored document or autosave is the v5 file's value, as E3-07
+  stored it, with `null` in place of each resource's `dataBase64` and each
+  editor-state font's `data` whose bytes the store keeps, key order kept
+  (`formats/stored-resources.ts`); a resource goes to the store only when
+  its SHA-256 is 64 lowercase hex digits, its base64 canonical and its bytes
+  that hash (`persistence/blob-store.ts`, cached per resource object), so
+  every stored document reads back as the file it was; any other resource,
+  generated drawings and every resource on a page without `crypto.subtle`
+  keep their base64 in the entry. A write stores the entry and the blobs the
+  store lacks in one transaction over its store and `blobs`, and writes land
+  in call order, so E3-07's write-back ordering holds. Entries stored before
+  E3-19 are read as before and stored in the new form at their next save;
+  E3-07's write-back of entries stored before E3-07 writes the inline form.
+  `collectBlobs` deletes the blobs no document or autosave names in one
+  transaction over `documents`, `autosaves` and `blobs`, after each save and
+  removal in the library, one run at a time; a write in flight cannot
+  interleave with it. `templates` holds data rows, `jobs` keeps each print
+  request whole with its bytes (the exact submission the agent and the cloud
+  take until C2) and `assets` keeps its own bytes, so none of them names a
+  blob. The package writer reads the store through
+  `blobStoreResources(database)` (`/engine`, in `engine/package/writer.ts`),
+  which gives each resource's `Blob` for the writer to check against its
+  SHA-256 and byte length. Measured in Chromium at 4x CPU throttling
+  (`MB_STUDIO_PERF=1`), the autosave of a design with 50 MB of images after
+  its first save has a median of 10.4 ms (the inline form of E3-07: about
+  800 ms); the first save took 624 ms unthrottled. Rollback: a build from
+  before E3-19 gets `VersionError` when it opens the version 2 database, so
+  it reads and writes nothing there and loses nothing; roll forward, and any
+  revert must keep version 2 or higher. A tab of an older build that holds
+  the version 1 database open delays the upgrade until it closes, since
+  builds before this one do not close on `versionchange` (this one does).
+  Open: E3-20 and E3-23 write blobs before an entry names them, so they must
+  pass the hashes in use to the clean-up or hold it while they write; until
+  E3-20 the open document still holds the bytes as base64. Firefox and
+  WebKit run the new specs in CI only. For users: the autosave of a design
+  with large images is faster after its first save, and the same image in
+  several designs is stored once; nothing else changes.

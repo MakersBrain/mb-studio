@@ -6,6 +6,30 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The browser keeps resource bytes once, by hash, in a blob store**
+  (story E3-19). The browser's database `makersbrain-studio` goes to
+  version 2, which adds the store `blobs`: a `Blob` of each resource's
+  bytes, with its media type, under its SHA-256. Every store and entry of
+  version 1 is kept. Stored documents and autosaves are the v5 file's value
+  with `null` in place of each `dataBase64`, and of each editor-state font's
+  `data`, whose bytes the blob store keeps, and each write stores only the
+  blobs the store lacks, in the same transaction as the entry. Only bytes
+  whose SHA-256 and canonical base64 are checked go to the store; generated
+  drawings and any other resource keep their bytes in the entry. Entries
+  of earlier builds are read as before and stored in the new form at their
+  next save. `StoredDocumentCodec` gains `detach`, `detached` and `attach`,
+  which `storedDocuments` implements (they leave `decode` and
+  `checkStoredEntries` as they were), and `EditorDatabase` gains
+  `blob(sha256)` and `collectBlobs()`, which deletes the blobs no stored
+  document or autosave names and runs after each save and removal in the
+  library. The `/engine` exports gain `blobStoreResources(store)`, which
+  makes the blob store a `PackageResourceSources` of the package writer,
+  and `PackageBlobStore`. A build from before this change cannot open the
+  version 2 database: it reads and writes nothing there until the newer
+  build is back. For users: the autosave of a design with large images is
+  faster after its first save (50 MB of images: about 10 ms instead of
+  800 ms at 4x CPU throttling in Chromium), and the same image in several
+  designs is stored once.
 - **Resources are keyed by their SHA-256, and fonts name their source**
   (story E3-13, W6 and W7). In the model, `Resource` loses `id`, `mimeType`
   and `data` and has `sha256`, `name`, `mediaType`, `byteLength`, `origin`
