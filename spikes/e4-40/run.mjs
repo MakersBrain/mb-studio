@@ -645,15 +645,17 @@ async function bench(browserName, runs, rates, proxies, remote) {
         for (const c of CONFIGS) {
           const rs = [await benchRun(browser, browserName, { proxy, rate, ...c })];
           // `auto` on a browser without EditContext is the textarea: measure each proxy once.
-          const key = `${proxy === 'editcontext-a11y' ? proxy : rs[0].proxy}/${c.frame}/${c.fit}`;
+          // The proxy in use: EditContext with its copy, EditContext, or the textarea it falls back to.
+          const used = proxy === 'editcontext-a11y' && rs[0].proxy === 'editcontext' ? proxy : rs[0].proxy;
+          const key = `${used}/${c.frame}/${c.fit}`;
           if (seen.has(key)) continue;
           seen.add(key);
           for (let i = 1; i < runs; i++) rs.push(await benchRun(browser, browserName, { proxy, rate, ...c }));
           const agg = aggregate(rs);
-          out.configs.push({ rate, proxy, proxyInUse: rs[0].proxy, ...c, aggregate: agg, runs: rs });
+          out.configs.push({ rate, proxy, proxyInUse: used, ...c, aggregate: agg, runs: rs });
           const f = (m) => `${agg[m].median}/${agg[m].p95} [${agg[m].p95Min}-${agg[m].p95Max}]`;
           console.log(
-            `x${rate} ${(proxy === 'editcontext-a11y' ? proxy : rs[0].proxy).padEnd(16)} ${(c.frame + (c.frame === 'body-shrink' ? `:${c.fit}` : '')).padEnd(20)} cost ${f('cost')} | raw ${f('raw')} | dispatch ${f('dispatch')} work ${f('work')} layout ${f('layout')} draw ${f('draw')} paint ${f('paint')} | layouts<=${Math.max(...rs.map((r) => r.maxLayouts))} missed ${rs.reduce((a, r) => a + r.missed, 0)}${rs[0].search ? ` | pause search ${rs.map((r) => r.search?.ms).join(',')} ms` : ''} | load ${rs[0].loadBefore} -> ${rs[rs.length - 1].loadAfter}`,
+            `x${rate} ${used.padEnd(16)} ${(c.frame + (c.frame === 'body-shrink' ? `:${c.fit}` : '')).padEnd(20)} cost ${f('cost')} | raw ${f('raw')} | dispatch ${f('dispatch')} work ${f('work')} layout ${f('layout')} draw ${f('draw')} paint ${f('paint')} | layouts<=${Math.max(...rs.map((r) => r.maxLayouts))} missed ${rs.reduce((a, r) => a + r.missed, 0)}${rs[0].search ? ` | pause search ${rs.map((r) => r.search?.ms).join(',')} ms` : ''} | load ${rs[0].loadBefore} -> ${rs[rs.length - 1].loadAfter}`,
           );
         }
       }
@@ -863,7 +865,9 @@ try {
       cdp: process.env.E40_CDP ?? 'http://127.0.0.1:9222',
       base: process.env.E40_BASE ?? `http://localhost:${port}/web/index.html`,
     };
-    await bench('phone', Number(runs), rates.length ? rates.map(Number) : [1], ['auto', 'textarea'], remote);
+    // EditContext as the product would use it (on its layer, with the hidden copy) where Chrome has it, then the textarea.
+    const proxies = (process.env.E40_PROXIES ?? 'editcontext-a11y,textarea').split(',');
+    await bench('phone', Number(runs), rates.length ? rates.map(Number) : [1], proxies, remote);
   } else if (mode === 'edit-cost') {
     await editCost(rest.length ? rest.map(Number) : [1, 4]);
   } else if (mode === 'ax') {
