@@ -104,7 +104,11 @@ test('an empty label switched to fit its content is as long as its margins, and 
   await expect(dialog.getByLabel('Leading safe margin (mm)')).toHaveValue('2');
   await expect(dialog.getByLabel('Trailing margin (mm)')).toHaveValue('2');
   await expect(dialog.getByText('Calculated length (mm)')).toContainText('4.00', { timeout: 10000 });
-  await expect(dialog.getByText('This label is empty, so it is as long as its margins.')).toBeVisible();
+  // Said as a status, which a screen reader announces; the Hard range hint, not a note, says that no printer checks it.
+  const note = 'This label is empty, so it is as long as its margins.';
+  await expect(dialog.getByRole('status').filter({ hasText: note })).toHaveText(note);
+  await expect(dialog.getByText('generic export limits until a printer is selected')).toBeVisible();
+  await expect(dialog.getByText('Length was checked against generic export limits')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close Media & zones' }).click();
   await expect(page.locator('.cut-label')).toHaveText('Cut at 4.00 mm');
   const box = (await page.locator('.media').boundingBox())!;
