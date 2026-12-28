@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import {
   checkFiles,
   checkStoredEntries,
+  committedFile,
   corpusNames,
   readCommittedCorpus,
   type CommittedCorpus,
@@ -117,9 +119,13 @@ describe('entries stored before E3-07', () => {
  * the outline has no colour and the shape is filled, which the module draws without one. Those are compared as
  * the module prints them, and the drawings of shapes and paths, whose SVG writes the colours, by the raster the
  * module prints from either input.
+ *
+ * Since story E3-52 the model holds a line the SDK drew along its box's diagonal as that diagonal, in a box of no
+ * height (`core/v5-line.ts`), and the carry keeps the file's box: the module gets the model's box, which prints the
+ * same place with other dots, the `v6` raster of the converter's thermal record for the file.
  */
 describe('the thermal input the printer module receives', () => {
-  it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', async () => {
+  it('differs from the one the corpus check compares only in the editor state, orientation, resource ids, paint the module prints the same and the box of a line the SDK drew along its diagonal', async () => {
     // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
     // by hash, as the module reads them.
     const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>) => {
@@ -179,6 +185,17 @@ describe('the thermal input the printer module receives', () => {
     };
     // The raster of one page, or the module's refusal: a label too large to render (the crop corpus file) is refused
     // for both inputs alike.
+    /** The raster of one page as the converter's thermal records hold it (`tools/convert-v5/tests/support`). */
+    const raster = (value: ReturnType<typeof toThermalDocument>) => {
+      const { width, height, pixels } = studioNode.renderMonoPage(JSON.stringify(value));
+      const black = Array.from(pixels).reduce((sum, byte) => {
+        let bits = 0;
+        for (let bit = byte; bit; bit >>= 1) bits += bit & 1;
+        return sum + bits;
+      }, 0);
+      return { black, height, sha256: createHash('sha256').update(pixels).digest('hex'), width };
+    };
+    let lines = 0;
     const page = (value: ReturnType<typeof toThermalDocument>) => {
       try {
         const { width, height, pixels } = studioNode.renderMonoPage(JSON.stringify(value));
@@ -199,15 +216,60 @@ describe('the thermal input the printer module receives', () => {
       const data = await documentTexts(document);
       const checked = toThermalDocument(document, carry, data);
       const received = toThermalDocument(document, moduleCarry(), data);
+      // The module gets the model's box of each line the SDK drew along its box's diagonal, the saved file the file's.
+      const read = structuredClone(checked);
+      for (const line of document.elements.filter((element) => carry.elements[element.id]?.lineBox)) {
+        const inDocument = (value: typeof checked) => value.elements.find((element) => element.id === line.id)!;
+        const { x, y, width, height, rotation } = line.transform;
+        expect(inDocument(received).transform, name).toEqual({ x, y, width, height, rotationMillidegrees: rotation });
+        const file = carry.elements[line.id].lineBox!.exact;
+        expect(inDocument(checked).transform, name).toEqual({
+          ...file,
+          rotation: undefined,
+          rotationMillidegrees: file.rotation,
+        });
+        inDocument(read).transform = structuredClone(inDocument(received).transform);
+      }
       if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
       expect(JSON.stringify(received), name).not.toContain('carry-sentinel');
       const painted = new Set(document.elements.filter(isPainted).map((element) => element.id));
       drawn = new Map([...drawingsOf(checked, painted), ...drawingsOf(received, painted)]);
-      expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(checked));
+      expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(read));
       const printedPage = page(received);
-      expect(printedPage, name).toEqual(page(checked));
+      const record = JSON.parse(committedFile(`tools/convert-v5/fixtures/expected/${name}.thermal.json`)) as {
+        v6?: Record<string, unknown> & { reason: string };
+      };
+      if (record.v6?.reason.startsWith('E3-52: ')) {
+        const { reason: _reason, dither: _dither, ...v6 } = record.v6;
+        expect(raster(received), name).toEqual(v6);
+        expect(printedPage, name).not.toEqual(page(checked));
+        lines += 1;
+      } else expect(printedPage, name).toEqual(page(checked));
       // Every file that draws a shape or path is compared by its raster.
       if ('refused' in printedPage) expect(drawn.size, name).toBe(0);
     }
+    expect(lines).toBe(3);
+  });
+});
+
+describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
+  it('is in the model where the converter puts it, every other line too', () => {
+    let native = 0;
+    let lines = 0;
+    for (const name of corpusNames(committed)) {
+      const carry = emptyCarry();
+      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
+      const golden = JSON.parse(committedFile(`tools/convert-v5/fixtures/expected/${name}.mbs.json`)) as {
+        pages: { elements: { id: string; transform: unknown }[] }[];
+      };
+      for (const line of document.elements.filter((element) => element.type === 'line')) {
+        const converted = golden.pages[0].elements.find((element) => element.id === line.id);
+        expect(converted?.transform, `${name} ${line.id}`).toEqual(line.transform);
+        if (carry.elements[line.id]?.lineBox) native += 1;
+        lines += 1;
+      }
+    }
+    // colours, common (two), elements and media-continuous-fit; and the four drawn lines of shapes-drawn.
+    expect([native, lines]).toEqual([5, 9]);
   });
 });

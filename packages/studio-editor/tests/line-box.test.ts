@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { describe, expect, it } from 'vitest';
+import * as studioNode from '@makersbrain/studio-sdk/node';
+import {
+  copyElements,
+  duplicateElements,
+  EditorStore,
+  emptyCarry,
+  parseDocument,
+  pasteElements,
+  patchElement,
+  serializeDocument,
+  storedDocuments,
+  toSdkDocument,
+  toThermalDocument,
+  type LabelDocument,
+  type LabelElement,
+  type ShapeElement,
+  type Transform,
+  type V5Carry,
+} from '../src/index.js';
+import { moduleCarry } from '../src/core/v5-carry.js';
+import { insertElement } from '../src/core/insert.js';
+import { drawnLinePlacement } from '../src/core/geometry/canvas-geometry.js';
+
+/**
+ * Story E3-52. A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline: the line of
+ * E3-11's review, which printed the box's diagonal (484 dots), and which the canvas showed near the top of its box.
+ */
+function file(transform: { x: number; y: number; width: number; height: number; rotationMillidegrees?: number }) {
+  const value = {
+    version: 5,
+    name: 'A line',
+    media: {
+      width: 50000,
+      height: 30000,
+      unit: 'micrometre',
+      dpi: 203,
+      orientation: 'landscape',
+      printableBounds: { x: 0, y: 0, width: 50000, height: 30000 },
+      shape: 'rectangle',
+      continuous: false,
+      zones: [],
+    },
+    coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
+    elements: [
+      {
+        id: 'line',
+        type: 'line',
+        transform: { rotationMillidegrees: 0, ...transform },
+        zOrder: 0,
+        visible: true,
+        locked: false,
+        groupId: null,
+        constraints: null,
+        strokeWidth: 300,
+        strokeColor: '#000000',
+      },
+    ],
+    resources: [],
+    fields: [],
+    extensions: {},
+  };
+  return JSON.stringify(value, null, 2) + '\n';
+}
+
+/** The file as the editor saves it: with its editor state, which a hand-written file lacks. */
+async function saved(text: string) {
+  const carry = emptyCarry();
+  return serializeDocument(parseDocument(text, carry), carry);
+}
+async function open(transform = { x: 2000, y: 2000, width: 12000, height: 12000 }) {
+  const text = await saved(file(transform));
+  const carry = emptyCarry();
+  return { text, document: parseDocument(text, carry), carry };
+}
+/** The dots the module prints for `document` written with `carry`, and their count. */
+function page(document: LabelDocument, carry: V5Carry) {
+  const { pixels } = studioNode.renderMonoPage(JSON.stringify(toThermalDocument(document, carry)));
+  const bits = Array.from(pixels);
+  return { bits, black: bits.reduce((sum, byte) => sum + byte.toString(2).replaceAll('0', '').length, 0) };
+}
+/** What both routes print: the adapter's calls into the module, without the carry, and the saved file, with it. */
+function routes(document: LabelDocument, carry: V5Carry) {
+  expect(JSON.parse(studioNode.validateDocument(JSON.stringify(toSdkDocument(document, carry))))).toEqual([]);
+  const module = page(document, moduleCarry());
+  expect(page(document, carry).bits).toEqual(module.bits);
+  return module.black;
+}
+const line = (document: LabelDocument, id = 'line') =>
+  document.elements.find((element) => element.id === id) as ShapeElement;
+/** The transform of `id` in the v5 file `document` saves as with `carry`. */
+async function savedBox(document: LabelDocument, carry: V5Carry, id = 'line') {
+  const value = JSON.parse(await serializeDocument(document, carry)) as {
+    elements: { id: string; transform: Record<string, number> }[];
+  };
+  return value.elements.find((element) => element.id === id)!.transform;
+}
+const moved = (transform: Transform, change: Partial<Transform>): Partial<LabelElement> => ({
+  transform: { ...transform, ...change },
+});
+
+describe('a line whose box has a height (story E3-52)', () => {
+  it('reads as the diagonal it prints, and keeps its bytes and its dots while unedited', async () => {
+    const { text, document, carry } = await open();
+    // 16.97 mm at 45 degrees about the box's centre (8, 8) mm, in a box of no height.
+    expect(line(document).transform).toEqual({ x: -485, y: 7999, width: 16970, height: 2, rotation: 45000 });
+    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(page(document, carry).black).toBe(484);
+    // The module prints the line the model holds: the same place, other dots.
+    expect(page(document, moduleCarry()).black).toBe(374);
+  });
+
+  it.each([
+    ['moved', (shape: ShapeElement) => moved(shape.transform, { x: shape.transform.x + 1000 })],
+    ['lengthened', (shape: ShapeElement) => moved(shape.transform, { width: shape.transform.width + 2000 })],
+    ['turned', (shape: ShapeElement) => moved(shape.transform, { rotation: 30000 })],
+    ['given a height', (shape: ShapeElement) => moved(shape.transform, { y: shape.transform.y - 2499, height: 5000 })],
+    ['outlined wider', (shape: ShapeElement) => ({ stroke: { ...shape.stroke!, width: 600 } })],
+    [
+      'coloured',
+      (shape: ShapeElement) => ({ stroke: { ...shape.stroke!, paint: { type: 'solid', color: '#333333' } } }),
+    ],
+    ['renamed', () => ({ name: 'Rule' })],
+    ['dashed', (shape: ShapeElement) => ({ stroke: { ...shape.stroke!, dash: 'dashed' } })],
+    ['given round caps', (shape: ShapeElement) => ({ stroke: { ...shape.stroke!, cap: 'round' } })],
+  ] as const)('prints the same dots on both routes once %s', async (_edit, change) => {
+    const { document, carry } = await open();
+    const edited = patchElement('line', change(line(document)) as Partial<LabelElement>).apply(document);
+    const black = routes(edited, carry);
+    expect(black).toBeGreaterThan(100);
+    // Saved and reopened, the line is where it was, and prints the same.
+    const text = await serializeDocument(edited, carry);
+    const again = emptyCarry();
+    const reopened = parseDocument(text, again);
+    const { y, height, ...rest } = line(edited).transform;
+    const { y: y2, height: height2, ...rest2 } = line(reopened).transform;
+    expect(rest2).toEqual(rest);
+    expect(2 * y2 + height2).toBe(2 * y + height);
+    expect(page(reopened, again).bits).toEqual(page(edited, carry).bits);
+  });
+
+  it('writes a line the SDK draws itself in a box of no height once edited, and a drawn one in a box as tall as its outline', async () => {
+    const { document, carry } = await open();
+    const shape = line(document);
+    const native = patchElement('line', moved(shape.transform, { x: shape.transform.x + 1000 })).apply(document);
+    expect(await savedBox(native, carry)).toEqual({
+      x: 515,
+      y: 7999,
+      width: 16970,
+      height: 2,
+      rotationMillidegrees: 45000,
+    });
+    // The diagonal drawn turned about its middle, a millimetre to the right: no longer the box's diagonal.
+    expect(routes(native, carry)).toBe(390);
+    const dashed = patchElement('line', { stroke: { ...shape.stroke!, dash: 'dashed' } }).apply(document);
+    // The 0.3 mm outline, about the same centre; the drawing is cut to this box.
+    expect(await savedBox(dashed, carry)).toEqual({
+      x: -485,
+      y: 7850,
+      width: 16970,
+      height: 300,
+      rotationMillidegrees: 45000,
+    });
+    // The whole 0.3 mm outline, dashed, where a box of no height would cut the drawing to a one-dot row.
+    expect(routes(dashed, carry)).toBe(178);
+  });
+
+  it('saves its bytes again after undo, and the edit after redo', async () => {
+    const { text, document, carry } = await open();
+    const editor = new EditorStore(document, carry);
+    editor.execute(patchElement('line', moved(line(document).transform, { rotation: 10000 })));
+    expect(await serializeDocument(editor.document, editor.carry)).not.toBe(text);
+    const black = routes(editor.document, editor.carry);
+    editor.undo();
+    expect(await serializeDocument(editor.document, editor.carry)).toBe(text);
+    expect(page(editor.document, editor.carry).black).toBe(484);
+    editor.redo();
+    expect(routes(editor.document, editor.carry)).toBe(black);
+  });
+
+  it('gives a duplicate and a pasted copy the line they print, and the original keeps its bytes', async () => {
+    const { text, document, carry } = await open();
+    const editor = new EditorStore(document, carry);
+    editor.execute(duplicateElements(['line']));
+    const copy = editor.document.elements[1].id;
+    // A millimetre right and down, in a box of no height.
+    expect(await savedBox(editor.document, editor.carry, copy)).toEqual({
+      x: 515,
+      y: 8999,
+      width: 16970,
+      height: 2,
+      rotationMillidegrees: 45000,
+    });
+    // Pasted in place, the copy is renamed, an edit: it is written as the line it prints too.
+    copyElements(editor.document.elements, ['line'], editor.carry);
+    const [pasted] = pasteElements({ x: 0, y: 0 }, editor.carry);
+    const withPaste = { ...editor.document, elements: [...editor.document.elements, pasted] };
+    expect(await savedBox(withPaste, editor.carry, pasted.id)).toEqual({
+      x: -485,
+      y: 7999,
+      width: 16970,
+      height: 2,
+      rotationMillidegrees: 45000,
+    });
+    routes({ ...withPaste, elements: withPaste.elements.slice(1) }, editor.carry);
+    expect(await savedBox(withPaste, editor.carry)).toEqual(await savedBox(document, carry));
+    expect(await serializeDocument(document, carry)).toBe(text);
+  });
+
+  it('is read so from a browser entry stored before E3-07', async () => {
+    const { text, document } = await open();
+    const stored = storedDocuments.decode(JSON.parse(text));
+    expect(stored.document).toEqual(document);
+    expect(await serializeDocument(stored.document, stored.carry)).toBe(text);
+  });
+
+  it('keeps a line from the line tool before E3-52, in a 0.5 mm box, where it printed', async () => {
+    // 20 mm long, drawn level: the SDK printed it 0.5 mm lower at its end than at its start.
+    const { text, document, carry } = await open({ x: 5000, y: 9750, width: 20000, height: 500 });
+    expect(line(document).transform).toEqual({ x: 4997, y: 9999, width: 20006, height: 2, rotation: 1432 });
+    expect(await serializeDocument(document, carry)).toBe(text);
+    const unedited = page(document, carry).black;
+    const module = page(document, moduleCarry()).black;
+    expect(Math.abs(module - unedited)).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('a line the editor makes (story E3-52)', () => {
+  it('has a box of no height across the segment drawn, which both routes print', async () => {
+    const placed = drawnLinePlacement({ x: 5, y: 10 }, { x: 25, y: 10 });
+    expect(placed).toEqual({ at: { x: 5, y: 9.999 }, size: { width: 20, height: 0.002 }, rotation: 0 });
+    const { document, carry } = await open();
+    const editor = new EditorStore({ ...document, elements: [] }, carry);
+    const drawn = insertElement(editor, 'line', placed);
+    expect(drawn.transform).toEqual({ x: 5000, y: 9999, width: 20000, height: 2, rotation: 0 });
+    const inserted = insertElement(editor, 'line');
+    expect([inserted.transform.width, inserted.transform.height]).toEqual([12000, 2]);
+    // 20 mm by the 0.3 mm outline of the tool's defaults, on both routes, dashed or not.
+    const black = routes(editor.document, editor.carry);
+    expect(black).toBeGreaterThan(0);
+    editor.execute(patchElement(drawn.id, { stroke: { ...(drawn as ShapeElement).stroke!, dash: 'dashed' } }));
+    expect(routes(editor.document, editor.carry)).toBeGreaterThan(0);
+    expect(await savedBox(editor.document, editor.carry, drawn.id)).toMatchObject({
+      height: (drawn as ShapeElement).stroke!.width,
+    });
+  });
+});

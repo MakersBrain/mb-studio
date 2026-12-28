@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { drawShape } from './draw-shape.js';
 import { openPanel } from './panels.js';
@@ -142,7 +146,7 @@ test('the canvas draws a shape as it prints, no outline where it has none and no
   const boxes = new Map<string, { x: number; y: number; width: number; height: number }>();
   for (const id of shapes) {
     const box = (await page.locator(`.elements button[data-id="${id}"]`).boundingBox())!;
-    // A line's element is 1px high: take the band its outline would cover.
+    // A line's box has no height: take the band its outline would cover.
     boxes.set(id, { x: box.x - 2, y: box.y - 4, width: box.width + 4, height: box.height + 8 });
   }
   const centre = (box: { x: number; y: number; width: number; height: number }) => ({
@@ -208,11 +212,12 @@ async function brightness(page: Page, clip: Clip): Promise<{ rows: number[][]; s
   );
 }
 /** Opens a fixture in a window wide enough for it at 400%. */
-async function openWide(page: Page, fixture = outlineWidths) {
+async function openWide(page: Page, fixture: URL | { name: string; buffer: Buffer } = outlineWidths) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-  await openFile(page, await readFile(fixture), fixture.pathname.split('/').pop()!);
+  if (fixture instanceof URL) await openFile(page, await readFile(fixture), fixture.pathname.split('/').pop()!);
+  else await openFile(page, fixture.buffer, fixture.name);
 }
 async function zoomTo(page: Page, zoom: number) {
   await page.getByLabel('Zoom level').fill(String(zoom));
@@ -438,4 +443,240 @@ test('an older file’s filled shape gets an outline as wide as its file held wh
   await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0');
   await page.getByLabel('Stroke color').fill('#ff0000');
   await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0.5');
+});
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+/** A corpus file of mb-studio-sdk at the pin, as `npm run check:v5-corpus` reads it. */
+function corpusFile(name: string) {
+  const sdk = process.env.MB_STUDIO_SDK_DIR ?? resolve(root, '../mb-studio-sdk');
+  const ref = readFileSync(resolve(root, '.github/studio-sdk-ref'), 'utf8').trim();
+  const text = execFileSync('git', ['-C', sdk, 'show', `${ref}:tools/convert-v5/fixtures/v5/${name}.mbs.json`]);
+  return { name: `${name}.mbs.json`, buffer: text };
+}
+/**
+ * A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline, at 2, 2 mm: the line of
+ * E3-11's review, which printed the box's diagonal.
+ */
+function tallLine() {
+  const media = { width: 50000, height: 30000 };
+  const value = {
+    version: 5,
+    name: 'A line',
+    media: {
+      ...media,
+      unit: 'micrometre',
+      dpi: 203,
+      orientation: 'landscape',
+      printableBounds: { x: 0, y: 0, ...media },
+      shape: 'rectangle',
+      continuous: false,
+      zones: [],
+    },
+    coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
+    elements: [
+      {
+        id: 'under',
+        type: 'rectangle',
+        transform: { x: 20000, y: 2000, width: 12000, height: 12000, rotationMillidegrees: 0 },
+        zOrder: 0,
+        visible: true,
+        locked: false,
+        groupId: null,
+        constraints: null,
+        strokeWidth: 300,
+        strokeColor: '#000000',
+        fill: false,
+      },
+      {
+        id: 'line',
+        type: 'line',
+        transform: { x: 2000, y: 2000, width: 12000, height: 12000, rotationMillidegrees: 0 },
+        zOrder: 1,
+        visible: true,
+        locked: false,
+        groupId: null,
+        constraints: null,
+        strokeWidth: 300,
+        strokeColor: '#000000',
+      },
+    ],
+    resources: [],
+    fields: [],
+    extensions: {},
+  };
+  return { name: 'tall-line.mbs.json', buffer: Buffer.from(JSON.stringify(value, null, 2) + '\n') };
+}
+
+/**
+ * How far the canvas draws a line from where the thermal preview prints it, in screen pixels. Across a band around the
+ * line, each column (each row for a steep line) holds runs of pixels darker than mid-grey: the line is the longest run
+ * the canvas draws there, which a guide or a label beside it does not join, and the thermal preview's is the run that
+ * meets it or lies nearest. Their middles are compared where both are about as thick as the line, not across its ends
+ * or the end of a dash or a dot. `bands` are taken in the SVG editor mode; the preview is then shown and the same bands taken again.
+ */
+async function lineOffsets(page: Page, ids: string[]) {
+  const mode = (name: string) => page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name });
+  await mode('SVG editor').click();
+  await page.mouse.move(1, 1);
+  // The length a continuous label is cut at is written over its bottom edge, over the end of a line there.
+  const label = await page.addStyleTag({ content: '.cut-label { visibility: hidden !important; }' });
+  await page.waitForTimeout(300);
+  const bands = new Map<string, { clip: Clip; steep: boolean; rows: number[][] }>();
+  for (const id of ids) {
+    const box = await elementBox(page, id);
+    const clip = {
+      x: Math.floor(box.x) - 8,
+      y: Math.floor(box.y) - 8,
+      width: Math.ceil(box.width) + 16,
+      height: Math.ceil(box.height) + 16,
+    };
+    bands.set(id, { clip, steep: box.height > box.width, rows: (await brightness(page, clip)).rows });
+  }
+  await label.evaluate((node) => node.remove());
+  await mode('Thermal preview').click();
+  const first = bands.get(ids[0])!;
+  const inked = async () => (await brightness(page, first.clip)).rows.flat().filter((value) => value < 128).length;
+  await expect.poll(inked, { timeout: 20000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  type Run = { from: number; to: number };
+  const length = (run: Run) => run.to - run.from + 1;
+  const middle = (run: Run) => (run.from + run.to) / 2;
+  const offsets = new Map<string, { worst: number; compared: number; lanes: number }>();
+  for (const [id, band] of bands) {
+    const { rows, scale } = await brightness(page, band.clip);
+    // The runs of dark pixels across the line in each column (or row) of an image.
+    const lanes = (image: number[][]) =>
+      (band.steep ? image : image[0].map((_, x) => image.map((row) => row[x]))).map((lane) => {
+        const runs: Run[] = [];
+        lane.forEach((value, at) => {
+          if (value >= 128) return;
+          const last = runs.at(-1);
+          if (last && last.to === at - 1) last.to = at;
+          else runs.push({ from: at, to: at });
+        });
+        return runs;
+      });
+    const canvas = lanes(band.rows).map((runs) =>
+      runs.reduce<Run | undefined>(
+        (longest, run) => (!longest || length(run) > length(longest) ? run : longest),
+        undefined,
+      ),
+    );
+    const thermal = lanes(rows).map((runs, lane) => {
+      const drawn = canvas[lane];
+      if (!drawn) return undefined;
+      const distance = (run: Run) => Math.max(0, run.from - drawn.to, drawn.from - run.to);
+      return runs.reduce<Run | undefined>(
+        (nearest, run) => (!nearest || distance(run) < distance(nearest) ? run : nearest),
+        undefined,
+      );
+    });
+    // The line's thickness: the most common length of the canvas's runs.
+    const counts = new Map<number, number>();
+    for (const run of canvas) if (run) counts.set(length(run), (counts.get(length(run)) ?? 0) + 1);
+    const thickness = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    const whole = (run: Run | undefined): run is Run => !!run && length(run) >= thickness - 1;
+    const first = canvas.findIndex(whole);
+    const last = canvas.findLastIndex(whole);
+    let worst = 0;
+    let compared = 0;
+    canvas.forEach((drawn, lane) => {
+      const printed = thermal[lane];
+      if (!whole(drawn) || !whole(printed) || lane < first + thickness || lane > last - thickness) return;
+      worst = Math.max(worst, Math.abs(middle(drawn) - middle(printed)) / scale);
+      compared += 1;
+    });
+    offsets.set(id, { worst, compared, lanes: canvas.filter(Boolean).length });
+  }
+  await mode('SVG editor').click();
+  return offsets;
+}
+
+test.describe('a line is drawn on the canvas where it prints (story E3-52)', () => {
+  // The lines the corpus draws on the label: `common`'s are not, one past the label's edge and the other hidden.
+  const corpusLines = {
+    colours: ['stroke-line'],
+    elements: ['line'],
+    'media-continuous-fit': ['fit-rule'],
+    'shapes-drawn': ['dashed', 'dotted', 'round-cap', 'square-cap'],
+  };
+  for (const [name, ids] of Object.entries(corpusLines))
+    test(`each line of the ${name} corpus file, within a screen pixel of the thermal preview at 200%`, async ({
+      page,
+    }) => {
+      await openWide(page, corpusFile(name));
+      await zoomTo(page, 2);
+      for (const [id, { worst, compared, lanes }] of await lineOffsets(page, ids)) {
+        // A dashed or dotted line is compared where the preview prints a dash or a dot; a solid one along most of it.
+        expect(compared, `${name} ${id}: ${compared} of ${lanes} compared`).toBeGreaterThan(
+          lanes * (id === 'dashed' || id === 'dotted' ? 0.2 : 0.7),
+        );
+        expect(
+          worst,
+          `${name} ${id} is drawn ${worst.toFixed(2)} screen pixels from where it prints`,
+        ).toBeLessThanOrEqual(1);
+      }
+    });
+
+  test('a line whose box had a height turns about its centre, where it prints', async ({ page }) => {
+    await openWide(page, tallLine());
+    await zoomTo(page, 2);
+    const diagonal = await elementBox(page, 'line');
+    // Read as the diagonal it prints: from the box's corner (2, 2) mm to (14, 14) mm, about its centre (8, 8) mm.
+    expect(Math.abs(diagonal.width - diagonal.height)).toBeLessThan(2);
+    for (const [id, { worst }] of await lineOffsets(page, ['line']))
+      expect(worst, `${id} unedited: ${worst.toFixed(2)} px`).toBeLessThanOrEqual(1);
+    await page.mouse.click(diagonal.x + diagonal.width / 2, diagonal.y + diagonal.height / 2);
+    await openPanel(page, 'Properties');
+    await expect(page.getByLabel('Rotation')).toHaveValue('45');
+    // The panel may move the canvas.
+    const before = await elementBox(page, 'line');
+    await page.getByLabel('Rotation').fill('100');
+    await page.getByLabel('Rotation').press('Tab');
+    const after = await elementBox(page, 'line');
+    const centre = (box: Clip) => [box.x + box.width / 2, box.y + box.height / 2];
+    expect(Math.abs(centre(after)[0] - centre(before)[0])).toBeLessThan(1.5);
+    expect(Math.abs(centre(after)[1] - centre(before)[1])).toBeLessThan(1.5);
+    // Unselected, without the handles at its ends, at (45, 25) mm on the bare label.
+    const media = (await page.locator('.media').first().boundingBox())!;
+    await page.mouse.click(media.x + media.width * 0.9, media.y + (media.height * 25) / 30);
+    for (const [id, { worst }] of await lineOffsets(page, ['line']))
+      expect(worst, `${id} turned: ${worst.toFixed(2)} px`).toBeLessThanOrEqual(1);
+  });
+
+  test('a click near a line selects it, and one elsewhere in a box with a height reaches what is beneath', async ({
+    page,
+  }) => {
+    await openWide(page, tallLine());
+    await zoomTo(page, 2);
+    const selected = () =>
+      page
+        .locator('.elements button.selected')
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')).join(','));
+    // Level, 12 mm long, then given a 20 mm high box about it, which reaches over the rectangle beside it.
+    const diagonal = await elementBox(page, 'line');
+    await page.mouse.click(diagonal.x + diagonal.width / 2, diagonal.y + diagonal.height / 2);
+    await expect.poll(selected).toBe('line');
+    await openPanel(page, 'Properties');
+    await page.getByLabel('Rotation').fill('0');
+    await page.getByLabel('Rotation').press('Tab');
+    await page.getByLabel('Width').fill('30');
+    await page.getByLabel('Width').press('Tab');
+    await page.getByLabel('Height').fill('20');
+    await page.getByLabel('Height').press('Tab');
+    await expect(page.getByLabel('Height')).toHaveValue('20');
+    // A click on the bare label, at (45, 25) mm, selects nothing. The inspector, emptied, may move the canvas.
+    const media = (await page.locator('.media').first().boundingBox())!;
+    await page.mouse.click(media.x + media.width * 0.9, media.y + (media.height * 25) / 30);
+    await expect.poll(selected).toBe('');
+    await page.waitForTimeout(300);
+    const box = await elementBox(page, 'line');
+    const under = await elementBox(page, 'under');
+    // A few pixels off the middle of the box, where the line is, selects it; inside the rectangle, 4 mm under the
+    // line but in its box, the rectangle.
+    await page.mouse.click(under.x + under.width / 2, box.y + box.height / 2 + 2);
+    await expect.poll(selected).toBe('line');
+    await page.mouse.click(under.x + under.width / 2, box.y + box.height / 2 + 30);
+    await expect.poll(selected).toBe('under');
+  });
 });
