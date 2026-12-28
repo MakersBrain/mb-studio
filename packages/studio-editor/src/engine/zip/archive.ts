@@ -31,6 +31,11 @@ export interface ZipEntryInput {
    */
   readonly compression?: 'store' | 'deflate';
   /**
+   * For a deflated entry, the raw deflate of `data` when the caller has made it already (to know the archive's size
+   * before writing it, `zipArchiveSize`): used in place of deflating `data` again, under the same rule.
+   */
+  readonly deflated?: Uint8Array;
+  /**
    * The CRC-32 of `data`, which the caller has checked. A stored entry with it is copied without being read; without
    * it the writer reads the bytes and computes it.
    */
@@ -104,6 +109,24 @@ export function dosDateTime(date: Date): { date: number; time: number } {
 }
 
 /**
+ * Whether `writeZip` writes an entry of `size` bytes with `compression: 'deflate'` deflated, when deflate makes it
+ * `deflatedSize` bytes: only when that is smaller, and no more than `maxRatio` times smaller.
+ */
+export function writesDeflated(size: number, deflatedSize: number, maxRatio = Infinity): boolean {
+  return deflatedSize < size && size <= maxRatio * deflatedSize;
+}
+
+/**
+ * The size of the archive `writeZip` writes for entries of these names and sizes as written (the data's size, or its
+ * deflated size where `writesDeflated`): a local header and a central-directory record per entry, and the end record.
+ */
+export function zipArchiveSize(entries: readonly { readonly name: string; readonly compressedSize: number }[]): number {
+  let size = 22;
+  for (const entry of entries) size += 30 + 46 + 2 * encoder.encode(entry.name).length + entry.compressedSize;
+  return size;
+}
+
+/**
  * Writes `entries`, in their order, as one zip `Blob`. Each entry's data is either its `Blob` or bytes as given (a
  * stored entry with `crc32`), or new bytes (a deflated entry); the headers are new. Throws a `RangeError` for an
  * archive that would need ZIP64 (65,535 entries or more, as an end record holding 65,535 marks ZIP64, or a size or
@@ -130,9 +153,9 @@ export async function writeZip(entries: readonly ZipEntryInput[], options: ZipWr
     if (entry.compression === 'deflate') {
       const bytes = await bytesOf(entry.data);
       crc ??= crc32(bytes);
-      const deflated = await deflate(bytes);
+      const deflated = entry.deflated ?? (await deflate(bytes));
       // Stored when deflate does not pay, or would beat the ratio a reader allows.
-      if (deflated.length < size && size <= maxRatio * deflated.length) {
+      if (writesDeflated(size, deflated.length, maxRatio)) {
         method = 8;
         data = deflated;
       } else data = bytes;

@@ -19,6 +19,14 @@
  * that Studio would then refuse (P19). Every resource is resolved and checked before anything is built, so a save that
  * fails writes nothing.
  *
+ * P10's limits are checked before any resource source is asked for or read, from the bytes in memory and each
+ * resource's `byteLength`, in the order the reader checks them, so that the writer refuses with the reader's code:
+ * the package's size (`mimetype`, `document.json` and `meta.json` as they will be written, the two JSON entries
+ * deflated first by the deflater the save uses, the thumbnail, each resource at its `byteLength`, and every header),
+ * the number of entries, the size of `document.json` and of each resource, then the total of every entry's size. A
+ * source's bytes are then held to the resource's `byteLength` before they are read, so the package written is the
+ * size checked.
+ *
  * Where each resource's bytes come from is the caller's `PackageResourceSources`: `openedPackageResources` for the
  * package the document was opened from, and E3-19's blob store, which gives a `Blob` by SHA-256 (checked here when it
  * is read) or `CheckedResourceBytes` (copied unread, for bytes the store has checked). A resource that no source gives
@@ -33,7 +41,14 @@
 import { canonicalDocumentJson, canonicalJson } from '../../model/canonical.js';
 import type { Resource, StudioDocument } from '../../model/generated.js';
 import type { EngineError } from '../engine.js';
-import { writeZip, type ZipEntryInput, type ZipWrittenEntry } from '../zip/archive.js';
+import {
+  deflateRaw,
+  writesDeflated,
+  writeZip,
+  zipArchiveSize,
+  type ZipEntryInput,
+  type ZipWrittenEntry,
+} from '../zip/archive.js';
 import { crc32 } from '../zip/crc32.js';
 import { PackageError } from './errors.js';
 import { PACKAGE_LIMITS, PACKAGE_MIMETYPE, type OpenedPackage } from './reader.js';
@@ -160,16 +175,16 @@ async function resourceEntry(resource: Resource, lookups: readonly PackageResour
 }
 
 /**
- * Writes `document` as a package (P19). Rejects, before anything is built, as the module's comment says: with a
- * `PackageError` for a slice of the opened file that fails its check, an `EngineError` of `PACKAGE_WRITE_ERRORS` for a
- * resource without matching bytes, and a P10 `PackageError` for a package too large to read.
+ * Writes `document` as a package (P19). Rejects, before anything is built, as the module's comment says: with a P10
+ * `PackageError` for a package too large to read, before any resource is asked for; then with a `PackageError` for a
+ * slice of the opened file that fails its check, and an `EngineError` of `PACKAGE_WRITE_ERRORS` for a resource without
+ * matching bytes.
  */
 export async function writePackage(input: WritePackageInput): Promise<WrittenPackage> {
   const { document } = input;
   const lookups =
     input.resources === undefined ? [] : typeof input.resources === 'function' ? [input.resources] : input.resources;
   const documentJson = packageDocumentJson(document);
-  if (documentJson.length > PACKAGE_LIMITS.document) throw new PackageError('package.entry_too_large', 1);
   let thumbnail: Uint8Array | undefined;
   if (input.thumbnail !== undefined) {
     if (sizeOf(input.thumbnail) > PACKAGE_LIMITS.thumbnail)
@@ -184,33 +199,49 @@ export async function writePackage(input: WritePackageInput): Promise<WrittenPac
   for (const resource of document.resources ?? [])
     if (!byHash.has(resource.sha256)) byHash.set(resource.sha256, resource);
   const resources = [...byHash.values()].sort((a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : 0));
+  const mimetype = encoder.encode(PACKAGE_MIMETYPE);
+  const meta = packageMetaJson(document, input.generatorVersion);
+  // P10, in the reader's order, before any resource is asked for: each resource counts at its byteLength, and the two
+  // JSON entries at their size as written, deflated now with the deflater writeZip is then given.
+  const deflate = input.deflate ?? deflateRaw;
+  const documentDeflated = await deflate(documentJson);
+  const metaDeflated = await deflate(meta);
+  const asWritten = (data: Uint8Array, deflated: Uint8Array) =>
+    writesDeflated(data.length, deflated.length, PACKAGE_LIMITS.ratio) ? deflated.length : data.length;
+  const size = zipArchiveSize([
+    { name: 'mimetype', compressedSize: mimetype.length },
+    { name: 'document.json', compressedSize: asWritten(documentJson, documentDeflated) },
+    { name: 'meta.json', compressedSize: asWritten(meta, metaDeflated) },
+    ...(thumbnail ? [{ name: 'thumbnail.png', compressedSize: thumbnail.length }] : []),
+    ...resources.map((resource) => ({ name: `resources/${resource.sha256}`, compressedSize: resource.byteLength })),
+  ]);
+  const total =
+    mimetype.length +
+    documentJson.length +
+    meta.length +
+    (thumbnail?.length ?? 0) +
+    resources.reduce((sum, resource) => sum + resource.byteLength, 0);
+  if (size > PACKAGE_LIMITS.package) throw new PackageError('package.too_large');
   const first = thumbnail ? 4 : 3;
   if (first + resources.length > PACKAGE_LIMITS.entries) throw new PackageError('package.too_many_entries');
+  if (documentJson.length > PACKAGE_LIMITS.document) throw new PackageError('package.entry_too_large', 1);
   resources.forEach((resource, index) => {
     if (resource.byteLength > PACKAGE_LIMITS.resource) throw new PackageError('package.entry_too_large', first + index);
   });
+  if (total > PACKAGE_LIMITS.total) throw new PackageError('package.total_too_large');
   // Every resource resolved and checked before anything is built: a corrupt source fails the save, which writes nothing.
   const resourceEntries: ZipEntryInput[] = [];
   for (const resource of resources) resourceEntries.push(await resourceEntry(resource, lookups));
-  const mimetype = encoder.encode(PACKAGE_MIMETYPE);
-  const meta = packageMetaJson(document, input.generatorVersion);
-  const entries: ZipEntryInput[] = [
-    { name: 'mimetype', data: mimetype },
-    { name: 'document.json', data: documentJson, compression: 'deflate' },
-    { name: 'meta.json', data: meta, compression: 'deflate' },
-    ...(thumbnail ? [{ name: 'thumbnail.png', data: thumbnail }] : []),
-    ...resourceEntries,
-  ];
-  const total = entries.reduce((sum, entry) => sum + sizeOf(entry.data), 0);
-  if (total > PACKAGE_LIMITS.total) throw new PackageError('package.total_too_large');
-  const written = await writeZip(entries, {
-    maxRatio: PACKAGE_LIMITS.ratio,
-    modified: new Date(document.modifiedAt),
-    type: PACKAGE_MIMETYPE,
-    ...(input.deflate && { deflate: input.deflate }),
-  });
-  if (written.blob.size > PACKAGE_LIMITS.package) throw new PackageError('package.too_large');
-  return written;
+  return writeZip(
+    [
+      { name: 'mimetype', data: mimetype },
+      { name: 'document.json', data: documentJson, compression: 'deflate', deflated: documentDeflated },
+      { name: 'meta.json', data: meta, compression: 'deflate', deflated: metaDeflated },
+      ...(thumbnail ? [{ name: 'thumbnail.png', data: thumbnail }] : []),
+      ...resourceEntries,
+    ],
+    { maxRatio: PACKAGE_LIMITS.ratio, modified: new Date(document.modifiedAt), type: PACKAGE_MIMETYPE },
+  );
 }
 
 /**

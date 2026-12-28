@@ -15,11 +15,14 @@ import {
   openPackage,
   openedPackageResources,
   packageDocumentJson,
+  packageMetaJson,
   writePackage,
   type BlobPackageSource,
   type OpenPackageOptions,
+  type PackageResourceSources,
   type PackageSinks,
   type StudioSdkWasm,
+  type WritePackageInput,
   type WrittenPackage,
 } from '../src/engine/index.js';
 import { isEngineError } from '../src/engine/engine.js';
@@ -28,6 +31,7 @@ import {
   readZipDirectory,
   readZipEntry,
   writeZip,
+  zipArchiveSize,
   zipSource,
   ZipFormatError,
 } from '../src/engine/zip/archive.js';
@@ -301,15 +305,19 @@ describe('the package writer (P19)', () => {
     );
   });
 
-  it('refuses a package the reader would refuse for its size (P10) before it reads a resource', async () => {
+  it('refuses a package the reader would refuse for its size (P10) before it asks for a resource, from the bytes in memory and each resource’s byteLength', async () => {
     const document = await fixture('label-thermal');
     const resource = (index: number, byteLength = 1): Resource => ({
       sha256: index.toString(16).padStart(64, '0'),
       mediaType: 'image/png',
       byteLength,
     });
-    const reason = (input: Parameters<typeof writePackage>[0]) =>
-      writePackage(input).then(
+    // Every source the writer would read comes from this lookup, which counts the resources asked of it.
+    let asked = 0;
+    const lookup: PackageResourceSources = () => void asked++;
+    const outcome = async (input: Omit<WritePackageInput, 'generatorVersion' | 'resources'>) => {
+      asked = 0;
+      const result = await writePackage({ ...input, generatorVersion: VERSION, resources: lookup }).then(
         () => 'written',
         (error: unknown) =>
           isPackageError(error)
@@ -318,16 +326,59 @@ describe('the package writer (P19)', () => {
               ? error.code
               : String(error),
       );
+      return `${result}, ${asked} asked`;
+    };
     const many = { ...document, resources: Array.from({ length: 1_001 }, (_, index) => resource(index)) };
     // 1,001 resources and the three fixed entries are 1,004: allowed, and the first resource then has no bytes.
-    expect(await reason({ document: many, generatorVersion: VERSION })).toBe('format.resource_data_missing');
-    expect(await reason({ document: many, generatorVersion: VERSION, thumbnail: png(8, 8) })).toBe(
-      'package.too_many_entries {}',
-    );
+    expect(await outcome({ document: many })).toBe('format.resource_data_missing, 1 asked');
+    expect(await outcome({ document: many, thumbnail: png(8, 8) })).toBe('package.too_many_entries {}, 0 asked');
     const large = { ...document, resources: [resource(1), resource(2, PACKAGE_LIMITS.resource + 1)] };
-    expect(await reason({ document: large, generatorVersion: VERSION })).toBe('package.entry_too_large {"item":4}');
+    expect(await outcome({ document: large })).toBe('package.entry_too_large {"item":4}, 0 asked');
     const long = { ...document, title: 'x'.repeat(PACKAGE_LIMITS.document) };
-    expect(await reason({ document: long, generatorVersion: VERSION })).toBe('package.entry_too_large {"item":1}');
+    expect(await outcome({ document: long })).toBe('package.entry_too_large {"item":1}, 0 asked');
+
+    // Nine resources of 50 MiB and a tenth of `last` bytes put the package's size, or the total, at a limit or one
+    // byte past it. A deflater that does not pay stores the two JSON entries; one that pays 100 times shrinks the
+    // package below the total.
+    const stores = async (data: Uint8Array) => new Uint8Array(data.length);
+    const shrinks = async (data: Uint8Array) => new Uint8Array(Math.ceil(data.length / PACKAGE_LIMITS.ratio));
+    const ten = (last: number) => ({
+      ...document,
+      resources: Array.from({ length: 10 }, (_, index) =>
+        resource(index + 1, index < 9 ? PACKAGE_LIMITS.resource : last),
+      ),
+    });
+    // The bytes of the package beside the resources' data, with the JSON entries stored: headers, mimetype and JSON.
+    const beside = (doc: StudioDocument) =>
+      zipArchiveSize(
+        ['mimetype', 'document.json', 'meta.json', ...doc.resources!.map((item) => `resources/${item.sha256}`)].map(
+          (name) => ({ name, compressedSize: 0 }),
+        ),
+      ) +
+      PACKAGE_MIMETYPE.length +
+      packageDocumentJson(doc).length +
+      packageMetaJson(doc, VERSION).length;
+    const json = (doc: StudioDocument) => packageDocumentJson(doc).length + packageMetaJson(doc, VERSION).length;
+    const nine = 9 * PACKAGE_LIMITS.resource;
+    // `last` has eight digits whichever of these it is, so document.json keeps its length.
+    const draft = ten(10_000_000);
+    const atSize = (size: number) => ten(size - beside(draft) - nine);
+    const atTotal = (total: number) => ten(total - PACKAGE_MIMETYPE.length - json(draft) - nine);
+    expect(beside(atSize(PACKAGE_LIMITS.package))).toBe(beside(draft));
+    expect(await outcome({ document: atSize(PACKAGE_LIMITS.package + 1), deflate: stores })).toBe(
+      'package.too_large {}, 0 asked',
+    );
+    expect(await outcome({ document: atSize(PACKAGE_LIMITS.package), deflate: stores })).toBe(
+      'format.resource_data_missing, 1 asked',
+    );
+    // Past the total, the package is still within its size: document.json deflated saves more than every header.
+    expect(packageDocumentJson(draft).length * 0.99).toBeGreaterThan(beside(draft) - json(draft) + 1);
+    expect(await outcome({ document: atTotal(PACKAGE_LIMITS.total + 1), deflate: shrinks })).toBe(
+      'package.total_too_large {}, 0 asked',
+    );
+    expect(await outcome({ document: atTotal(PACKAGE_LIMITS.total), deflate: shrinks })).toBe(
+      'format.resource_data_missing, 1 asked',
+    );
   });
 
   it('refuses a resource without bytes, or with bytes that do not match it, with the flat writer’s codes', async () => {
@@ -516,6 +567,17 @@ describe('the generic zip module', () => {
     expect(loose.entries[0].method).toBe(8);
     expect(loose.entries[0].size).toBeGreaterThan(100 * loose.entries[0].compressedSize);
     expect(strict.entries[0].method).toBe(0);
+  });
+
+  it('gives the size of the archive it writes before writing it', async () => {
+    const entries = [
+      { name: 'plain.txt', data: encoder.encode('plain') },
+      { name: 'text.json', data: encoder.encode('{"a": 1}\n'.repeat(200)), compression: 'deflate' as const },
+      { name: 'café/naïve.txt', data: encoder.encode('utf-8') },
+    ];
+    const written = await writeZip(entries);
+    expect(zipArchiveSize(written.entries)).toBe(written.blob.size);
+    expect(zipArchiveSize([])).toBe((await writeZip([])).blob.size);
   });
 
   it('writes at most 65,534 entries, as an end record that counts 65,535 marks ZIP64', async () => {
