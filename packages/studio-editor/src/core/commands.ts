@@ -586,7 +586,7 @@ export const convertGeneratedPath = (id: Id): Command => ({
 /** Replaces the transform of each element of `ids`; `transform` reads and returns it in millimetres and degrees. */
 export const transformElements = (
   ids: Iterable<Id>,
-  transform: (current: TransformMm) => TransformMm,
+  transform: (current: TransformMm, element: LabelElement) => TransformMm,
   operation = 'transform',
 ): Command => {
   const selected = new Set(ids);
@@ -598,7 +598,7 @@ export const transformElements = (
       changed(doc, (copy) =>
         copy.elements.forEach((element) => {
           if (selected.has(element.id) && !isEffectivelyLocked(copy, element))
-            element.transform = transformFromMm(transform(transformInMm(element.transform)));
+            element.transform = transformFromMm(transform(transformInMm(element.transform), element));
         }),
       ),
   };
@@ -625,15 +625,19 @@ export const moveElements = (ids: Iterable<Id>, delta: Point): Command => {
       }),
   };
 };
+/**
+ * Gives `id` the size `size`, its top-left corner at `origin` when given. A line keeps its height, which is none (story
+ * E3-52), about the middle of the box it is given.
+ */
 export const resizeElement = (id: Id, size: { width: number; height: number }, origin?: Point): Command =>
   transformElements(
     [id],
-    (current) => ({
-      ...current,
-      ...(origin ?? {}),
-      width: Math.max(0.1, size.width),
-      height: Math.max(0.1, size.height),
-    }),
+    (current, element) => {
+      const at = { ...current, ...(origin ?? {}) };
+      if (element.type === 'line')
+        return { ...at, y: at.y + (Math.max(0, size.height) - current.height) / 2, width: Math.max(0.1, size.width) };
+      return { ...at, width: Math.max(0.1, size.width), height: Math.max(0.1, size.height) };
+    },
     'resize',
   );
 export const resizeElements = (ids: Iterable<Id>, bounds: Bounds): Command => {
@@ -658,9 +662,16 @@ export const resizeElements = (ids: Iterable<Id>, bounds: Bounds): Command => {
           const transform = transformInMm(element.transform);
           const offset = elementRootOffset(copy, element);
           transform.x = bounds.x + (transform.x + offset.x - source.x) * scaleX - offset.x;
-          transform.y = bounds.y + (transform.y + offset.y - source.y) * scaleY - offset.y;
           transform.width = Math.max(0.1, transform.width * scaleX);
-          transform.height = Math.max(0.1, transform.height * scaleY);
+          if (element.type === 'line') {
+            // A line keeps its height, which is none (story E3-52), about its middle scaled from the selection's, so a
+            // line resized alone stays on its row.
+            const middle = transform.y + transform.height / 2 + offset.y - (source.y + source.height / 2);
+            transform.y = bounds.y + bounds.height / 2 + middle * scaleY - offset.y - transform.height / 2;
+          } else {
+            transform.y = bounds.y + (transform.y + offset.y - source.y) * scaleY - offset.y;
+            transform.height = Math.max(0.1, transform.height * scaleY);
+          }
           element.transform = transformFromMm(transform);
         });
       }),

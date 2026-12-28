@@ -21,6 +21,7 @@ import {
 } from '../src/index.js';
 import { moduleCarry } from '../src/core/v5-carry.js';
 import { insertElement } from '../src/core/insert.js';
+import { resizeElement, resizeElements } from '../src/core/commands.js';
 import { drawnLinePlacement } from '../src/core/geometry/canvas-geometry.js';
 
 /**
@@ -333,4 +334,42 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
       expect(inkedRows(reopened, again)).toEqual(printed);
     },
   );
+});
+
+describe('resizing a line (story E3-52)', () => {
+  const level = { x: 5000, y: 9999, width: 20000, height: 2, rotation: 0 };
+  async function withLine() {
+    const { document } = await open();
+    const rule: ShapeElement = { ...line(document), id: 'rule', transform: level };
+    const box: ShapeElement = {
+      ...line(document),
+      id: 'box',
+      type: 'rectangle',
+      transform: { x: 5000, y: 20000, width: 10000, height: 5000, rotation: 0 },
+    };
+    const { lineBoxes: _boxes, ...rest } = document;
+    return { ...rest, elements: [rule, box] } as LabelDocument;
+  }
+
+  it('keeps its height, on its row, resized alone through the selection box', async () => {
+    const document = resizeElements(['rule'], { x: 5, y: 9.999, width: 40, height: 0.002 }).apply(await withLine());
+    expect(line(document, 'rule').transform).toEqual({ ...level, width: 40000 });
+  });
+
+  it('keeps its height about its scaled middle, resized with other elements', async () => {
+    // The selection runs from 9.999 to 25 mm; twice as tall from the same top, the line's middle at 10 mm stays 0.001
+    // mm below the top, twice as far.
+    const document = resizeElements(['rule', 'box'], { x: 5, y: 9.999, width: 20, height: 30.002 }).apply(
+      await withLine(),
+    );
+    expect(line(document, 'rule').transform).toEqual({ ...level, y: 10000, width: 20000 });
+    expect(line(document, 'box').transform).toEqual({ x: 5000, y: 30001, width: 10000, height: 10000, rotation: 0 });
+  });
+
+  it('keeps its height about the middle of the size it is given', async () => {
+    const document = resizeElement('rule', { width: 30, height: 0.002 }).apply(await withLine());
+    expect(line(document, 'rule').transform).toEqual({ ...level, width: 30000 });
+    const taller = resizeElement('rule', { width: 30, height: 4.002 }).apply(await withLine());
+    expect(line(taller, 'rule').transform).toEqual({ ...level, y: 11999, width: 30000 });
+  });
 });
