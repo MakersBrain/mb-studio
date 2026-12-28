@@ -218,9 +218,10 @@ describe('what v6 refuses (story E3-15)', () => {
   it('writes a group without children after the element before it when other elements are deleted', async () => {
     const { text, carry, document } = open('groups');
     const order = (JSON.parse(text) as V5File).elements.map((item) => item.id);
-    // `between`, before it in the paint order; then the `interleaved` group right before it, with its children, so
-    // that it follows the element that came after it. The build before E3-15 kept it in place either way.
-    for (const deleted of [['between'], ['interleaved']]) {
+    // `between`, before it in the paint order; that and `hidden-child`, after it, so that its index and the element
+    // after it no longer place it; then the `interleaved` group right before it, with its children, so that it goes
+    // before the element that came after it. The build before E3-15 kept it in place each time.
+    for (const deleted of [['between'], ['between', 'hidden-child'], ['interleaved']]) {
       const file = await saved(removeElements(deleted).apply(document), carry);
       const ids = file.elements.map((item) => item.id);
       expect(ids).toEqual(order.filter((id) => ids.includes(id)));
