@@ -991,7 +991,14 @@ format change.
      micrometres, colour, alignment, line height in permille, letter
      spacing). One frame per story (rule 5 of `studio-v6.md`). A story
      without an embedded face names the builtin font (`BITMAP_FONT`, W7,
-     from E3-13).
+     from E3-13). Today text without `fontResourceId` takes, when it is
+     written, a document font of its family, weight and style
+     (`textFontId`, `core/document-settings.ts`), so it prints in that
+     face. This story keeps that match until E3-23, or names the change.
+     A font resource that text names without a font of the editor state,
+     which only other programs write, stays a resource until this story,
+     and text names it by its SHA-256 (`core/v5-resources.ts`): this
+     story gives it a font.
   2. Commands that add, duplicate, paste, delete or convert text keep the
      story with its frame: a copy gets its own story, and deleting the
      frame deletes the story.
