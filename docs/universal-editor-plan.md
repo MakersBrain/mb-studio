@@ -4007,19 +4007,22 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   along its box's diagonal, and within one once moved; Firefox and WebKit
   must pass at the same limits in CI. The Line tool and the Line button make
   boxes of no height. Since E3-14 the readers and writers read the active
-  page (`activePage`, `withPageElements`), and a stored entry's line step is
+  page (`activePage`, `withPageElements`), a stored entry's line step is
   step 9 (`formats/stored-model.ts`), which runs before step 8 places the
-  elements on the page. Left open: align, distribute, snapping, group boxes
-  and the selection's bounds ignore rotation (`zones.ts:30-37`), so a read
-  diagonal behaves as a horizontal strip, and a turned line lengthened with
-  Mod+Right or a handle moves half the step across, as any turned element
-  does; the canvas draws a dashed, dotted or capped line as a solid bar, as
-  before; a Height typed for a line grows its box in the model but saves as
-  no height; a drawn line 0.265 mm wide or more keeps its 96 dpi drawing, so
-  a 0.4 mm one prints its third row about half; a drawn line of no height
-  another writer saved, which v5 printed as a hairline or not at all, prints
-  its outline whole once converted to v6; the diagonal's angle uses
-  `Math.atan2`, which matched Rust's on 737,000 boxes in V8, but another
-  engine's last bit could round a half millidegree the other way; the re-pin
-  also runs `npm run generate:model-types` and
+  elements on the page, and the copy the writer puts its lines in keeps a
+  resolved label's stamp (`writtenLines`), so a continuous label on roll
+  defaults with a line writes its roll settings once prepared, as main does
+  (`tests/pure/v5-corpus.test.ts`). Left open: align, distribute, snapping,
+  group boxes and the selection's bounds ignore rotation (`zones.ts:30-37`),
+  so a read diagonal behaves as a horizontal strip, and a turned line
+  lengthened with Mod+Right or a handle moves half the step across, as any
+  turned element does; the canvas draws a dashed, dotted or capped line as a
+  solid bar, as before; a Height typed for a line grows its box in the model
+  but saves as no height; a drawn line 0.265 mm wide or more keeps its 96
+  dpi drawing, so a 0.4 mm one prints its third row about half; a drawn line
+  of no height another writer saved, which v5 printed as a hairline or not
+  at all, prints its outline whole once converted to v6; the diagonal's
+  angle uses `Math.atan2`, which matched Rust's on 737,000 boxes in V8, but
+  another engine's last bit could round a half millidegree the other way;
+  the re-pin also runs `npm run generate:model-types` and
   `scripts/package-reference.sh`, which stamp the pin.
