@@ -347,6 +347,30 @@ crate users until a parley release carries #999; then the version moves and
 the patch goes. The canvas must draw the character of the engine's glyph
 (U+2010, U+002D or none), not always U+2010 as the spike's piece mode does.
 
+## Decisions (2026-12-28)
+
+The product owner had an agent take the two questions this record left
+open (plan, section 9):
+
+- **The keystroke gate passes on the flagship.** A mid-range result cannot
+  change the engine choice: parley was the fastest of the three engines, so
+  a miss is fixed inside E4 (one paragraph laid out per keystroke, opt-level
+  3, or coalesced keystrokes), and the estimate of 17 to 18 ms against 16 ms
+  is an occasional missed frame. A mid-range Android phone runs this
+  harness during E4, before E4 commits to the engine-driven editor
+  (follow-up 4), and X2's manual run before 1.0 stays as the backstop.
+- **The narrow-box soft hyphen is proposed upstream and carried meanwhile.**
+  The one-line change marks a soft hyphen that is the first break
+  opportunity on a line only if its hyphen fits, when `overflow-wrap` is not
+  `normal`. At #999's head it passes parley's own tests, and a regression
+  test in parley's style fails without it. The product owner proposes it on
+  linebender/parley#999 personally, as Linebender's policy on LLM
+  contributions asks. E4 pins a MakersBrain fork branch with #999 and this
+  change, through the same `[patch.crates-io]`, and returns to upstream once
+  a parley release carries both; the rule above on crate releases holds
+  until then. Two soft hyphens in a row in boxes of 8 to 11 mm still pass
+  the box, with or without the change; E4 may collapse such runs on input.
+
 ## Options rejected
 
 - **Our own breaker on rustybuzz.** Same breaks as parley and half its size,
