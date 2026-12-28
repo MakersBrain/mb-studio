@@ -186,7 +186,7 @@
   }
 </script>
 
-<div class="elements">
+<div class="elements" style:--inverse-zoom={1 / editor.view.zoom}>
   {#each sortedElements as element, rank (element.id)}
     {#if element.type !== 'group' && isEffectivelyVisible(displayDocument, element)}
       <button
@@ -411,6 +411,13 @@
   }
   .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path):not(.selected):hover::after {
     border-color: var(--mble-border-strong);
+  }
+  /* A line's box is a pixel tall: a strip a few screen pixels either side of it, which does not grow with the zoom,
+     takes its clicks too (story E3-11). */
+  .element.line::before {
+    position: absolute;
+    inset: calc(-3px * var(--inverse-zoom, 1)) 0;
+    content: '';
   }
   .element.locked {
     cursor: not-allowed;

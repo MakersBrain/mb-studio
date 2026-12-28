@@ -47,6 +47,7 @@ const olderPaints = new URL('../../packages/studio-editor/tests/fixtures/older-p
 const bareShapes = new URL('../../packages/studio-editor/tests/fixtures/bare-shapes.mbs.json', import.meta.url);
 const outlineWidths = new URL('../../packages/studio-editor/tests/fixtures/outline-widths.mbs.json', import.meta.url);
 const triangleHits = new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url);
+const shapePlacement = new URL('../../packages/studio-editor/tests/fixtures/shape-placement.mbs.json', import.meta.url);
 async function openFile(page: Page, buffer: Buffer, name: string) {
   await page
     .locator('input[type=file][accept*=".mbs.json"]')
@@ -206,11 +207,12 @@ async function brightness(page: Page, clip: Clip): Promise<{ rows: number[][]; s
     { data: png.toString('base64'), width: clip.width },
   );
 }
-async function openOutlineWidths(page: Page) {
+/** Opens a fixture in a window wide enough for it at 400%. */
+async function openWide(page: Page, fixture = outlineWidths) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-  await openFile(page, await readFile(outlineWidths), 'outline-widths.mbs.json');
+  await openFile(page, await readFile(fixture), fixture.pathname.split('/').pop()!);
 }
 async function zoomTo(page: Page, zoom: number) {
   await page.getByLabel('Zoom level').fill(String(zoom));
@@ -222,7 +224,7 @@ const elementBox = async (page: Page, id: string) =>
   (await page.locator(`.elements button[data-id="${id}"]`).boundingBox())!;
 
 test('the canvas draws an outline as wide as it prints, at any zoom', async ({ page }) => {
-  await openOutlineWidths(page);
+  await openWide(page);
   const outlines = {
     'rectangle-0-5': 0.5,
     'rectangle-1-0': 1,
@@ -263,7 +265,7 @@ test('the canvas draws an outline as wide as it prints, at any zoom', async ({ p
 });
 
 test('the canvas draws a filled rectangle as wide as the thermal preview prints it', async ({ page }) => {
-  await openOutlineWidths(page);
+  await openWide(page);
   const mode = (name: string) => page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name });
   // The pixels darker than mid-grey along the middle row of the 14 mm wide rectangle, whose element the preview
   // hides.
@@ -315,6 +317,26 @@ test('a click in a corner of a triangle’s box, outside the triangle, reaches t
     const box = await elementBox(page, id);
     await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
     await expect.poll(selected, `${id} at (${x}, ${y})`).toBe(want);
+  }
+});
+
+test('a click a couple of pixels off a thin line selects it, at any zoom', async ({ page }) => {
+  await openWide(page, shapePlacement);
+  const selected = () =>
+    page
+      .locator('.elements button.selected')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')).join(','));
+  // The line is 0.1 mm wide, under a pixel at 100%. Each click selects something other than the one before.
+  for (const zoom of [1, 4]) {
+    await zoomTo(page, zoom);
+    for (const offset of [-2, 2]) {
+      const line = await elementBox(page, 'thin-line');
+      await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2 + offset);
+      await expect.poll(selected, `${offset} px off the line at ${zoom * 100}%`).toBe('thin-line');
+      const other = await elementBox(page, 'placed-a');
+      await page.mouse.click(other.x + other.width / 2, other.y + other.height / 2);
+      await expect.poll(selected).toBe('placed-a');
+    }
   }
 });
 
