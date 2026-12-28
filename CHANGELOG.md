@@ -14,10 +14,13 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   place of each `dataBase64`, and of each editor-state font's `data`, whose
   bytes the blob store keeps, and each write stores only the blobs the store
   lacks, in the same transaction as the entry. Only bytes whose SHA-256 and
-  canonical base64 are checked go to the store, and bytes read from it are
-  checked against their SHA-256; a design whose blob is missing or holds
-  other bytes is left out of the library and of autosave recovery, its entry
-  kept. Generated drawings and any other resource keep their bytes in the
+  canonical base64 are checked go to the store. `getDocument` and
+  `latestAutosave` check the bytes they read from it against their SHA-256,
+  each blob once per page load, and leave out a design whose blob is missing
+  or holds other bytes, its entry kept; `listDocuments` checks nothing, so
+  the library's lists open a design with `getDocument`. Where the browser
+  refuses to store a `Blob`, documents are stored with their bytes, as
+  before. Generated drawings and any other resource keep their bytes in the
   entry. Entries of earlier builds are read as before and stored in the new
   form at their next save. `StoredDocumentCodec` gains `detach`, `detached`
   and `attach`, which `storedDocuments` implements (they leave `decode` and
@@ -25,8 +28,9 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   `blob(sha256)`, `collectBlobs()`, which deletes the blobs no stored
   document or autosave names and runs after each save and removal in the
   library, and the static `onBlocked(listener)`, which says while the
-  upgrade waits for another tab. The `/engine` exports gain
-  `blobStoreResources(store)`, which makes the blob store a
+  upgrade waits for another tab. `EditorStore.replace` keeps the database's
+  checks of the bytes in the history's copy of the document. The `/engine`
+  exports gain `blobStoreResources(store)`, which makes the blob store a
   `PackageResourceSources` of the package writer, and `PackageBlobStore`.
   For users: the autosave of a design with large images is faster after its
   first save (50 MB of images: about 10 ms instead of 800 ms at 4x CPU
@@ -34,11 +38,13 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   once. While a tab of an earlier build is open, a new tab's footer says
   "Close the other Studio tabs to finish updating. Your changes here are
   saved once they close.", and what is done in it meanwhile is kept and
-  autosaved once they close. Going back to an earlier build keeps everything
-  stored, but that build cannot open the version 2 database: it starts with
-  an empty Home, library and browser assets, says "Autosave unavailable",
-  and fails to save to the browser, until the newer build is back, which
-  shows everything again.
+  autosaved once they close; closing it first asks before leaving. A design
+  that can no longer be read says "{title} is no longer in this browser."
+  when it is opened from Home, the Library or the data view. Going back to
+  an earlier build keeps everything stored, but that build cannot open the
+  version 2 database: it starts with an empty Home, library and browser
+  assets, says "Autosave unavailable", and fails to save to the browser,
+  until the newer build is back, which shows everything again.
 - **Positions and sizes are held in micrometres, rotations in
   millidegrees and opacity in permille** (story E3-10), as v5 and v6 files
   store them. The position and size fields show what they showed after

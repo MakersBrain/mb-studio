@@ -3073,20 +3073,41 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   that hash (`persistence/blob-store.ts`, cached per resource object), so
   every stored document reads back as the file it was; any other resource,
   generated drawings and every resource on a page without `crypto.subtle`
-  keep their base64 in the entry. Bytes read from the store are hashed as
-  they are read (`blobData`), and only those are marked as checked, so the
-  next autosave does not hash them again; a design whose blob is missing or
-  holds other bytes is left out of the library and of `latestAutosave`,
-  which then recovers the newest other draft, and its entry is kept. A write
-  stores the entry and the blobs the store lacks in one transaction over its
-  store and `blobs`; the writes of one `EditorDatabase` land in call order,
-  so E3-07's write-back ordering holds per instance (the app's autosave and
-  the Library's saves use different instances and stores). Entries stored
-  before E3-19 are read as before and stored in the new form at their next
-  save; E3-07's write-back of entries stored before E3-07 writes the inline
-  form. `collectBlobs` deletes the blobs no document or autosave names in
-  one transaction over `documents`, `autosaves` and `blobs`, after each save
-  and removal in the library, one run at a time; a write in flight cannot
+  keep their base64 in the entry. `getDocument` and `latestAutosave`, the
+  reads that open a design, hash the bytes the store gives back
+  (`blobData`), each blob at most once per page load: the hashes checked, by
+  SHA-256 and byte length, are kept for the life of the page, which is safe
+  because a key is only ever put when the store lacks it and only from
+  checked bytes. `listDocuments` hashes nothing, and the open paths (Home's
+  Recent, the Library panel, the Sheets template picker, the data view and
+  the browser asset source) read the design they open with `getDocument`; a
+  design that can no longer be read says "{title} is no longer in this
+  browser." (the asset chooser's string). Only checked bytes are marked, and
+  `EditorStore.replace` passes the marks on to the history's copy of the
+  document (`keepChecks`, comparing the texts), so the autosave after an
+  open hashes nothing either; a design whose blob is missing or holds other
+  bytes is left out of `getDocument` and of `latestAutosave`, which then
+  recovers the newest other draft, and its entry is kept. Reading back a
+  design with 50 MB of images in Chromium at 4x, measured as the review did:
+  `latestAutosave` and `listDocuments` took a median of 351 and 343 ms when
+  every read hashed (35 digests, each 10 MB a long task of about 58 ms; 205
+  and 161 ms before reads hashed), and 172 and 178 ms now (`getDocument` 178
+  ms), with no long task once the page has checked the blobs; loading Home
+  made 15 large digests and opening the design from Recent and then from the
+  Library panel 10 more, and now Home makes 5 (the recovered autosave) and
+  the opens none. Where the browser refuses to store a `Blob` (some private
+  windows), the write that meets the refusal stores its entry with its bytes
+  instead, as before E3-19, and so does every later write of that
+  `EditorDatabase`, with a console warning. A write stores the entry and the
+  blobs the store lacks in one transaction over its store and `blobs`; the
+  writes of one `EditorDatabase` land in call order, so E3-07's write-back
+  ordering holds per instance (the app's autosave and the Library's saves
+  use different instances and stores). Entries stored before E3-19 are read
+  as before and stored in the new form at their next save; E3-07's
+  write-back of entries stored before E3-07 writes the inline form.
+  `collectBlobs` deletes the blobs no document or autosave names in one
+  transaction over `documents`, `autosaves` and `blobs`, after each save and
+  removal in the library, one run at a time; a write in flight cannot
   interleave with it. `templates` holds data rows, `jobs` keeps each print
   request whole with its bytes (the exact submission the agent and the cloud
   take until C2) and `assets` keeps its own bytes, so none of them names a
@@ -3104,22 +3125,24 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   reports that, and the footer says "Close the other Studio tabs to finish
   updating. Your changes here are saved once they close." The new tab can be
   used meanwhile, and `start` (document-session.svelte.ts) recovers the
-  autosave only while the editor's document is the one it started with, so
-  work done while it waited is kept, autosaved once the upgrade is done, and
-  the footer says the other autosave was not opened. Builds from this one on
-  close their connection on `versionchange`. Rollback, measured by the
-  review with main's build on a version 2 profile: that build cannot open
-  the database (`VersionError`), so it opens "Untitled label" with "Autosave
-  unavailable: The requested version (1) is less than the existing version
-  (2)", shows an empty Home and Library (whose copy, "No explicitly saved
-  browser documents yet. Autosave recovery remains active.", is then wrong)
-  and no browser assets, and its "Save to browser" throws an unhandled
-  `VersionError`; editing and Export JSON work. Nothing stored is lost, and
-  going back to the new build shows everything. So a rollback keeps stored
-  data safe, but users see an empty library and no autosave until they roll
-  forward again; a revert must keep both version 2 and the codec's `attach`,
-  without which the stored documents cannot be read. CI's engines job now
-  runs `tests/browser/blob-store.spec.ts` in Firefox and WebKit too
+  autosave only while the editor's document is the one the session started
+  with, so work done while it waited is kept, autosaved once the upgrade is
+  done, and the footer says "Kept the changes made here; the autosave from
+  {time} was not opened"; while it waits with changes made, closing the tab
+  asks first (`beforeunload`). Builds from this one on close their
+  connection on `versionchange`. Rollback, measured by the review with
+  main's build on a version 2 profile: that build cannot open the database
+  (`VersionError`), so it opens "Untitled label" with "Autosave unavailable:
+  The requested version (1) is less than the existing version (2)", shows an
+  empty Home and Library (whose copy, "No explicitly saved browser documents
+  yet. Autosave recovery remains active.", is then wrong) and no browser
+  assets, and its "Save to browser" throws an unhandled `VersionError`;
+  editing and Export JSON work. Nothing stored is lost, and going back to
+  the new build shows everything. So a rollback keeps stored data safe, but
+  users see an empty library and no autosave until they roll forward again;
+  a revert must keep both version 2 and the codec's `attach`, without which
+  the stored documents cannot be read. CI's engines job now runs
+  `tests/browser/blob-store.spec.ts` in Firefox and WebKit too
   (playwright.config.ts, `scripts/engines-test.sh`); locally it ran in
   Chromium only. Open: E3-20 and E3-23 write blobs before an entry names
   them, so they must pass the hashes in use to the clean-up or hold it while
@@ -3129,8 +3152,14 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   tab uses, or a grace period before a blob no entry names is deleted). A
   design whose blob is missing or corrupt is left out, without a word to the
   user, where it could open with that resource left without bytes and a
-  notice: E3-20 reworks the readers and should take this on. For users: the
-  autosave of a design with large images is faster after its first save, and
-  the same image in several designs is stored once; a tab opened while one
-  of an older build is still open says to close the other tabs and keeps its
-  work.
+  notice: E3-20 reworks the readers and should take this on. Lists still
+  read every blob's bytes, unchecked, to make the designs they show; E3-20,
+  whose documents hold no bytes, makes them read none. The Sheets review
+  lists the library's templates and prints the one chosen from that list
+  without `getDocument`, and the Sheets dialog does not listen to
+  `onBlocked`, so it waits behind an older tab without a word. The older
+  tab's draft that a blocked tab does not open stays stored, but nothing in
+  the app opens it. For users: the autosave of a design with large images is
+  faster after its first save, and the same image in several designs is
+  stored once; a tab opened while one of an older build is still open says
+  to close the other tabs and keeps its work.
