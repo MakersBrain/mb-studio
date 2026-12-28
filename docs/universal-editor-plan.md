@@ -3773,17 +3773,20 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   24,864 for 24,798 (66 differ). Resizing keeps a line's height about its
   middle (`resizeElements`, `resizeElement`), and Alt-click cycling hits a
   line only between its ends. The canvas draws a line across the middle of
-  its box (`--mb-middle`); in Chromium at 200% every corpus line lies within
-  one screen pixel of the thermal preview (`inspector-sections.spec.ts`).
-  The Line tool and the Line button make boxes of no height. Left open:
-  align, distribute, snapping and group boxes ignore rotation
-  (`zones.ts:30-37`), so a read diagonal behaves as a horizontal strip; the
-  canvas draws a dashed, dotted or capped line as a solid bar, as before; a
-  Height typed for a line grows its box in the model but saves as no height;
-  the converter reads a drawn line from its drawing's box, so one the editor
-  saved with no height converts as tall as its outline, which prints the
-  same in v6; the diagonal's angle uses `Math.atan2`, which matched Rust's
-  on 737,000 boxes in V8, but another engine's last bit could round a half
-  millidegree the other way; the re-pin also runs
-  `npm run generate:model-types` and `scripts/package-reference.sh`, which
-  stamp the pin.
+  its box (`--mb-middle`); in Chromium at 200%
+  (`inspector-sections.spec.ts`) `shapes-drawn`'s four drawn lines lie
+  within one screen pixel of the thermal preview, and the native lines of
+  `colours`, `elements` and `media-continuous-fit` within 1.5 unedited,
+  since the SDK draws the box's diagonal from the middle of its first dot to
+  the middle of its last, and within one once renamed. The Line tool and the
+  Line button make boxes of no height. Left open: align, distribute,
+  snapping and group boxes ignore rotation (`zones.ts:30-37`), so a read
+  diagonal behaves as a horizontal strip; the canvas draws a dashed, dotted
+  or capped line as a solid bar, as before; a Height typed for a line grows
+  its box in the model but saves as no height; the converter reads a drawn
+  line from its drawing's box, so one the editor saved with no height
+  converts as tall as its outline, which prints the same in v6; the
+  diagonal's angle uses `Math.atan2`, which matched Rust's on 737,000 boxes
+  in V8, but another engine's last bit could round a half millidegree the
+  other way; the re-pin also runs `npm run generate:model-types` and
+  `scripts/package-reference.sh`, which stamp the pin.
