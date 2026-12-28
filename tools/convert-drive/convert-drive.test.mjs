@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Story E3-31's acceptance tests for tools/convert-drive, against the mock Drive (mock-drive.mjs) and the stand-in
-// converter (fake-convert-v5.mjs). No test contacts Google: the tool gets the mock as its transport, and the global
-// fetch throws. Every id, name, owner and token here is invented.
+// Story E3-31's acceptance tests for tools/convert-drive, and E3-18's for its --package, against the mock Drive
+// (mock-drive.mjs) and the stand-in converter (fake-convert-v5.mjs). No test contacts Google: the tool gets the mock
+// as its transport, and the global fetch throws. Every id, name, owner and token here is invented.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
@@ -225,6 +225,7 @@ test('a dry run finds, lists, downloads and converts without one Drive write', a
     converted: 3,
     notConverted: { 'needs a package': 1, 'not a valid v6 document': 1, 'not version 5': 1 },
     needsPackage: 1,
+    packaged: 0,
     refusalCodes: { 'document.data_expression': 2, 'document.too_large': 1 },
     notices: { 'document.time_assumed': 1, 'font.bitmap': 1 },
     moved: {},
@@ -651,8 +652,8 @@ test('the token leaves the environment before any child process, git included, s
   process.env[TOKEN_ENV] = 'fake-process-token';
   try {
     await assert.rejects(
-      convertDrive(['run', '--out', 'out', '--converter', 'c', '--all', '--package'], { output: { write() {} } }),
-      /E3-18/,
+      convertDrive(['run', '--out', 'out', '--all'], { output: { write() {} } }),
+      /Give the converter with --converter/,
     );
     assert.ok(!(TOKEN_ENV in process.env));
   } finally {
@@ -660,9 +661,141 @@ test('the token leaves the environment before any child process, git included, s
   }
 });
 
-test('--package refuses until the package writer of E3-18 exists', async (t) => {
-  const { run, drive } = setup(t);
-  await assert.rejects(run('run', '--out', 'out', '--converter', 'c', '--all', '--package'), /E3-18.*needs a package/s);
+/** A v5 file the stand-in converter refuses as `document.too_large` alone, and writes with --allow-over-flat-limit. */
+const LARGE = () => ({
+  id: 'fakeFileHuge0011',
+  name: 'Fake huge photo label.mbs.json',
+  parents: ['fakeFolderRoot01'],
+  owners: [OWNER],
+  content: v5({ id: 'huge', fakeLarge: true, fakeNotices: ['font.bitmap'] }),
+});
+const PACKAGE_TYPE = 'application/vnd.makersbrain.studio+zip';
+
+test('--package stops before reading Drive when the converter has no --allow-over-flat-limit', async (t) => {
+  const { run, scan, drive, lines } = setup(t, {
+    files: [...TEAM(), LARGE()],
+    context: { env: { [TOKEN_ENV]: TOKEN, FAKE_CONVERT_V5_NO_PACKAGE_OPTION: '1' } },
+  });
+  await assert.rejects(
+    run(...scan, '--package', '--update'),
+    /--package needs the converter option --allow-over-flat-limit \(mb-studio-sdk, story E3-18\).*pin 0123456789abcdef.*Re-pin past it.*"needs a package"/s,
+  );
+  assert.deepEqual(drive.calls, []);
+  assert.ok(lines.some((line) => /corpus files/.test(line)));
+  // Without --package the same converter records the file as needing a package.
+  const dry = await run(...scan);
+  assert.equal(byId(dry.list).fakeFileHuge0011.reason, 'needs a package');
+  assert.equal(dry.record.needsPackage, 2);
+  assert.equal(dry.record.packaged, 0);
+});
+
+test('--package writes a file over the flat limit as a package, renamed to .mbs in place by the update', async (t) => {
+  const { run, scan, drive, writes } = setup(t, { files: [...TEAM(), LARGE()] });
+  const v5Content = drive.content('fakeFileHuge0011');
+  const v5Head = drive.file('fakeFileHuge0011').revisions.at(-1).id;
+
+  const dry = await run(...scan, '--package');
+  assert.equal(dry.status, 0);
+  assert.deepEqual(writes(), []);
+  const huge = byId(dry.list).fakeFileHuge0011;
+  assert.equal(huge.outcome, 'converted');
+  assert.equal(huge.packaged, true);
+  assert.equal(huge.packageName, 'Fake huge photo label.mbs');
+  assert.deepEqual(huge.notices, ['font.bitmap']);
+  // The converter's document is over 16 MiB; the package is a zip that starts with P12's mimetype entry.
+  assert.ok(statSync(join(dry.directory, 'converted', 'fakeFileHuge0011.mbs.json')).size > 16 * 1024 * 1024);
+  const pkg = readFileSync(join(dry.directory, 'converted', 'fakeFileHuge0011.mbs'));
+  assert.equal(pkg.subarray(0, 4).toString('latin1'), 'PK\x03\x04');
+  assert.equal(pkg.subarray(30, 38).toString('latin1'), 'mimetype');
+  assert.equal(pkg.subarray(38, 38 + PACKAGE_TYPE.length).toString('latin1'), PACKAGE_TYPE);
+  assert.equal(huge.convertedSha256, sha256(pkg));
+  // The other too-large file has another fault too: refused again with the option, it is no longer "needs a package".
+  const large = byId(dry.list).fakeFileLarge003;
+  assert.equal(large.reason, 'not a valid v6 document');
+  assert.deepEqual(large.codes, ['document.data_expression', 'document.too_large']);
+  assert.equal(dry.list.package, true);
+  assert.equal(dry.record.packaged, 1);
+  assert.equal(dry.record.needsPackage, 0);
+  assert.deepEqual(dry.record.notConverted, { 'not a valid v6 document': 2, 'not version 5': 1 });
+
+  const update = await run(...scan, '--package', '--update');
+  assert.equal(update.status, 0);
+  assert.deepEqual(drive.forbidden, []);
+  const file = drive.file('fakeFileHuge0011');
+  assert.equal(byId(update.list).fakeFileHuge0011.outcome, 'updated');
+  assert.equal(file.name, 'Fake huge photo label.mbs');
+  assert.equal(file.mimeType, PACKAGE_TYPE);
+  assert.deepEqual(
+    drive.content('fakeFileHuge0011'),
+    readFileSync(join(update.directory, 'converted', 'fakeFileHuge0011.mbs')),
+  );
+  assert.deepEqual(file.parents, ['fakeFolderRoot01']);
+  // Kept forever before the one request that uploads the package and renames the file.
+  assert.deepEqual(
+    drive.uploads.filter((upload) => upload.id === 'fakeFileHuge0011'),
+    [
+      {
+        id: 'fakeFileHuge0011',
+        previousHead: v5Head,
+        previousHeadKept: true,
+        renamed: { name: 'Fake huge photo label.mbs', mimeType: PACKAGE_TYPE },
+      },
+    ],
+  );
+  const upload = drive.calls.find((call) => call.path === '/upload/drive/v3/files/fakeFileHuge0011');
+  assert.equal(upload.params.get('uploadType'), 'multipart');
+  // The flat files are uploaded as before, keeping their names.
+  for (const id of CONVERTIBLE) {
+    assert.equal(byId(update.list)[id].outcome, 'updated', id);
+    assert.equal(drive.file(id).name, byId(update.list)[id].name);
+  }
+  assert.equal(update.record.packaged, 1);
+
+  // A second run no longer finds the package, which is not a .json file.
+  const again = await run(...scan, '--package', '--update');
+  assert.equal(byId(again.list).fakeFileHuge0011, undefined);
+  assert.equal(drive.uploads.filter((item) => item.id === 'fakeFileHuge0011').length, 1);
+
+  // Rollback puts the v5 content, the name and the media type back, in one request.
+  const back = await run('rollback', '--out', 'out', '--from', update.directory, '--update');
+  assert.equal(back.status, 0);
+  assert.equal(byId(back.list).fakeFileHuge0011.outcome, 'rolled-back');
+  assert.deepEqual(drive.content('fakeFileHuge0011'), v5Content);
+  assert.equal(drive.file('fakeFileHuge0011').name, 'Fake huge photo label.mbs.json');
+  assert.equal(drive.file('fakeFileHuge0011').mimeType, 'application/json');
+  assert.deepEqual(drive.uploads.filter((item) => item.id === 'fakeFileHuge0011').at(-1).renamed, {
+    name: 'Fake huge photo label.mbs.json',
+    mimeType: 'application/json',
+  });
+  assert.equal(back.record.packaged, 1);
+});
+
+test('--package keeps only a package that Studio opens: one that does not is recorded, never uploaded', async (t) => {
+  // The stand-in writes a document the converter never would, with no output: the package step's own read refuses it.
+  const broken = { ...LARGE(), content: v5({ id: 'huge', fakeLarge: 'without-outputs' }) };
+  const { run, scan, writes, drive } = setup(t, { files: [broken] });
+  const result = await run(...scan, '--package', '--update');
+  const entry = byId(result.list).fakeFileHuge0011;
+  assert.equal(entry.outcome, 'not-converted');
+  assert.equal(entry.reason, 'package refused');
+  assert.deepEqual(entry.codes, ['package.document_invalid']);
+  assert.match(entry.message, /^package\.document_invalid: /);
+  assert.ok(!existsSync(join(result.directory, 'converted', 'fakeFileHuge0011.mbs')));
+  assert.equal(result.record.refusalCodes['package.document_invalid'], 1);
+  assert.deepEqual(writes(), []);
+  assert.deepEqual(drive.content('fakeFileHuge0011'), Buffer.from(broken.content));
+});
+
+test('--package is for run only, and the upload with a new name is a write a dry run refuses', async (t) => {
+  const { run } = setup(t);
+  await assert.rejects(run('rollback', '--out', 'out', '--from', 'x', '--package'), /rollback takes its files/);
+  const { driveClient } = await import('./drive.mjs');
+  const drive = mockDrive({ token: TOKEN, files: [{ id: 'fakeFileAlpha001', name: 'a.json', content: v5() }] });
+  const readOnly = driveClient({ fetch: drive.fetch, token: TOKEN });
+  await assert.rejects(
+    readOnly.uploadAs('fakeFileAlpha001', Buffer.from('x'), { name: 'a.mbs', mimeType: PACKAGE_TYPE }),
+    /disabled in a dry run/,
+  );
   assert.deepEqual(drive.calls, []);
 });
 

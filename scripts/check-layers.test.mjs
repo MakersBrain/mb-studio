@@ -351,11 +351,11 @@ test('apps/pwa imports the package through its exports only', async () => {
   );
 });
 
-test('only the engine worker reads .mbs packages in apps/pwa', async () => {
+test('only the engine worker reads and writes .mbs packages in apps/pwa', async () => {
   const worker = 'apps/pwa/src/app/engine-worker.ts';
-  const reader = `import { checkDeflateFloor, openPackage } from '@makersbrain/studio-editor/engine';\nexport const read = [checkDeflateFloor, openPackage];\n`;
+  const reader = `import { checkDeflateFloor, openPackage, openedPackageResources, writePackage } from '@makersbrain/studio-editor/engine';\nexport const read = [checkDeflateFloor, openPackage, openedPackageResources, writePackage];\n`;
   await assertAllowed(worker, reader);
-  for (const name of ['openPackage', 'checkDeflateFloor'])
+  for (const name of ['openPackage', 'checkDeflateFloor', 'writePackage', 'openedPackageResources'])
     for (const file of ['apps/pwa/src/app/probe.ts', 'apps/pwa/src/App.probe.ts']) {
       await assertBlocked(
         file,

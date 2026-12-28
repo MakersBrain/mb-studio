@@ -3,6 +3,7 @@
 // the runbook's "The team's Drive files" says (docs/v6-schema/README.md). See README.md beside this file.
 //
 //   npm run convert:drive -- run --out <folder> --converter <convert-v5> (--all | --folder <id> | --shared-drive <id>)
+//   npm run convert:drive -- run ... --package           # files over 16 MiB as .mbs packages (story E3-18)
 //   npm run convert:drive -- run ... --update            # step 6, in the announced window only
 //   npm run convert:drive -- rollback --out <folder> --from <update run folder> [--update]
 //
@@ -25,8 +26,16 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { checkConverter, convertFile, refusalReason, sdkCorpus } from './converter.mjs';
+import {
+  checkConverter,
+  checkPackageOption,
+  convertFile,
+  OVER_FLAT_LIMIT,
+  refusalReason,
+  sdkCorpus,
+} from './converter.mjs';
 import { driveClient, driveId, sha256 } from './drive.mjs';
+import { PACKAGE_MEDIA_TYPE, packageName, writePackageFile } from './write-package.mjs';
 
 /**
  * The only place, with the prompt, the access token is read from. `convertDrive` takes it out of the environment
@@ -56,7 +65,7 @@ const CODE = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
 
 export const USAGE = `Usage:
   npm run convert:drive -- run --out <folder> --converter <convert-v5 binary>
-      (--all | --folder <id> ... | --shared-drive <id> ...) [--skip <file id> ...] [--update]
+      (--all | --folder <id> ... | --shared-drive <id> ...) [--skip <file id> ...] [--package] [--update]
   npm run convert:drive -- rollback --out <folder> --from <folder of an update run> [--update]
 
 run       finds, lists, downloads and converts the team's v5 files (runbook steps 1 to 4);
@@ -72,7 +81,9 @@ for without echo in a terminal; it is never an argument.
   --shared-drive <id>   search this shared drive (repeatable)
   --skip <file id>      record this file as not converted, by the owner's choice (repeatable)
   --converter <path>    convert-v5 built from the commit in .github/studio-sdk-ref
-  --package             not available: it needs the package writer of story E3-18`;
+  --package             write a file the converter refuses as document.too_large as a .mbs package;
+                        with --update the Drive file is renamed to .mbs with the package's media type,
+                        keeping its id. It needs the converter's ${OVER_FLAT_LIMIT}.`;
 
 export class UsageError extends Error {}
 
@@ -108,11 +119,6 @@ function parse(argv) {
     );
   }
   if (values.help) return { command: 'help', values };
-  if (values.package)
-    throw new UsageError(
-      '--package needs the package writer of story E3-18, which this repository does not have yet. Without it, ' +
-        'a file the converter refuses as document.too_large is recorded as "needs a package" and stays unchanged.',
-    );
   if (!values.out) throw new UsageError(`Give the output folder with --out.\n\n${USAGE}`);
   if (command === 'run') {
     if (values.from) throw new UsageError('--from is for rollback.');
@@ -124,7 +130,7 @@ function parse(argv) {
     for (const id of values.skip ?? []) driveId(id, 'file id');
   } else {
     if (!values.from) throw new UsageError(`Give the folder of the update run with --from.\n\n${USAGE}`);
-    if (values.all || values.folder || values['shared-drive'] || values.skip || values.converter)
+    if (values.all || values.folder || values['shared-drive'] || values.skip || values.converter || values.package)
       throw new UsageError('rollback takes its files from the update run: give only --out, --from and --update.');
   }
   return { command, values };
@@ -266,6 +272,7 @@ export function publicRecord(list) {
     converted: files.filter((file) => file.convertedSha256).length,
     notConverted: tally(files.filter((file) => file.outcome === 'not-converted').map((file) => file.reason)),
     needsPackage: files.filter((file) => file.reason === 'needs a package').length,
+    packaged: files.filter((file) => file.packaged === true).length,
     refusalCodes: tally(codes(files.flatMap((file) => file.codes ?? []))),
     notices: tally(codes(files.flatMap((file) => file.notices ?? []))),
     moved: tally(files.flatMap((file) => file.moved ?? [])),
@@ -317,13 +324,14 @@ function runFolder(out, name, token, output) {
  * names the kept revision and says an upload is under way, and `persist` writes the list: a run killed between
  * Drive's commit and its reply still leaves a list that `rollback` reads.
  */
-async function replace(drive, id, fresh, content, entry, persist) {
+async function replace(drive, id, fresh, content, entry, persist, renamed) {
   const kept = await drive.keepForever(id, fresh.headRevisionId);
   if (kept?.keepForever !== true)
     return { done: false, error: 'Drive did not keep the head revision; nothing uploaded.' };
   Object.assign(entry, { keptRevision: fresh.headRevisionId, updateAttempted: true, outcome: 'upload-unconfirmed' });
   persist();
-  const uploaded = await drive.upload(id, content);
+  // A package is renamed with its content in one request (`--package`, story E3-18), and named back by step 7.
+  const uploaded = renamed ? await drive.uploadAs(id, content, renamed) : await drive.upload(id, content);
   const readBack = sha256(await drive.media(id));
   entry.readBackSha256 = readBack;
   const after = {
@@ -331,7 +339,8 @@ async function replace(drive, id, fresh, content, entry, persist) {
     headRevisionId: uploaded.headRevisionId,
     sha256Checksum: uploaded.sha256Checksum,
   };
-  return { done: true, verified: uploaded.id === id && readBack === sha256(content), after };
+  const named = !renamed || (uploaded.name === renamed.name && uploaded.mimeType === renamed.mimeType);
+  return { done: true, verified: uploaded.id === id && readBack === sha256(content) && named, after };
 }
 
 /** Whether Drive gave the two values that tell a change of content. */
@@ -343,6 +352,7 @@ async function run(values, context, update) {
   const { env, base } = context;
   const out = refuseInsideRepository(resolve(base, values.out), context);
   const command = context.converterCommand ?? [resolve(base, values.converter)];
+  const packages = Boolean(values.package);
   const scope = { all: Boolean(values.all), folders: values.folder ?? [], sharedDrives: values['shared-drive'] ?? [] };
   const skip = new Set(values.skip ?? []);
   const token = await context.token();
@@ -360,6 +370,7 @@ async function run(values, context, update) {
     convertedAt,
     scope,
     skip: [...skip],
+    package: packages,
     converterChecked: 0,
     searchComplete: null,
     finished: false,
@@ -383,6 +394,10 @@ async function run(values, context, update) {
     });
     rmSync(checkDirectory, { recursive: true, force: true });
     log(`The converter writes the goldens of its ${list.converterChecked} corpus files at ${context.sdkRef}.`);
+    if (packages) {
+      await checkPackageOption({ command, env, sdkRef: context.sdkRef });
+      log(`The converter has ${OVER_FLAT_LIMIT}: files over 16 MiB are written as .mbs packages.`);
+    }
 
     const found = await drive.find(scope);
     list.searchComplete = found.complete;
@@ -449,7 +464,9 @@ async function run(values, context, update) {
         env,
       });
       if (!result.converted) {
-        Object.assign(entry, { outcome: 'not-converted', ...refusalReason(result.message), message: result.message });
+        const refusal = refusalReason(result.message);
+        if (refusal.reason === 'needs a package' && packages) return await packageFile(entry, metadata);
+        Object.assign(entry, { outcome: 'not-converted', ...refusal, message: result.message });
         return;
       }
       const report = JSON.parse(readFileSync(folder.path(join(CONVERTED, `${entry.id}.report.json`)), 'utf8'));
@@ -462,10 +479,54 @@ async function run(values, context, update) {
     }
   }
 
-  /** Step 6 for one converted file. */
+  /**
+   * `--package` (story E3-18) for a file the converter refused as `document.too_large`: converts it again with
+   * `--allow-over-flat-limit` and writes the document as `converted/<id>.mbs` with Studio's package writer, which
+   * reads it back before it keeps it. A file the converter still refuses has another fault: it is not a valid v6
+   * document, whatever its size.
+   */
+  async function packageFile(entry, metadata) {
+    const document = folder.path(join(CONVERTED, `${entry.id}.mbs.json`));
+    const result = await convertFile({
+      command,
+      input: folder.path(join(BACKUP, `${entry.id}.mbs.json`)),
+      output: document,
+      report: folder.path(join(CONVERTED, `${entry.id}.report.json`)),
+      convertedAt,
+      env,
+      options: [OVER_FLAT_LIMIT],
+    });
+    if (!result.converted) {
+      const refusal = refusalReason(result.message);
+      if (refusal.reason === 'needs a package') refusal.reason = 'not a valid v6 document';
+      Object.assign(entry, { outcome: 'not-converted', ...refusal, message: result.message });
+      return;
+    }
+    const written = await writePackageFile({
+      input: document,
+      output: folder.path(join(CONVERTED, `${entry.id}.mbs`)),
+      env,
+    });
+    if (!written.written) {
+      const code = /^([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*):/.exec(written.message)?.[1];
+      Object.assign(entry, {
+        outcome: 'not-converted',
+        reason: 'package refused',
+        codes: code ? [code] : [],
+        message: written.message,
+      });
+      return;
+    }
+    const report = JSON.parse(readFileSync(folder.path(join(CONVERTED, `${entry.id}.report.json`)), 'utf8'));
+    entry.notices = (report.notices ?? []).map((notice) => notice.code);
+    Object.assign(entry, { packaged: true, packageName: packageName(entry.name), convertedSha256: written.sha256 });
+    entry.outcome = checkable(metadata) ? 'converted' : 'no-checksum';
+  }
+
+  /** Step 6 for one converted file; a package is renamed to `.mbs` with its media type, keeping its id. */
   async function updateInPlace(entry) {
     try {
-      const content = readFileSync(folder.path(join(CONVERTED, `${entry.id}.mbs.json`)));
+      const content = readFileSync(folder.path(join(CONVERTED, `${entry.id}${entry.packaged ? '.mbs' : '.mbs.json'}`)));
       if (sha256(content) !== entry.convertedSha256) throw new Error('The converted file changed on disk.');
       const fresh = await drive.get(entry.id);
       if (!checkable(fresh)) {
@@ -478,7 +539,8 @@ async function run(values, context, update) {
         Object.assign(entry, { outcome: 'changed-since-download', moved });
         return;
       }
-      const result = await replace(drive, entry.id, fresh, content, entry, save);
+      const renamed = entry.packaged ? { name: entry.packageName, mimeType: PACKAGE_MEDIA_TYPE } : undefined;
+      const result = await replace(drive, entry.id, fresh, content, entry, save, renamed);
       if (!result.done) {
         Object.assign(entry, { outcome: 'update-failed', error: result.error });
         return;
@@ -554,6 +616,7 @@ async function rollback(values, context, update) {
         parents: updated.parents,
         owners: updated.owners,
         driveId: updated.driveId,
+        ...(updated.packaged ? { packaged: true } : {}),
       };
       list.files.push(entry);
       await back(entry, updated);
@@ -566,7 +629,10 @@ async function rollback(values, context, update) {
   }
   return finish(list, folder, update);
 
-  /** Step 7 for one file: its v5 content from the backup folder, or from the kept revision, uploaded the same way. */
+  /**
+   * Step 7 for one file: its v5 content from the backup folder, or from the kept revision, uploaded the same way; a
+   * file the update wrote as a package gets its name and media type back with it.
+   */
   async function back(entry, updated) {
     try {
       const v5Sha = updated.downloaded.sha256Checksum;
@@ -604,7 +670,8 @@ async function rollback(values, context, update) {
         entry.outcome = 'would-roll-back';
         return;
       }
-      const result = await replace(drive, updated.id, fresh, content, entry, save);
+      const renamed = updated.packaged ? { name: updated.name, mimeType: updated.mimeType } : undefined;
+      const result = await replace(drive, updated.id, fresh, content, entry, save, renamed);
       if (!result.done) {
         Object.assign(entry, { outcome: 'rollback-failed', error: result.error });
         return;
