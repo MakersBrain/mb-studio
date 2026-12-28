@@ -6,6 +6,51 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The editor holds resources as metadata, and their bytes once per page,
+  by hash** (story E3-20). Breaking changes to the package's API: `Resource`
+  no longer has `dataBase64`; the new `ResourceFile`, and `FontFile`, now
+  a `ResourceFile` with a `Face`, carry it, and the new `FaceResource` is a
+  font resource without bytes (in the `/model` exports).
+  `serializeDocument` and `exportSvg` return promises, as does the print
+  image's internal `printImageSvg`. `fromSdkDocument` without its new map
+  argument leaves the bytes out of the document, and with it gives the map
+  each resource's base64 by SHA-256. `toSdkDocument` and
+  `toThermalDocument` take the bytes as a third argument and, without it,
+  throw `ResourceDataMissingError` for a resource that carries no bytes
+  itself. `StoredDocumentCodec` loses `detach` and `attach`: `encode` takes
+  the base64 of each resource, `null` where the blob store keeps it, and
+  `decode` an optional map that receives the base64 a stored value holds.
+  `EditorDatabase` takes a second argument, `{ resources, locks }` (the index
+  it reads documents into and writes them from, and the Web Locks its
+  clean-up keeps other tabs' blobs by), and `getDocument` and
+  `latestAutosave` return an `OpenedDocument` whose `missing` names the
+  resources whose bytes could not be read. The `/core` exports gain the
+  page's index of bytes, `ResourceData` and `resourceData`, and
+  `adoptResource`, `adoptDocument`, `adoptTexts`, `resourceTexts`,
+  `resourceBytes`, `resourceBlobs`, `resourceFile`, `base64Of`,
+  `canonicalBytes`, `sha256Hex` and `ResourceDataChange`; the root and
+  `/engine` exports gain `documentTexts`, `ownTexts`, `outputDocument` and
+  `ResourceDataMissingError`, and the root and `/persistence` exports
+  `missingBytesNotice`, `EditorDatabaseOptions` and `OpenedDocument`. The
+  canvas, the engine worker, files, exports, print requests and the
+  browser's database all read the bytes from the index, which keeps a
+  file's base64 text as it was where it is not canonical, checks bytes
+  against their SHA-256 once, and lets a hash go once no open document, undo
+  history, running job or write uses it. A tab holds a shared Web Lock
+  `makersbrain-studio:blob:<sha256>` for each hash its index holds, and the
+  blob store's clean-up, under the exclusive lock `makersbrain-studio:blobs`,
+  keeps every blob a tab holds or has asked to hold. The Sheets editor's
+  copy is an open document for the engine and the index while it is edited.
+  Files, the v5 and thermal documents and printer commands do not change.
+  For users: a design of 50 MB of images opens in about 260 ms instead of
+  360 ms in Chromium, and in about 12 ms instead of 180 ms when opened
+  again, and its autosave takes about 10 ms. A design whose images or fonts
+  the browser can no longer read opens without them, each shown as "Missing
+  asset", and says "Some images or fonts of {title} could not be read from
+  this browser. Replace or delete them before printing or exporting."; until
+  they are replaced or deleted, every export, print and the thermal preview
+  refuses it with "Some images or fonts of this design could not be read
+  from this browser. Replace or delete them first."
 - **The browser keeps resource bytes once, by hash, in a blob store** (story
   E3-19). The browser's database `makersbrain-studio` goes to version 2,
   which adds the store `blobs`: a `Blob` of each resource's bytes, with its
@@ -16,20 +61,20 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   lacks, in the same transaction as the entry. Only bytes whose SHA-256 and
   canonical base64 are checked go to the store. `getDocument` and
   `latestAutosave` check the bytes they read from it against their SHA-256,
-  each blob once per page load, and leave out a design whose blob is missing
-  or holds other bytes, its entry kept; `listDocuments` checks nothing, so
-  the library's lists open a design with `getDocument`. Where the browser
+  each blob once per page load, and since story E3-20 open a design whose
+  blob is missing or holds other bytes without those bytes, naming them in
+  `missing`; `listDocuments` checks nothing, so the library's lists open a
+  design with `getDocument`. Where the browser
   refuses to store a `Blob`, documents are stored with their bytes, as
   before. Generated drawings and any other resource keep their bytes in the
   entry. Entries of earlier builds are read as before and stored in the new
-  form at their next save. `StoredDocumentCodec` gains `detach`, `detached`
-  and `attach`, which `storedDocuments` implements (they leave `decode` and
-  `checkStoredEntries` as they were), and `EditorDatabase` gains
+  form at their next save. `StoredDocumentCodec` gains `detached`, which
+  `storedDocuments` implements (story E3-20 changes `encode` and `decode`
+  in its place of E3-19's `detach` and `attach`), and `EditorDatabase` gains
   `blob(sha256)`, `collectBlobs()`, which deletes the blobs no stored
   document or autosave names and runs after each save and removal in the
   library, and the static `onBlocked(listener)`, which says while the
-  upgrade waits for another tab. `EditorStore.replace` keeps the database's
-  checks of the bytes in the history's copy of the document. The `/engine`
+  upgrade waits for another tab. The `/engine`
   exports gain `blobStoreResources(store)`, which makes the blob store a
   `PackageResourceSources` of the package writer, and `PackageBlobStore`.
   For users: the autosave of a design with large images is faster after its
