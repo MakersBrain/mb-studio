@@ -243,6 +243,17 @@ describe('editor keys: shortcuts', () => {
     expect(copy.transform.x).toBeCloseTo(a.transform.x + 1);
   });
 
+  it('pastes a group with its children in one command', () => {
+    const { editor, keys, a, b } = setup();
+    editor.select([a.id, b.id]);
+    press(keys, 'g', { ctrlKey: true });
+    press(keys, 'c', { ctrlKey: true });
+    const executed = editor.executed.length;
+    press(keys, 'v', { ctrlKey: true });
+    expect(editor.executed.slice(executed)).toEqual(['Add elements']);
+    expect(editor.document.elements).toHaveLength(6);
+  });
+
   it('groups with Mod+G and ungroups with Mod+Shift+G', () => {
     const { editor, keys, a, b } = setup();
     editor.select([a.id, b.id]);

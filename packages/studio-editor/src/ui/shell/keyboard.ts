@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { addElement, deletePathNode, movePathNodes, removeElements } from '../../core/commands.js';
+import { addElements, deletePathNode, movePathNodes, removeElements } from '../../core/commands.js';
 import { copyElements, pasteElements } from '../../core/clipboard.js';
 import type { V5Carry } from '../../core/v5-carry.js';
 import type { EditorPort } from '../../core/editor-port.js';
@@ -141,7 +141,7 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
     } else if (modifier && event.key.toLowerCase() === 'v') {
       event.preventDefault();
       const items = pasteElements(undefined, editor.carry);
-      for (const item of items) editor.execute(addElement(item));
+      if (items.length) editor.execute(addElements(items));
       editor.select(items.map((i) => i.id));
     } else if (modifier && event.key.toLowerCase() === 'g') {
       event.preventDefault();

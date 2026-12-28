@@ -157,6 +157,18 @@ export const addElement = (element: LabelElement): Command => ({
     }),
 });
 /**
+ * Adds the elements on top of the paint order in one step, in their order, as a paste does: a pasted group and its
+ * children come and go together, so one undo never leaves a group naming a child that is gone.
+ */
+export const addElements = (elements: readonly LabelElement[]): Command => ({
+  label: elements.length === 1 ? `Add ${elements[0].type}` : 'Add elements',
+  apply: (doc) =>
+    changed(doc, (copy) => {
+      copy.elements.push(...structuredClone(elements));
+      assertGroupInvariants(copy);
+    }),
+});
+/**
  * Takes the elements of `ids` out of the list and out of the groups that hold them. The children of a removed group
  * stay, at the root (story E3-09: no group lists them any more).
  */

@@ -65,6 +65,7 @@
   "ZOOM_STEP",
   "adaptSdkProtocolPlan",
   "addElement",
+  "addElements",
   "addFont",
   "addResource",
   "alignElements",
