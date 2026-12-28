@@ -148,7 +148,7 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
           type: 'image' as const,
           visible: true,
           locked: false,
-          transform: { x: 2 + index * 4, y: 2, width: 10, height: 10, rotation: 0 },
+          transform: { x: 2000 + index * 4000, y: 2000, width: 10_000, height: 10_000, rotation: 0 },
           resource: resource.sha256,
           fit: 'contain' as const,
         })),
@@ -182,7 +182,9 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
     const edited = (run: number) => ({
       ...document,
       elements: document.elements.map((element, index) =>
-        index === 0 ? { ...element, transform: { ...element.transform, x: element.transform.x + run + 1 } } : element,
+        index === 0
+          ? { ...element, transform: { ...element.transform, x: element.transform.x + (run + 1) * 1000 } }
+          : element,
       ),
     });
     const times: number[] = [];

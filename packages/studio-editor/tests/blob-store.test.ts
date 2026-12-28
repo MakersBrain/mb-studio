@@ -78,7 +78,7 @@ function design(title: string, resources: Resource[], fonts: Font[] = []): Label
         type: 'image' as const,
         visible: true,
         locked: false,
-        transform: { x: 1 + index, y: 1, width: 10, height: 10, rotation: 0 },
+        transform: { x: 1000 + index * 1000, y: 1000, width: 10_000, height: 10_000, rotation: 0 },
         resource: item.sha256,
         fit: 'contain' as const,
       })),
