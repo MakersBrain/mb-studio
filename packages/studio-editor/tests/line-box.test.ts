@@ -5,6 +5,8 @@ import {
   copyElements,
   duplicateElements,
   EditorStore,
+  emptyLayout,
+  emptyLayoutCarry,
   emptyCarry,
   parseDocument,
   pasteElements,
@@ -236,6 +238,16 @@ describe('a line whose box has a height (story E3-52)', () => {
     routes({ ...withPaste, elements: withPaste.elements.slice(1) }, editor.carry);
     expect(await savedBox(withPaste, editor.carry)).toEqual(await savedBox(document, carry));
     expect(await serializeDocument(document, carry)).toBe(text);
+  });
+
+  it('keeps its box in the empty layout a template is saved from, which prints it as the file did', async () => {
+    const { document, carry } = await open();
+    const layout = emptyLayout(document);
+    expect(layout.lineBoxes).toEqual(document.lineBoxes);
+    expect(layout.lineBoxes).not.toBe(document.lineBoxes);
+    const layoutCarry = emptyLayoutCarry(layout, carry);
+    expect(await savedBox(layout, layoutCarry)).toEqual(await savedBox(document, carry));
+    expect(routes(layout, layoutCarry)).toBe(484);
   });
 
   it('is read so from a browser entry stored before E3-07', async () => {
