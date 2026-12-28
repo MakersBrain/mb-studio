@@ -12,7 +12,7 @@ on 2026-12-28 against mb-studio `3d2f412`, with spike S2's text module
 (mb-printer-sdk `spike/s2-text-layout`, `3398782`, on crates.io's parley
 0.14.0, opt-level "z") extended for the editor. The harness and every raw
 result are on the kept branch `spike/e4-40-text-input` of mb-studio, commit
-`b8a385a` ([Harness](#harness)). The stories this record moves are amended
+`3b11e7e` ([Harness](#harness)). The stories this record moves are amended
 with it ([Stories amended](#stories-amended)).
 
 Results marked **synthetic** come from CDP input commands (`Input.insertText`,
@@ -60,26 +60,29 @@ Returning it costs 0.1 to 0.3 ms at the median at 4x on top of S2's layout,
 and up to 1.2 ms at the p95 in a story of 5,287 characters.
 
 **The keystroke fits in Chromium through EditContext with its copy while the
-machine is quiet; under load every proxy misses, the textarea most.** In S2's
-keystroke frame (661 characters, justified), with the copy's selection set
-after the frame, a key cost 7.7 ms at the median and 9.1 ms at the p95 at 4x
-(median of the per-run p95s; pooled over every key, 9.7), at a load of 6 to 9,
-against S2's 5.5 ms median and 6.0 to 9.6 ms p95 without an editor;
-EditContext alone 8.8, the copy set at once 14.7 and the textarea 11.5 at the
-p95. At 6x, at a load of 5 to 10, the copy after the frame cost 13.0 at the
-p95. Run at 4x at a load of 10 to 19, every proxy had one or two slow runs of
-five: the copy after the frame 19.3 (pooled 38.7), EditContext alone 11.4, the
-textarea 28.1. Over the five sets that timed `body` at 4x, the textarea's p95
-missed 16 ms in two by the median of the per-run p95s and in three pooled (set
-2: 13.4 ms, but pooled 31.2), EditContext's in none by the median and in one
-pooled. The textarea misses under load, and that matters, because it is Chrome
-on Android's fallback if EditContext fails the owner's rows. A frame that
-wraps and shrinks to fit misses with E4-10's search (up to 11 layouts, p95
-26.5 to 42.6 ms at 4x), so the fallback holds: one layout at the current scale
-while typing (p95 14.4 ms through EditContext with its copy), the text running
-past the frame's bottom until typing pauses, then the search. A story of 5,287
-characters laid out whole misses at 4x too (p95 34.6 to 59.0 ms), so a
-keystroke lays out and draws only its paragraph, as E4-42 already says.
+machine is quiet. Under load the copy and the textarea miss, the textarea most
+often; EditContext alone misses only in its pooled p95.** In S2's keystroke
+frame (661 characters, justified), with the copy's selection set after the
+frame, a key cost 7.7 ms at the median and 9.1 ms at the p95 at 4x (median of
+the per-run p95s; pooled over every key, 9.7), at a load of 6 to 9, against
+S2's 5.5 ms median and 6.0 to 9.6 ms p95 without an editor; EditContext alone
+8.8, the copy set at once 14.7 and the textarea 11.5 at the p95. At 6x, at a
+load of 5 to 10, the copy after the frame cost 13.0 at the p95. Run at 4x at a
+load of 10 to 19, the per-run p95 went over 16 ms in 2 of five runs through
+EditContext alone, 3 with the copy at once, 3 with it after the frame and 4
+through the textarea: the copy after the frame cost 19.3 (pooled 38.7),
+EditContext alone 11.4 (pooled 38.1), the textarea 28.1 (pooled 41.6). Over
+the five sets that timed `body` at 4x, the textarea's p95 missed 16 ms in two
+by the median of the per-run p95s and in three pooled (set 2: 13.4 ms, but
+pooled 31.2), EditContext's in none by the median and in one pooled. The
+textarea misses under load, and that matters, because it is Chrome on
+Android's fallback if EditContext fails the owner's rows. A frame that wraps
+and shrinks to fit misses with E4-10's search (up to 11 layouts, p95 24.6 to
+44.3 ms at 4x over the sets), so the fallback holds: one layout at the current
+scale while typing (p95 14.4 ms through EditContext with its copy), the text
+running past the frame's bottom until typing pauses, then the search. A story
+of 5,287 characters laid out whole misses at 4x too (p95 34.6 to 59.0 ms), so
+a keystroke lays out and draws only its paragraph, as E4-42 already says.
 
 **The gates.** Chromium, Firefox and WebKit on Linux pass what a headless
 machine can check; each still needs its desktop IME row before its switch (and
@@ -231,7 +234,7 @@ Ctrl+Backspace and Ctrl+Delete do arrive as `textupdate`.
 ### Keystroke cost
 
 `run.mjs bench` types into each proxy in Chromium with CDP
-`Emulation.setCPUThrottlingRate` at 1x, 4x and 6x: per run, a new page, 12
+`Emulation.setCPUThrottlingRate` at 1x, 4x and 6x: per run, a new page, 10
 warm-up keys, then two rounds of "Added words typed at the end of the text "
 and eight Backspaces, 98 keys, each waited for before the next. The **cost**
 of a key is S2's "keystroke to paint" plus the editor's own share: from the
@@ -275,11 +278,12 @@ the median, the p95 with its range, and the pooled p95:
 | `long` | EditContext + copy, after the frame | 8.7, 12.2 (11.4 to 14.0), 12.2 | 31.1, 44.7 (42.6 to 85.1), 47.1 | |
 | `long` | textarea | 8.8, 11.8 (10.6 to 13.8), 12.0 | 31.2, 40.9 (39.1 to 95.9), 70.7 | |
 
-The load moved within the paired set: its 4x rows ran at 10 to 23, where one
-or two runs of five were slow for every proxy, as the ranges and the pooled
-p95s show; its 6x `body` rows ran at 5 to 10 and are the cleanest, and its 6x
-`label-0` rows ran at 18 to 32 and say nothing. The paired run of the long
-story timed `body` at 4x again at a load of 6 to 9.
+The load moved within the paired set: its 4x rows ran at 10 to 23, where slow
+runs raised every proxy's per-run p95s (in `body`, 2 to 4 of five runs over 16
+ms), as the ranges and the pooled p95s show; its 6x `body` rows ran at 5 to 10
+and are the cleanest, and its 6x `label-0` rows ran at 18 to 32 and say
+nothing. The paired run of the long story timed `body` at 4x again at a load
+of 6 to 9.
 
 The copy's forms in `body` and `long` at 4x, from the paired runs of the long
 story (median, p95 and pooled p95, then what each adds to EditContext alone at
@@ -295,10 +299,12 @@ right after the text changed, in the key's handler (its work grows by 3.6 ms
 in `body` and 14.4 in `long` at the median), and the frame's own layout
 follows. Editing the copy with `replaceData` instead of replacing its text
 changes little: the selection is the cost. Set after the frame, the selection
-finds the layout done and takes 0.6 ms at the p95, outside the key's cost but
-on the same thread; the copy's own layout then falls in the frame, 0.4 ms more
-paint in `body` and 3.4 in `long`, which is why it must hold only the edited
-paragraph.
+finds the layout done and takes 0.0 ms at the median and 0.6 at the p95; its
+handler runs before the sample takes its paint time, so the harness counts it
+in the key's paint share as well, and the record errs on the conservative
+side. The copy's own layout then falls in the frame: 0.4 ms more paint in
+`body` and 3.4 in `long`, the late selection included, which is why the copy
+must hold only the edited paragraph.
 
 Gboard sends Latin words as composition updates, not key events. With
 `E40_INPUT=compose` each letter is a composition update of the word so far
@@ -327,16 +333,17 @@ measured the copy at once with its update outside the timed window, so their
 runs in a row with every form timed, and gave at 4x in `body` (median, p95)
 6.1, 7.3 through EditContext, 10.4, 12.0 with the copy at once, 16.3, 23.1
 with it edited by replaceData and 13.7, 20.3 with its selection after the
-frame; the last two ran as the load rose from 12 to 18, the first two at 5 to
-7, which is why the paired set was run. In `body` at 4x the five sets give, as
-the median of the per-run p95s against the pooled p95, through the textarea:
-set 1 24.3 against 24.3 ms, set 2 13.4 (10.8 to 41.5) against 31.2, set 3 10.8
-against 10.9, the paired set 28.1 against 41.6, and its long story's run 11.5
-against 11.8; and through EditContext alone: 10.7 against 10.7, 9.9 against
-10.8, 7.3 against 7.3, 11.4 against 38.1, and 8.8 against 8.8. The textarea
-costs about 1 ms before the handler runs, while the browser edits its own copy
-of the story, and about 2 ms more to paint at 4x (3.5 at 6x), as it is moved
-and laid out again, and in `long` its cost grows with the text it holds.
+frame; the last two ran as the load rose from 12 to 18, EditContext at 5.9 to
+7.2 and the copy at once at 4.5 to 4.7, which is why the paired set was run.
+In `body` at 4x the five sets give, as the median of the per-run p95s against
+the pooled p95, through the textarea: set 1 24.3 against 24.3 ms, set 2 13.4
+(10.8 to 41.5) against 31.2, set 3 10.8 against 10.9, the paired set 28.1
+against 41.6, and its long story's run 11.5 against 11.8; and through
+EditContext alone: 10.7 against 10.7, 9.9 against 10.8, 7.3 against 7.3, 11.4
+against 38.1, and 8.8 against 8.8. The textarea costs about 1 ms before the
+handler runs, while the browser edits its own copy of the story, and about 2
+ms more to paint at 4x (3.5 at 6x), as it is moved and laid out again, and in
+`long` its cost grows with the text it holds.
 
 Where the time goes at 4x in `body` (the paired run of the long story, at a
 load of 6 to 9, medians): through EditContext, dispatch 0.5, layout 2.8 (the
@@ -344,7 +351,8 @@ engine call and the editor's index of the table), drawing the frame 1.3, paint
 2.3; through the textarea, dispatch 1.6 and paint 4.1. In `long` the layout is
 15.0 ms and the drawing 5.7 at 4x, both for the whole story, of which a
 keystroke changes one paragraph of eight. When typing pauses in the fallback,
-the search takes about 20 to 26 ms at 4x, once.
+the search took 20.7 to 28.6 ms at 4x in the paired set, once (34.5 and 77.4
+in two runs through the textarea under load).
 
 Firefox and WebKit have no CPU throttling, so `run.mjs bench-other` ran the
 textarea at 1x, three runs a frame (`results/bench-firefox.json`,
@@ -494,21 +502,24 @@ Android stay E4-44's gate.
   auto-height frame was typed into. The frame's height comes from the same
   single layout a keystroke makes, so it should cost no more than `body`.
 - **The shrink-to-fit fallback: confirmed and needed.** A frame that wraps
-  misses 16 ms with E4-10's search at 4x in every set (p95 26.5 to 42.6 ms)
-  and in Firefox even at 1x (36 ms). Laid out at its current scale while
-  typing, and searched 500 ms after the last key, it costs exactly one layout
-  a key (p95 at 4x 14.0 to 22.6 ms over the proxies at a load of 15 to 23, 8.1
-  through EditContext alone in set 3 at a load of 5). What the user sees:
-  while typing, the lines are not the print's, since the text keeps its size
-  and runs past the frame's bottom (the check records it overflowing); when
-  typing pauses, it shrinks back into the frame, at the scale the print uses,
-  with its line breaks moving. A frame that shrinks on one line, as every
-  label today, needs no fallback: S2's closed form makes two layouts (p95 4.8
-  to 7.4 ms at 4x). A search started from the current scale would show the
-  print's lines while typing when it lands, but its cost has no tight bound
-  when the scale changes, as it does on nearly every key in a frame that
-  shrinks, while the fallback's is exactly one layout; so the fallback is
-  kept. The fixed-scale layout is an option of E4-10's fit in the SDK.
+  misses 16 ms with E4-10's search at 4x in every set (p95 24.6 to 44.3 ms
+  over sets 1 to 3, 26.5 to 42.6 in the paired set) and in Firefox even at 1x
+  (36 ms). Laid out at its current scale while typing, and searched 500 ms
+  after the last key, it costs exactly one layout a key (p95 at 4x 14.0 to
+  22.6 ms over the proxies at a load of 15 to 23, 8.1 through EditContext
+  alone in set 3 at a load of 5). What the user sees: while typing, the lines
+  are not the print's, since the text keeps its size and runs past the frame's
+  bottom (the check records it overflowing); when typing pauses, it shrinks
+  back into the frame, at the scale the print uses, with its line breaks
+  moving. A frame that shrinks on one line, as every label today, needs no
+  fallback: S2's closed form makes two layouts (p95 4.8 to 7.4 ms at 4x). A
+  search started from the current scale would show the print's lines while
+  typing when it lands, but its cost has no tight bound when the scale
+  changes, as it does on about one key in five to nine in `body-shrink` (a
+  review's probe counted 18 of 97 keys typed at the end and 11 of 97 typed
+  mid-text), more than the 5 % a p95 allows, while the fallback's is exactly
+  one layout; so the fallback is kept. The fixed-scale layout is an option of
+  E4-10's fit in the SDK.
 - **Editing text set along a path: deferred to 1.1, confirmed.** The spike did
   not build it and found nothing that changes it; such a frame keeps today's
   editor, with the jump.
@@ -557,9 +568,12 @@ E4-36 measures.
 The stories in `docs/stories/e4-scene-backends.md` follow this record: E4-10
 gains the layout at a given scale for the fallback; E4-14 gains the editor's
 table as a `measureText` option; E4-41 builds its helpers in TypeScript on
-that table instead of on parley's cursor and selection model; E4-43 is L, or M
-if the owner's phone shows the system's menu working through the proxy; E4-44
-gains the hidden copy and its cost. The summary's counts follow E4-43.
+that table instead of on parley's cursor and selection model; E4-42's switch
+also chooses the proxy, so that it can force the textarea where a device row
+fails with EditContext; E4-43 is L, or M if the owner's phone shows the
+system's menu working through the proxy; E4-44 gains the hidden copy and its
+cost, and is M, or L if a screen reader's touch exploration needs the copy's
+lines laid over the drawn ones. The summary's counts follow E4-43.
 
 ## Not measured, and who runs it
 
@@ -728,7 +742,7 @@ check.
 ## Harness
 
 The harness is on the branch `spike/e4-40-text-input` of mb-studio, commit
-`b8a385a`, folder `spikes/e4-40/`, kept and never merged, as E2-41's is. Its
+`3b11e7e`, folder `spikes/e4-40/`, kept and never merged, as E2-41's is. Its
 `README.md` has the setup, the commands and the owner's steps; `results/`
 holds every run this record cites: `checks-chromium.json`,
 `checks-firefox.json` and `checks-webkit.json`; the paired set
