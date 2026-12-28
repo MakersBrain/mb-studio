@@ -23,6 +23,7 @@ import {
   type V5Carry,
 } from '../src/index.js';
 import { moduleCarry } from '../src/core/v5-carry.js';
+import { exportSvg } from '../src/formats/svg-export.js';
 import { insertElement } from '../src/core/insert.js';
 import { resizeElement, resizeElements } from '../src/core/commands.js';
 import { drawnLinePlacement } from '../src/core/geometry/canvas-geometry.js';
@@ -248,6 +249,28 @@ describe('a line whose box has a height (story E3-52)', () => {
     const layoutCarry = emptyLayoutCarry(layout, carry);
     expect(await savedBox(layout, layoutCarry)).toEqual(await savedBox(document, carry));
     expect(routes(layout, layoutCarry)).toBe(484);
+  });
+
+  it('is exported to SVG along the diagonal of its box, where it prints, as the canvas draws it', async () => {
+    const { document } = await open();
+    const svg = new TextDecoder().decode(await exportSvg(document));
+    const number = '(-?[\\d.]+)';
+    const [angle, cx, cy] = new RegExp(`rotate\\(${number} ${number} ${number}\\)`).exec(svg)!.slice(1).map(Number);
+    const ends = new RegExp(`<line x1="${number}" y1="${number}" x2="${number}" y2="${number}"`).exec(svg)!;
+    const [x1, y1, x2, y2] = ends.slice(1).map(Number);
+    const turned = (x: number, y: number) => {
+      const radians = (angle * Math.PI) / 180;
+      return [
+        cx + (x - cx) * Math.cos(radians) - (y - cy) * Math.sin(radians),
+        cy + (x - cx) * Math.sin(radians) + (y - cy) * Math.cos(radians),
+      ];
+    };
+    // From the box's corner (2, 2) mm to (14, 14) mm, where it drew (2, 8) to (14, 8) mm before.
+    for (const [value, expected] of [
+      [turned(x1, y1), [2, 2]],
+      [turned(x2, y2), [14, 14]],
+    ])
+      for (const axis of [0, 1]) expect(value[axis]).toBeCloseTo(expected[axis], 3);
   });
 
   it('is read so from a browser entry stored before E3-07', async () => {
