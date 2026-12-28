@@ -2,6 +2,7 @@
 import {
   paintIndex,
   parentGroup,
+  storyOf,
   uuid,
   type Bounds,
   type Constraint,
@@ -23,17 +24,10 @@ import { exactValue, type ExactForm, type V5Carry, type V5ElementCarry } from '.
 import type { V5Resource, V5StateFont, WrittenResources } from '../core/v5-resources.js';
 import { printsAsSvg } from './thermal-svg.js';
 import { isPainted, toV4Painted, type V4Painted, type V4Path, type V4Shape } from '../core/v5-paint.js';
+import { toV4Text, type V4Text } from '../core/v5-text.js';
 
-/* The setting validators and font matching live in core; this module keeps exporting them. */
-export {
-  ditherSetting,
-  gradientSetting,
-  isRecord,
-  patternSetting,
-  runFontId,
-  textFontId,
-  textFontIds,
-} from '../core/document-settings.js';
+/* The setting validators live in core; this module keeps exporting them. */
+export { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
 /* The portable resource origins live in core; this module keeps exporting them. */
 export { portableOrigin, portableOrigins, portableResource, resourceOrigin } from '../core/resources.js';
 
@@ -162,15 +156,17 @@ export function restoreTemplate<T extends NonNullable<LabelDocument['template']>
   };
 }
 /**
- * The editor state of `document`, whose file lists `allResources`, with the editor state fonts and the ids of faces
- * `written` gives (story E3-13, `core/v5-resources.ts`). Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
- * `core/v5-carry.ts`) while the element still holds the value each was read as.
+ * The editor state of `document`, whose file lists `allResources`, with the editor state fonts `written` gives (story
+ * E3-13, `core/v5-resources.ts`). Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
+ * `core/v5-carry.ts`) while the element still holds the value each was read as. A text frame is written in its v4 form
+ * (story E3-12): the one `texts` gives by its id, else `toV4Text`'s.
  */
 export function encodeEditorMetadata(
   document: LabelDocument,
   allResources: V5Resource[],
-  written: Pick<WrittenResources, 'fonts' | 'faceOf'>,
+  written: Pick<WrittenResources, 'fonts'>,
   carry: V5Carry,
+  texts?: ReadonlyMap<Id, V4Text>,
 ): EditorMetadata {
   return {
     id: document.id,
@@ -196,7 +192,7 @@ export function encodeEditorMetadata(
     elements: Object.fromEntries(
       document.elements.map((element) => [
         element.id,
-        elementState(document, element, written, carry.elements[element.id]),
+        elementState(document, element, carry.elements[element.id], texts),
       ]),
     ),
   };
@@ -204,36 +200,39 @@ export function encodeEditorMetadata(
 type ElementState = EditorMetadata['elements'][string];
 /**
  * The editor state of one element. A shape or path is written in its v4 form (story E3-11, `toV4Painted`), with the
- * paint its carry entry keeps while unedited.
+ * paint its carry entry keeps while unedited, and a text frame in its v4 form (story E3-12, `toV4Text`).
  */
 function elementState(
   document: LabelDocument,
   element: LabelElement,
-  written: Pick<WrittenResources, 'faceOf'>,
   entry: V5ElementCarry | undefined,
+  texts: ReadonlyMap<Id, V4Text> | undefined,
 ): ElementState {
   const v4 = isPainted(element) ? toV4Painted(element, entry) : undefined;
   const paint = shapePaint(v4);
+  const text =
+    element.type === 'text'
+      ? (texts?.get(element.id) ??
+        toV4Text(
+          element,
+          storyOf(document, element) ?? { id: element.story, defaults: { font: '', size: 4000 }, text: '' },
+          document.fonts,
+          entry,
+        ))
+      : undefined;
   return withExactForms(element, entry, {
     name: element.name,
     visible: element.visible,
     locked: element.locked,
-    ...(element.type === 'text'
+    ...(text
       ? {
-          fontFamily: element.fontFamily,
-          fontWeight: element.fontWeight,
-          letterSpacing: element.letterSpacing,
-          lineHeight: element.lineHeight,
-          textPathId: element.textPathId,
-          textPathOffset: element.textPathOffset,
-          ...(element.runs?.length
-            ? {
-                runs: element.runs.map((run) => {
-                  const face = written.faceOf(element.id, run.fontResourceId);
-                  return structuredClone(face === run.fontResourceId ? run : { ...run, fontResourceId: face });
-                }),
-              }
-            : {}),
+          fontFamily: text.fontFamily,
+          fontWeight: text.fontWeight,
+          letterSpacing: text.letterSpacing,
+          lineHeight: text.lineHeight,
+          textPathId: text.textPathId,
+          textPathOffset: text.textPathOffset,
+          ...(text.runs?.length ? { runs: structuredClone(text.runs) } : {}),
         }
       : {}),
     ...(element.type === 'image' ? { fit: element.fit, dither: element.dither, invert: element.invert } : {}),

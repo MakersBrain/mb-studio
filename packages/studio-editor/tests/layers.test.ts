@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { defaultDocument, layerIcon, layerLabel, layerTypeTitle, type LabelElement } from '../src/index.js';
+import { withElements } from './helpers/text.js';
 import { transformFromMm } from '../src/model/units.js';
 
 const base = {
@@ -13,22 +14,28 @@ describe('layer labels', () => {
   const document = defaultDocument();
   document.resources = [{ sha256: 'r1', name: 'logo.png', mediaType: 'image/png', byteLength: 0 }];
   it('describe text, codes, artwork, groups and shapes without changing the stored name', () => {
-    const text: LabelElement = {
-      ...base,
-      id: 't',
-      name: 'Text',
-      type: 'text',
-      text: 'Blueberry jam  {{price}}',
-      fontFamily: 'sans-serif',
-      fontSize: 4,
-      fontWeight: 400,
-      horizontalAlign: 'left',
-      verticalAlign: 'top',
-      overflow: 'word-wrap',
+    /** The label of a text frame whose story holds `value`. */
+    const textLabel = (value: string) => {
+      const withText = withElements(structuredClone(document), [
+        {
+          ...base,
+          id: 't',
+          name: 'Text',
+          type: 'text',
+          text: value,
+          fontFamily: 'sans-serif',
+          fontSize: 4,
+          fontWeight: 400,
+          horizontalAlign: 'left',
+          verticalAlign: 'top',
+          overflow: 'word-wrap',
+        },
+      ]);
+      return layerLabel(withText.elements[0], withText);
     };
-    expect(layerLabel(text, document)).toEqual({ name: 'Text', meta: 'Blueberry jam {{price}}' });
-    expect(layerLabel({ ...text, text: 'Text' }, document)).toEqual({ name: 'Text' });
-    expect(layerLabel({ ...text, text: 'x'.repeat(40) }, document).meta).toHaveLength(24);
+    expect(textLabel('Blueberry jam  {{price}}')).toEqual({ name: 'Text', meta: 'Blueberry jam {{price}}' });
+    expect(textLabel('Text')).toEqual({ name: 'Text' });
+    expect(textLabel('x'.repeat(40)).meta).toHaveLength(24);
     expect(
       layerLabel(
         { ...base, id: 'q', name: 'QR', type: 'qr-code', data: 'https://makersbrain.com', errorCorrection: 'M' },

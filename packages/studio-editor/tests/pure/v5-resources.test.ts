@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
 import { copyElements, pasteElements } from '../../src/core/clipboard.js';
-import { duplicateElements, removeElements } from '../../src/core/commands.js';
+import { addElements, duplicateElements, removeElements } from '../../src/core/commands.js';
 import { emptyLayout, emptyLayoutCarry } from '../../src/core/template/layout.js';
 import { fontFile, shownResources } from '../../src/core/resources.js';
 import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
@@ -172,9 +172,13 @@ describe('fonts by source', () => {
   it('reads two fonts of the same file as two fonts of one resource', async () => {
     const { text, carry, document } = open('text');
     const file = v5(text).resources.find(({ id }) => id === 'font-demo')!.sha256;
+    const builtin = { builtin: 'bitmap-8x8' };
     expect(document.fonts).toEqual([
       { id: 'font-demo', family: 'Corpus Demo', weight: 400, style: 'normal', source: { resource: file } },
       { id: 'font-demo-italic', family: 'Corpus Demo', weight: 400, style: 'italic', source: { resource: file } },
+      // The fonts of the built-in face the text in families without a file names (story E3-12).
+      { id: 'bitmap-8x8:sans-serif:400', family: 'sans-serif', weight: 400, style: 'normal', source: builtin },
+      { id: 'bitmap-8x8:sans-serif:700', family: 'sans-serif', weight: 700, style: 'normal', source: builtin },
     ]);
     expect(document.resources.filter(({ sha256 }) => sha256 === file)).toHaveLength(1);
     expect(fontFile(document, document.fonts[1])).toMatchObject({
@@ -218,9 +222,18 @@ describe('fonts by source', () => {
     const text = readFileSync(new URL('../fixtures/face-beside-font-resource.mbs.json', import.meta.url), 'utf8');
     const carry = emptyCarry();
     const document = parseDocument(text, carry);
-    expect(document.fonts).toEqual([]);
-    expect(await serializeDocument(document, carry)).toBe(text);
     const library = v5(text).resources.find(({ id }) => id === 'font-library')!.sha256;
+    // Story E3-12 gives the font resource a font under its id, and `plain-text` names the font of the built-in face in
+    // its family.
+    expect(document.fonts.map(({ id, family, source }) => [id, family, source])).toEqual([
+      ['font-library', 'Corpus Demo.ttf', { resource: library }],
+      ['bitmap-8x8:corpus-demo:400', 'Corpus Demo', { builtin: 'bitmap-8x8' }],
+    ]);
+    expect(document.stories.map(({ id, defaults }) => [id, defaults.font])).toEqual([
+      ['shared-face', 'font-library'],
+      ['plain-text', 'bitmap-8x8:corpus-demo:400'],
+    ]);
+    expect(await serializeDocument(document, carry)).toBe(text);
     const faces = (sdk: ReturnType<typeof toSdkDocument>) => {
       const named = Object.fromEntries(sdk.elements.map((element) => [element.id, element.fontResource]));
       return {
@@ -238,14 +251,14 @@ describe('fonts by source', () => {
     const carry = emptyCarry();
     const source = parseDocument(text, carry);
     const target = open('images');
-    copyElements(source.elements, ['shared-face'], carry);
-    const [pasted] = pasteElements(undefined, target.carry);
-    const document = { ...target.document, elements: [...target.document.elements, pasted] };
+    copyElements(source, ['shared-face'], carry);
+    const pasted = pasteElements(undefined, target.carry);
+    const document = addElements(pasted.elements, pasted).apply(target.document);
     expect(document.resources.some(({ mediaType }) => mediaType.startsWith('font/'))).toBe(false);
     const saved = JSON.parse(await serializeDocument(document, target.carry)) as {
       elements: { id: string; fontResource?: string | null }[];
     };
-    expect(saved.elements.find(({ id }) => id === pasted.id)?.fontResource).toBe('font-library');
+    expect(saved.elements.find(({ id }) => id === pasted.elements[0].id)?.fontResource).toBe('font-library');
   });
 });
 
@@ -387,7 +400,14 @@ describe('documents stored before E3-07', () => {
     const keys = Object.fromEntries(stored.elements.map((element) => [element.id, Object.keys(element)]));
     expect(carry.elements).toEqual({
       a: { fallbackKeys: keys.a, resource: { value: sha, exact: 'r1' } },
-      t: { fallbackKeys: keys.t, face: { value: face, exact: 'r3' } },
+      // The face is a font under the resource's id since story E3-12, whose family is the resource's name: the carry
+      // keeps the family the text named.
+      t: {
+        fallbackKeys: keys.t,
+        text: {
+          forms: { face: { value: 'r3', exact: { fontFamily: 'Face', fontWeight: 400, fontResourceId: 'r3' } } },
+        },
+      },
       g: { fallbackKeys: keys.g },
       qr: { fallbackKeys: keys.qr },
       b: { fallbackKeys: keys.b, resource: { value: sha, exact: 'r2' } },
@@ -426,7 +446,14 @@ describe('documents stored before E3-07', () => {
       ['t', 'text'],
     ]);
     expect(read.document.elements.find(({ id }) => id === 'g')).toMatchObject({ children: ['qr'] });
-    expect(read.document.elements.find(({ id }) => id === 't')).toMatchObject({ fontResourceId: face });
+    expect(read.document.stories.find(({ id }) => id === 't')?.defaults.font).toBe('r3');
+    expect(read.document.fonts).toContainEqual({
+      id: 'r3',
+      family: 'Face.ttf',
+      weight: 400,
+      style: 'normal',
+      source: { resource: face },
+    });
     // Saved with its carry, it writes the order, groups, ids and code it was converted to; the reader fills the
     // elements' other fields with their defaults, as for any entry.
     const written = (sdk: ReturnType<typeof toSdkDocument>) => ({

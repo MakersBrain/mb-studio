@@ -244,11 +244,19 @@ export function resolveContinuousDocument(
         );
       bounds = measuredContentBounds(measurement);
       if (!bounds) {
-        naturalLength = effectiveMinimum;
+        // As long as its margins, as a label with content is its content plus the trailing margin; the minimum holds
+        // below, where it is longer than the margins.
+        naturalLength = roundMillimetres(
+          nonNegative(settings.leadingMarginMm, 'Leading margin') +
+            nonNegative(settings.trailingMarginMm, 'Trailing margin'),
+        );
         warnings.push({
           code: 'continuous.empty_content',
           severity: 'information',
-          message: 'The empty continuous label uses its minimum length.',
+          message:
+            naturalLength >= effectiveMinimum
+              ? 'This label is empty, so it is as long as its margins.'
+              : 'The empty continuous label uses its minimum length.',
         });
       } else {
         naturalLength = roundMillimetres(
@@ -265,7 +273,7 @@ export function resolveContinuousDocument(
       if (naturalLength > effectiveMaximum) {
         throw new ContinuousMediaError(
           'continuous.content_exceeds_maximum',
-          `Content requires ${naturalLength.toFixed(3)} mm, exceeding the ${effectiveMaximum.toFixed(3)} mm maximum.`,
+          `${bounds ? 'Content requires' : 'The margins require'} ${naturalLength.toFixed(3)} mm, exceeding the ${effectiveMaximum.toFixed(3)} mm maximum.`,
         );
       }
       resolvedLength = roundMillimetres(Math.max(naturalLength, effectiveMinimum));

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { crc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { defaultDocument, type LabelDocument, type ResourceFile, type TextElement } from '../src/model/model.js';
+import { defaultDocument, type Font, type LabelDocument, type ResourceFile } from '../src/model/model.js';
+import type { V4Text } from '../src/core/v5-text.js';
+import { withElements } from './helpers/text.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { exportPrintPng, printImageSvg, withResolution } from '../src/ui/canvas/print-image.js';
 import { createTextFit } from '../src/ui/canvas/text-fit.js';
 import { adoptResource } from '../src/core/resource-data.js';
 
-const text = (change: Partial<TextElement> = {}): TextElement => ({
+const text = (change: Partial<V4Text> = {}): V4Text => ({
   id: 'text',
   name: 'Text',
   type: 'text',
@@ -23,11 +25,16 @@ const text = (change: Partial<TextElement> = {}): TextElement => ({
   locked: false,
   ...change,
 });
-function card(change: Partial<LabelDocument['media']> = {}, elements: LabelDocument['elements'] = []): LabelDocument {
+/** A card with `elements`, its text read as frames and stories, and the fonts `fonts` with those the text names. */
+function card(
+  change: Partial<LabelDocument['media']> = {},
+  elements: (LabelDocument['elements'][number] | V4Text)[] = [],
+  fonts: Font[] = [],
+): LabelDocument {
   const document = defaultDocument();
   document.media = { ...document.media, width: 85, height: 55, shape: 'rectangle', bleedMm: 1.5, ...change };
-  document.elements = elements;
-  return document;
+  document.fonts = fonts;
+  return withElements(document, elements);
 }
 const svgOf = async (document: LabelDocument) =>
   await printImageSvg(document, createTextFit({ record: () => undefined }));
@@ -73,14 +80,17 @@ describe('print image', () => {
   });
 
   it('embeds only the faces its text uses, those of styled runs included', async () => {
-    const document = card({}, [text({ text: 'ab', runs: [{ text: 'a' }, { text: 'b', fontFamily: 'Oswald' }] })]);
-    document.fonts = ['Lato', 'Oswald', 'Inter'].map((family) => ({
-      id: family,
-      family,
-      weight: 400,
-      style: 'normal' as const,
-      source: { resource: family },
-    }));
+    const document = card(
+      {},
+      [text({ text: 'ab', runs: [{ text: 'a' }, { text: 'b', fontFamily: 'Oswald' }] })],
+      ['Lato', 'Oswald', 'Inter'].map((family) => ({
+        id: family,
+        family,
+        weight: 400,
+        style: 'normal' as const,
+        source: { resource: family },
+      })),
+    );
     document.resources = ['Lato', 'Oswald', 'Inter'].map((family) =>
       adoptResource({ sha256: family, name: family, mediaType: 'font/ttf', byteLength: 3, dataBase64: 'AAAA' }),
     );
@@ -89,8 +99,11 @@ describe('print image', () => {
   });
 
   it('embeds a face from the bytes its font resource carries itself, which the index lacks', async () => {
-    const document = card({}, [text({ fontFamily: 'Own' })]);
-    document.fonts = [{ id: 'own', family: 'Own', weight: 700, style: 'normal', source: { resource: 'own-face' } }];
+    const document = card(
+      {},
+      [text({ fontFamily: 'Own' })],
+      [{ id: 'own', family: 'Own', weight: 700, style: 'normal', source: { resource: 'own-face' } }],
+    );
     const own: ResourceFile = {
       sha256: 'own-face',
       name: 'Own',

@@ -3,10 +3,12 @@ import {
   cloneDocument,
   elementAncestry,
   indexDocument,
+  storyOf,
   type Bounds,
   type LabelDocument,
   type LabelElement,
   type Point,
+  type Story,
   type Zone,
 } from '../../model/model.js';
 import { fromMicrometres } from '../../model/units.js';
@@ -48,6 +50,7 @@ export function expandClonedZones(document: LabelDocument): LabelDocument {
   const copy = cloneDocument(document);
   const zones = copy.media.zones ?? [];
   const additions: LabelElement[] = [];
+  const stories: Story[] = [];
   for (const zone of zones.filter((item) => item.cloneOf)) {
     const source = zones.find((item) => item.id === zone.cloneOf);
     if (!source) throw new Error(`Clone zone ${zone.id} references missing zone ${zone.cloneOf}`);
@@ -55,6 +58,12 @@ export function expandClonedZones(document: LabelDocument): LabelDocument {
       const clone = assignToZone(element, zone.id);
       clone.id = `${element.id}@${zone.id}`;
       clone.name = `${element.name} (${zone.name})`;
+      // A cloned frame shows a copy of its story, under its own id (story E3-12).
+      if (clone.type === 'text') {
+        const story = storyOf(copy, clone);
+        clone.story = clone.id;
+        if (story) stories.push({ ...structuredClone(story), id: clone.id });
+      }
       /* Coordinates remain zone-local; remove cloneOf below so the SDK does not expand this placement again. */ additions.push(
         clone,
       );
@@ -62,6 +71,7 @@ export function expandClonedZones(document: LabelDocument): LabelDocument {
     delete zone.cloneOf;
   }
   copy.elements.push(...additions);
+  copy.stories = [...copy.stories, ...stories];
   return copy;
 }
 export interface BatchPlacement {
@@ -91,6 +101,7 @@ export function materializeZonePages(document: LabelDocument, zones: Zone[]): La
       page.id = `${document.id}:page:${placement.page}`;
       page.title = `${document.title} page ${placement.page + 1}`;
       page.elements = [];
+      page.stories = [];
       delete page.template;
       pages.set(placement.page, page);
     }
@@ -101,6 +112,12 @@ export function materializeZonePages(document: LabelDocument, zones: Zone[]): La
       copy.id = placed(element.id);
       copy.name = `${element.name} (record ${placement.record + 1}, ${zone.name})`;
       if (copy.type === 'group') copy.children = copy.children.map(placed);
+      // Each placed frame shows the record's story, under the frame's id (story E3-12).
+      if (copy.type === 'text') {
+        const story = storyOf(record, copy);
+        copy.story = copy.id;
+        if (story) page.stories.push({ ...structuredClone(story), id: copy.id });
+      }
       /* Element coordinates remain zone-local; the authoritative SDK applies the zone origin exactly once. */ copy.constraints =
         [...(copy.constraints ?? []).filter((item) => item.kind !== 'zone'), { kind: 'zone', value: zone.id }];
       page.elements.push(copy);

@@ -19,6 +19,7 @@ import {
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { createAssetLibrary } from '../src/ui/assets/asset-library.svelte.js';
 import { transformFromMm } from '../src/model/units.js';
+import { withElements } from './helpers/text.js';
 describe('local persistence', () => {
   it('round-trips saved files', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
@@ -28,7 +29,7 @@ describe('local persistence', () => {
   it('keeps shape paint and element opacity through a save', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
     const common = { visible: true, locked: false };
-    doc.elements = [
+    withElements(doc, [
       {
         ...common,
         id: 'box',
@@ -71,7 +72,7 @@ describe('local persistence', () => {
         underline: true,
         lineHeight: 1.33,
       },
-    ];
+    ]);
     const saved = await serializeDocument(doc, emptyCarry());
     expect(parseDocument(saved)).toEqual(doc);
     // The SDK fields carry the printable form; the editor state keeps the exact values.
@@ -89,7 +90,8 @@ describe('local persistence', () => {
       stroke: { paint: { type: 'solid', color: '#3d3b3a' } },
       opacity: 250,
     });
-    expect(edited.elements[2]).toMatchObject({ lineHeight: 2, letterSpacing: 0.1234 });
+    // The story holds micrometres and permille (story E3-12); its carry keeps 0.1234 mm for the next save.
+    expect(edited.stories[0].defaults).toMatchObject({ lineHeight: 2000, letterSpacing: 123 });
   });
   it('keeps barcode, QR and page colours through a save', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
@@ -158,7 +160,7 @@ describe('local persistence', () => {
       visible: true,
       locked: false,
     });
-    doc.elements = [text('plain'), text('emphasis', 'italic')];
+    withElements(doc, [text('plain'), text('emphasis', 'italic')]);
     const sdk = toSdkDocument(doc, emptyCarry());
     expect(sdk.elements.map((element) => element.fontResource)).toEqual(['upright', 'slanted']);
     expect(sdk.elements[1]).toMatchObject({ fontStyle: 'italic' });

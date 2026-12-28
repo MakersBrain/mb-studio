@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import * as printerNode from '@makersbrain/printer-sdk/node';
 import { describe, expect, it } from 'vitest';
 import {
   ContinuousMediaError,
+  continuousLimitsForPrinter,
   continuousSettings,
+  defaultContinuousSettings,
   defaultDocument,
   documentLayoutFingerprint,
   fromSdkDocument,
@@ -19,6 +22,8 @@ import {
   type DocumentMeasurement,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { withElements } from './helpers/text.js';
+import { createPrinterMethods, type PrinterSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 
 const measurement = (bottom: number, top = 3): DocumentMeasurement => ({
   layoutVersion: 'test-layout-v1',
@@ -136,6 +141,89 @@ describe('continuous media resolution', () => {
     expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'continuous.empty_content' }));
   });
 
+  /** An empty fit-content label with the margins `leading` and `trailing`, 2 and 2 mm by default. */
+  function emptyLabel(leading?: number, trailing?: number) {
+    const source = continuous();
+    const settings = { ...defaultContinuousSettings(source), lengthMode: 'fit-content' as const };
+    source.media.continuousSettings = {
+      ...settings,
+      leadingMarginMm: leading ?? settings.leadingMarginMm,
+      trailingMarginMm: trailing ?? settings.trailingMarginMm,
+    };
+    return source;
+  }
+  const nothing: DocumentMeasurement = { layoutVersion: 'test', elements: [] };
+
+  it('makes an empty label as long as its margins, and no shorter than the minimum', () => {
+    // Generic export limits, 0.1 to 1,000 mm, while no printer is selected: the default margins make 4 mm, not 0.1.
+    const result = resolveContinuousDocument(emptyLabel(), nothing);
+    expect(result.naturalLengthMm).toBe(4);
+    expect(result.resolvedLengthMm).toBe(4);
+    expect(result.document.media.height).toBe(4);
+    expect(result.warnings).toContainEqual({
+      code: 'continuous.empty_content',
+      severity: 'information',
+      message: 'This label is empty, so it is as long as its margins.',
+    });
+    expect(resolveContinuousDocument(emptyLabel(1.25, 0.5), nothing).resolvedLengthMm).toBe(1.75);
+    // Rounded to the micrometre: 0.1 + 0.2 is 0.30000000000000004.
+    expect(resolveContinuousDocument(emptyLabel(0.1, 0.2), nothing).naturalLengthMm).toBe(0.3);
+    // Margins exactly as long as the minimum make the label as long as its margins.
+    const tied = resolveContinuousDocument(emptyLabel(), nothing, {
+      minimumLengthMm: 4,
+      maximumLengthMm: 100,
+      source: 'printer',
+    });
+    expect(tied.resolvedLengthMm).toBe(4);
+    expect(tied.warnings).toContainEqual(
+      expect.objectContaining({ message: 'This label is empty, so it is as long as its margins.' }),
+    );
+    // Without margins it keeps the minimum, and says so.
+    const bare = resolveContinuousDocument(emptyLabel(0, 0), nothing);
+    expect(bare.naturalLengthMm).toBe(0);
+    expect(bare.resolvedLengthMm).toBe(0.1);
+    expect(bare.warnings).toContainEqual({
+      code: 'continuous.empty_content',
+      severity: 'information',
+      message: 'The empty continuous label uses its minimum length.',
+    });
+  });
+
+  it('refuses an empty label whose margins are longer than the maximum, naming the margins', () => {
+    const short = emptyLabel();
+    short.media.continuousSettings!.preferredMaximumLengthMm = 3;
+    expect(() => resolveContinuousDocument(short, nothing)).toThrowError(
+      expect.objectContaining({
+        code: 'continuous.content_exceeds_maximum',
+        message: 'The margins require 4.000 mm, exceeding the 3.000 mm maximum.',
+      } satisfies Partial<ContinuousMediaError>),
+    );
+    expect(() => resolveContinuousDocument(emptyLabel(600, 600), nothing)).toThrowError(
+      'The margins require 1200.000 mm, exceeding the 1000.000 mm maximum.',
+    );
+    // A label with content still names its content.
+    expect(() => resolveContinuousDocument(short, measurement(2, 1))).toThrowError(
+      'Content requires 4.000 mm, exceeding the 3.000 mm maximum.',
+    );
+  });
+
+  it('makes an empty label as long as its margins on each printer, or its minimum where that is longer', async () => {
+    const printers = await createPrinterMethods(printerNode as unknown as PrinterSdkWasm).printerDefinitions();
+    const lengths = (source: ReturnType<typeof emptyLabel>) =>
+      Object.fromEntries(
+        printers.map((printer) => [
+          printer.id,
+          resolveContinuousDocument(source, nothing, continuousLimitsForPrinter(printer)).resolvedLengthMm,
+        ]),
+      );
+    const brother = (id: string) => id.startsWith('ql-');
+    expect(printers.filter((printer) => brother(printer.id))).toHaveLength(3);
+    // 4 mm where most printers made 1 mm; the QL printers keep their 25.4 mm.
+    for (const [id, length] of Object.entries(lengths(emptyLabel()))) expect(length, id).toBe(brother(id) ? 25.4 : 4);
+    for (const [id, length] of Object.entries(lengths(emptyLabel(0, 0))))
+      expect(length, id).toBe(brother(id) ? 25.4 : 1);
+  });
+
   it('warns instead of expanding fixed labels whose content crosses the cut line', () => {
     const source = continuous();
     source.media.continuousSettings!.lengthMode = 'fixed';
@@ -228,7 +316,7 @@ describe('continuous settings serialization', () => {
   it('resolves from the current record while preserving template authoring data for JSON', async () => {
     const source = continuous();
     source.template = { fields: ['name'], records: [{ name: 'short' }, { name: 'long' }], currentRecord: 1 };
-    source.elements = [
+    withElements(source, [
       {
         id: 'text',
         name: '{{name}}',
@@ -244,7 +332,7 @@ describe('continuous settings serialization', () => {
         visible: true,
         locked: false,
       },
-    ];
+    ]);
     let measuredText = '';
     const prepared = await prepareDocumentForOutput(
       source,
@@ -252,15 +340,13 @@ describe('continuous settings serialization', () => {
         materializer: {
           materializeRecord: async (document, record) => {
             const copy = structuredClone(document);
-            const text = copy.elements[0];
-            if (text?.type === 'text') text.text = record.name;
+            copy.stories[0].text = record.name;
             return copy;
           },
         },
         measurer: {
           measure: async (document) => {
-            const text = document.elements[0];
-            measuredText = text?.type === 'text' ? text.text : '';
+            measuredText = document.stories[0]?.text ?? '';
             return measurement(25);
           },
         },
@@ -268,7 +354,7 @@ describe('continuous settings serialization', () => {
       { preserveTemplateSource: true },
     );
     expect(measuredText).toBe('long');
-    expect(prepared.document.elements[0]).toMatchObject({ text: '{{name}}' });
+    expect(prepared.document.stories[0]).toMatchObject({ text: '{{name}}' });
     expect(prepared.document.template?.records).toHaveLength(2);
     expect(prepared.document.media.height).toBe(28);
     await expect(serializeDocument(prepared.document, emptyCarry())).resolves.toBeTypeOf('string');

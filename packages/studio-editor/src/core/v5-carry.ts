@@ -9,9 +9,9 @@
  *   `toSdkDocument(document, carry)` and `toThermalDocument(document, carry)` write the entries of the elements present
  *   and of the resources the document still holds. Each convergence story that drops a value from the model moves it
  *   here, with a unit test: E3-09 the key order of the thermal fallbacks, which held `zIndex` and `groupId`; E3-10 the
- *   exact opacity and transform, E3-11 the exact colours; E3-13 the resource ids (`resources`, and each image's and
- *   SVG's `resource`); E3-14 the media's orientation and Show cut line; E3-15 the constraint kinds `inside-media` and
- *   `min-size`.
+ *   exact opacity and transform, E3-11 the exact colours; E3-12 the text fields of the v4 element (`text`); E3-13 the
+ *   resource ids (`resources`, and each image's and SVG's `resource`); E3-14 the media's orientation and Show cut line;
+ *   E3-15 the constraint kinds `inside-media` and `min-size`.
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
  *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
  *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
@@ -24,7 +24,7 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { Id, LabelDocument, Paint, ResourceOrigin, Transform } from '../model/model.js';
+import type { Id, LabelDocument, Paint, ResourceOrigin, TextRun, Transform } from '../model/model.js';
 import type { TransformMm } from '../model/units.js';
 
 /**
@@ -84,16 +84,43 @@ export interface V5ElementCarry {
    */
   resource?: ExactForm<string, Id>;
   /**
-   * The id a text element named as its face (story E3-13), when it is a resource no font of the editor state is, which
-   * the model names by its SHA-256 (`core/v5-resources.ts`).
+   * The text fields of a text frame and its story as the file held them (story E3-12, `core/v5-text.ts`), where the v4
+   * form written from the model would differ.
    */
-  face?: ExactForm<string, Id>;
+  text?: V5TextCarry;
   /**
    * The fill the inspector's Filled box removed from the shape this session (story E3-11), which ticking the box gives
    * back (`heldFill`, `core/v5-paint.ts`). Not from the file and never written: it is kept here because an entry
    * follows its element as the inspector needs, copied by duplicate and paste, dropped when another document opens.
    */
   removedFill?: Paint;
+}
+
+/**
+ * What a v5 file holds for a text element that the frame and its story cannot hold exactly (story E3-12,
+ * `core/v5-text.ts`).
+ */
+export interface V5TextCarry {
+  /**
+   * Exact forms of the element's v4 fields, by key, each with the model value it is written from: `face` (the
+   * family, weight and font id, with the story's default font), `fontSize` (millimetres, with the size), `color` (a CSS
+   * colour, with the colour), `letterSpacing` and `lineHeight` (with theirs), `textPath` (the path's id and offset in
+   * percent, with the frame's `path`), and `runs` (the runs as the file held them, with the story's text, defaults and
+   * runs).
+   */
+  forms?: Record<string, ExactForm>;
+  /**
+   * The v4 style of a run, without its text, by the key of the v6 style it was read as, with the story's default font
+   * and italic (`runStyleKey`): written for a run that still reads as that style once the story's runs change.
+   */
+  styles?: Record<string, Omit<TextRun, 'text'>>;
+  /**
+   * The v4 value of one field of a run's style, by the field and the v6 value it was read as (`runFieldKey`): `face`
+   * (the family, weight and font id, by font), `fontSize`, `color` and `letterSpacing`. Written for a run whose style
+   * `styles` does not know once another of its fields changes, so a colour keeps its CSS text when the run's size
+   * changes.
+   */
+  fields?: Record<string, unknown>;
 }
 
 /**

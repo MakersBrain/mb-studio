@@ -40,6 +40,81 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   diagonal: a 20 mm line is 20.006 mm long, turned 1.432 degrees, with its
   ends a quarter millimetre from where the canvas showed them, and prints as
   before.
+- **Text frames show v6 stories** (story E3-12, decision W3). In the
+  model, a breaking change: `TextElement` is v6's text frame, which names
+  the story it shows in `story` and keeps `verticalAlign`, `overflow` and
+  `path` (the path element and the start in permille, which replace
+  `textPathId` and `textPathOffset`), and loses `text`, `runs`,
+  `fontFamily`, `fontSize`, `fontWeight`, `fontResourceId`,
+  `horizontalAlign`, `color`, `fontStyle`, `underline`, `letterSpacing`
+  and `lineHeight`. `LabelDocument.stories` holds each frame's `Story`:
+  its text, its runs (`StoryRun`), its paragraphs and its defaults, with
+  the font by id, sizes and letter spacing in micrometres, colours as hex
+  and the line height in permille (new text gets 1,200). Every story names
+  a font of `LabelDocument.fonts`: text in a family the label embeds no
+  file for names a font of the built-in face under that family and weight
+  (`source: { builtin: 'bitmap-8x8' }`), which files write, as before, as
+  a family without a font resource, and which a label drops once no story
+  names it. `TextRun` is deprecated: the editor state of a v5 file and the
+  runs clipboard (`application/x-makersbrain-runs+json`), which does not
+  change, keep that form. The root exports gain `storyOf`, `editStory`,
+  `setStoryText` and the types `Story`, `StoryRun`, `CharStyle`,
+  `ParagraphStyle`, `TextPath`, `TextContent`, `PastedElements` and
+  `V5TextCarry`; `addElement` and `addElements` take the stories and fonts
+  of the text frames they add, `copyElements` takes the document instead
+  of its elements, `pasteElements` returns the elements with their stories
+  and fonts, `outlineTextElement` takes the frame's story, and
+  `V5ElementCarry` replaces `face` with `text`. Commands keep a story with
+  its frame: a duplicate or paste shows a copy of its own, deleting a
+  frame or converting it to outlines deletes its story, and undo brings
+  both back. The `/core` exports gain the font and story helpers of
+  `core/text/faces.ts` and `core/text/stories.ts` (`FontTable`,
+  `isBuiltinFont`, `fontFace`, `embeddedFaces`, `namedFonts`,
+  `withoutUnusedBuiltins`, `missingFonts`, `newText`, `frameText`,
+  `printedFont`, `storyFontIds`, `clipboardRuns` and `pastedRuns`), and
+  lose `textFontIds`, `runFontId` and `textFontId`; the run helpers of
+  `core/text/text-runs.ts` take a story, `boxStylePatch` becomes
+  `boxStyle` and `elementRuns` `storyRuns`, with `withRuns`,
+  `rangeStyles`, `common`, `storyAlign` and `storyLineHeight` new;
+  `mergeText` takes a story. The v5 files and the thermal input do not
+  change: what a story cannot hold as the file wrote it (a size or letter
+  spacing finer than a micrometre, a colour's CSS text, a line height of
+  1.2 written or left out, the family, weight and font id the text named,
+  the runs as written) goes to the carry. For users: bold on text in an
+  embedded font whose bold face the label lacks no longer shows a faked
+  bold on the canvas that never printed; the canvas shows the embedded
+  face, as the printer prints it, and the status says "{family} has no
+  bold face in this label, so the text keeps its embedded face on the
+  canvas and in print. Import the bold font file from the Assets tab, then
+  choose it in the Font menu.", as it says for regular on a face the label
+  holds only in bold, or upright only in italic. Bold or regular on text
+  in a family the label has no file for now says "{family} Bold is not
+  embedded, so the printer will use its default face, not what the canvas
+  shows. Import the bold font file from the Assets tab, then choose it in
+  the Font menu." (Regular and regular for regular), where it said the
+  canvas faked the face and the printer kept the embedded one. Text shows
+  on the canvas in the colour it prints, so a colour with alpha shows
+  opaque and a name the SDK does not know shows black, and SVG exports
+  write text colours as hex. Letter spacing and line height keep at most
+  three decimals. Text set in a font that only another program's file
+  names, without listing it among the editor state's fonts, shows in that
+  font on the canvas and in the print image, named in the font list by its
+  file's name. Typing in long text and moving many text frames are as
+  quick as before.
+- **An empty label that fits its content is as long as its margins.**
+  Switching an empty continuous label to fit its content made it as short as
+  allowed: 0.1 mm while no printer is selected, which the canvas showed as
+  "Cut at 0.10 mm", or 1 mm on most printers. It is now as long as its
+  leading and trailing margins together, 4 mm with the default 2 mm margins,
+  and never shorter than the printer's minimum, so a QL printer keeps
+  25.4 mm. The preview, the canvas, print, export, batches and the Google
+  Sheets preview give the same length, and the Media dialog says "This label
+  is empty, so it is as long as its margins." A batch set to Match longest
+  that holds an empty record is therefore at least as long as that record's
+  margins: on a printer with a 1 mm minimum, two 3 mm labels whose content
+  crosses the leading margin now print 4 mm long. Margins longer than the
+  maximum refuse the label with "The margins require ...", where the message
+  spoke of content.
 - **Shapes and paths hold v6's paints** (story E3-11): a `fill` paint and a
   `stroke`, colours as `#RRGGBB` or `#RRGGBBAA`, as a file prints them. A
   filled rectangle, ellipse or triangle with no outline colour of its own no

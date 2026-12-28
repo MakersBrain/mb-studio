@@ -13,7 +13,9 @@ import { reviewDraft, startDraft } from '../../../apps/pwa/src/integrations/goog
 import { preparePreviews } from '../../../apps/pwa/src/integrations/google-sheets/preview.js';
 import { bundledFace, withThermalFallback } from '../src/sources/fonts/bundled-fonts.js';
 import { transformFromMm } from '../src/model/units.js';
-import { defaultDocument, type ResourceFile, type TextElement } from '../src/model/model.js';
+import { defaultDocument, type ResourceFile } from '../src/model/model.js';
+import type { V4Text } from '../src/core/v5-text.js';
+import { withElements } from './helpers/text.js';
 
 const script = readFileSync(resolve(import.meta.dirname, '../../../integrations/google-sheets/Code.gs'), 'utf8');
 const headers = ['Note', 'Internal Reference', 'Sales Price', 'Name', 'Quantity On Hand', "Qté d'étiquettes"];
@@ -299,7 +301,7 @@ describe('ceramics review', () => {
   });
 
   it('uses the same face for all values of an accented field and preserves other text and embedded faces', async () => {
-    const text: TextElement = {
+    const text: V4Text = {
       id: 'name',
       name: 'Name',
       type: 'text',
@@ -315,11 +317,14 @@ describe('ceramics review', () => {
       overflow: 'clip',
     };
     const doc = defaultDocument();
-    doc.elements = [
+    doc.fonts = [
+      { id: 'original', family: 'Original', weight: 400, style: 'normal', source: { resource: 'original-face' } },
+    ];
+    withElements(doc, [
       text,
       { ...text, id: 'ref', text: '0007' },
       { ...text, id: 'custom', text: '€', fontResourceId: 'original' },
-    ];
+    ]);
     const dejavu = bundledFace('DejaVu Sans', 400)!.sha256;
     const face: ResourceFile = {
       sha256: dejavu,
@@ -331,15 +336,17 @@ describe('ceramics review', () => {
     doc.resources.push(face);
     doc.fonts.push({ id: 'dejavu', family: 'DejaVu Sans', weight: 400, style: 'normal', source: { resource: dejavu } });
     const second = structuredClone(doc);
-    second.elements[0] = { ...text, text: 'Théière' };
+    second.stories[0] = { ...second.stories[0], text: 'Théière' };
     const rows = await withThermalFallback([doc, second]);
     for (const row of rows) {
-      expect(row.elements[0]).toMatchObject({ fontResourceId: 'dejavu', fontSize: 3 });
-      expect(row.elements.slice(1)).toEqual(doc.elements.slice(1));
+      // The story's font and size, at most the frame's height (story E3-12).
+      expect(row.stories[0].defaults).toMatchObject({ font: 'dejavu', size: 3000 });
+      expect(row.stories.slice(1)).toEqual(doc.stories.slice(1));
+      expect(row.elements).toEqual(doc.elements);
       expect(row.resources).toHaveLength(1);
-      expect(row.fonts).toHaveLength(1);
+      expect(row.fonts).toEqual(doc.fonts);
     }
-    expect(text.fontResourceId).toBeUndefined();
+    expect(doc.stories[0].defaults.font).toBe('bitmap-8x8:sans-serif:400');
     expect((await withThermalFallback([doc]))[0]).toBe(doc);
   });
 

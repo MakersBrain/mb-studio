@@ -138,12 +138,12 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
       editor.select(editor.document.elements.map((e) => e.id));
     } else if (modifier && event.key.toLowerCase() === 'c') {
       event.preventDefault();
-      copyElements(editor.document.elements, editor.selection, editor.carry);
+      copyElements(editor.document, editor.selection, editor.carry);
     } else if (modifier && event.key.toLowerCase() === 'v') {
       event.preventDefault();
-      const items = pasteElements(undefined, editor.carry);
-      if (items.length) editor.execute(addElements(items));
-      editor.select(items.map((i) => i.id));
+      const pasted = pasteElements(undefined, editor.carry);
+      if (pasted.elements.length) editor.execute(addElements(pasted.elements, pasted));
+      editor.select(pasted.elements.map((i) => i.id));
     } else if (modifier && event.key.toLowerCase() === 'g') {
       event.preventDefault();
       if (event.shiftKey) {

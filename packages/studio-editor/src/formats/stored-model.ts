@@ -15,6 +15,7 @@ import { emptyCarry, type V5Carry, type V5ElementCarry } from '../core/v5-carry.
 import { readResourceReference, readResources, resourceHashes, type V5Resource } from '../core/v5-resources.js';
 import { fromV4Painted, v4PrintsAsSvg, type V4Painted } from '../core/v5-paint.js';
 import { readLine, withLineBoxes } from '../core/v5-line.js';
+import { readTexts, v4Faces, type V4Text } from '../core/v5-text.js';
 import type { LabelDocument, LabelElement, LineBox, ResourceOrigin } from '../model/model.js';
 
 /** An element as it was stored: the fields some story moved. The others are today's, until a story moves them. */
@@ -149,8 +150,8 @@ function codeNames(element: unknown): unknown {
  * Step 4, story E3-13: the resources by hash and the fonts by source. The model of the time named its resources and
  * fonts by id, and each image and SVG its resource by `resourceId`. They are read as `fromSdkDocument` reads the v5
  * file the writer of the time made of them (`readResources`, `core/v5-resources.ts`), and the ids go into the carry:
- * every resource's (`resources`), each image's and SVG's (`resource`), and each text face that names a resource no font
- * is (`face`).
+ * every resource's (`resources`) and each image's and SVG's (`resource`). Since story E3-12 a text face that names a
+ * resource no font is gets a font of its own, as there.
  */
 function resourcesByHash(
   stored: { resources?: unknown; fonts?: unknown },
@@ -175,7 +176,8 @@ function resourcesByHash(
     if (typeof resourceId !== 'string') return element;
     return { ...rest, resource: readResourceReference(element.id, resourceId, hashes, carry) };
   });
-  return readResources(plain, fonts, named as LabelElement[], carry, data);
+  const read = readResources(plain, fonts, v4Faces(named as (LabelElement | V4Text)[]), carry, data);
+  return { ...read, elements: named as LabelElement[] };
 }
 
 /**
@@ -231,11 +233,28 @@ function paints(element: unknown, carry: V5Carry): unknown {
 }
 
 /**
- * Step 7, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
+ * Step 7, story E3-12: each text element as a text frame and its story, read as `fromSdkDocument` reads the text of the
+ * v5 file the writer of the time saved for the entry (`fromV4Text`, `core/v5-text.ts`): the face by font, the sizes in
+ * micrometres, the colours as printed, the line height in permille and the path offset in permille, with a font of the
+ * built-in face for each family and weight without one. Where the model would not write the stored value back, the
+ * carry keeps it (`text`). The stored text element is the frozen `V4Text`, the form the v5 writer still writes.
+ */
+function texts(
+  elements: readonly unknown[],
+  fonts: LabelDocument['fonts'],
+  stored: { fonts?: unknown },
+  carry: V5Carry,
+): Pick<LabelDocument, 'elements' | 'stories' | 'fonts'> {
+  const faces = (Array.isArray(stored.fonts) ? stored.fonts : []) as StoredFont[];
+  return readTexts(elements as (LabelElement | V4Text)[], fonts, { fonts: faces }, carry);
+}
+
+/**
+ * Step 8, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
  * line it printed, in a box of no height about the same centre (`readLine`, `core/v5-line.ts`). `boxes` gets the box
  * the writer of the time wrote for each line whose box had a height, drawn or not, in micrometres and millidegrees as
- * step 5 gave it, so the writer writes it as it was stored while the line is unedited. `stored` is the element step 6
- * read, to tell whether the writer drew it.
+ * step 5 gave it, so the writer writes it as it was stored while the line is unedited. `stored` is the element as
+ * step 4 left it, to tell whether the writer drew it; step 7 keeps the elements in their order.
  */
 function lines(stored: unknown, element: unknown, boxes: Record<string, LineBox>): unknown {
   if (!isElement(stored) || stored.type !== 'line') return element;
@@ -260,12 +279,19 @@ export function readStoredEntry(value: object): {
   const elements = paintOrder(stored.elements).map(codeNames);
   const read = resourcesByHash(stored, elements, carry, data);
   const boxes: Record<string, LineBox> = {};
+  const text = texts(
+    read.elements.map((element) => paints(units(element, carry), carry)),
+    read.fonts,
+    stored,
+    carry,
+  );
   return {
     document: withLineBoxes(
       {
         ...stored,
         ...read,
-        elements: read.elements.map((element) => lines(element, paints(units(element, carry), carry), boxes)),
+        ...text,
+        elements: text.elements.map((element, index) => lines(read.elements[index], element, boxes)),
       } as LabelDocument,
       boxes,
     ),

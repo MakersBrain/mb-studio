@@ -197,8 +197,10 @@ describe('a line whose box has a height (story E3-52)', () => {
       rotationMillidegrees: 45000,
     });
     // Pasted in place, the copy is renamed, an edit: it is written as the line it prints too.
-    copyElements(editor.document.elements, ['line'], editor.carry);
-    const [pasted] = pasteElements({ x: 0, y: 0 }, editor.carry);
+    copyElements(editor.document, ['line'], editor.carry);
+    const {
+      elements: [pasted],
+    } = pasteElements({ x: 0, y: 0 }, editor.carry);
     const withPaste = { ...editor.document, elements: [...editor.document.elements, pasted] };
     expect(await savedBox(withPaste, editor.carry, pasted.id)).toEqual({
       x: -485,

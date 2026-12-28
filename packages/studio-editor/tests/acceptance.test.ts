@@ -19,6 +19,7 @@ import {
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
+import { withElements } from './helpers/text.js';
 /** A 5 mm square at `x` and `y` in millimetres. */
 const shape = (id: string, x: number, y = 0): LabelElement => ({
   id,
@@ -119,7 +120,7 @@ describe('zone-local snapping', () => {
 describe('batch and preferences', () => {
   it('materializes deterministic records', () => {
     const doc = defaultDocument();
-    doc.elements = [
+    withElements(doc, [
       {
         id: 't',
         name: 'T',
@@ -135,12 +136,9 @@ describe('batch and preferences', () => {
         visible: true,
         locked: false,
       },
-    ];
-    doc.template = { fields: ['name'], records: [{ name: 'Ada' }, { name: 'Lin' }], currentRecord: 0 };
-    expect(materializeBatch(doc).map((item) => (item.elements[0] as { text: string }).text)).toEqual([
-      'Hello ADA',
-      'Hello LIN',
     ]);
+    doc.template = { fields: ['name'], records: [{ name: 'Ada' }, { name: 'Lin' }], currentRecord: 0 };
+    expect(materializeBatch(doc).map((item) => item.stories[0].text)).toEqual(['Hello ADA', 'Hello LIN']);
   });
   it('persists user preferences and library metadata', async () => {
     const db = new EditorDatabase(storedDocuments);

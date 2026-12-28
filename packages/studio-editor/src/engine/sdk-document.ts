@@ -2,11 +2,14 @@
 import {
   assertV4Document,
   defaultDocument,
+  storyOf,
   type Bounds,
   type DitherSettings,
+  type Id,
   type LabelDocument,
   type LabelElement,
   type LineBox,
+  type Story,
   type TextElement,
   type TextRun,
   type Transform,
@@ -20,8 +23,6 @@ import {
   encodeEditorMetadata,
   decodeEditorMetadata,
   ditherSetting,
-  textFontId,
-  runFontId,
   completeEditorMetadata,
   restoreElementMetadata,
   restoreTemplate,
@@ -40,10 +41,20 @@ import { printsAsSvg, thermalSvgResource } from './thermal-svg.js';
 import { fromV4Painted, isPainted, toV4Painted, type V4Painted } from '../core/v5-paint.js';
 import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
-import { normalizeRuns } from '../core/text/text-runs.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import { drawnLineBox, readLine, writtenLines } from '../core/v5-line.js';
 import { drawingLineBox } from '../core/geometry/line-geometry.js';
+import {
+  normalizeV4Runs,
+  readTexts,
+  toV4Text,
+  v4Faces,
+  v4RunFontId,
+  v4TextFontId,
+  type V4Faces,
+  type V4Text,
+} from '../core/v5-text.js';
+import { isBuiltinFont } from '../core/text/faces.js';
 import {
   readResourceReference,
   readResources,
@@ -301,20 +312,17 @@ export function downgradeSdkDocument(sdk: SdkDocument): SdkDocument {
   };
 }
 
-/**
- * The printable form of a text element's runs: SDK fields, faces as font resources, by the id `idOf` gives a face
- * (`WrittenResources.faceOf`).
- */
-function sdkRuns(document: FacesOf, element: TextElement, idOf = (face: string | undefined) => face) {
-  const runs = normalizeRuns(element);
+/** The printable form of a v4 text element's runs: SDK fields, faces as font resources matched against `document`'s. */
+function sdkRuns(document: V4Faces, element: V4Text) {
+  const runs = normalizeV4Runs(element);
   if (!runs) return undefined;
-  const own = textFontId(document, element);
+  const own = v4TextFontId(document, element);
   return runs.map((run) => {
     // A run names its face only when it prints in another one; null is the built-in face (`BITMAP_FONT`).
-    const face = runFontId(document, element, run);
+    const face = v4RunFontId(document, element, run);
     return {
       text: run.text,
-      ...(face !== own ? { fontResource: idOf(face) ?? null } : {}),
+      ...(face !== own ? { fontResource: face ?? null } : {}),
       ...optional('fontSize', run.fontSize !== undefined ? mm(run.fontSize) : undefined),
       ...optional('color', sdkColour(run.color)),
       ...optional('fontStyle', run.fontStyle),
@@ -323,9 +331,7 @@ function sdkRuns(document: FacesOf, element: TextElement, idOf = (face: string |
     };
   });
 }
-/** The faces text is matched against: the document's fonts, or the fonts of a file's editor state. */
-type FacesOf = { fonts: readonly Face[] };
-type Face = Pick<LabelDocument['fonts'][number], 'id' | 'family' | 'weight' | 'style'>;
+type Face = V4Faces['fonts'][number];
 /** Editor runs from SDK runs written by another program: faces from the label's fonts. */
 function editorRuns(value: unknown, fonts: readonly Face[]): TextRun[] | undefined {
   if (!Array.isArray(value) || !value.length) return undefined;
@@ -347,6 +353,22 @@ function editorRuns(value: unknown, fonts: readonly Face[]): TextRun[] | undefin
   });
 }
 
+/**
+ * The story of a text frame; a frame whose story the document lacks, which no command makes, shows an empty one in the
+ * built-in face.
+ */
+function storyFor(document: LabelDocument, frame: TextElement): Story {
+  return storyOf(document, frame) ?? { id: frame.story, defaults: { font: '', size: 4000 }, text: '' };
+}
+/** Each text frame of `document` in the v4 form the v5 writer writes (story E3-12, `toV4Text`), by id. */
+function v4Texts(document: LabelDocument, carry: V5Carry): Map<Id, V4Text> {
+  return new Map(
+    document.elements
+      .filter((element) => element.type === 'text')
+      .map((frame) => [frame.id, toV4Text(frame, storyFor(document, frame), document.fonts, carry.elements[frame.id])]),
+  );
+}
+
 function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, data: ResourceTexts): SdkDocument {
   assertV4Document(input);
   // Each line in the box its file gave it while it is as it was read, otherwise in a box of no height (story E3-52).
@@ -354,6 +376,12 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
   // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
   const written = writeResources(document, carry, data);
   const units = new Map(document.elements.map((element) => [element.id, v4Units(element, carry.elements[element.id])]));
+  // Text in the v4 form, with the fields the file held while unedited (story E3-12), matched against the fonts with a
+  // file that the editor state lists, as before E3-12.
+  const texts = v4Texts(document, carry);
+  const faces: V4Faces = {
+    fonts: document.fonts.filter((font) => !isBuiltinFont(font) && !written.plainFaces.has(font.id)),
+  };
   // Shapes and paths in the v4 form, with the paint the file held while unedited (story E3-11).
   const painted = new Map(
     document.elements
@@ -378,7 +406,7 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
   const generatedByElement = new Map(
     generatedResources.map((resource) => [resource.id.replace(/^thermal-svg-/, ''), resource]),
   );
-  const metadata = encodeEditorMetadata(document, allResources, written, carry);
+  const metadata = encodeEditorMetadata(document, allResources, written, carry, texts);
   const images = document.elements.filter((element) => element.type === 'image');
   const preservedDither = document.extensions?.['makersbrain.render:dither'];
   const preferred =
@@ -406,28 +434,27 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
       return { ...rest, type: 'svg', resource: drawing.id };
     }
     switch (element.type) {
-      case 'text':
+      case 'text': {
+        const text = texts.get(element.id)!;
         return {
           ...base,
           type: 'text',
-          text: element.text,
+          text: text.text,
           // null is the SDK's built-in 8x8 face (`BITMAP_FONT`).
-          fontResource: written.faceOf(element.id, textFontId(document, element)) ?? null,
-          fontSize: mm(element.fontSize),
-          horizontalAlign: element.horizontalAlign,
-          verticalAlign: element.verticalAlign,
-          overflow: element.overflow,
+          fontResource: v4TextFontId(faces, text) ?? null,
+          fontSize: mm(text.fontSize),
+          horizontalAlign: text.horizontalAlign,
+          verticalAlign: text.verticalAlign,
+          overflow: text.overflow,
           // Text paths only exist in SVG export; the editor state keeps them.
-          ...optional('color', sdkColour(element.color)),
-          ...optional('fontStyle', element.fontStyle === 'italic' ? 'italic' : undefined),
-          ...optional('underline', element.underline ? true : undefined),
-          ...optional('letterSpacing', element.letterSpacing ? mm(element.letterSpacing) : undefined),
-          lineHeightPermille: lineHeightPermille(element.lineHeight),
-          ...optional(
-            'runs',
-            sdkRuns(document, element, (face) => written.faceOf(element.id, face)),
-          ),
+          ...optional('color', sdkColour(text.color)),
+          ...optional('fontStyle', text.fontStyle === 'italic' ? 'italic' : undefined),
+          ...optional('underline', text.underline ? true : undefined),
+          ...optional('letterSpacing', text.letterSpacing ? mm(text.letterSpacing) : undefined),
+          lineHeightPermille: lineHeightPermille(text.lineHeight),
+          ...optional('runs', sdkRuns(faces, text)),
         };
+      }
       case 'image':
         return {
           ...base,
@@ -611,15 +638,10 @@ const number = (value: unknown) => (typeof value === 'number' && Number.isFinite
  * Saved editor runs win while they still print as the document's runs; otherwise another
  * program changed them and the document's runs are read instead.
  */
-function textWithRuns(
-  element: TextElement,
-  saved: TextRun[] | undefined,
-  raw: unknown,
-  fonts: readonly Face[],
-): TextElement {
+function textWithRuns(element: V4Text, saved: TextRun[] | undefined, raw: unknown, fonts: readonly Face[]): V4Text {
   const same = saved && JSON.stringify(sdkRuns({ fonts }, { ...element, runs: saved })) === JSON.stringify(raw);
   const runs = same ? saved : editorRuns(raw, fonts);
-  const normal = runs ? normalizeRuns({ ...element, runs }) : undefined;
+  const normal = runs ? normalizeV4Runs({ ...element, runs }) : undefined;
   return normal ? { ...element, runs: normal } : element;
 }
 /**
@@ -718,8 +740,8 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
         ),
         textPathId: saved.textPathId,
         textPathOffset: saved.textPathOffset,
-      } as TextElement;
-      return textWithRuns(text, saved.runs, raw.runs, complete.fonts);
+      } as V4Text;
+      return textWithRuns(text, saved.runs, raw.runs, complete.fonts) as unknown as LabelElement;
     }
     if (type === 'image') {
       return {
@@ -790,12 +812,19 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
         ...(complete.resourceOrigins?.[resource.id] ? { origin: complete.resourceOrigins[resource.id] } : {}),
       })),
     complete.fonts,
-    // Read as fractions, as the editor state holds them, opacities are held in permille (story E3-10).
-    elements.map((element) => inPermille(element, carry)),
+    v4Faces(elements as unknown as (LabelElement | V4Text)[]),
     carry,
     data,
   );
-  read.elements = read.elements.map((element) => readLine(element, !nativeLines.has(element.id), lineBoxes));
+  // Read as fractions, as the editor state holds them, opacities are held in permille (story E3-10); text becomes a
+  // frame and its story (story E3-12).
+  const texts = readTexts(
+    elements.map((element) => inPermille(element, carry)),
+    read.fonts,
+    { fonts: complete.fonts },
+    carry,
+  );
+  const linesRead = texts.elements.map((element) => readLine(element, !nativeLines.has(element.id), lineBoxes));
   const zones = sdk.media.zones?.map((zone) => ({
     id: zone.id,
     name: zone.id,
@@ -849,7 +878,10 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
       ...optional('background', fromSdkColour(sdk.media.background)),
     },
     coordinateSystem: seed.coordinateSystem,
-    ...read,
+    elements: linesRead,
+    stories: texts.stories,
+    resources: read.resources,
+    fonts: texts.fonts,
     ...(template ? { template } : {}),
     ...(Object.keys(extensions).length ? { extensions } : {}),
     ...(Object.keys(lineBoxes).length ? { lineBoxes } : {}),

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { LabelDocument, LabelElement } from '../model/model.js';
+import { frameText } from './text/stories.js';
 import { fromMicrometres } from '../model/units.js';
 
 export type LayerIcon =
@@ -37,7 +38,7 @@ export function layerLabel(element: LabelElement, document: LabelDocument): Laye
   const withMeta = (meta: string | undefined): LayerLabel => (meta && meta !== name ? { name, meta } : { name });
   switch (element.type) {
     case 'text':
-      return withMeta(excerpt(element.text));
+      return withMeta(excerpt(frameText(document, element)));
     case 'barcode':
     case 'qr-code':
       return withMeta(excerpt(element.data));

@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import bundledFonts from '../../../assets/fonts/bundled-fonts.json';
 import { importFont } from '../../formats/imports.js';
-import type { Font, FontFile, LabelDocument, ResourceOrigin, TextElement, TextRun } from '../../model/model.js';
-import { fromMicrometres } from '../../model/units.js';
+import {
+  storyOf,
+  type Font,
+  type FontFile,
+  type LabelDocument,
+  type ResourceOrigin,
+  type Story,
+  type StoryRun,
+} from '../../model/model.js';
+import { embeddedFaces, isBuiltinFont } from '../../core/text/faces.js';
 import type { EditorPort } from '../../core/editor-port.js';
 import { fontByHash, fontOf, resourceOf } from '../../core/resources.js';
 import { embedFontFile } from './fonts.js';
@@ -82,33 +90,47 @@ export async function loadBundledFont(item: BundledFont): Promise<FontFile> {
   return { ...imported, name: bundledFontName(item) };
 }
 
-/** Bind faces on print copies, using the original styles that SDK materialization discards. */
+/**
+ * Bind faces on print copies, using the original styles that SDK materialization discards: text in a font of the
+ * built-in face that the printer's face cannot show, and that no embedded face of the template's family and weight
+ * prints in, is set in the nearest bundled face (story E3-12: a story's font and its runs' fonts by id).
+ */
 export async function withThermalFallback(rows: LabelDocument[], template = rows[0]): Promise<LabelDocument[]> {
   if (!rows.length) return rows;
-  const styles = new Map(template.elements.filter((e) => e.type === 'text').map((e) => [e.id, e]));
-  const missing = (family: string, weight: number) =>
-    !template.fonts.some((font) => font.family === family && font.weight === weight);
+  const embedded = embeddedFaces(template.fonts);
+  const missing = (font: Font | undefined) =>
+    !!font &&
+    isBuiltinFont(font) &&
+    !embedded.some((item) => item.family === font.family && item.weight === font.weight);
+  /** The template's story of each frame, whose font the rows' stories may have lost. */
+  const styles = new Map(
+    template.elements.flatMap((frame) => {
+      const story = frame.type === 'text' ? storyOf(template, frame) : undefined;
+      return story ? [[frame.id, story] as const] : [];
+    }),
+  );
   // Text the printer's built-in face can show: ASCII.
   const builtIn = (text: string) => !/[^\p{ASCII}]/u.test(text);
   // A run with a face of its own that the label does not embed, keyed so that every row's run in
   // that face gets the same one, as every row of an element does.
-  const runKey = (id: string, run: TextRun) =>
-    run.fontFamily === undefined || run.fontResourceId
-      ? undefined
-      : `${id}\n${run.fontFamily}\n${run.fontWeight ?? 400}`;
+  const runKey = (id: string, run: StoryRun) => (run.font === undefined ? undefined : `${id}\n${run.font}`);
   const ids = new Set<string>();
   const runKeys = new Set<string>();
-  for (const doc of rows)
+  for (const doc of rows) {
+    const byId = new Map(doc.fonts.map((font) => [font.id, font]));
     for (const element of doc.elements) {
-      if (element.type !== 'text') continue;
-      for (const run of element.runs ?? []) {
+      const story = element.type === 'text' ? storyOf(doc, element) : undefined;
+      if (!story) continue;
+      for (const run of story.runs ?? []) {
         const key = runKey(element.id, run);
-        if (key && !builtIn(run.text) && missing(run.fontFamily!, run.fontWeight ?? 400)) runKeys.add(key);
+        if (key && !builtIn(run.text) && missing(byId.get(run.font!))) runKeys.add(key);
       }
-      if (element.fontResourceId || builtIn(element.text)) continue;
-      const style = styles.get(element.id) ?? element;
-      if (missing(style.fontFamily, style.fontWeight)) ids.add(element.id);
+      if (builtIn(story.text) || !isBuiltinFont(byId.get(story.defaults.font))) continue;
+      const style = styles.get(element.id) ?? story;
+      if (missing(byId.get(style.defaults.font) ?? template.fonts.find((font) => font.id === style.defaults.font)))
+        ids.add(element.id);
     }
+  }
   if (!ids.size && !runKeys.size) return rows;
   /** Each bundled face loaded, with the font every row names it by. */
   const loaded = new Map<string, { file: FontFile; font: Font }>();
@@ -116,10 +138,12 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
   for (const doc of rows) {
     const resources = [...doc.resources];
     const fonts = [...doc.fonts];
-    /** The bundled face nearest to a family and weight, embedded once per row. */
-    const bind = async (family: string, fontWeight: number) => {
-      const weight = fontWeight >= 600 ? 700 : 400;
-      const face = bundledFace(family, weight) ?? bundledFace('DejaVu Sans', weight)!;
+    const byId = new Map(doc.fonts.map((font) => [font.id, font]));
+    /** The bundled face nearest to a font's family and weight, embedded once per row. */
+    const bind = async (id: string | undefined) => {
+      const own = byId.get(id ?? '') ?? template.fonts.find((font) => font.id === id);
+      const weight = (own?.weight ?? 400) >= 600 ? 700 : 400;
+      const face = bundledFace(own?.family ?? 'sans-serif', weight) ?? bundledFace('DejaVu Sans', weight)!;
       let font = fontByHash({ fonts }, face.sha256);
       if (!font) {
         let entry = loaded.get(face.file);
@@ -132,36 +156,35 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
           resources.push(resourceOf(entry.file));
         fonts.push((font = entry.font));
       }
-      return { fontResourceId: font.id, fontFamily: face.family, fontWeight: face.weight };
+      return font.id;
     };
-    const elements: LabelDocument['elements'] = [];
+    const stories = new Map<string, Story>();
     for (const element of doc.elements) {
-      const own = element.type === 'text' && !element.fontResourceId && ids.has(element.id);
-      const runs = element.type === 'text' && element.runs?.some((run) => runKeys.has(runKey(element.id, run) ?? ''));
-      if (element.type !== 'text' || (!own && !runs)) {
-        elements.push(element);
-        continue;
-      }
-      let text: TextElement = element;
+      let story = element.type === 'text' ? storyOf(doc, element) : undefined;
+      if (element.type !== 'text' || !story) continue;
+      const own = ids.has(element.id) && isBuiltinFont(byId.get(story.defaults.font));
+      const runs = story.runs?.some((run) => runKeys.has(runKey(element.id, run) ?? ''));
+      if (!own && !runs) continue;
       if (runs) {
-        const bound: TextRun[] = [];
-        for (const run of element.runs!)
-          bound.push(
-            runKeys.has(runKey(element.id, run) ?? '')
-              ? { ...run, ...(await bind(run.fontFamily!, run.fontWeight ?? 400)) }
-              : run,
-          );
-        text = { ...text, runs: bound };
+        const bound: StoryRun[] = [];
+        for (const run of story.runs!)
+          bound.push(runKeys.has(runKey(element.id, run) ?? '') ? { ...run, font: await bind(run.font) } : run);
+        story = { ...story, runs: bound };
       }
-      if (!own) {
-        elements.push(text);
-        continue;
+      if (own) {
+        const style = styles.get(element.id) ?? story;
+        story = {
+          ...story,
+          defaults: {
+            ...story.defaults,
+            font: await bind(style.defaults.font),
+            size: Math.min(story.defaults.size, element.transform.height),
+          },
+        };
       }
-      const style = styles.get(element.id) ?? element;
-      text = { ...text, ...(await bind(style.fontFamily, style.fontWeight)) };
-      elements.push({ ...text, fontSize: Math.min(text.fontSize, fromMicrometres(text.transform.height)) });
+      stories.set(story.id, story);
     }
-    prepared.push({ ...doc, resources, fonts, elements });
+    prepared.push({ ...doc, resources, fonts, stories: doc.stories.map((story) => stories.get(story.id) ?? story) });
   }
   return prepared;
 }

@@ -522,6 +522,26 @@ test("the worker's renderPage gives each converted golden its thermal record's r
           if ((await engine(() => run(inline))) !== expected) differ.push(`${what}, ${inline ? 'inline' : 'worker'}`);
         }
       };
+      // The recorded model holds text as v4 did: a frame and its story since story E3-12, as the v5 reader reads it.
+      const { readTexts } = await import(`${base}packages/studio-editor/dist/core/v5-text.js`);
+      for (const document of documents) {
+        const editor = document.editor as Json & { elements: Json[]; fonts?: Json[] };
+        const v4 = editor.elements.map((element) =>
+          element.type === 'text'
+            ? {
+                fontFamily: 'sans-serif',
+                fontSize: 4,
+                fontWeight: 400,
+                horizontalAlign: 'left',
+                verticalAlign: 'top',
+                overflow: 'word-wrap',
+                ...element,
+              }
+            : element,
+        );
+        const read = readTexts(v4, editor.fonts ?? [], { fonts: editor.fonts ?? [] }, undefined);
+        document.editor = { ...editor, elements: read.elements, stories: read.stories, fonts: read.fonts };
+      }
       for (const { name, v6, editor } of documents) {
         const inputs = core.documentInputs(editor);
         const fields = typescript(() => ({
@@ -1311,17 +1331,19 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
           id: 'name',
           name: 'Name',
           type: 'text',
-          text: '{{name}}',
-          fontFamily: 'sans-serif',
-          fontSize: 3,
-          fontWeight: 400,
-          horizontalAlign: 'left',
+          story: 'name',
           verticalAlign: 'top',
           overflow: 'auto-height',
           transform: { x: 2_000, y: 2_000, width: 30_000, height: 5_000, rotation: 0 },
           visible: true,
           locked: false,
         },
+      ];
+      // The frame's text, in the editor's sans-serif, a font of the built-in face (story E3-12).
+      const sans = 'bitmap-8x8:sans-serif:400';
+      label.stories = [{ id: 'name', defaults: { font: sans, size: 3_000, align: 'left' }, text: '{{name}}' }];
+      label.fonts = [
+        { id: sans, family: 'sans-serif', weight: 400, style: 'normal', source: { builtin: 'bitmap-8x8' } },
       ];
       const hex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
       const steps = (log: { done: number; total: number }[]) => log.map(({ done, total }) => `${done}/${total}`);

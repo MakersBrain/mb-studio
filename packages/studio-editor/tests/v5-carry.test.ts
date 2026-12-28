@@ -213,17 +213,17 @@ describe('the v5 carry', () => {
 
   it('copies and pastes the entries of the copied elements into the carry of the document pasted into', () => {
     const { document, carry } = label();
-    expect(copyElements(document.elements, ['box'], carry)).toBe(1);
+    expect(copyElements(document, ['box'], carry)).toBe(1);
     // An entry added to the source after the copy is not the clipboard's.
     carry.elements.box.exact!.opacity.exact = 0.9;
     const target = emptyCarry();
-    const [pasted] = pasteElements(undefined, target);
+    const [pasted] = pasteElements(undefined, target).elements;
     expect(target.elements[pasted.id]).toEqual(exactOpacity());
-    const [again] = pasteElements(undefined, target);
+    const [again] = pasteElements(undefined, target).elements;
     expect(target.elements[again.id]).toEqual(exactOpacity());
     expect(again.id).not.toBe(pasted.id);
     // Without a carry the elements are pasted as before.
-    copyElements(document.elements, ['box']);
+    copyElements(document, ['box']);
     const empty = emptyCarry();
     pasteElements(undefined, empty);
     expect(empty.elements).toEqual({});

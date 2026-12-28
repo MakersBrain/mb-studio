@@ -3745,6 +3745,99 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   PDF export (E4-28, 14 to 22 days down its chain) among them, need nothing
   from E3; E4-21, E4-22, E4-25's worker half, the canvas's engine lines
   (E4-37) and the stories after them wait for it.
+- 2026-12-28 — An owner decision, taken by an agent on the product owner's
+  behalf: an empty fit-content label is as long as its margins. Its natural
+  length is its leading and trailing margins together, rounded to the
+  micrometre, as a label with content is its content plus the trailing
+  margin, where it was the minimum length (0.1 mm with no printer selected,
+  1 mm on most printers); the minimum and maximum still hold, so a QL
+  printer keeps 25.4 mm and margins of 0 keep the minimum
+  (`continuous-media.ts`), and margins longer than the maximum are refused
+  as such. Every output shares the resolver, a Match longest batch with an
+  empty record is as long as its margins at least, and the Media dialog says
+  why an empty label is as long as it is, as a status. This closes the
+  "Cut at 0.10 mm" item that PR 135 left open. Left open: the Google Sheets
+  preview resolves with generic limits, which predates this change, so on a
+  QL printer it shows an empty row 4 mm long where print makes it 25.4 mm;
+  and v6 defaults both margins to 0, where the editor defaults them to 2 mm,
+  so once E3-14 moves the settings into the output profile an empty label
+  without margins keeps the minimum.
+- 2026-12-28 — E3-12 is done: a text element is v6's text frame (`story`,
+  `verticalAlign`, `overflow` and `path`, the path element and the start in
+  permille), and `LabelDocument.stories` holds each frame's `Story`, with
+  its font by id, sizes and letter spacing in micrometres, colours as hex
+  through `sdkColour`, as they print, and the line height in permille. Every
+  story names a font: a family without an embedded file is a font of the
+  built-in face per family and weight (`FontTable.builtin`,
+  `core/text/faces.ts`, id `bitmap-8x8:<family>:<weight>`, `BITMAP_FONT` for
+  `Built-in 8x8`), which the writer writes as the family it was, and a label
+  drops once no story names it (`withoutUnusedBuiltins`); such text still
+  prints in a font of the editor state of its family, weight and style,
+  matched as before when the file is written (`v4TextFontId`) and for the
+  canvas and the fonts a label uses (`printedFont`). A font resource that
+  only other programs' text names becomes a font under the resource's id,
+  named by the resource's name, written back as that resource
+  (`WrittenResources.plainFaces`), and never matched by family. The v5
+  reader converts each v4 text into its frame, story and fonts (`readTexts`,
+  `core/v5-text.ts`, internal), and the writer derives the v4 text from them
+  (`toV4Text`); what a story does not hold as the file wrote it goes to the
+  carry (`text`: the face, size, colour, letter spacing, line height and
+  text path forms, the runs as written, and each run's v4 style by its v6
+  style, `runStyleKey`), which replaces E3-13's `face`. A line height of 1.2
+  is 1,200 and is written as absent, as new text was. `check:v5-corpus`
+  stays byte for byte, `text`, `template` and `sdk-v5-text` included.
+  Commands keep a story with its frame: `changed` drops the stories no frame
+  shows (`keepStoriesWithFrames`), duplicate, paste and zone clones give
+  each copy a story with its id, and the clipboard carries the copied
+  stories and the fonts they name (not their resources) beside the elements,
+  its runs format unchanged (`clipboardRuns`, `pastedRuns`,
+  `core/text/stories.ts`). Every reader the story lists, and the zones,
+  layers, data panel, mapping, asset insertion, font sources and thermal
+  fallback found after them, reads the story. `documentsEqual` compares
+  stories first, so typing in an 11,200-character story of a 2,000-frame
+  label takes 4.0 ms a command against main's 4.2, moving the 2,000 frames
+  4.8 against 5.0, and duplicating them 14.3 against 14.8 (medians in Node);
+  in Chromium at 4x CPU throttle, a key typed at the end of a
+  4,800-character text of 150 runs takes 19 ms (median of 60) as on main,
+  and an arrow press on 200 selected text frames 132 to 135 ms against
+  main's 128 to 134. Fixed after the review: Bold looked for the face among
+  the built-in fonts too, so text in an embedded face beside text naming
+  that face's bold without a file lost its embedded face (`setFace` takes
+  only fonts with a file, as before; a browser test); a run whose size
+  changed wrote its colour as hex where the file held CSS text (the carry
+  keeps each run field's v4 value by the v6 value it was read as, `fields`);
+  a font's new text box took one more undo step (its name and text are one
+  command again); and the review's probe that random command sequences keep
+  every story with its frame is now `tests/story-invariants.test.ts`. For
+  users: bold on text in an embedded font that lacks a bold face no longer
+  shows a faked bold the printer never printed; the notice wording was
+  decided for the owner: "{family} has no {missing} face in this label, so
+  the text keeps its embedded face on the canvas and in print. Import the
+  {missing} font file from the Assets tab, then choose it in the Font menu."
+  where the text keeps an embedded face, and "{family} Bold is not embedded,
+  so the printer will use its default face, not what the canvas shows.
+  Import the {missing} font file from the Assets tab, then choose it in the
+  Font menu." (Regular for another weight) where it takes the built-in font
+  of the new weight and nothing the label embeds prints it, which replaces
+  "the canvas fakes it and the printer keeps the embedded face"; where the
+  label embeds that family and weight only in italic, which then prints and
+  shows, no notice shows. Text shows on the canvas in the colour it prints,
+  and SVG exports write text colours as hex; letter spacing and line height
+  keep three decimals; text in a font only another program's file names
+  shows in it on the canvas and in the print image. Open: a text path still
+  names any element, as before, where v6 names a path;
+  `PathElement.sourceText` stays for E3-15; the clipboard carries fonts
+  without their resources, so pasting text set in an embedded font into a
+  label without that font's file adds the font without its resource, and the
+  file then names a resource it lacks, as before; text set in a family named
+  like such a font's file, extension included, would show in that face on
+  the canvas but print in the built-in face; E7-20 should add both new
+  notices to its "label" to "design" list; the italic notice for a family
+  without a file ("the canvas and the printer slant the upright one") is
+  also inaccurate; `chooseFont`'s "default serif/monospace face" suggests
+  more than one default face; `missing` says "regular" for any weight other
+  than 700; Bold or Italic on "System sans" shows no notice; and E3-21 can
+  read the stories directly when previews go through `renderPage`.
 - 2026-12-28 — E3-52 is done in mb-studio, after mb-studio-sdk's half
   (`tools/convert-v5` and `project.rs`), with the Studio SDK to be pinned at
   that merge. A native line whose box has a height reads as the diagonal the
