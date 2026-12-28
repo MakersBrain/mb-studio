@@ -31,11 +31,15 @@ function cacheable(request, response) {
     && response.url === request.url;
 }
 
-async function fetchAndCache(request) {
+// Answers `event` from the network and caches a copy of the response. The page gets the response at once and the
+// copy reaches the cache after it: `event.waitUntil` keeps the worker running until it has, where the browser could
+// otherwise stop the worker with the write unfinished. It is called while the answer is pending, so the event is
+// still active then.
+async function fetchAndCache(event, request) {
   const response = await fetch(request);
   if (cacheable(request, response)) {
     const copy = response.clone();
-    void caches.open(CACHE).then(cache => cache.put(request, copy));
+    event.waitUntil(caches.open(CACHE).then(cache => cache.put(request, copy)));
   }
   return response;
 }
@@ -103,8 +107,8 @@ self.addEventListener('fetch', event => {
   // Also keep authenticated /v1/ and Cloudflare Access traffic out of Cache API.
   if (!applicationRequest(event.request)) return;
   event.respondWith(event.request.mode === 'navigate'
-    ? fetchAndCache(new Request(event.request, { cache: 'no-cache' })).catch(() => caches.match(ROOT.href))
-    : caches.match(event.request).then(hit => hit ?? fetchAndCache(event.request)));
+    ? fetchAndCache(event, new Request(event.request, { cache: 'no-cache' })).catch(() => caches.match(ROOT.href))
+    : caches.match(event.request).then(hit => hit ?? fetchAndCache(event, event.request)));
 });
 
 self.addEventListener('message', event => {

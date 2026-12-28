@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { libraryDrive } from './library-drive.js';
 import { openPanel } from './panels.js';
+import { recordCachedFiles } from './service-worker-cache.js';
 
 test.skip(!!process.env.PLAYWRIGHT_BASE_URL, 'Use the local Drive mock.');
 const logo = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><rect width="8" height="5"/></svg>';
@@ -79,8 +80,10 @@ test('creates only under the selected parent and rediscovers renamed artwork on 
     await expect(device.locator('.element.svg')).toHaveCount(1);
     await expect(device.locator('.save-state')).toHaveText('Local · Saved');
     await device.evaluate(() => navigator.serviceWorker.ready);
+    const cached = recordCachedFiles(device);
     await device.reload();
     await expect(device.locator('.element.svg')).toHaveCount(1);
+    await cached();
     await other.setOffline(true);
     await expect(device.locator('footer')).toContainText('Offline');
     // Chromium can reset navigator.onLine on reload despite offline emulation.
