@@ -288,7 +288,17 @@ test('a print renders and plans in the worker, as in one host, and the inline st
       const inline = engine.createPrinterSdk(studio, printers);
       const sdk = await loadPrinterSdk();
       const perf = window.__mbPerf!;
-      const label = engine.fromSdkDocument(source);
+      // Since E3-20 the file's bytes go to the map `fromSdkDocument` is given, for the editor's index: here the label
+      // carries them itself, as a caller outside the editor gives them.
+      const texts = new Map<string, string>();
+      const read = engine.fromSdkDocument(source, undefined, texts);
+      const label = {
+        ...read,
+        resources: read.resources.map((resource: { sha256: string }) => ({
+          ...resource,
+          dataBase64: texts.get(resource.sha256),
+        })),
+      };
       const definitions = await sdk.printerDefinitions();
       // A printer whose head is wide enough for the label, and a Brother one for the batch.
       const settled = await Promise.allSettled(
@@ -1293,7 +1303,18 @@ test('each resource goes to the worker and its module once: a later call of the 
       const inline = engine.createPrinterSdk(studio, printers);
       const sdk = await loadPrinterSdk();
       const perf = window.__mbPerf!;
-      const label = engine.fromSdkDocument(source);
+      // Since E3-20 the file's bytes go to the map `fromSdkDocument` is given, for the editor's index: here the label
+      // carries them itself, as a caller outside the editor gives them, and the worker's resource store strips and
+      // restores them (E2-46).
+      const texts = new Map<string, string>();
+      const read = engine.fromSdkDocument(source, undefined, texts);
+      const label = {
+        ...read,
+        resources: read.resources.map((resource: { sha256: string }) => ({
+          ...resource,
+          dataBase64: texts.get(resource.sha256),
+        })),
+      };
       const record = (index: number) => ({
         name: `Produit ${index}`,
         price: '12.50',

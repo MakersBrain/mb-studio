@@ -506,96 +506,121 @@ async function saveWithImage(page: Page, title: string, image: Buffer) {
   await page.getByRole('button', { name: 'Close Library', exact: true }).click();
 }
 
-test('a tab keeps the blobs it holds out of the clean-up of another tab, until it lets them go (E3-20)', async ({
-  context,
-  page,
-}) => {
-  test.slow();
-  const warnings = refusals(page);
-  await page.goto('/');
-  const probe = await probeBlobs(page);
-  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
-  const image = png(28, 18, 120);
-  const hash = sha256(image);
-  const lease = `makersbrain-studio:blob:${hash}`;
-  await saveWithImage(page, 'Held image', image);
-  const id = String((await dump(page)).stores.documents[0][0]);
-  // This tab holds the image's bytes, and says so to every tab of the origin.
-  await expect.poll(() => heldLocks(page)).toContain(lease);
+// The app's service worker, once installed, answers every navigation with the app, which `page.route` does not see:
+// these tests' blank tabs would then run the app, and the second tab would open the autosave and hold its blobs.
+test.describe('the blobs the tabs hold (E3-20)', () => {
+  test.use({ serviceWorkers: 'block' });
 
-  // Another tab deletes the design and cleans up the blob store: the blob this tab holds stays.
-  const other = await context.newPage();
-  await blankTab(other);
-  await cleanUp(other, id);
-  const removed = await dump(other);
-  expect(removed.stores.documents).toEqual([]);
-  expect(removed.stores.blobs.map(([key]) => key)).toEqual(probe.stored ? [hash] : []);
-  // This tab still draws the image, and its next autosave names a blob the store holds.
-  const drawn = () =>
-    page.locator('.element.image img').evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0));
-  await expect.poll(drawn).toBe(28);
-  await page.getByLabel('Document title', { exact: true }).fill('Still open');
-  await page.getByLabel('Document title', { exact: true }).press('Enter');
-  const autosaved = async () =>
-    (await dump(page)).stores.autosaves.find(([key]) => key === id)?.[1] as
-      { document: { name?: string; resources: { sha256: string; dataBase64: unknown }[] } } | undefined;
-  await expect.poll(async () => (await autosaved())?.document.name, { timeout: 15000 }).toBe('Still open');
-  const stored = (await autosaved())!.document;
-  expect(detachedHashes(stored)).toEqual(probe.stored ? [hash] : []);
-  if (!probe.stored) expect(stored.resources[0].dataBase64).toBe(image.toString('base64'));
+  test('a tab keeps the blobs it holds out of the clean-up of another tab, until it lets them go (E3-20)', async ({
+    context,
+    page,
+  }) => {
+    test.slow();
+    const warnings = refusals(page);
+    await page.goto('/');
+    const probe = await probeBlobs(page);
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
+    const image = png(28, 18, 120);
+    const hash = sha256(image);
+    const lease = `makersbrain-studio:blob:${hash}`;
+    await saveWithImage(page, 'Held image', image);
+    const id = String((await dump(page)).stores.documents[0][0]);
+    // This tab holds the image's bytes, and says so to every tab of the origin.
+    await expect.poll(() => heldLocks(page)).toContain(lease);
 
-  // A new label: this tab lets the bytes go, and once no entry names the blob either, the next clean-up deletes it.
-  await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
-  await page.getByRole('button', { name: 'Library…' }).click();
-  await page.getByRole('button', { name: 'New label' }).click();
-  await page.getByRole('button', { name: 'Close Library', exact: true }).click();
-  await expect(page.locator('.element.image')).toHaveCount(0);
-  await expect.poll(() => heldLocks(page), { timeout: 15000 }).not.toContain(lease);
-  await cleanUp(other, id);
-  expect((await dump(other)).stores.blobs).toEqual([]);
-  if (probe.stored) expect(warnings).toEqual([]);
-  else expect(warnings.length).toBeGreaterThan(0);
-});
+    // Another tab deletes the design and cleans up the blob store: the blob this tab holds stays.
+    const other = await context.newPage();
+    await blankTab(other);
+    await cleanUp(other, id);
+    const removed = await dump(other);
+    expect(removed.stores.documents).toEqual([]);
+    expect(removed.stores.blobs.map(([key]) => key)).toEqual(probe.stored ? [hash] : []);
+    // This tab still draws the image, and its next autosave names a blob the store holds.
+    const drawn = () =>
+      page.locator('.element.image img').evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0));
+    await expect.poll(drawn).toBe(28);
+    await page.getByLabel('Document title', { exact: true }).fill('Still open');
+    await page.getByLabel('Document title', { exact: true }).press('Enter');
+    const autosaved = async () =>
+      (await dump(page)).stores.autosaves.find(([key]) => key === id)?.[1] as
+        { document: { name?: string; resources: { sha256: string; dataBase64: unknown }[] } } | undefined;
+    await expect.poll(async () => (await autosaved())?.document.name, { timeout: 15000 }).toBe('Still open');
+    const stored = (await autosaved())!.document;
+    expect(detachedHashes(stored)).toEqual(probe.stored ? [hash] : []);
+    if (!probe.stored) expect(stored.resources[0].dataBase64).toBe(image.toString('base64'));
 
-test('a design whose blob is missing opens without those bytes, and the app says so (E3-20)', async ({ page }) => {
-  test.slow();
-  await page.goto('/');
-  const probe = await probeBlobs(page);
-  test.skip(!probe.stored, 'The browser keeps the bytes in each entry, so no blob can go missing.');
-  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
-  const image = png(30, 20, 60);
-  const hash = sha256(image);
-  await saveWithImage(page, 'Lost image', image);
-  await expect.poll(async () => (await dump(page)).stores.blobs.map(([key]) => key)).toEqual([hash]);
-  await expect
-    .poll(async () =>
-      (await dump(page)).stores.autosaves.map(([, value]) => detachedHashes((value as Stored).document)),
-    )
-    .toEqual([[hash]]);
-  // The blob goes, as it would from a damaged profile, while no tab of the app runs.
-  await blankTab(page);
-  await page.evaluate(async (hash) => {
-    const db = await new Promise<IDBDatabase>((done, fail) => {
-      const request = indexedDB.open('makersbrain-studio');
-      request.onsuccess = () => done(request.result);
-      request.onerror = () => fail(request.error);
-    });
-    const transaction = db.transaction('blobs', 'readwrite');
-    transaction.objectStore('blobs').delete(hash);
-    await new Promise((done) => (transaction.oncomplete = done));
-    db.close();
-  }, hash);
-  const notice =
-    'Some images or fonts of Lost image could not be read from this browser. Replace or delete them before printing or exporting.';
-  // The recovered autosave opens with the image shown as missing.
-  await page.goto('/');
-  await expect(page.locator('footer')).toContainText(notice, { timeout: 60000 });
-  await expect(page.locator('.element.image .placeholder')).toHaveText('Missing asset');
-  // So does the design opened from the library.
-  await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
-  await page.getByRole('button', { name: 'Library…' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Lost image', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText(notice);
-  await page.getByRole('button', { name: 'Close Library', exact: true }).click();
-  await expect(page.locator('.element.image .placeholder')).toHaveText('Missing asset');
+    // A new label: this tab lets the bytes go, and once no entry names the blob either, the next clean-up deletes it.
+    await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
+    await page.getByRole('button', { name: 'Library…' }).click();
+    await page.getByRole('button', { name: 'New label' }).click();
+    await page.getByRole('button', { name: 'Close Library', exact: true }).click();
+    await expect(page.locator('.element.image')).toHaveCount(0);
+    await expect.poll(() => heldLocks(page), { timeout: 15000 }).not.toContain(lease);
+    await cleanUp(other, id);
+    expect((await dump(other)).stores.blobs).toEqual([]);
+    if (probe.stored) expect(warnings).toEqual([]);
+    else expect(warnings.length).toBeGreaterThan(0);
+  });
+
+  test('a design with an image opens from Home and draws it from the blob store (E3-20)', async ({ page }) => {
+    test.slow();
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
+    const image = png(26, 14, 70);
+    await saveWithImage(page, 'From Home', image);
+    // A new page on Home: the index holds the image's bytes before the canvas that draws them is made.
+    await page.evaluate(() => localStorage.setItem('mb-studio:view', 'home'));
+    await page.reload();
+    const recent = page.getByRole('region', { name: 'Recent' });
+    await recent.getByRole('button', { name: /^From Home/ }).click();
+    await expect(page.locator('footer')).toContainText('Opened From Home from this browser.');
+    await expect
+      .poll(() =>
+        page.locator('.element.image img').evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)),
+      )
+      .toBe(26);
+  });
+
+  test('a design whose blob is missing opens without those bytes, and the app says so (E3-20)', async ({ page }) => {
+    test.slow();
+    await page.goto('/');
+    const probe = await probeBlobs(page);
+    test.skip(!probe.stored, 'The browser keeps the bytes in each entry, so no blob can go missing.');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
+    const image = png(30, 20, 60);
+    const hash = sha256(image);
+    await saveWithImage(page, 'Lost image', image);
+    await expect.poll(async () => (await dump(page)).stores.blobs.map(([key]) => key)).toEqual([hash]);
+    await expect
+      .poll(async () =>
+        (await dump(page)).stores.autosaves.map(([, value]) => detachedHashes((value as Stored).document)),
+      )
+      .toEqual([[hash]]);
+    // The blob goes, as it would from a damaged profile, while no tab of the app runs.
+    await blankTab(page);
+    await page.evaluate(async (hash) => {
+      const db = await new Promise<IDBDatabase>((done, fail) => {
+        const request = indexedDB.open('makersbrain-studio');
+        request.onsuccess = () => done(request.result);
+        request.onerror = () => fail(request.error);
+      });
+      const transaction = db.transaction('blobs', 'readwrite');
+      transaction.objectStore('blobs').delete(hash);
+      await new Promise((done) => (transaction.oncomplete = done));
+      db.close();
+    }, hash);
+    const notice =
+      'Some images or fonts of Lost image could not be read from this browser. Replace or delete them before printing or exporting.';
+    // The recovered autosave opens with the image shown as missing.
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(notice, { timeout: 60000 });
+    await expect(page.locator('.element.image .placeholder')).toHaveText('Missing asset');
+    // So does the design opened from the library.
+    await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
+    await page.getByRole('button', { name: 'Library…' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Lost image', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText(notice);
+    await page.getByRole('button', { name: 'Close Library', exact: true }).click();
+    await expect(page.locator('.element.image .placeholder')).toHaveText('Missing asset');
+  });
 });

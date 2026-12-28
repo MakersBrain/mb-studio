@@ -1537,7 +1537,11 @@ test('webp imports transcode to a printable halftone png', async ({ page }) => {
   await expect(page.locator('img.asset')).toHaveCount(2);
   const asset = page.locator('img.asset').first();
   await expect(asset).toBeAttached();
-  expect(await asset.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+  // The canvas draws the image from an object URL of its bytes in the page's index (story E3-20): a PNG.
+  expect(await asset.getAttribute('src')).toMatch(/^blob:/);
+  expect(await asset.evaluate(async (node: HTMLImageElement) => (await (await fetch(node.src)).blob()).type)).toBe(
+    'image/png',
+  );
   const tones = await asset.evaluate(async (node: HTMLImageElement) => {
     await node.decode();
     const canvas = document.createElement('canvas');
