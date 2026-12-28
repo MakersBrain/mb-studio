@@ -4179,9 +4179,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   outline's own width: the review line prints 374 dots where its box's
   diagonal printed 484 (390 once moved 1 mm), and with every line edited in
   place `colours` prints 28,193 black dots for 28,220 (293 dots differ),
-  `elements` 64,170 for 64,192 (148, with the ellipse fix the re-pin
-  brings), `media-continuous-fit` 3,175 for 3,185 (226), its length 23.271
-  mm. A drawn line's drawing goes in a box as tall as its outline, which the
+  `elements` 64,170 for 64,192 (148, with the ellipse fix PR 142 pinned),
+  `media-continuous-fit` 3,175 for 3,185 (226), its length 23.271 mm. A
+  drawn line's drawing goes in a box as tall as its outline, which the
   editor state's line of no height reads back from (`drawnLineBox`): the
   review line dashed and moved keeps rows 63 and 64 dot for dot and no other
   row has ink, where its 12 mm drawing also printed rows 65 and 67 (224
