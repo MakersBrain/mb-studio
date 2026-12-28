@@ -5,10 +5,11 @@
   import { patchElement } from '../../core/commands.js';
   import { shownResources } from '../../core/resources.js';
   import { documentDpi, type LabelElement } from '../../model/model.js';
-  import { number } from './fields.js';
+  import { cropField, croppedTo, number } from './fields.js';
   let { editor, element }: { editor: EditorStore; element: Extract<LabelElement, { type: 'image' | 'svg' }> } =
     $props();
   const patch = (id: string, value: Record<string, unknown>) => editor.execute(patchElement(id, value));
+  const CROP_KEYS = ['x', 'y', 'width', 'height'] as const;
 </script>
 
 {#if element.type === 'image'}
@@ -26,21 +27,17 @@
   <fieldset>
     <legend>Crop (source-relative)</legend>
     <div class="grid">
-      {#each ['x', 'y', 'width', 'height'] as key (key)}<label
+      <!-- The model holds the crop in permille (story E3-15); the fields show and take fractions of the source. -->
+      {#each CROP_KEYS as key (key)}<label
           >{key}<input
             type="number"
             step=".01"
             min={key === 'width' || key === 'height' ? 0.01 : 0}
-            value={element.crop?.[key as keyof typeof element.crop] ?? (key === 'width' || key === 'height' ? 1 : 0)}
+            max="1"
+            value={cropField(element.crop, key)}
             onchange={(e) =>
               patch(element.id, {
-                crop: {
-                  x: element.crop?.x ?? 0,
-                  y: element.crop?.y ?? 0,
-                  width: element.crop?.width ?? 1,
-                  height: element.crop?.height ?? 1,
-                  [key]: number(e.currentTarget.value),
-                },
+                crop: croppedTo(element.crop, key, number(e.currentTarget.value)),
               })}
           /></label
         >{/each}
