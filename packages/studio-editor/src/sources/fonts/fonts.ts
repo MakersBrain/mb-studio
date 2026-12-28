@@ -2,7 +2,8 @@
 import { addFont, patchElement } from '../../core/commands.js';
 import type { ExternalFont, ExternalResourceProvider } from '../external-resources/types.js';
 import { importFont } from '../../formats/imports.js';
-import type { FontResource } from '../../model/model.js';
+import type { Font, FontFile } from '../../model/model.js';
+import { fontByHash, fontHash, fontOf, resourceOf } from '../../core/resources.js';
 import type { EditorPort } from '../../core/editor-port.js';
 
 export type FontGeneric = 'sans-serif' | 'serif' | 'monospace' | 'cursive';
@@ -126,7 +127,7 @@ export function pickFace(faces: LocalFontData[], weight = 400, style: 'normal' |
 // ---- Embedding: fonts print exactly only when their bytes travel with the label ----
 
 /** Puts the element on a font already in the document. */
-export function applyFont(editor: EditorPort, elementId: string, font: FontResource) {
+export function applyFont(editor: EditorPort, elementId: string, font: Font) {
   editor.execute(
     patchElement(elementId, {
       fontResourceId: font.id,
@@ -140,13 +141,26 @@ export function applyFont(editor: EditorPort, elementId: string, font: FontResou
 export function applyFamily(editor: EditorPort, elementId: string, family: string) {
   editor.execute(patchElement(elementId, { fontResourceId: undefined, fontFamily: family, fontWeight: 400 }));
 }
-export function embeddedFont(editor: EditorPort, family: string, weight = 400): FontResource | undefined {
+export function embeddedFont(editor: EditorPort, family: string, weight = 400): Font | undefined {
   const lower = family.toLowerCase();
-  const candidates = editor.document.fonts.filter((font) => font.family.toLowerCase() === lower);
+  const candidates = editor.document.fonts.filter(
+    (font) => font.family.toLowerCase() === lower && fontHash(font) !== undefined,
+  );
   return candidates.find((font) => font.weight === weight && font.style === 'normal') ?? candidates[0];
 }
+/**
+ * The document font for a font file: the one that already has its bytes (`addFont` embeds a face once), else a new
+ * font, embedded with the file's resource.
+ */
+export function embedFontFile(editor: EditorPort, file: FontFile): Font {
+  const existing = fontByHash(editor.document, file.sha256);
+  if (existing) return existing;
+  const font = fontOf(file);
+  editor.execute(addFont(font, resourceOf(file)));
+  return font;
+}
 
-export async function embedLocalFont(editor: EditorPort, face: LocalFontData): Promise<FontResource> {
+export async function embedLocalFont(editor: EditorPort, face: LocalFontData): Promise<Font> {
   const metrics = faceMetrics(face.style);
   const blob = await face.blob();
   const imported = await importFont(
@@ -157,11 +171,7 @@ export async function embedLocalFont(editor: EditorPort, face: LocalFontData): P
       style: metrics.style,
     },
   );
-  const existing = editor.document.fonts.find((font) => font.sha256 === imported.sha256);
-  if (existing) return existing;
-  const named = { ...imported, name: face.fullName || `${face.family} ${metrics.weight}` };
-  editor.execute(addFont(named));
-  return named;
+  return embedFontFile(editor, { ...imported, name: face.fullName || `${face.family} ${metrics.weight}` });
 }
 
 /** Downloads the regular face of `family` from the catalogue and embeds it; undefined when the catalogue lacks it. */
@@ -169,7 +179,7 @@ export async function embedProviderFont(
   editor: EditorPort,
   provider: ExternalResourceProvider,
   family: string,
-): Promise<FontResource | undefined> {
+): Promise<Font | undefined> {
   const page = await provider.searchFonts({ query: family, pageSize: 10 });
   const lower = family.toLowerCase();
   let match: ExternalFont | undefined = page.items.find((item) => item.family.toLowerCase() === lower);
@@ -189,8 +199,5 @@ export async function embedProviderFont(
     weight: face.weight,
     style: face.style === 'italic' ? 'italic' : 'normal',
   });
-  const existing = editor.document.fonts.find((font) => font.sha256 === imported.sha256);
-  if (existing) return existing;
-  editor.execute(addFont(imported));
-  return imported;
+  return embedFontFile(editor, imported);
 }

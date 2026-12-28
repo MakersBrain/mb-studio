@@ -15,9 +15,9 @@ type Renderer = Pick<PrinterSdk, 'exportPng' | 'measure'>;
 
 /** Match the SDK's integer contain fit, so white space outside the image stays transparent to other layers. */
 function logoSize(image: ImageElement, resource: Resource, dpi: number) {
-  if (resource.mimeType !== 'image/png' || !resource.data.startsWith('iVBORw0KGgo') || resource.data.length < 32)
-    return;
-  const header = new DataView(Uint8Array.from(atob(resource.data.slice(0, 32)), (c) => c.charCodeAt(0)).buffer);
+  const data = resource.dataBase64;
+  if (resource.mediaType !== 'image/png' || !data.startsWith('iVBORw0KGgo') || data.length < 32) return;
+  const header = new DataView(Uint8Array.from(atob(data.slice(0, 32)), (c) => c.charCodeAt(0)).buffer);
   const w = header.getUint32(16);
   const h = header.getUint32(20);
   if (!w || !h || w * h < 256 * 1024) return;
@@ -30,7 +30,10 @@ function logoSize(image: ImageElement, resource: Resource, dpi: number) {
   return { width: Math.max(1, Math.floor(scale / h)), height: Math.max(1, Math.floor(scale / w)) };
 }
 
-/** Render the static PNG once with the same decoder, sampling and threshold as the original label. */
+/**
+ * Render the static PNG once with the same decoder, sampling and threshold as the original label. The result maps the
+ * hash of each logo's resource to the PNG that replaces it.
+ */
 async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
   const replacements = new Map<string, Resource>();
   const images = doc.elements.filter((element) => element.type === 'image');
@@ -41,8 +44,8 @@ async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
     if (!image.visible || image.crop || image.invert || parentGroup(doc, image.id) || image.transform.rotation)
       continue;
     if (image.transform.width > doc.media.width || image.transform.height > doc.media.height) continue;
-    if (images.some((other) => other !== image && other.resourceId === image.resourceId)) continue;
-    const resource = doc.resources.find((entry) => entry.id === image.resourceId);
+    if (images.some((other) => other !== image && other.resource === image.resource)) continue;
+    const resource = doc.resources.find((entry) => entry.sha256 === image.resource);
     if (!resource) continue;
     const size = logoSize(image, resource, doc.media.dpi);
     if (!size) continue;
@@ -59,7 +62,7 @@ async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
       { ...image, constraints: undefined, fit: 'stretch', transform: { x, y, width, height, rotation: 0 } },
     ];
     const png = await sdk.exportPng(logo);
-    replacements.set(resource.id, await pngResource(png, resource.id, resource.name));
+    replacements.set(resource.sha256, await pngResource(png, resource.name));
   }
   return replacements;
 }
@@ -71,7 +74,14 @@ export function sheetRenderer(sdk: Renderer, rowCount: number) {
     if (rowCount > 1) {
       const cached = await (logos ??= prepareLogos(sdk, doc));
       if (cached.size)
-        doc = { ...doc, resources: doc.resources.map((resource) => cached.get(resource.id) ?? resource) };
+        doc = {
+          ...doc,
+          resources: doc.resources.map((resource) => cached.get(resource.sha256) ?? resource),
+          elements: doc.elements.map((element) => {
+            const logo = element.type === 'image' ? cached.get(element.resource) : undefined;
+            return logo ? { ...element, resource: logo.sha256 } : element;
+          }),
+        };
     }
     if (doc.media.shape === 'continuous') {
       const fit = continuousSettings(doc).lengthMode === 'fit-content';

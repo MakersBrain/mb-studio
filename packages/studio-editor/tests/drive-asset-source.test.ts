@@ -85,7 +85,7 @@ describe('Drive asset source', () => {
     const content = await source.load(item);
     expect(content).toMatchObject({
       kind: 'graphic',
-      resource: { mimeType: 'image/svg+xml', origin: { key: 'drive:perm-1:same', source: 'drive' } },
+      resource: { mediaType: 'image/svg+xml', origin: { key: 'drive:perm-1:same', source: 'drive' } },
     });
     library.asset.mockClear();
     await source.saveOffline!(item);
@@ -110,7 +110,13 @@ describe('Drive asset source', () => {
       library: {
         privateAssets: [],
         savedResources: [
-          { id: 'r', name: 'Local logo.svg', mimeType: 'image/svg+xml', sha256: 'same', data: btoa(svg) },
+          {
+            sha256: 'same',
+            name: 'Local logo.svg',
+            mediaType: 'image/svg+xml',
+            byteLength: svg.length,
+            dataBase64: btoa(svg),
+          },
         ],
         favorites: new Set(),
         favorite: vi.fn(),

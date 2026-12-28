@@ -3,19 +3,28 @@
  * Element settings read from untrusted saved values (dither, gradient and pattern fills), and the font resources a
  * text element prints with. Pure functions of the document; engine/editor-metadata.ts re-exports them.
  */
-import type { DitherSettings, FillGradient, FillPattern, LabelDocument, TextElement, TextRun } from '../model/model.js';
+import type { DitherSettings, FillGradient, FillPattern, Font, TextElement, TextRun } from '../model/model.js';
+
+/**
+ * The fonts a text element is matched against: a document's, or those of a file's editor state. Matching reads only
+ * the id and the face. A font id names a document font (story E3-13); text that matches none prints in the SDK's
+ * built-in 8x8 face, the font `BITMAP_FONT` (`model/model.ts`).
+ */
+export interface FontFaces {
+  fonts: readonly Pick<Font, 'id' | 'family' | 'weight' | 'style'>[];
+}
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** Every font resource a text element prints with: its own and its runs'. */
-export function textFontIds(document: LabelDocument, element: TextElement): string[] {
+/** Every font a text element prints with, by id: its own and its runs'. */
+export function textFontIds(document: FontFaces, element: TextElement): string[] {
   const ids = [textFontId(document, element), ...(element.runs ?? []).map((run) => runFontId(document, element, run))];
   return [...new Set(ids.filter((id): id is string => !!id))];
 }
-/** The font resource a run prints with, by the same match as its element's. */
-export function runFontId(document: LabelDocument, element: TextElement, run: TextRun) {
+/** The font a run prints with, by id, by the same match as its element's. */
+export function runFontId(document: FontFaces, element: TextElement, run: TextRun) {
   if (run.fontFamily === undefined) {
     // Same family and weight; a run that changes only italic takes the face of its own style.
     const style = run.fontStyle ?? element.fontStyle ?? 'normal';
@@ -35,8 +44,8 @@ export function runFontId(document: LabelDocument, element: TextElement, run: Te
     fontStyle: run.fontStyle ?? element.fontStyle,
   });
 }
-/** Use the same implicit font match for template pruning and SDK output. */
-export function textFontId(document: LabelDocument, element: TextElement) {
+/** The font a text element prints with, by id; the same implicit font match for template pruning and SDK output. */
+export function textFontId(document: FontFaces, element: TextElement) {
   return (
     element.fontResourceId ??
     document.fonts.find(

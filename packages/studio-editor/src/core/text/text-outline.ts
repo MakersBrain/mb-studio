@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Font } from 'opentype.js';
-import type { FontResource, PathCommand, PathElement, TextElement } from '../../model/model.js';
+import type { Id, PathCommand, PathElement, TextElement } from '../../model/model.js';
 import { parseFont as parseOpenType } from './opentype.js';
 import { resolveRun, runLines } from './text-runs.js';
 
-function parseFont(font: FontResource): Font {
-  const binary = atob(font.data);
+/** A document font with the bytes of its resource (`fontFile`, `core/resources.ts`). */
+export interface OutlineFont {
+  id: Id;
+  dataBase64: string;
+}
+
+function parseFont(font: OutlineFont): Font {
+  const binary = atob(font.dataBase64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return parseOpenType(bytes.buffer);
@@ -18,11 +24,11 @@ function parseFont(font: FontResource): Font {
  */
 export function outlineTextElement(
   element: TextElement,
-  font: FontResource,
-  fontFor: (id: string | undefined) => FontResource | undefined = () => undefined,
+  font: OutlineFont,
+  fontFor: (id: string | undefined) => OutlineFont | undefined = () => undefined,
 ): PathElement {
   const parsed = new Map<string, Font>();
-  const faceOf = (resource: FontResource) => {
+  const faceOf = (resource: OutlineFont) => {
     if (!parsed.has(resource.id)) parsed.set(resource.id, parseFont(resource));
     return parsed.get(resource.id)!;
   };

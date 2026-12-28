@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { expect, test } from '@playwright/test';
 import { defaultDocument } from '../../packages/studio-editor/src/model/model.js';
+import { emptyCarry } from '../../packages/studio-editor/src/core/v5-carry.js';
 import { LocalApiPrintRoute } from '../../packages/studio-editor/src/output/print/local-api.js';
 import { resolveContinuousDocument } from '../../packages/studio-editor/src/output/continuous-media.js';
 import type { PrinterDefinition } from '../../packages/studio-editor/src/engine/sdk-types.js';
@@ -116,7 +117,12 @@ test('real CLI process supports pairing, preflight, jobs, restart, and revocatio
 
     // The editor's 50 mm default media exceeds the M110's 48 mm print head.
     // Exercise a model whose declared head can physically accept that document.
-    const request = { document: defaultDocument(), printer: { id: 'm200', name: 'M200', dpi: 203 }, copies: 1 };
+    const request = {
+      document: defaultDocument(),
+      printer: { id: 'm200', name: 'M200', dpi: 203 },
+      copies: 1,
+      carry: emptyCarry(),
+    };
     const submitted = await route.submit(request);
     const progress: string[] = [];
     const terminal = await route.events(submitted.id, (event) => progress.push(event.phase));
@@ -177,6 +183,7 @@ test('real CLI process supports pairing, preflight, jobs, restart, and revocatio
       (
         await route.printBatch!({
           documents: [first, second],
+          carry: emptyCarry(),
           printer: ql,
           copies: 1,
           continuous: { cutMode: 'after-job', extraFeedBeforeMm: 0, extraFeedAfterMm: 0, chainCopies: true },

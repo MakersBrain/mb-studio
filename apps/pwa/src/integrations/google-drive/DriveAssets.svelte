@@ -139,10 +139,8 @@
       const selected = context.selected!;
       const file = resourceFile({
         name: selected.name,
-        mimeType: selected.mediaType,
-        data: selected.dataBase64!,
-        sha256: selected.sha256,
-        id: selected.id,
+        mediaType: selected.mediaType,
+        dataBase64: selected.dataBase64!,
       });
       if ((await sha256(await file.arrayBuffer())) !== selected.sha256) throw invalid();
       await stage([file], signal, selected.font);
