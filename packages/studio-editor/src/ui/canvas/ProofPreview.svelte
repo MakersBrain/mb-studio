@@ -26,8 +26,8 @@
     /** The document as prepared for output, or undefined without an SDK or after a failure. */
     previewDocument?: LabelDocument;
     /**
-     * The open document `previewDocument` was prepared from, and the `EditorStore.documentSession` it was prepared in;
-     * undefined with `previewDocument`.
+     * The editor `previewDocument` was prepared for, with its open document and `documentSession` then; undefined with
+     * `previewDocument`.
      */
     previewSource?: PreviewSource;
     /** Why the last preparation failed, or empty. */
@@ -84,7 +84,7 @@
   onDestroy(cancelPreview);
   async function preparePreview(signal: AbortSignal) {
     const generation = ++previewGeneration;
-    const source: PreviewSource = { document: editor.document, session: editor.documentSession };
+    const source: PreviewSource = { editor, document: editor.document, session: editor.documentSession };
     if (!sdk) {
       previewDocument = undefined;
       previewSource = undefined;

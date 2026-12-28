@@ -133,7 +133,7 @@
     interactions.dispose();
   });
   /** The page's height (`pageHeight`): never the length of a preview made for the document open before. */
-  const displayHeight = $derived(pageHeight(editor.document, editor.documentSession, previewDocument, previewSource));
+  const displayHeight = $derived(pageHeight(editor, previewDocument, previewSource));
   /** The text element being edited in place: a double-click on the element layer starts it, and its editor lives in the chrome layer. */
   let editingText = $state<string | undefined>();
   /** Screen anchors for the informational chrome, which is not scaled with the label. */
