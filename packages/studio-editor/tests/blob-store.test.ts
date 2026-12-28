@@ -689,6 +689,50 @@ describe('cleaning up the blob store (stories E3-19 and E3-20)', () => {
     expect(await blobKeys(library.database)).toEqual([]);
   });
 
+  it('keeps the blobs another tab asked to hold, before the browser grants it the lease', async () => {
+    const lease = (sha256: string) => `makersbrain-studio:blob:${sha256}`;
+    const locks = new FakeLocks({ defer: (name) => name.startsWith('makersbrain-studio:blob:') });
+    const editor = tab(locks);
+    const library = tab(locks);
+    const image = await resource('asked.png', someBytes(34, 4096));
+    const document = design('Asked for', [image], [], editor.data);
+    await editor.database.saveDocument(document, emptyCarry());
+    // The editor tab's index holds the bytes, and the lease it asked for is still pending.
+    expect((await locks.query()).pending.map(({ name }) => name)).toContain(lease(image.sha256));
+    expect(locks.heldNames()).not.toContain(lease(image.sha256));
+    // The library tab removes the design: its clean-up keeps the blob a pending lease names.
+    await library.database.removeDocument(document.id);
+    await library.database.collectBlobs();
+    expect(await blobKeys(library.database)).toEqual([image.sha256]);
+    locks.grant();
+    await vi.waitFor(() => expect(locks.heldNames()).toContain(lease(image.sha256)));
+  });
+
+  it('opens a design only once the browser grants the leases on its bytes', async () => {
+    const locks = new FakeLocks({ defer: (name) => name.startsWith('makersbrain-studio:blob:') });
+    const editor = tab(locks);
+    const image = await resource('granted.png', someBytes(35, 4096));
+    const document = design('Granted', [image]);
+    await storeElsewhere(editor.database, document);
+    let opened = false;
+    const opening = editor.database.getDocument(document.id).then((result) => {
+      opened = true;
+      return result;
+    });
+    // The bytes are read and checked, and the lease asked for; the open waits for it, holding the clean-up lock.
+    await vi.waitFor(async () =>
+      expect((await locks.query()).pending.map(({ name }) => name)).toContain(
+        `makersbrain-studio:blob:${image.sha256}`,
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(opened).toBe(false);
+    expect(locks.heldNames()).toContain('makersbrain-studio:blobs');
+    locks.grant();
+    expect((await opening)!.missing).toEqual([]);
+    expect(locks.heldNames()).not.toContain('makersbrain-studio:blobs');
+  });
+
   it('runs no clean-up between reading a design to open it and holding its bytes', async () => {
     const locks = new FakeLocks();
     const editor = tab(locks);
