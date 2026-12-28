@@ -14,12 +14,11 @@ import {
   type LabelDocument,
   type LabelElement,
   type TextRun,
-  type ResourceOrigin,
 } from '../model/model.js';
 import { fromMicrometres, fromMillidegrees, fromPermille, type TransformMm } from '../model/units.js';
-import { allFieldNames, resolvedRecords } from '../core/template/derived.js';
+import { resolvedRecords } from '../core/template/derived.js';
 import { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
-import { portableOrigin, resourceOrigin } from '../core/resources.js';
+import { portableOrigin, resourceOrigin, type StoredOrigin } from '../core/resources.js';
 import { exactValue, type ExactForm, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import type { V5Resource, V5StateFont, WrittenResources } from '../core/v5-resources.js';
 import { printsAsSvg } from './thermal-svg.js';
@@ -27,6 +26,8 @@ import { isPainted, toV4Painted, type V4Painted, type V4Path, type V4Shape } fro
 import { toV4Text, type V4Text } from '../core/v5-text.js';
 import { toV5Media, type V5MediaLayout } from '../core/v5-media.js';
 import { ditherOf } from '../core/raster.js';
+import { v4Constraints, type ConstraintsForm } from '../core/v5-constraints.js';
+import { toV4Template, v4FieldNames, v4Template, type V4Template } from '../core/v5-data.js';
 
 /* The setting validators live in core; this module keeps exporting them. */
 export { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
@@ -53,7 +54,8 @@ export interface EditorMetadata {
   id: string;
   createdAt: string;
   modifiedAt: string;
-  template?: LabelDocument['template'];
+  /** The template (story E3-15: the model's `data`, `core/v5-data.ts`), its derived columns flattened in. */
+  template?: V4Template;
   continuousSettings?: ContinuousMediaSettingsV1;
   /** The media values the v5 media has no field for (story E3-14: the page's, the profile's and the carry's). */
   mediaLayout?: V5MediaLayout;
@@ -64,7 +66,7 @@ export interface EditorMetadata {
    * Asset key and source of inserted resources, by resource id. Optional and additive: written only when a
    * resource records an origin, ignored by older readers, and absent from documents saved before asset sources.
    */
-  resourceOrigins?: Record<string, ResourceOrigin>;
+  resourceOrigins?: Record<string, StoredOrigin>;
   elements: Record<
     string,
     {
@@ -136,11 +138,11 @@ function paintSetting(value: unknown): ShapePaint | undefined {
  * The SDK materialises records itself, so it receives derived columns as plain
  * values; the definitions ride along so the editor can restore them on read.
  */
-function flattenTemplate(template: LabelDocument['template']): LabelDocument['template'] {
+function flattenTemplate(template: V4Template | undefined): V4Template | undefined {
   if (!template?.derived?.length) return template;
-  return { ...template, fields: allFieldNames(template), records: resolvedRecords(template, { lenient: true }) };
+  return { ...template, fields: v4FieldNames(template), records: resolvedRecords(template, { lenient: true }) };
 }
-export function restoreTemplate<T extends NonNullable<LabelDocument['template']>>(template: T): T {
+export function restoreTemplate<T extends V4Template>(template: T): T {
   const derived = template.derived ?? [];
   if (!derived.length) return template;
   const names = new Set(derived.map((item) => item.name));
@@ -171,7 +173,8 @@ export function encodeEditorMetadata(
     id: document.id,
     createdAt: document.createdAt,
     modifiedAt: document.modifiedAt,
-    template: flattenTemplate(document.template),
+    // The v4 template of the data, with the template the file held (story E3-15); its derived columns still apart.
+    template: flattenTemplate(toV4Template(document.data, carry.document.template)),
     continuousSettings,
     mediaLayout,
     fonts: written.fonts.map((font) => {
@@ -236,7 +239,8 @@ function elementState(
     ...(paint ? { paint } : {}),
     ...(element.opacity !== undefined ? { opacity: fromPermille(element.opacity) } : {}),
     ...(v4 && printsAsSvg(v4) ? { fallback: v4Fallback(document, v4, entry) } : {}),
-    constraints: element.constraints,
+    // The v4 list, with the kinds v6 drops while the constraints are those read (story E3-15).
+    constraints: v4Constraints(element.constraints, entry?.exact?.constraints as ConstraintsForm | undefined),
   });
 }
 /**
@@ -333,7 +337,7 @@ function originsOf(resources: V5Resource[]): Pick<EditorMetadata, 'resourceOrigi
   });
   return entries.length ? { resourceOrigins: Object.fromEntries(entries) } : {};
 }
-function originRecord(value: unknown): Record<string, ResourceOrigin> {
+function originRecord(value: unknown): Record<string, StoredOrigin> {
   if (!isRecord(value)) return {};
   return Object.fromEntries(
     Object.entries(value).flatMap(([id, item]) => {
@@ -390,7 +394,7 @@ export function decodeEditorMetadata(value: unknown): Partial<EditorMetadata> {
     ...(typeof raw.id === 'string' ? { id: raw.id } : {}),
     ...(typeof raw.createdAt === 'string' ? { createdAt: raw.createdAt } : {}),
     ...(typeof raw.modifiedAt === 'string' ? { modifiedAt: raw.modifiedAt } : {}),
-    ...(isTemplate(raw.template) ? { template: structuredClone(raw.template) } : {}),
+    ...(v4Template(raw.template) ? { template: structuredClone(raw.template) } : {}),
     ...(continuousSettings ? { continuousSettings } : {}),
     ...(mediaLayout ? { mediaLayout } : {}),
     ...(Array.isArray(raw.fonts) ? { fonts: fontResources(raw.fonts) } : {}),
@@ -432,34 +436,6 @@ function mediaLayoutSettings(value: unknown): V5MediaLayout | undefined {
     ...(typeof raw.registrationMarks === 'boolean' ? { registrationMarks: raw.registrationMarks } : {}),
     ...(paperColor ? { paperColor } : {}),
   };
-}
-function isTemplate(value: unknown): value is LabelDocument['template'] {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.fields) ||
-    !value.fields.every((field) => typeof field === 'string') ||
-    (value.quantityField !== undefined &&
-      (typeof value.quantityField !== 'string' || !value.fields.includes(value.quantityField))) ||
-    !Array.isArray(value.records) ||
-    !Number.isSafeInteger(value.currentRecord)
-  )
-    return false;
-  if (
-    value.derived !== undefined &&
-    (!Array.isArray(value.derived) ||
-      !value.derived.every(
-        (item) => isRecord(item) && typeof item.name === 'string' && typeof item.expression === 'string',
-      ))
-  )
-    return false;
-  if (
-    value.fieldLabels !== undefined &&
-    (!isRecord(value.fieldLabels) || !Object.values(value.fieldLabels).every((label) => typeof label === 'string'))
-  )
-    return false;
-  return value.records.every(
-    (record) => isRecord(record) && Object.values(record).every((field) => typeof field === 'string'),
-  );
 }
 function continuousMediaSettings(value: unknown): ContinuousMediaSettingsV1 | undefined {
   if (

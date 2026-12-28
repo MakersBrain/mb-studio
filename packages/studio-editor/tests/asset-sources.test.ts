@@ -595,7 +595,7 @@ describe('inserted asset origin', () => {
   });
 
   it('never saves the account part of a key, so shared files do not name the Drive account', async () => {
-    const origin = { key: 'drive:account-one:file-1', source: 'drive' };
+    const origin = { key: 'drive:account-one:file-1', source: 'drive' as const };
     const resource = { sha256: 'h', name: 'R', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==', origin };
     const face = { ...resource, sha256: 'f', name: 'Face.ttf', mediaType: 'font/ttf' };
     const font = { id: 'f', family: 'Face', weight: 400, style: 'normal' as const, source: { resource: 'f' } };

@@ -364,10 +364,10 @@ describe('resources sent to the engine worker once', () => {
     const { sdk, traffic } = connect(module);
     const document: LabelDocument = {
       ...label(),
-      template: {
-        fields: ['name', 'price', 'price_short', 'ref', 'batch', 'qr'],
+      data: {
+        fields: ['name', 'price', 'price_short', 'ref', 'batch', 'qr'].map((key) => ({ key })),
         records: Array.from({ length: 1_000 }, (_, index) => record(index)),
-        currentRecord: 0,
+        previewRecord: 0,
       },
     };
     // `materializeBatchPages` refuses this batch: its pages' JSON passes its 128 MiB cap at about 720 records, before
@@ -376,9 +376,9 @@ describe('resources sent to the engine worker once', () => {
     traffic.sent.length = 0;
     traffic.received.length = 0;
     module.materializeRecord.mockClear();
-    const layout = { ...document, template: { ...document.template!, records: [] } };
+    const layout = { ...document, data: { ...document.data!, records: [] } };
     const pages: { document: LabelDocument; copies: number }[] = [];
-    for (const row of document.template!.records)
+    for (const row of document.data!.records)
       pages.push({ document: await sdk.materializeRecord(layout, row, OPTIONS), copies: 1 });
     // The template carries its bytes, and so do its records.
     expect((pages[999].document.resources[0] as ResourceFile).dataBase64).toBe(FIXTURE.resources[0].dataBase64);
@@ -1292,10 +1292,10 @@ describe('retaining only the open documents resources (E2-47)', () => {
     const sdk = midJob(module, 'materializeRecord');
     const document: LabelDocument = {
       ...label(),
-      template: {
-        fields: ['name', 'price', 'price_short', 'ref', 'batch', 'qr'],
+      data: {
+        fields: ['name', 'price', 'price_short', 'ref', 'batch', 'qr'].map((key) => ({ key })),
         records: Array.from({ length: 3 }, (_, index) => record(index)),
-        currentRecord: 0,
+        previewRecord: 0,
       },
     };
     await materializeBatchPages(document, sdk, []);

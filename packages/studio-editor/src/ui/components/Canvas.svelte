@@ -195,14 +195,14 @@
         {@const cut = chromeAt({ x: pageSizeMm(editor.document).width, y: displayHeight })}
         <span class="cut-label" style={`left:${cut.x}px;top:${cut.y}px`}>Cut at {displayHeight.toFixed(2)} mm</span>
       {/if}
-      {#if editor.document.template?.records.length}
+      {#if editor.document.data?.records.length}
         {@const origin = chromeAt({ x: 0, y: 0 })}
         <span
           class="record-badge mb-badge busy"
           role="status"
           style={`left:${origin.x + 6}px;top:${origin.y + 6}px`}
           title="Values from this record are shown; pick another row in the Data tab"
-          >Record {editor.document.template.currentRecord + 1} of {editor.document.template.records.length}</span
+          >Record {editor.document.data.previewRecord + 1} of {editor.document.data.records.length}</span
         >
       {/if}
       {#if previewWarning}

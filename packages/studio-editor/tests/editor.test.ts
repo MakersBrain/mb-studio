@@ -425,7 +425,7 @@ describe('editor commands and history', () => {
         name: 'zoned',
         type: 'svg',
         resource: 'art',
-        constraints: [{ kind: 'zone', value: 'right' }],
+        constraints: { zone: 'right' },
       },
     ];
     const canonical = toSdkDocument(doc, emptyCarry());
@@ -514,7 +514,7 @@ describe('editor commands and history', () => {
     const zone = { id: 'right', name: 'Right', x: 20, y: 5, width: 20, height: 15 };
     activePage(doc).zones = [zone].map(zoneFromMm);
     const zoned = shape('a', 3);
-    zoned.constraints = [{ kind: 'zone', value: 'right' }];
+    zoned.constraints = { zone: 'right' };
     activePage(doc).elements = [zoned];
     doc = alignElementsToBounds(['a'], 'left', zone).apply(doc);
     expect(activePage(doc).elements[0].transform.x).toBe(0);
@@ -528,8 +528,8 @@ describe('editor commands and history', () => {
     activePage(doc).zones = [{ id: 'right', name: 'Right', x: 20, y: 5, width: 20, height: 15 }].map(zoneFromMm);
     const a = shape('a', 1);
     const b = shape('b', 9);
-    a.constraints = [{ kind: 'zone', value: 'right' }];
-    b.constraints = [{ kind: 'zone', value: 'right' }];
+    a.constraints = { zone: 'right' };
+    b.constraints = { zone: 'right' };
     activePage(doc).elements = [a, b];
     const command = groupElements(['a', 'b']);
     doc = command.apply(doc);
@@ -546,8 +546,8 @@ describe('editor commands and history', () => {
     activePage(doc).zones = [zone].map(zoneFromMm);
     const a = shape('a', 1);
     const b = shape('b', 9);
-    a.constraints = [{ kind: 'zone', value: 'right' }];
-    b.constraints = [{ kind: 'zone', value: 'right' }];
+    a.constraints = { zone: 'right' };
+    b.constraints = { zone: 'right' };
     activePage(doc).elements = [a, b];
     const command = groupElements(['a', 'b']);
     doc = command.apply(doc);
@@ -611,7 +611,7 @@ describe('editor commands and history', () => {
       name: 'photo.png',
       mediaType: 'image/png',
       byteLength: 1,
-      origin: { key: 'browser::resource/a', source: 'browser' },
+      origin: { key: 'browser::resource/a', source: 'browser' as const },
       dataBase64: 'AA==',
     };
     const second = { ...first, name: 'photo copy.png', origin: undefined };

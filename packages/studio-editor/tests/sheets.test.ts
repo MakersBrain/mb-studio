@@ -70,7 +70,7 @@ describe('classic sheet domain', () => {
     const document = setPage(defaultDocument(), { width: 70, height: 36 });
     expect(sheetPlanInput(document, 3)).toEqual({ itemCount: 3, labelWidthUm: 70_000, labelHeightUm: 36_000 });
     expect(materializeSheetJob(document, { mode: 'copies', copies: 2 })).toHaveLength(2);
-    document.template = { fields: ['name'], records: [{ name: 'Ada' }, { name: 'Grace' }], currentRecord: 0 };
+    document.data = { fields: [{ key: 'name' }], records: [{ name: 'Ada' }, { name: 'Grace' }], previewRecord: 0 };
     expect(materializeSheetJob(document, { mode: 'records', recordIndexes: [1, 0] })).toHaveLength(2);
   });
 

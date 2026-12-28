@@ -53,6 +53,6 @@ export function mappedLayout(layout: LabelDocument, ref: TemplateRef) {
     );
   const clean = emptyLayout(layout);
   // Exclude unused computed columns so unrelated dependencies never need sheet access.
-  if (clean.template) clean.template.derived = documentInputs(layout).derived;
+  if (clean.data) clean.data.derived = documentInputs(layout).derived;
   return clean;
 }

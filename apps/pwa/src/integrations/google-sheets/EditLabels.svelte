@@ -7,6 +7,7 @@
     cloneCarry,
     createEditorStore,
     emptyCarry,
+    fieldKeys,
     setStudioServices,
   } from '@makersbrain/studio-editor';
   import { tr } from '../../locale.js';
@@ -24,8 +25,8 @@
   );
   let sdk = $state.raw<BrowserSdk>();
   setStudioServices(editLabelServices(() => sdk));
-  const count = $derived(editor.document.template?.records.length ?? 0);
-  const quantity = $derived(editor.document.template?.fields.includes(draft.quantity));
+  const count = $derived(editor.document.data?.records.length ?? 0);
+  const quantity = $derived(fieldKeys(editor.document.data).includes(draft.quantity));
   const problem = $derived(
     !validMedia(editor.document)
       ? invalidMediaMessage()

@@ -129,22 +129,49 @@ describe('entries stored before E3-07', () => {
  * height (`core/v5-line.ts`), and the document keeps the file's box (`lineBoxes`), which the module gets as the saved
  * file does: an unedited file prints the same either way. Once its lines are edited, such a file prints the `v6`
  * raster of the converter's thermal record for it.
+ *
+ * Since story E3-15 the carry also holds what v6 refuses, and the module gets the model's form: an element id v6 refuses
+ * replaced (`replacementId`), a title or an element name cut at 256 characters, no group without children, which
+ * prints nothing, and a derived column without the label v6 has no place for, which the module does not print. Those
+ * are compared under the file's ids, with the names cut, the paint order without such groups and the fields by key.
  */
 describe('the thermal input the printer module receives', () => {
   it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', async () => {
     // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
     // by hash, as the module reads them.
-    const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>) => {
+    const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>, ids: Record<string, string>) => {
       const copy = structuredClone(value) as unknown as {
+        name: string;
+        fields?: { key: string; label: string }[];
         media: Record<string, unknown>;
         extensions: Record<string, unknown>;
         resources: { id: string; sha256: string }[];
         elements: ({
+          id: string;
+          name: string;
+          zOrder: number;
+          groupId: string | null;
+          children?: string[];
           resource?: string;
           fontResource?: string | null;
           runs?: { fontResource?: string | null }[];
         } & Record<string, unknown>)[];
       };
+      const fileId = (id: string) => (Object.hasOwn(ids, id) ? ids[id] : id);
+      const cut = (text: string) => (typeof text === 'string' ? [...text].slice(0, 256).join('') : text);
+      copy.name = cut(copy.name);
+      if (copy.fields) copy.fields = copy.fields.map(({ key }) => ({ key, label: '' }));
+      copy.elements = copy.elements
+        .filter((element) => element.type !== 'group' || element.children?.length)
+        .sort((a, b) => a.zOrder - b.zOrder)
+        .map((element, index) => ({
+          ...element,
+          id: fileId(element.id),
+          name: cut(element.name),
+          zOrder: index,
+          groupId: element.groupId === null ? null : fileId(element.groupId),
+          ...(element.children ? { children: element.children.map(fileId) } : {}),
+        }));
       delete copy.media.orientation;
       delete copy.extensions['makersbrain.editor:state'];
       const hashOf = new Map(copy.resources.map(({ id, sha256 }) => [id, sha256]));
@@ -230,7 +257,7 @@ describe('the thermal input the printer module receives', () => {
           .map((element) => element.id),
       );
       drawn = new Map([...drawingsOf(checked, painted), ...drawingsOf(received, painted)]);
-      expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(checked));
+      expect(outsideTheCarry(received, carry.ids ?? {}), name).toEqual(outsideTheCarry(checked, {}));
       const printedPage = page(received);
       expect(printedPage, name).toEqual(page(checked));
       // Without the file's boxes, as once every line is edited, a line prints as the converted file prints it.

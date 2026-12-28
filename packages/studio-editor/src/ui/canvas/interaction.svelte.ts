@@ -248,7 +248,7 @@ export function createCanvasInteractions(options: {
     const raw = dragDelta(event);
     if (drag.kind === 'resize' && drag.bounds && drag.handle) {
       const selected = activePage(options.editor.document).elements.filter((item) => drag?.ids.includes(item.id));
-      const constrained = selected.some((item) => item.constraints?.some((value) => value.kind === 'aspect'));
+      const constrained = selected.some((item) => item.constraints?.preserveAspect === true);
       const preserve = event.shiftKey ? !constrained : constrained;
       return selectionTransformCommand({
         kind: 'resize',

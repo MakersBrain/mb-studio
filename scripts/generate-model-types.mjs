@@ -4,7 +4,8 @@
 //
 //   npm run generate:model-types        # write packages/studio-editor/src/model/generated.ts and
 //                                       # generated-defaults.ts
-//   npm run check:model-types           # fail if either file is stale, without writing it
+//   npm run check:model-types           # fail if either file is stale, without writing it, or if a type
+//                                       # of model.ts is not its generated type (story E3-15)
 //
 // The schema is read with `git show <sdk-ref>:schema/studio-v6.schema.json` from the sibling
 // mb-studio-sdk checkout, where <sdk-ref> is .github/studio-sdk-ref, so the result depends on the pin and
@@ -15,6 +16,7 @@ import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'json-schema-to-typescript';
 import * as prettier from 'prettier';
+import ts from 'typescript';
 
 const root = new URL('../', import.meta.url);
 const sdk = process.env.MB_STUDIO_SDK_DIR ?? fileURLToPath(new URL('../mb-studio-sdk/', root));
@@ -404,3 +406,99 @@ for (const [file, contents] of [
   }
 }
 if (stale) process.exit(1);
+
+// The model's types are the generated ones (story E3-15): each type of model.ts must be assignable to the generated
+// type it stands for, and an alias marked exact must also be the other way round. The others make some optional
+// fields required, which the model always holds (`Held`), or narrow a field. The check compiles a file that does not
+// exist on disk, beside model.ts, so that it resolves model.ts as the editor does.
+const MODEL_TYPES = [
+  ['LabelDocument', 'G.StudioDocument'],
+  ['LabelPage', 'G.Page'],
+  ['LabelElement', 'G.Element'],
+  ['ElementBase', 'G.Common'],
+  ['Transform', 'G.Transform'],
+  ['BoundsUm', 'G.Bounds', 'exact'],
+  ['Zone', 'G.Zone', 'exact'],
+  ['OutputProfile', 'G.OutputProfile', 'exact'],
+  ['ContinuousMedia', 'G.Continuous', 'exact'],
+  ['Resource', 'G.Resource'],
+  ['ResourceOrigin', "NonNullable<G.Resource['origin']>", 'exact'],
+  ['Font', 'G.Font', 'exact'],
+  ['ElementConstraints', "NonNullable<G.Common['constraints']>", 'exact'],
+  ['ColorRef', 'G.ColorRef', 'exact'],
+  ['Paint', 'G.Paint', 'exact'],
+  ['Stroke', 'G.Stroke', 'exact'],
+  ['PathGenerator', 'G.PathGenerator', 'exact'],
+  ['CharStyle', 'G.CharStyle', 'exact'],
+  ['ParagraphStyle', 'G.ParagraphStyle', 'exact'],
+  ['Story', 'G.Story', 'exact'],
+  ['StoryRun', "NonNullable<G.Story['runs']>[number]", 'exact'],
+  ['TextPath', "NonNullable<G.TextFrame['path']>", 'exact'],
+  ['RasterHint', "NonNullable<G.Image['rasterHint']>", 'exact'],
+  ['ShapePaintFields', 'G.ShapePaint', 'exact'],
+  ['TextElement', 'G.TextFrame'],
+  ['ImageElement', 'G.Image'],
+  ['SvgElement', 'G.Svg'],
+  ['LineElement', 'G.Line'],
+  ['RectangleElement', 'G.Rectangle'],
+  ['EllipseElement', 'G.Ellipse'],
+  ['TriangleElement', 'G.Triangle'],
+  ['PolygonElement', 'G.Polygon'],
+  ['StarElement', 'G.Star'],
+  ['PathElement', 'G.Path'],
+  ['PathCommand', 'G.PathCommand'],
+  ['BarcodeElement', 'G.Barcode'],
+  ['QrElement', 'G.Qr'],
+  ['GroupElement', 'G.Group'],
+  ['LabelData', 'G.Data'],
+  ['DataField', "G.Data['fields'][number]", 'exact'],
+  ['DerivedField', "NonNullable<G.Data['derived']>[number]", 'exact'],
+];
+if (check) {
+  const model = fileURLToPath(new URL('packages/studio-editor/src/model/model.ts', root));
+  const probe = model.replace(/model\.ts$/, 'model-types.check.ts');
+  const lines = [
+    "import type * as G from './generated.js';",
+    "import type * as M from './model.js';",
+    'type Is<A extends B, B> = A;',
+  ];
+  const named = new Map();
+  for (const [name, generated, exact] of MODEL_TYPES) {
+    named.set(lines.length, `${name} is not assignable to ${generated.replace(/G\./g, '')}`);
+    lines.push(`export type To${name} = Is<M.${name}, ${generated}>;`);
+    if (exact) {
+      named.set(lines.length, `${generated.replace(/G\./g, '')} is not assignable to ${name}, an exact alias`);
+      lines.push(`export type From${name} = Is<${generated}, M.${name}>;`);
+    }
+  }
+  const options = {
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const host = ts.createCompilerHost(options);
+  const source = ts.createSourceFile(probe, lines.join('\n'), ts.ScriptTarget.ES2022, true);
+  const getSourceFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (file, ...rest) => (file === probe ? source : getSourceFile(file, ...rest));
+  const fileExists = host.fileExists.bind(host);
+  host.fileExists = (file) => file === probe || fileExists(file);
+  const program = ts.createProgram([probe], options, host);
+  const problems = ts.getPreEmitDiagnostics(program).map((diagnostic) => {
+    const line =
+      diagnostic.file === source ? source.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line : undefined;
+    const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').split('\n')[0];
+    return line !== undefined && named.has(line)
+      ? `model.ts ${named.get(line)}: ${text}`
+      : `${diagnostic.file?.fileName ?? 'model types'}: ${text}`;
+  });
+  if (problems.length) {
+    console.error(
+      `packages/studio-editor/src/model/model.ts does not hold the generated types:\n${problems.join('\n')}`,
+    );
+    process.exit(1);
+  }
+  console.log(`packages/studio-editor/src/model/model.ts holds the generated types (${MODEL_TYPES.length} types)`);
+}

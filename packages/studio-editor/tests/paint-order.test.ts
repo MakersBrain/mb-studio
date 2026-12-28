@@ -488,7 +488,7 @@ describe('the group links other commands keep', () => {
   it('gives each record’s copy of a group the copies of its children', () => {
     const document = label();
     activePage(document).zones = [{ id: 'left', name: 'Left', x: 0, y: 0, width: 20, height: 20 }].map(zoneFromMm);
-    document.template = { fields: ['name'], records: [{ name: 'A' }, { name: 'B' }], currentRecord: 0 };
+    document.data = { fields: [{ key: 'name' }], records: [{ name: 'A' }, { name: 'B' }], previewRecord: 0 };
     const pages = materializeZonePages(document, pageZones(document));
     const groups = pages.flatMap((page) => activePage(page).elements.filter((element) => element.type === 'group'));
     expect(groups.map((copy) => copy.children)).toEqual([

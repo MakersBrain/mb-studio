@@ -8,6 +8,7 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { resolveRecord as typescriptResolveRecord, resolvedRecords } from '../src/core/template/derived.js';
 import { documentFields, documentInputs } from '../src/core/template/placeholders.js';
+import { storedData } from '../src/core/v5-data.js';
 import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
 import { isEngineError, type DataRecord, type EngineError, type RgbaImage } from '../src/engine/engine.js';
 import { createInlineHost } from '../src/engine/inline-host.js';
@@ -88,10 +89,19 @@ function editorForm(value: unknown): LabelDocument {
     return { ...rest, data };
   });
   // The recorded model holds text as v4 did: a frame and its story since story E3-12. Its elements are the page's
-  // since story E3-14, which the fields and records do not read.
-  const { media: _media, elements, ...rest } = document as typeof document & { media?: unknown };
+  // since story E3-14, which the fields and records do not read. Its template is v6's data since story E3-15.
+  const {
+    media: _media,
+    elements,
+    template,
+    ...rest
+  } = document as typeof document & { media?: unknown; template?: unknown };
   const { pages, outputs } = defaultDocument();
-  return withElements({ fonts: [], ...rest, pages, outputs } as unknown as LabelDocument, elements as never);
+  const data = template === undefined ? undefined : storedData(template);
+  return withElements(
+    { fonts: [], ...rest, pages, outputs, ...(data && { data }) } as unknown as LabelDocument,
+    elements as never,
+  );
 }
 
 /**
@@ -207,15 +217,15 @@ describe('fields and resolveRecord give what the TypeScript gives, inline and in
     expect(await worker.fields(v6Of.get(name)!)).toEqual(expected);
   });
 
-  it.each(documents.map((entry) => entry.name).filter((name) => editorOf.get(name)!.template?.records.length))(
+  it.each(documents.map((entry) => entry.name).filter((name) => editorOf.get(name)!.data?.records.length))(
     'resolvedRecords of %s, strictly and leniently',
     async (name) => {
       const editor = editorOf.get(name)!;
       const document = v6Of.get(name)!;
       for (const lenient of [false, true]) {
         const options = { locale: 'fr-FR', currentDate: '2026-12-27', lenient };
-        const typescript = typescriptOutcome(() => resolvedRecords(editor.template, options));
-        const records = editor.template!.records;
+        const typescript = typescriptOutcome(() => resolvedRecords(editor.data, options));
+        const records = editor.data!.records;
         const engines = [
           await outcome(() => records.map((record) => inline.resolveRecord(document, record, options))),
           await outcome(() => Promise.all(records.map((record) => worker.resolveRecord(document, record, options)))),
@@ -232,7 +242,7 @@ describe('fields and resolveRecord give what the TypeScript gives, inline and in
     const record = expand(test.record);
     for (const lenient of [false, true]) {
       const options = { locale: test.locale, currentDate: test.currentDate, lenient };
-      const typescript = typescriptOutcome(() => typescriptResolveRecord(editor.template, record, options));
+      const typescript = typescriptOutcome(() => typescriptResolveRecord(editor.data, record, options));
       expect(asTypescript(await outcome(() => inline.resolveRecord(document, record, options)))).toEqual(typescript);
       expect(asTypescript(await outcome(() => worker.resolveRecord(document, record, options)))).toEqual(typescript);
     }

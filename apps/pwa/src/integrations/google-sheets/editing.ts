@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { emptyLayout, type LabelDocument, type V5Carry } from '@makersbrain/studio-editor';
+import { emptyLayout, fieldKeys, withFieldKeys, type LabelDocument, type V5Carry } from '@makersbrain/studio-editor';
 import { tr } from '../../locale.js';
 import { reviewMapped, type Review } from './inventory.js';
 
@@ -14,18 +14,18 @@ export interface SheetDraft {
 export function startDraft(layout: LabelDocument, review: Review | ReturnType<typeof reviewMapped>): SheetDraft {
   const document = emptyLayout(layout);
   const fields = Object.keys(review.items[0].record);
-  const taken = new Set([...fields, ...(document.template?.derived ?? []).map((field) => field.name)]);
+  const taken = new Set([...fields, ...(document.data?.derived ?? []).map((field) => field.name)]);
   const base = tr('Copies', 'Exemplaires');
   let quantity = base;
   for (let i = 2; taken.has(quantity); i++) quantity = `${base} ${i}`;
-  document.template = {
-    ...document.template,
-    fields: [...fields, quantity],
+  document.data = {
+    ...document.data,
+    fields: withFieldKeys(document.data, [...fields, quantity]),
     records: review.items.map(({ record, count, source }) => ({
       ...record,
       [quantity]: String(count ?? source.labelQuantity ?? ''),
     })),
-    currentRecord: Math.max(
+    previewRecord: Math.max(
       0,
       review.items.findIndex((item) => item.count && !item.errors.length),
     ),
@@ -34,8 +34,8 @@ export function startDraft(layout: LabelDocument, review: Review | ReturnType<ty
 }
 
 export function reviewDraft({ document, quantity }: SheetDraft) {
-  const template = document.template;
-  const fields = template?.fields ?? [];
+  const template = document.data;
+  const fields = fieldKeys(template);
   // These are local record numbers. Rows can be added, duplicated or removed in the editor.
   return reviewMapped({
     template: { fields },

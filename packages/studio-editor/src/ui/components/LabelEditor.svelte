@@ -213,7 +213,7 @@
   });
   /** The record sheet can leave the side panel: a region under the label on desktop, a dialog on small screens. */
   let sheetDocked = $state(false);
-  const sheetOpen = $derived(sheetDocked && !!editor.document.template);
+  const sheetOpen = $derived(sheetDocked && !!editor.document.data);
   /** Assets and Records open in the inspector; the other menu entries open dialogs. */
   function openPanel(name: string) {
     if (name === 'assets' || name === 'data') side.openPage(name);

@@ -11,7 +11,14 @@ import {
   type V4Painted,
 } from '../../src/core/v5-paint.js';
 import { copyCarryEntries, emptyCarry } from '../../src/core/v5-carry.js';
-import type { Paint, PathElement, ShapeElement } from '../../src/model/model.js';
+import type {
+  Paint,
+  PathElement,
+  RectangleElement,
+  ShapeElement,
+  StarElement,
+  TriangleElement,
+} from '../../src/model/model.js';
 
 /**
  * Story E3-11 (W4): shapes and paths hold v6's paints, colours as hex, lengths in micrometres and fractions in
@@ -169,7 +176,7 @@ describe('a v4 shape read into the model', () => {
     });
     expect(toV4Painted(element, { paint: forms })).toEqual(held);
     // An edit of the fill writes its hex and keeps the stroke's text; an edit of the stroke's width keeps both texts.
-    expect(toV4Painted({ ...element, fill: solid('#00ff00') }, { paint: forms })).toMatchObject({
+    expect(toV4Painted({ ...(element as StarElement), fill: solid('#00ff00') }, { paint: forms })).toMatchObject({
       strokeColor: 'rgb(255, 0, 0)',
       fillColor: '#00ff00',
     });
@@ -224,7 +231,7 @@ describe('a v4 shape read into the model', () => {
     );
     const fill = gradient.element.fill as Extract<Paint, { stops: unknown }>;
     const red = {
-      ...gradient.element,
+      ...(gradient.element as TriangleElement),
       fill: { ...fill, stops: [{ ...fill.stops[0], color: '#ff0000' }, fill.stops[1]] },
     };
     expect(toV4Painted(red, { paint: gradient.forms })).toMatchObject({ fillColor: '#ff0000' });
@@ -328,7 +335,7 @@ describe('where a v4 shape prints', () => {
       { ...base, type: 'rectangle', filled: true, fillColor: '#cccccc', strokeWidth: 0.3, cornerRadius: 0.0004 },
       false,
     );
-    expect((element as ShapeElement).cornerRadius ?? 0).toBe(0);
+    expect((element as RectangleElement).cornerRadius ?? 0).toBe(0);
   });
 });
 

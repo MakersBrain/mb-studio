@@ -41,7 +41,7 @@ export function createDocumentSession({
   let savedCutLine = $state<boolean | undefined>();
   let armed = $state(false);
   let lastTemplateId: string | undefined;
-  let lastTemplate: LabelDocument['template'];
+  let lastTemplate: LabelDocument['data'];
   /**
    * The document the editor starts with. The autosave replaces it only while it is unchanged: the database may make
    * `start` wait, for instance while another tab holds it during an upgrade (story E3-19), and what the user did in the
@@ -53,7 +53,7 @@ export function createDocumentSession({
     savedDocument = document;
     savedCutLine = carry.document.showCutLine === true;
   });
-  const templateSaver = debounced(1500, (id: string, template: NonNullable<LabelDocument['template']>) =>
+  const templateSaver = debounced(1500, (id: string, template: NonNullable<LabelDocument['data']>) =>
     database.saveTemplate(id, template).catch(report('Records not saved')),
   );
   $effect(() => {
@@ -67,7 +67,7 @@ export function createDocumentSession({
   $effect(() => {
     if (!armed) return;
     const id = editor.document.id;
-    const template = editor.document.template;
+    const template = editor.document.data;
     if (template && (id !== lastTemplateId || template !== lastTemplate)) {
       lastTemplateId = id;
       lastTemplate = template;

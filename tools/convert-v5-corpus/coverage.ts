@@ -137,7 +137,9 @@ export function typeShape(file: URL, name: string): Shape {
       shape.kinds.add('array');
       const items = checker.getTypeArguments(type as ts.TypeReference);
       if (items.length) shape.items = items.map((item) => walk(item, depth + 1)).reduce(merge);
-    } else if (flags & ts.TypeFlags.Object) {
+    } else if (flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) {
+      // An intersection is an object of the members' properties: the model's types make a generated type's optional
+      // fields required that way (story E3-15, `Held` in model.ts).
       shape.kinds.add('object');
       const index = checker.getIndexInfoOfType(type, ts.IndexKind.String);
       if (index) shape.index = walk(index.type, depth + 1);

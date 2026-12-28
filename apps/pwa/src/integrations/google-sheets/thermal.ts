@@ -41,7 +41,7 @@ async function logoSize(image: ImageElement, resource: Resource, dpi: number) {
   const width = dots(image.transform.width);
   const height = dots(image.transform.height);
   if (width < 1 || height < 1 || width * height >= w * h) return;
-  if (image.fit !== 'contain' && !image.constraints?.some((item) => item.kind === 'aspect')) return { width, height };
+  if (image.fit !== 'contain' && !image.constraints?.preserveAspect) return { width, height };
   const scale = Math.min(width * h, height * w);
   return { width: Math.max(1, Math.floor(scale / h)), height: Math.max(1, Math.floor(scale / w)) };
 }

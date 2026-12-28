@@ -4250,3 +4250,83 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   E4-16 and the E4-04 follow-up) moves only the commit that the model types
   and the package reference name, and `tests/pure/v5-corpus.test.ts` reads
   the new goldens and records there; the printer pin stays at `13fe0f7`.
+- 2026-12-28 — E3-15 is done: the model is the v6 document. An element's
+  `constraints` is v6's `{ preserveAspect?, zone? }`; `inside-media` and
+  `min-size` ride in the carry as the exact form of the editor state's
+  list (`core/v5-constraints.ts`), which an edit changes only in the entries
+  it edits and a duplicate or paste copies with its entry. The template is
+  `LabelDocument.data` (`LabelData`: `fields` as `{ key, label? }`,
+  `derived`, `quantityField`, `records`, `previewRecord`), the v4 template a
+  file held riding in the carry (`core/v5-data.ts`); the browser's
+  `templates` store writes `data` and reads both forms
+  (`EditorDatabase.templates()`, `storedData`). The document has `format`,
+  `version: 6`, `display`, and `extensions` of other programs only (W14), the
+  editor's keys riding in the carry with the order of all of them; it has no
+  `coordinateSystem`. One step gives the model of a v5 file
+  (`toV6Model`, `core/v5-model.ts`), at the end of `fromSdkDocument` and as
+  step 10 of a stored entry: it replaces each element or story id outside
+  v6's pattern as the converter does (`v5-` and 32 hex digits of its
+  SHA-256), cuts a title or name past 256 characters, takes out groups
+  without children, a text path that names no path and a constraint's zone
+  the page lacks, reads an outlined path's `outlinedText` and an image's
+  crop in permille, and leaves out a resource origin of an unknown source;
+  the carry keeps each, and the writer puts the file's ids back and each
+  group without children after the element before it (`fileForm`,
+  `EmptyGroupPlace`), so `check:v5-corpus` stays byte for byte, `common`
+  included (12 `inside-media` and 12 `min-size`, the long title and name,
+  the id `élément 1`). A crop a v5 file held outside v6's range stays in
+  the model as the file has it until it is edited, since the preview, the
+  print and the exports write the model with no carry and so print it as
+  before; the inspector's crop fields show the crop as fractions of the
+  source and write it in permille within v6's range (`croppedTo`). The
+  types of `model.ts` are the generated ones, or those with optional fields
+  the model always holds made present (`Held`), and `check:model-types`
+  compiles a check that 41 of them are assignable to their generated types
+  (both ways for the exact aliases); the corpus coverage walker reads such
+  intersections. `assertStudioDocument` checks the format, the version,
+  unique ids and every reference of rules 1 and 2; the v5 reader and writer
+  check the ids and not the references, as before, so a file naming a
+  missing resource still opens. `emptyLayout` builds C3's copy (pages and
+  the stories they show, resources by hash without origins, data without
+  records, the default profile's raster set to `printRaster`, a new id), and
+  `emptyLayoutCarry` leaves the source's template and extensions out of the
+  copy's file. `fieldKeys`, `fieldLabel` and `withFieldKeys` are in
+  `model/model.ts`, beside `LabelData`. `tests/pure/studio-document.test.ts`
+  passes `defaultDocument()` and the 18 corpus files as read to a function
+  typed with the generated `StudioDocument`, and the engine's `validate`
+  accepts each as a package's `document.json`; `empty-layout.test.ts` checks
+  C3's items; `tests/pure/v5-model.test.ts` edits and saves the corpus
+  files, a text path and a line under replaced ids, a derived label, empty
+  groups and crops. Merged with E3-52: `lineBoxes` stays on the document,
+  which v6 has no place for, under the model's ids (the reader re-keys it
+  with a replaced id, `fileForm` back), and is the one field the validation
+  test leaves out. For E3-23, which connects the model to E3-16's
+  `canonicalDocumentJson` (it writes what it is given, `lineBoxes` and a
+  300-character title included): leave out `lineBoxes`; cut a title or name
+  past 256 characters, which the title and layer name fields let a user type
+  (they have no `maxlength`) and a duplicate's " copy" can reach; drop or
+  refuse a group without children, which `createGroup` and deleting a
+  group's last child still make; clamp a crop outside v6's range as the
+  converter does; and fill, reading a v6 file, the fields the model always
+  holds that a v6 file may leave out (an element's `name`, `visible` and
+  `locked`, a transform's `rotation`, a resource's `name`, an image's
+  `fit`, a frame's `verticalAlign`, a barcode's `humanReadable`,
+  `data.records` and `previewRecord`, a `Z` command's `values`). For E3-21:
+  the profile's `raster` is the label's own dither, and `printRaster` the
+  one it prints with; the data is `document.data`; a text path or a zone an
+  edit leaves dangling saves to v5 (no reference check there) and will meet
+  `assertStudioDocument`'s full reference check. For E3-22: `data.fields`
+  with labels, `derived` without labels, `quantityField` and
+  `previewRecord`, read with `fieldKeys`, `fieldLabel` and `withFieldKeys`
+  from `model/model.ts`. Left open: zone, font, page and profile ids, and
+  the document's id, outside v6's pattern are not replaced (the corpus has
+  none); a barcode's and a QR code's `color` is narrowed to hex, where v6
+  also allows a swatch reference; the generated types stay internal and the
+  editor's names stay until E3-26, where `StudioDocument` is already the
+  generated type's name; `assertV4Document` stays a deprecated alias; the
+  visual baselines were not run here and none should change. For users: a
+  title or layer name longer than 256 characters shows cut, and is saved as
+  the file held it until edited; a group without children no longer shows
+  in Layers, though the file keeps it; the crop fields keep a typed crop
+  within the image; a copy saved without its records (`emptyLayout`) loses
+  the label a file gave a computed column, which no screen shows.

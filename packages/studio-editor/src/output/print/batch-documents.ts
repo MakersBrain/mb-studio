@@ -53,13 +53,13 @@ async function materializeHeld(
 ): Promise<BatchPage[]> {
   const { signal } = call;
   signal?.throwIfAborted();
-  const { template } = document;
+  const { data: template } = document;
   if (!template?.records.length) throw new Error('Import records first.');
   const quantities = quantityField === undefined ? undefined : reviewQuantities(template.records, quantityField);
   if (quantities?.error) throw new Error(quantities.error);
   // The SDK receives each record separately. Exclude all other rows from
   // editor metadata to avoid copying the entire dataset into every request.
-  const layout = { ...document, template: { ...template, records: [], currentRecord: 0 } };
+  const layout = { ...document, data: { ...template, records: [], previewRecord: 0 } };
   const now = new Date();
   const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const options = { currentDate, locale: globalThis.navigator?.language };

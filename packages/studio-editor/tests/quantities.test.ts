@@ -36,10 +36,10 @@ describe('data review quantities', () => {
 function dataLabel(): LabelDocument {
   return {
     ...defaultDocument(),
-    template: {
-      fields: ['sku', 'copies'],
+    data: {
+      fields: [{ key: 'sku' }, { key: 'copies' }],
       derived: [{ name: 'price', expression: '{{value | number:0}}' }],
-      currentRecord: 0,
+      previewRecord: 0,
       records: [
         { sku: '0018', value: '41.1', copies: '4' },
         { sku: 'skip', value: 'bad', copies: '' },
@@ -74,17 +74,17 @@ describe('materialization for review, PDF and print', () => {
       ['0018', 4, 0],
       ['0072', 2, 2],
     ]);
-    expect(sdk.materializeRecord.mock.calls.map(([layout, row]) => [layout.template?.records, row.price])).toEqual([
+    expect(sdk.materializeRecord.mock.calls.map(([layout, row]) => [layout.data?.records, row.price])).toEqual([
       [[], '41'],
       [[], '25'],
     ]);
-    expect(label.template?.records).toHaveLength(3);
+    expect(label.data?.records).toHaveLength(3);
   });
 
   it('validates quantities before evaluating or rendering records and honors cancellation', async () => {
     const sdk = materializer();
     const label = dataLabel();
-    label.template!.records[2].copies = 'bad';
+    label.data!.records[2].copies = 'bad';
     await expect(materializeBatchPages(label, sdk, [], 'copies')).rejects.toThrow(/whole number/);
     expect(sdk.materializeRecord).not.toHaveBeenCalled();
     const controller = new AbortController();
@@ -103,7 +103,7 @@ describe('materialization for review, PDF and print', () => {
   it('fills zones in row order before page packing and splits requests on a page boundary', async () => {
     const sdk = materializer();
     const label = dataLabel();
-    const rows = label.template!.records;
+    const rows = label.data!.records;
     rows[0].copies = '100';
     rows[1] = { sku: '0036', value: '4', copies: '99' };
     const pages = await materializeBatchPages(label, sdk, ['a', 'b'], 'copies');
@@ -116,7 +116,7 @@ describe('materialization for review, PDF and print', () => {
 
   it('reports progress between chunks and passes the signal to each SDK call (E2-30)', async () => {
     const records = Array.from({ length: 45 }, (_, index) => ({ sku: String(index), value: '1', copies: '1' }));
-    const label = { ...dataLabel(), template: { ...dataLabel().template!, records } };
+    const label = { ...dataLabel(), data: { ...dataLabel().data!, records } };
     const { signal } = new AbortController();
     const sdk = materializer();
     const progress: { done: number; total: number }[] = [];
@@ -130,7 +130,7 @@ describe('materialization for review, PDF and print', () => {
 
     const zoned = materializer();
     const zones: { done: number; total: number }[] = [];
-    label.template.records = Array.from({ length: 250 }, (_, index) => ({
+    label.data.records = Array.from({ length: 250 }, (_, index) => ({
       sku: String(index),
       value: '1',
       copies: '1',
@@ -194,7 +194,7 @@ describe('materialization for review, PDF and print', () => {
 
   it('ignores a column named copies for ordinary editor batches', async () => {
     const label = dataLabel();
-    label.template!.derived = [];
+    label.data!.derived = [];
     const pages = await materializeBatchPages(label, materializer(), []);
     expect(pages.map(({ copies }) => copies)).toEqual([1, 1, 1]);
   });

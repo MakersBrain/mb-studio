@@ -111,17 +111,18 @@ it('preserves external canonical fonts, fields, and render policy without editor
     type: 'image',
     resource: 'photo-hash',
     rasterHint: { dither: 'bayer', threshold: 117, invert: true },
-    constraints: [{ kind: 'aspect' }, { kind: 'zone', value: 'right' }],
+    constraints: { preserveAspect: true, zone: 'right' },
   });
   // The page holds v6 zones, their bounds in micrometres (story E3-14).
   expect(pageZones(decoded)).toEqual([
     { id: 'left', name: 'left', bounds: { x: 0, y: 0, width: 30_000, height: 33_900 } },
     { id: 'right', name: 'right', bounds: { x: 33_500, y: 0, width: 30_000, height: 33_900 }, cloneOf: 'left' },
   ]);
-  expect(decoded.template).toMatchObject({ fields: ['name'], fieldLabels: { name: 'Customer name' }, records: [] });
-  // The file's dither is the profile's raster, its own value in the carry for the next save (story E3-14).
-  const { 'makersbrain.render:dither': _dither, ...others } = fixture.extensions;
-  expect(decoded.extensions).toEqual(others);
+  expect(decoded.data).toMatchObject({ fields: [{ key: 'name', label: 'Customer name' }], records: [] });
+  // The file's dither is the profile's raster, its own value in the carry for the next save (story E3-14). The
+  // document's extensions are other programs' (story E3-15): the carry keeps the editor's own, written back below.
+  expect(decoded.extensions).toEqual({ 'fixture:source': fixture.extensions['fixture:source'] });
+  expect(Object.keys(carry.document.extensions?.held ?? {})).toEqual(['makersbrain.render:images']);
   expect(defaultProfile(decoded).raster).toEqual({ dither: 'bayer', threshold: 117 });
   const encoded = toSdkDocument(decoded, carry, (resource) => texts.get(resource.sha256)!);
   expect(encoded.elements[0].fontResource).toBe('font');
@@ -163,10 +164,9 @@ it('preserves external canonical fonts, fields, and render policy without editor
   const picture = activePage(decoded).elements[1];
   if (picture.type !== 'image') throw new Error('expected image');
   picture.rasterHint = { ...picture.rasterHint, invert: false };
+  // The file's render extension is the carry's since story E3-15, as the editor's own keys are no longer the model's.
   expect(
-    toSdkDocument(decoded, emptyCarry(), (resource) => texts.get(resource.sha256)!).extensions[
-      'makersbrain.render:images'
-    ],
+    toSdkDocument(decoded, carry, (resource) => texts.get(resource.sha256)!).extensions['makersbrain.render:images'],
   ).toEqual({
     picture: { futureMode: 'preserve-me' },
   });

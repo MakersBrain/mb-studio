@@ -90,8 +90,8 @@ export function outlineTextElement(
     })) as PathCommand[],
     // Filled in black without an outline (story E3-11: a stroke 0 wide is none).
     fill: solidPaint(BLACK),
-    sourceText: story.text,
-    sourceFontResourceId: font.id,
+    // The text and the font it was outlined from (story E3-15: v6's `outlinedText`).
+    outlinedText: { text: story.text, font: font.id },
     transform: structuredClone(element.transform),
     visible: element.visible,
     locked: element.locked,

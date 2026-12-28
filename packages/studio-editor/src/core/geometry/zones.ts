@@ -14,8 +14,16 @@ import {
 } from '../../model/model.js';
 import { fromMicrometres } from '../../model/units.js';
 import { materializeRecord } from '../template/materialize.js';
-export const elementZone = (element: LabelElement) =>
-  String(element.constraints?.find((item) => item.kind === 'zone')?.value ?? '');
+/** The zone `element` names itself (story E3-15: v6's `constraints.zone`), or the empty string. */
+export const elementZone = (element: LabelElement) => element.constraints?.zone ?? '';
+/** `constraints` placed in the zone `zone`, or in none when it is empty, keeping whether resizing keeps the ratio. */
+export function withZone(
+  constraints: LabelElement['constraints'],
+  zone: string,
+): NonNullable<LabelElement['constraints']> {
+  const { zone: _zone, ...rest } = constraints ?? {};
+  return zone ? { ...rest, zone } : rest;
+}
 /** Matches the SDK's nearest element-or-ancestor zone lookup. */
 export function effectiveElementZone(document: LabelDocument, element: LabelElement): string {
   for (const item of elementAncestry(document, element)) {
@@ -42,10 +50,7 @@ export function elementRootBounds(document: LabelDocument, element: LabelElement
 }
 export function assignToZone(element: LabelElement, zoneId: string): LabelElement {
   const copy = structuredClone(element);
-  copy.constraints = [
-    ...(copy.constraints ?? []).filter((item) => item.kind !== 'zone'),
-    { kind: 'zone', value: zoneId },
-  ];
+  copy.constraints = withZone(copy.constraints, zoneId);
   return copy;
 }
 export function expandClonedZones(document: LabelDocument): LabelDocument {
@@ -90,7 +95,7 @@ export function layoutBatch(recordCount: number, zones: Zone[]): BatchPlacement[
   }));
 }
 export function materializeZonePages(document: LabelDocument, zones: Zone[]): LabelDocument[] {
-  const count = document.template?.records.length ?? 0;
+  const count = document.data?.records.length ?? 0;
   const placements = layoutBatch(count, zones);
   const pages = new Map<number, LabelDocument>();
   for (const placement of placements) {
@@ -104,7 +109,7 @@ export function materializeZonePages(document: LabelDocument, zones: Zone[]): La
       page.title = `${document.title} page ${placement.page + 1}`;
       activePage(page).elements = [];
       page.stories = [];
-      delete page.template;
+      delete page.data;
       pages.set(placement.page, page);
     }
     const placed = (id: string) => `${id}:record:${placement.record}:zone:${zone.id}`;
@@ -121,7 +126,7 @@ export function materializeZonePages(document: LabelDocument, zones: Zone[]): La
         if (story) page.stories.push({ ...structuredClone(story), id: copy.id });
       }
       /* Element coordinates remain zone-local; the authoritative SDK applies the zone origin exactly once. */ copy.constraints =
-        [...(copy.constraints ?? []).filter((item) => item.kind !== 'zone'), { kind: 'zone', value: zone.id }];
+        { ...copy.constraints, zone: zone.id };
       activePage(page).elements.push(copy);
     }
   }

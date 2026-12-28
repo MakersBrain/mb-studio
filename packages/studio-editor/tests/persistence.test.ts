@@ -285,7 +285,7 @@ describe('local persistence', () => {
   });
   it('stores resource origins without the account while the open document keeps the full key', async () => {
     const database = new EditorDatabase(storedDocuments);
-    const origin = { key: 'drive:account-one:file-1', source: 'drive' };
+    const origin = { key: 'drive:account-one:file-1', source: 'drive' as const };
     const resource = {
       sha256: 'h-origin',
       name: 'R',

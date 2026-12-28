@@ -293,7 +293,7 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
     const document = parseDocument(
       readFileSync(join(sdkRoot, 'tools/convert-v5/fixtures/v5/template.mbs.json'), 'utf8'),
     );
-    document.template!.records.push(today.third);
+    document.data!.records.push(today.third);
     // BatchPanel: each record once.
     const pages = await materializeBatchPages(document, worker, [], undefined);
     const todayBatch = await exportBatchPdf(
@@ -302,7 +302,7 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
     );
     // SheetPanel in records mode.
     const sources = await Promise.all(
-      resolvedRecords(document.template).map((record) => worker.materializeRecord(document, record)),
+      resolvedRecords(document.data).map((record) => worker.materializeRecord(document, record)),
     );
     const prepared = await Promise.all(
       sources.map(

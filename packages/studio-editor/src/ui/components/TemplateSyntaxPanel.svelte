@@ -13,8 +13,8 @@
     notes: '',
   };
   let expression = $state('{{price | number:2 | prefix:"EUR "}}');
-  const template = $derived(editor.document.template);
-  const record = $derived(template?.records[template.currentRecord] ?? sample);
+  const template = $derived(editor.document.data);
+  const record = $derived(template?.records[template.previewRecord] ?? sample);
   const fields = $derived(Object.keys(record));
   const result = $derived.by(() => {
     try {
@@ -102,7 +102,7 @@
   <h3>Try it</h3>
   <p class="muted">
     {template
-      ? `Evaluated against record ${template.currentRecord + 1} of the loaded data.`
+      ? `Evaluated against record ${template.previewRecord + 1} of the loaded data.`
       : 'No data loaded; evaluated against sample fields.'} Fields: {fields.join(', ')}
   </p>
   <label>Expression<input type="text" bind:value={expression} spellcheck="false" /></label>

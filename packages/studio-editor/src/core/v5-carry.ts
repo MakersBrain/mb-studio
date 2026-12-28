@@ -11,7 +11,11 @@
  *   here, with a unit test: E3-09 the key order of the thermal fallbacks, which held `zIndex` and `groupId`; E3-10 the
  *   exact opacity and transform, E3-11 the exact colours; E3-12 the text fields of the v4 element (`text`); E3-13 the
  *   resource ids (`resources`, and each image's and SVG's `resource`); E3-14 the media's orientation, Show cut line
- *   and the exact media values (`document`); E3-15 the constraint kinds `inside-media` and `min-size`.
+ *   and the exact media values (`document`); E3-15 the constraint kinds `inside-media` and `min-size` (`exact`), the
+ *   template (`document.template`), the extensions v6 does not allow (`document.extensions`), and what a v5 file
+ *   holds that a v6 document cannot (`core/v5-model.ts`): ids outside v6's pattern (`ids`), groups without children
+ *   (`document.emptyGroups`), a title or a name longer than 256 characters, and the font an outlined path names when
+ *   the document has no such font.
  * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`): `replace` swaps it with
  *   the document, and nothing removes an element's or a resource's entry until the document is replaced, so undo and
  *   redo always find it. The document values (`document`) but Show cut line change with the page and its profile
@@ -26,7 +30,19 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { ContinuousMedia, Id, LabelDocument, Paint, ResourceOrigin, TextRun, Transform } from '../model/model.js';
+import type {
+  ContinuousMedia,
+  GroupElement,
+  Id,
+  LabelDocument,
+  Paint,
+  PathElement,
+  ResourceOrigin,
+  TextRun,
+  Transform,
+} from '../model/model.js';
+import type { StoredOrigin } from './resources.js';
+import type { TemplateForm } from './v5-data.js';
 import type { TransformMm } from '../model/units.js';
 import { sameValue } from './same-value.js';
 
@@ -88,6 +104,41 @@ export interface V5DocumentCarry {
    * writer writes them, as the editor kept them in the media before E3-14. Never shown otherwise.
    */
   heldContinuous?: ContinuousMedia;
+  /**
+   * The title as the file held it, with the title the model holds (story E3-15): v6 cuts a title to 256 characters,
+   * and the writer writes the file's while the model still holds the cut one.
+   */
+  title?: ExactForm<string, string>;
+  /**
+   * The template of the file's editor state as the reader gave it (story E3-15, `core/v5-data.ts`), with the model's
+   * data as read: its key order, the labels and keys v6 has no place for, and the values v6 holds otherwise.
+   */
+  template?: TemplateForm;
+  /**
+   * The file's extensions the model does not hold (story E3-15): v6 keeps other programs' keys in its own pattern and
+   * reserves the `makersbrain` namespace (W14), so another key and a `makersbrain.*` key the reader does not interpret
+   * (`makersbrain.render:images` of a file without the editor state, and any other) ride here, by key, with the order
+   * of all the keys the model and the carry hold, so that the writer puts each back where it was (`fileExtensions`).
+   */
+  extensions?: { order: string[]; held: Record<string, unknown> };
+  /**
+   * The groups without children the file held, which v6 does not allow (story E3-15): each as the model would hold
+   * it, with its place in the paint order and in the group that listed it when it was taken out, in the order they
+   * were taken out. The writer puts them back, the last first (`fileForm`, `core/v5-model.ts`).
+   */
+  emptyGroups?: ({ group: GroupElement; parent?: { id: Id } & EmptyGroupPlace } & EmptyGroupPlace)[];
+}
+
+/**
+ * The place a group without children had in a list, the paint order or a group's children, when the reader took it
+ * out (story E3-15): the id of the item before it (`null` when it came first) and of the item after it, if any, and its
+ * index. The writer puts it back after the item before it, else before the item after it, else at its index, so that
+ * deleting or adding another element leaves it where it was.
+ */
+export interface EmptyGroupPlace {
+  after: Id | null;
+  before?: Id;
+  index: number;
 }
 
 /** What a v5 file holds for one element that the v6 model cannot hold exactly. */
@@ -140,6 +191,11 @@ export interface V5ElementCarry {
    * follows its element as the inspector needs, copied by duplicate and paste, dropped when another document opens.
    */
   removedFill?: Paint;
+  /**
+   * The font id an outlined path named (`sourceFontResourceId`) when the document has no such font, which v6 refuses
+   * (story E3-15), with the `outlinedText` the model holds.
+   */
+  outlinedFont?: ExactForm<PathElement['outlinedText'], string>;
 }
 
 /**
@@ -180,7 +236,8 @@ export interface V5ResourceEntry {
   sha256: string;
   name: ExactForm<string, string>;
   mediaType: ExactForm<string, string>;
-  origin: ExactForm<ResourceOrigin | undefined, ResourceOrigin | undefined>;
+  /** The model's origin, which leaves out a source v6 does not know (story E3-15), with the file's. */
+  origin: ExactForm<ResourceOrigin | undefined, StoredOrigin | undefined>;
   /**
    * A font of the editor state (`fonts`), whose id is the document font's: written with the fonts, after the other
    * resources. The others are written in the order of the file.
@@ -213,6 +270,11 @@ export interface V5Carry {
   resources: V5ResourceEntry[];
   /** One entry per element id. */
   elements: Record<Id, V5ElementCarry>;
+  /**
+   * The file's id of each element and story whose id v6 does not allow (story E3-15, `core/v5-model.ts`), by the id
+   * the model gives it. The entries of `elements` are under the model's ids.
+   */
+  ids?: Record<Id, Id>;
 }
 
 /** A document with its carry, as reading a v5 file gives it. */

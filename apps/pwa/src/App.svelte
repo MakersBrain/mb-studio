@@ -69,12 +69,12 @@
   import { sdkBuildLabel, sdkBuildTitle } from '@makersbrain/studio-editor/engine';
   const original = createEditorStore(defaultDocument());
   function changeCount(row: number, value: string) {
-    const template = editor.document.template;
+    const template = editor.document.data;
     const field = quantityField;
     if (!field || !template?.records[row]) return;
     const records = template.records.slice();
     records[row] = { ...records[row], [field]: value };
-    editor.execute(updateDocument({ template: { ...template, records } }, `cell:${row}:${field}`));
+    editor.execute(updateDocument({ data: { ...template, records } }, `cell:${row}:${field}`));
   }
   async function saveCopy(withRecords: boolean) {
     const copy = withRecords ? { ...editor.document, id: uuid() } : emptyLayout(editor.document);
@@ -173,11 +173,11 @@
   const routes = createRoutes({ original, database, status: statusLine, ...integrations.launch });
   /** The store the pages edit: the working copy while one is open, otherwise the original. */
   const editor = $derived(routes.editor);
-  const quantityField = $derived(editor.document.template?.quantityField);
+  const quantityField = $derived(editor.document.data?.quantityField);
   const reviewCount = $derived(
     quantityField
-      ? reviewQuantities(editor.document.template?.records ?? [], quantityField).total
-      : (editor.document.template?.records.length ?? 0),
+      ? reviewQuantities(editor.document.data?.records ?? [], quantityField).total
+      : (editor.document.data?.records.length ?? 0),
   );
   const resourceManager = resourceSettings.manager;
   const sdk = $derived(app.sdk);

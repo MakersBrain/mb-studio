@@ -1,21 +1,55 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type {
+  Barcode as StudioBarcode,
   Bounds as StudioBounds,
   CharStyle as StudioCharStyle,
   ColorRef as StudioColorRef,
+  Common as StudioCommon,
   Continuous as StudioContinuous,
+  Data as StudioData,
+  Ellipse as StudioEllipse,
   Font as StudioFont,
-  OutputProfile as StudioOutputProfile,
+  Group as StudioGroup,
+  HexAlpha as StudioHexAlpha,
   Image as StudioImage,
+  Line as StudioLine,
+  OutputProfile as StudioOutputProfile,
   Page as StudioPage,
   Paint as StudioPaint,
   ParagraphStyle as StudioParagraphStyle,
+  Path as StudioPath,
+  PathCommand as StudioPathCommand,
   PathGenerator as StudioPathGenerator,
+  Polygon as StudioPolygon,
+  Qr as StudioQr,
+  Rectangle as StudioRectangle,
+  Resource as StudioResource,
+  ShapePaint as StudioShapePaint,
+  Star as StudioStar,
   Story as StudioStory,
   Stroke as StudioStroke,
+  StudioDocument,
+  Svg as StudioSvg,
+  TextFrame as StudioTextFrame,
+  Transform as StudioTransform,
+  Triangle as StudioTriangle,
   Zone as StudioZone,
 } from './generated.js';
-import type { Micrometres, Millidegrees, Permille } from './units.js';
+import type { Permille } from './units.js';
+
+/**
+ * The editor's model is the v6 document (story E3-15): each type below is the generated one of `generated.ts`, from the
+ * schema at the pinned Studio SDK commit, or that type with optional fields the model always holds made present
+ * (`Held`). Every value of these types is a value of the generated type: the open document is a `StudioDocument`, which
+ * `tests/pure/studio-document.test.ts` and `npm run check:model-types` check. The names stay the editor's until E3-26
+ * gives them the Studio names; the generated types stay internal to the package until then.
+ */
+/**
+ * `T` with its optional fields `K` present and defined: what the model always holds in memory, as a document read from
+ * a file holds it once the schema's defaults are filled (an element's `visible` and `locked`, a text frame's
+ * `verticalAlign`, an image's `fit`) or the editor gives it (an element's `name`, the document's lists).
+ */
+type Held<T, K extends keyof T> = T & { [P in K]-?: Exclude<T[P], undefined> };
 
 export type Id = string;
 export type Millimetres = number;
@@ -34,16 +68,10 @@ export interface Size {
 export interface Bounds extends Point, Size {}
 /**
  * An element's place and size in whole micrometres and its rotation in whole millidegrees, as v6 stores them (story
- * E3-10). The canvas, the fields and the geometry read it in millimetres and degrees (`transformInMm`, `units.ts`).
+ * E3-10), the rotation clockwise about the box's centre and always held. The canvas, the fields and the geometry read
+ * it in millimetres and degrees (`transformInMm`, `units.ts`).
  */
-export interface Transform {
-  x: Micrometres;
-  y: Micrometres;
-  width: Micrometres;
-  height: Micrometres;
-  /** Clockwise about the box's centre. */
-  rotation: Millidegrees;
-}
+export type Transform = Held<StudioTransform, 'rotation'>;
 /**
  * A box in whole micrometres, as v6 holds a page's safe area, a zone's bounds and a profile's printable bounds (story
  * E3-14). The canvas, the fields and the geometry read it in millimetres (`boundsInMm`, `units.ts`).
@@ -123,12 +151,10 @@ export type ContinuousMedia = StudioContinuous;
 
 /**
  * Where an inserted resource came from: its asset key (`source:account:itemId`) and the kind of source
- * (`browser`, `drive`, `library`, `external` or `team`). Informational only; the bytes stay embedded.
+ * (`browser`, `drive`, `library`, `external` or `team`). Informational only; the bytes stay embedded. Since story E3-15
+ * the model holds only the kinds v6 knows: another program's kind rides in the carry (`core/v5-carry.ts`).
  */
-export interface ResourceOrigin {
-  key: string;
-  source: string;
-}
+export type ResourceOrigin = NonNullable<StudioResource['origin']>;
 /**
  * A resource as v6 keeps it (decision W6, story E3-13): keyed by the SHA-256 of its bytes, with no other id. The same
  * bytes inserted twice are one entry, with the name and origin of the first insert; each element keeps its own name.
@@ -136,15 +162,7 @@ export interface ResourceOrigin {
  * bytes: the in-memory index of `core/resource-data.ts` keeps them by SHA-256, as blobs of the browser's blob store
  * where it has one, and every reader of the bytes asks it.
  */
-export interface Resource {
-  sha256: string;
-  name: string;
-  mediaType: string;
-  /** The length of the bytes, decoded. */
-  byteLength: number;
-  /** Absent for files imported from disk and for documents saved before asset sources existed. */
-  origin?: ResourceOrigin;
-}
+export type Resource = Held<Omit<StudioResource, 'dataBase64'>, 'name'>;
 /**
  * A resource with its bytes, in base64 as a flat file holds them: what an import, an asset source, the browser's
  * assets store or the engine worker hands over. Adding it to a document (`addResource`, `addFont`) moves the bytes into
@@ -189,6 +207,16 @@ export const BITMAP_FONT: Readonly<Font> = Object.freeze({
   style: 'normal',
   source: Object.freeze({ builtin: 'bitmap-8x8' }),
 });
+/**
+ * An element's constraints, as v6 holds them (decision W8, story E3-15): whether resizing keeps its ratio, and the zone
+ * of its page it is placed in. Only these two have behaviour; a v5 file's `inside-media` and `min-size` ride in the
+ * carry (`core/v5-carry.ts`).
+ */
+export type ElementConstraints = NonNullable<StudioCommon['constraints']>;
+/**
+ * @deprecated A constraint as the editor held it before story E3-15 gave the model v6's (`ElementConstraints`), and as
+ * the editor state of a v5 file still holds it. The root entry keeps the name until the v6 major release (E3-26).
+ */
 export interface Constraint {
   kind: 'inside-media' | 'aspect' | 'min-size' | 'zone';
   value?: number | string;
@@ -239,20 +267,21 @@ export interface FillPattern {
   background: string;
   scale: number;
 }
+/** The fields of every element the model always holds: its name, and whether it is visible and locked. */
+type HeldCommon = 'name' | 'visible' | 'locked';
+/**
+ * An element of the generated type `T` as the model holds it: its name, visibility and lock always present, and its
+ * transform's rotation; `K` names more of its fields the model always holds.
+ */
+type HeldElement<T extends StudioCommon, K extends keyof T = never> = Held<T, HeldCommon | K> & {
+  transform: Transform;
+};
 /**
  * What every element has. An element's place in its page's `elements` is its paint order, and the group whose
- * `children` list it is its parent (decision W2): neither is stored on the element (story E3-09).
+ * `children` list it is its parent (decision W2): neither is stored on the element (story E3-09). Its `opacity` is in
+ * permille from 0 to 1,000 (story E3-10), absent when opaque, and its `constraints` v6's (story E3-15).
  */
-export interface ElementBase {
-  id: Id;
-  name: string;
-  transform: Transform;
-  visible: boolean;
-  locked: boolean;
-  /** Visual opacity for vector-capable elements, in permille from 0 to 1,000 (story E3-10); absent means opaque. */
-  opacity?: Permille;
-  constraints?: Constraint[];
-}
+export type ElementBase = HeldElement<StudioCommon>;
 /**
  * @deprecated A piece of a text element as the editor held it before story E3-12 gave text v6 stories (`StoryRun`): its
  * face by family, weight and font id, its size and letter spacing in millimetres, its colour in CSS. The editor state of
@@ -288,115 +317,89 @@ export type StoryRun = NonNullable<StudioStory['runs']>[number];
  */
 export type Story = StudioStory;
 /** Where a text frame sets its text along a path element of the same page: its id, and the start in permille. */
-export interface TextPath {
-  element: Id;
-  offset?: Permille;
-}
+export type TextPath = NonNullable<StudioTextFrame['path']>;
 /**
  * A text frame (v6 `TextFrame`, story E3-12): the box, the overflow, the vertical alignment and the text path. The text
  * and its settings are the story it names (`LabelDocument.stories`, `storyOf`).
  */
-export interface TextElement extends ElementBase {
-  type: 'text';
-  /** The id of the story the frame shows. */
-  story: Id;
-  verticalAlign: 'top' | 'middle' | 'bottom';
-  overflow: OverflowMode;
-  /** Sets the text along a path element of the same page. */
-  path?: TextPath;
-}
+export type TextElement = HeldElement<StudioTextFrame, 'verticalAlign'>;
 /**
  * How a monochrome output turns an image into dots, as v6 holds it (story E3-14): its own dither and threshold, which
  * override the profile's `raster` for it, and whether it prints inverted.
  */
 export type RasterHint = NonNullable<StudioImage['rasterHint']>;
-export interface ImageElement extends ElementBase {
-  type: 'image';
-  /** The SHA-256 of the document resource the image shows (v6 `resource`). */
-  resource: string;
-  fit: 'contain' | 'cover' | 'stretch';
-  crop?: Bounds;
-  /**
-   * The image's own dither and inversion (v6 `rasterHint`, story E3-14). An image read from a v5 file always has
-   * `invert`, as the editor state holds it.
-   */
-  rasterHint?: RasterHint;
-}
-export interface SvgElement extends ElementBase {
-  type: 'svg';
-  /** The SHA-256 of the document resource the element shows (v6 `resource`). */
-  resource: string;
-}
+/**
+ * An image (v6 `Image`): the SHA-256 of the document resource it shows (`resource`), its fit, its crop in permille of
+ * the source image (story E3-15), and its own dither and inversion (`rasterHint`, story E3-14), which an image read
+ * from a v5 file always has with `invert`, as the editor state holds it. A crop read from a v5 file keeps the file's
+ * numbers, even outside v6's range, until it is edited (`core/v5-model.ts`); the inspector writes one within it.
+ */
+export type ImageElement = HeldElement<StudioImage, 'fit'>;
+/** An SVG (v6 `Svg`): the SHA-256 of the document resource it shows (`resource`). */
+export type SvgElement = HeldElement<StudioSvg>;
 /**
  * The paint of shapes and paths, as v6 holds it (`ShapePaint`, story E3-11): `fill` absent is not filled, and `stroke`
  * absent is no outline.
  */
-export interface ShapePaintFields {
-  fill?: Paint;
-  stroke?: Stroke;
-}
-export interface ShapeElement extends ElementBase, ShapePaintFields {
-  type: 'line' | 'rectangle' | 'ellipse' | 'triangle' | 'polygon' | 'star';
-  /** A rectangle's corner radius, in micrometres. */
-  cornerRadius?: Micrometres;
-  /** A polygon's sides. */
-  sides?: number;
-  /** A star's points. */
-  points?: number;
-  /** A star's inner radius, in permille of its outer radius. */
-  innerRadius?: Permille;
-  /** How far a polygon's or star's corners are rounded, in permille. */
-  rounded?: Permille;
-  /** How far a polygon's or star's corners are moved at random, in permille. */
-  randomAmount?: Permille;
-  /** The seed of those moves, a whole number from 0 to 4,294,967,295. */
-  randomSeed?: number;
-}
+export type ShapePaintFields = StudioShapePaint;
+/**
+ * A line (v6 `Line`): always an outline, its paint, width, dash, cap and join. It has no fill, which `fill?: never` says
+ * to code that reads the fill of a shape of any kind.
+ */
+export type LineElement = HeldElement<StudioLine> & { fill?: never };
+/** A rectangle (v6 `Rectangle`), its corner radius in micrometres. */
+export type RectangleElement = HeldElement<StudioRectangle>;
+export type EllipseElement = HeldElement<StudioEllipse>;
+export type TriangleElement = HeldElement<StudioTriangle>;
+/**
+ * A polygon (v6 `Polygon`): its sides, how far its corners are rounded and moved at random in permille, and the seed of
+ * those moves, a whole number from 0 to 4,294,967,295.
+ */
+export type PolygonElement = HeldElement<StudioPolygon>;
+/** A star (v6 `Star`): its points, its inner radius in permille of its outer radius, and a polygon's other fields. */
+export type StarElement = HeldElement<StudioStar>;
+/** The shapes the editor draws from a type and a few numbers (story E3-15: one generated type each). */
+export type ShapeElement =
+  LineElement | RectangleElement | EllipseElement | TriangleElement | PolygonElement | StarElement;
+/**
+ * The numbers a shape of any kind may be drawn from, each absent on a kind that has none: a rectangle's corner radius,
+ * a polygon's or star's roundness and randomness, a polygon's sides, a star's points and inner radius. Code that reads
+ * a shape of any kind reads it as `ShapeElement & ShapeNumbers`.
+ */
+export type ShapeNumbers = Partial<
+  Pick<RectangleElement, 'cornerRadius'> &
+    Pick<PolygonElement, 'sides' | 'rounded' | 'randomAmount' | 'randomSeed'> &
+    Pick<StarElement, 'points' | 'innerRadius'>
+>;
+/**
+ * A path command, its coordinates fractions of the element's box. The model always holds a close command's empty
+ * `values`, which a v6 file can leave out.
+ */
 export type PathCommand =
-  | { kind: 'M' | 'L'; values: [number, number] }
-  | { kind: 'C'; values: [number, number, number, number, number, number] }
-  | { kind: 'Q'; values: [number, number, number, number] }
-  | { kind: 'Z'; values: [] };
-export interface PathElement extends ElementBase, ShapePaintFields {
-  type: 'path';
-  commands: PathCommand[];
-  fillRule?: 'nonzero' | 'evenodd';
-  sourceText?: string;
-  /** The `id` of the document font the outlined text was set in. */
-  sourceFontResourceId?: Id;
-  generator?: PathGenerator;
-}
-export interface BarcodeElement extends ElementBase {
-  type: 'barcode';
-  /** May contain {{field}} expressions. */
-  data: string;
-  symbology: 'code128' | 'ean13' | 'upc-a' | 'code39';
-  /** Prints the encoded text under the bars. */
-  humanReadable: boolean;
-  /** Bar colour; absent means black. A light colour may not scan. */
-  color?: string;
-}
-export interface QrElement extends ElementBase {
-  type: 'qr-code';
-  /** May contain {{field}} expressions. */
-  data: string;
-  errorCorrection: 'L' | 'M' | 'Q' | 'H';
-  /** Module colour; absent means black. A light colour may not scan. */
-  color?: string;
-  /** Blank modules around the symbol; the standard asks for 4. Absent means 4. */
-  quietZone?: number;
-  /** Distribute leftover printer dots across the grid, including the quiet zone. */
-  fitToBox?: boolean;
-}
+  Exclude<StudioPathCommand, { kind: 'Z' }> | Held<Extract<StudioPathCommand, { kind: 'Z' }>, 'values'>;
+/**
+ * A path (v6 `Path`): its commands in fractions of its box, its fill rule, the parameters it was generated from, and
+ * `outlinedText`, the text it was outlined from with the font that text was set in (story E3-15).
+ */
+export type PathElement = Omit<HeldElement<StudioPath>, 'commands'> & { commands: PathCommand[] };
+/**
+ * A barcode (v6 `Barcode`): its data, which may contain {{field}} expressions, its symbology, whether it prints the
+ * encoded text under the bars (`humanReadable`), and its bar colour, a hex colour, absent for black; a light colour
+ * may not scan.
+ */
+export type BarcodeElement = HeldElement<StudioBarcode, 'humanReadable'> & { color?: StudioHexAlpha };
+/**
+ * A QR code (v6 `Qr`): its data, which may contain {{field}} expressions, its error correction, its module colour (a
+ * hex colour, absent for black; a light colour may not scan), its quiet zone in modules (absent means 4, as the standard
+ * asks) and whether leftover printer dots are distributed across the grid, quiet zone included (`fitToBox`).
+ */
+export type QrElement = HeldElement<StudioQr> & { color?: StudioHexAlpha };
 export const DEFAULT_QR_QUIET_ZONE = 4;
 /**
  * A group owns its children (decision W2): each element belongs to at most one group, and groups form no cycle. The
  * group and its children keep their own places in the document's paint order, wherever they are.
  */
-export interface GroupElement extends ElementBase {
-  type: 'group';
-  children: Id[];
-}
+export type GroupElement = HeldElement<StudioGroup>;
 export type LabelElement =
   TextElement | ImageElement | SvgElement | ShapeElement | PathElement | BarcodeElement | QrElement | GroupElement;
 export interface DitherSettings {
@@ -404,51 +407,63 @@ export interface DitherSettings {
   threshold: number;
 }
 /** A column computed from the others with a template expression, in declaration order. */
-export interface DerivedField {
-  name: string;
-  expression: string;
-}
+export type DerivedField = NonNullable<StudioData['derived']>[number];
+/** A field of the data: its key, which expressions name, and the label the data panels show, absent for the key. */
+export type DataField = StudioData['fields'][number];
+/**
+ * The design's data, as v6 holds it (story E3-15): its fields, the computed columns resolved into every record before
+ * elements, previews and prints read it (`derived`), the editable copies column of a reviewed batch, preserved when
+ * explicitly saved with records (`quantityField`), the records saved with the design and the one the canvas shows
+ * (`previewRecord`). The model always holds the records, empty for a template, and the record shown.
+ */
+export type LabelData = Held<StudioData, 'records' | 'previewRecord'>;
+/** The keys of the data's own fields, in order (story E3-15: v6's `data.fields` holds each with its label). */
+export const fieldKeys = (data: Pick<LabelData, 'fields'> | undefined): string[] =>
+  data ? data.fields.map((field) => field.key) : [];
+/** The label of the data field `key`, or the key itself when the field has none. */
+export const fieldLabel = (data: Pick<LabelData, 'fields'> | undefined, key: string): string =>
+  data?.fields.find((field) => field.key === key)?.label ?? key;
+/** The data's fields with `keys` as their keys, each keeping its label. */
+export const withFieldKeys = (
+  data: Pick<LabelData, 'fields'> | undefined,
+  keys: readonly string[],
+): LabelData['fields'] => keys.map((key) => data?.fields.find((field) => field.key === key) ?? { key });
+/**
+ * @deprecated The data as the editor held it before story E3-15 gave the model v6's (`LabelData`): field keys, their
+ * labels by key, and `currentRecord` for the record shown. The editor state of a v5 file and the browser's `templates`
+ * entries stored before E3-15 still hold it. The root entry keeps the name until the v6 major release (E3-26).
+ */
 export interface TemplateData {
   fields: string[];
-  /** Editable copies column for a reviewed batch, preserved when explicitly saved with records. */
   quantityField?: string;
   fieldLabels?: Record<string, string>;
   records: Record<string, string>[];
   currentRecord: number;
-  /** Computed columns; they are resolved into every record before elements, previews and prints read it. */
   derived?: DerivedField[];
 }
-export interface LabelDocument {
-  version: 4;
-  id: Id;
-  title: string;
-  /**
-   * The pages, each with its elements (story E3-14). One page until E3-33; read it with `activePage`, and replace its
-   * elements with `withPageElements`.
-   */
+/**
+ * The open design: a v6 `StudioDocument` (story E3-15) whose pages hold the model's elements and whose stories,
+ * resources and fonts are always present. One page until E3-33: read it with `activePage`, and replace its elements
+ * with `withPageElements`. The output profiles are at least one (W10), until E3-23 one thermal profile: read the one
+ * used when the user prints or exports without choosing with `defaultProfile`. `display` says how lengths are shown,
+ * absent for millimetres, and `extensions` holds only other programs' keys (W14).
+ */
+export interface LabelDocument extends Omit<StudioDocument, 'pages' | 'stories' | 'resources' | 'fonts' | 'data'> {
   pages: LabelPage[];
-  /** The output profiles, at least one (W10): until E3-23, one thermal profile. Read it with `defaultProfile`. */
-  outputs: OutputProfile[];
-  /** The profile used when the user prints or exports without choosing; absent, the first. */
-  defaultOutput?: Id;
-  coordinateSystem: { origin: 'top-left'; x: 'right'; y: 'down'; rounding: 'half-away-from-zero'; precision: number };
   /** The stories the text frames show, one per frame (story E3-12). */
   stories: Story[];
   /** One entry per SHA-256: the images, SVGs and font files the document embeds. */
   resources: Resource[];
   fonts: Font[];
-  template?: TemplateData;
-  extensions?: Record<string, unknown>;
+  data?: LabelData;
   /**
    * The box a v5 file gave each line read with one other than the line's own, by element id (story E3-52,
    * `core/v5-line.ts`): the v5 writer writes it while the line is as it was read. It belongs to the file, not the
    * design, as the v5 carry does, but travels in the document so that every route the document takes, the engine
-   * worker's and its materialized records included, prints an unedited line as the file did. Deleted with the carry in
-   * E3-25.
+   * worker's and its materialized records included, prints an unedited line as the file did. v6 has no place for it:
+   * a v6 writer leaves it out (story E3-15). Deleted with the carry in E3-25.
    */
   lineBoxes?: Record<Id, LineBox>;
-  createdAt: string;
-  modifiedAt: string;
 }
 /**
  * A line's box in its v5 file, `box`, and what its print depends on as the model read it, `line`: its kind, box,
@@ -482,7 +497,8 @@ export const uuid = (): Id =>
   globalThis.crypto?.randomUUID?.() ?? `mb-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 export function defaultDocument(now = new Date().toISOString()): LabelDocument {
   return {
-    version: 4,
+    format: 'makersbrain.studio',
+    version: 6,
     id: uuid(),
     title: 'Untitled label',
     pages: [
@@ -503,7 +519,6 @@ export function defaultDocument(now = new Date().toISOString()): LabelDocument {
         raster: { ...DEFAULT_RASTER },
       },
     ],
-    coordinateSystem: { origin: 'top-left', x: 'right', y: 'down', rounding: 'half-away-from-zero', precision: 1000 },
     stories: [],
     resources: [],
     fonts: [],
@@ -655,30 +670,115 @@ export function freezeDocument(doc: LabelDocument): LabelDocument {
   freeze(doc);
   return doc;
 }
-export function assertV4Document(value: unknown): asserts value is LabelDocument {
+/**
+ * Checks that `value` is a document the editor can open (story E3-15): a v6 `StudioDocument` with at least one page and
+ * one profile, a positive page size and dpi, and the lists the model holds, which also keeps the rules of
+ * `Engine.validate` the editor can check without the engine (rules 1 and 2 of `studio-v6.md`): ids unique (elements
+ * across pages; pages, stories, fonts, profiles and a page's zones within their kind; resources by hash), and every
+ * reference resolved (a frame's story, a font a story or run names, an image's or SVG's resource, a font's resource, a
+ * group's children on its page, a text path's path on its page, a constraint's zone and a zone's clone on their page,
+ * the font a path was outlined from, `defaultOutput` and a profile's pages). The schema's other rules, such as integer
+ * lengths and patterns, are the engine's. The messages quote no value of the document. With `references: false` the
+ * references are not checked: the v5 reader opens a file that names a resource or an element it does not hold, and
+ * the v5 writer writes a document an edit has left naming an element or a zone that is gone, as both did before E3-15.
+ */
+export function assertStudioDocument(
+  value: unknown,
+  options: { references?: boolean } = {},
+): asserts value is LabelDocument {
   if (!value || typeof value !== 'object') throw new Error('Document must be an object');
   const doc = value as Partial<LabelDocument>;
-  if (doc.version !== 4) throw new Error('Only label document v4 can be opened');
+  if (doc.format !== 'makersbrain.studio' || doc.version !== 6)
+    throw new Error('Only Studio documents v6 can be opened');
   const page = Array.isArray(doc.pages) ? doc.pages[0] : undefined;
   if (
     !doc.id ||
     !page ||
-    !Array.isArray(page.elements) ||
+    !doc.pages!.every((item) => item && Array.isArray(item.elements)) ||
     !Array.isArray(doc.outputs) ||
     !doc.outputs.length ||
     !Array.isArray(doc.stories) ||
     !Array.isArray(doc.resources) ||
     !Array.isArray(doc.fonts)
   )
-    throw new Error('Invalid v4 document');
+    throw new Error('Invalid Studio document');
   const dpi = documentDpi(doc as LabelDocument);
   if (!page.size || page.size.width <= 0 || page.size.height <= 0 || dpi <= 0) throw new Error('Invalid media');
-  const ids = new Set<string>();
-  for (const element of page.elements) {
-    if (!element.id || ids.has(element.id)) throw new Error(`Duplicate or missing element id: ${element.id}`);
-    ids.add(element.id);
+  const unique = (kind: string, ids: readonly string[]): Set<string> => {
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (!id || seen.has(id)) throw new Error(`Duplicate or missing ${kind} id`);
+      seen.add(id);
+    }
+    return seen;
+  };
+  const elements = doc.pages!.flatMap((item) => item.elements);
+  unique(
+    'element',
+    elements.map((element) => element.id),
+  );
+  unique(
+    'page',
+    doc.pages!.map((item) => item.id),
+  );
+  const stories = unique(
+    'story',
+    doc.stories.map((story) => story.id),
+  );
+  const fonts = unique(
+    'font',
+    doc.fonts.map((font) => font.id),
+  );
+  const profiles = unique(
+    'output',
+    doc.outputs.map((profile) => profile.id),
+  );
+  const resources = unique(
+    'resource',
+    doc.resources.map((resource) => resource.sha256),
+  );
+  const zonesOf = new Map(
+    doc.pages!.map((item) => [
+      item,
+      unique(
+        'zone',
+        (item.zones ?? []).map((zone) => zone.id),
+      ),
+    ]),
+  );
+  if (options.references === false) return;
+  const pages = new Set(doc.pages!.map((item) => item.id));
+  const resolve = (found: boolean, what: string) => {
+    if (!found) throw new Error(`The document names a missing ${what}`);
+  };
+  for (const font of doc.fonts) if ('resource' in font.source) resolve(resources.has(font.source.resource), 'resource');
+  for (const story of doc.stories)
+    for (const style of [story.defaults, ...(story.runs ?? [])]) if (style.font) resolve(fonts.has(style.font), 'font');
+  resolve(doc.defaultOutput === undefined || profiles.has(doc.defaultOutput), 'output');
+  for (const profile of doc.outputs) for (const id of profile.pages ?? []) resolve(pages.has(id), 'page');
+  for (const item of doc.pages!) {
+    const zones = zonesOf.get(item)!;
+    for (const zone of item.zones ?? []) resolve(zone.cloneOf === undefined || zones.has(zone.cloneOf), 'zone');
+    const byId = new Map(item.elements.map((element) => [element.id, element]));
+    for (const element of item.elements) {
+      if (element.constraints?.zone !== undefined) resolve(zones.has(element.constraints.zone), 'zone');
+      if (element.type === 'text') {
+        resolve(stories.has(element.story), 'story');
+        if (element.path) resolve(byId.get(element.path.element)?.type === 'path', 'path');
+      }
+      if (element.type === 'image' || element.type === 'svg') resolve(resources.has(element.resource), 'resource');
+      if (element.type === 'group') for (const child of element.children) resolve(byId.has(child), 'element');
+      if (element.type === 'path' && element.outlinedText?.font !== undefined)
+        resolve(fonts.has(element.outlinedText.font), 'font');
+    }
   }
 }
+
+/**
+ * @deprecated `assertStudioDocument`, under the name it had while the model was version 4 (story E3-15): it checks a
+ * v6 document. The root entry keeps the name until the v6 major release (E3-26).
+ */
+export const assertV4Document: typeof assertStudioDocument = assertStudioDocument;
 
 /**
  * Per-document lookup tables. Built lazily and cached by document identity, so

@@ -216,7 +216,9 @@ export function personalLibrary(service: GoogleDriveService, api: Storage) {
         .catch(() => {});
     signal.throwIfAborted();
     const kind = items.find((item) => item.id === file.id)?.kind;
-    const origin = user ? { origin: { key: assetKey('drive', user.permissionId, file.id), source: 'drive' } } : {};
+    const origin = user
+      ? { origin: { key: assetKey('drive', user.permissionId, file.id), source: 'drive' as const } }
+      : {};
     return kind ? { ...validated, ...origin, kind } : { ...validated, ...origin };
   }
   async function folderFor(role: Category | 'assets', signal: AbortSignal) {

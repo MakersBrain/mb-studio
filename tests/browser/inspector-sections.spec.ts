@@ -592,6 +592,36 @@ async function lineOffsets(page: Page, ids: string[]) {
   return offsets;
 }
 
+test('the crop fields show an image’s crop as fractions of the source and save it in permille (story E3-15)', async ({
+  page,
+}) => {
+  await openWide(page, corpusFile('images'));
+  await selectLayer(page, 'crop-1200');
+  const crop = page.getByRole('group', { name: 'Crop (source-relative)' });
+  // The file holds x 200, width 500 in permille of the source.
+  await expect(crop.getByLabel('x', { exact: true })).toHaveValue('0.2');
+  await expect(crop.getByLabel('width', { exact: true })).toHaveValue('0.5');
+  await crop.getByLabel('x', { exact: true }).fill('0.1');
+  await crop.getByLabel('x', { exact: true }).press('Tab');
+  await expect(crop.getByLabel('x', { exact: true })).toHaveValue('0.1');
+  // The thermal preview prints it.
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+  await expect(page.locator('canvas[aria-label="Exact thermal SDK preview"]')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByText('File', { exact: true }).click();
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  const file = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
+    elements: { id: string; crop?: unknown }[];
+  };
+  // As the build before E3-15 saved the same fractions.
+  expect(file.elements.find((item) => item.id === 'crop-1200')?.crop).toEqual({
+    x: 100,
+    y: 0,
+    width: 500,
+    height: 1000,
+  });
+});
+
 test.describe('a line is drawn on the canvas where it prints (story E3-52)', () => {
   // The lines the corpus draws on the label: `common`'s are not, one past the label's edge and the other hidden.
   const corpusLines = {

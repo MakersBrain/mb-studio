@@ -8,7 +8,7 @@
   import { parseCsv } from '../../core/template/csv.js';
   import { evaluateTemplate } from '../../core/template/evaluate.js';
   import { EditorDatabase } from '../../persistence/database.js';
-  import { activePage, type TemplateData } from '../../model/model.js';
+  import { activePage, withFieldKeys, type LabelData } from '../../model/model.js';
   import DataSheet from './DataSheet.svelte';
   import { SAMPLE_CSV, documentFields } from '../../core/template/placeholders.js';
   import { allFieldNames, currentResolvedRecord } from '../../core/template/derived.js';
@@ -32,18 +32,18 @@
   } = $props();
   const labelFields = $derived(documentFields(editor.document));
   /** The previewed record with derived columns filled in. */
-  const shownRecord = $derived(currentResolvedRecord(editor.document.template) ?? {});
+  const shownRecord = $derived(currentResolvedRecord(editor.document.data) ?? {});
   const database = new EditorDatabase();
   let error = $state('');
-  let templates: { key: IDBValidKey; value: TemplateData }[] = $state.raw([]);
+  let templates: { key: IDBValidKey; value: LabelData }[] = $state.raw([]);
   onMount(refresh);
   async function refresh() {
     if (!persistData) return;
-    templates = await database.entries<TemplateData>('templates');
+    templates = await database.templates();
   }
-  async function apply(template: TemplateData) {
+  async function apply(template: LabelData) {
     try {
-      editor.execute(updateDocument({ template }));
+      editor.execute(updateDocument({ data: template }));
       if (persistData) {
         await database.saveTemplate(editor.document.id, template);
         await database.saveRecent({ id: editor.document.id, kind: 'template', openedAt: new Date().toISOString() });
@@ -56,7 +56,7 @@
   }
   async function clearData() {
     try {
-      editor.execute(updateDocument({ template: undefined }));
+      editor.execute(updateDocument({ data: undefined }));
       if (persistData) await database.delete('templates', editor.document.id);
       await refresh();
       error = '';
@@ -68,7 +68,7 @@
     try {
       const file = (event.currentTarget as HTMLInputElement).files?.[0];
       if (!file) return;
-      await apply({ ...parseCsv(await file.text()), currentRecord: 0 });
+      await apply(csvData(await file.text()));
     } catch (reason) {
       error = reason instanceof Error ? reason.message : String(reason);
     }
@@ -76,12 +76,21 @@
   /** One empty record per field the label already references, so the sheet starts with the right columns. */
   function startFromLabel() {
     const fields = labelFields;
-    void apply({ fields, records: [Object.fromEntries(fields.map((field) => [field, '']))], currentRecord: 0 });
+    void apply({
+      fields: withFieldKeys(undefined, fields),
+      records: [Object.fromEntries(fields.map((field) => [field, '']))],
+      previewRecord: 0,
+    });
   }
   function loadSample() {
-    void apply({ ...parseCsv(SAMPLE_CSV), currentRecord: 0 });
+    void apply(csvData(SAMPLE_CSV));
   }
-  async function persist(template: TemplateData) {
+  /** The data of a CSV file's text: its header's fields and its rows (story E3-15: v6's `data`). */
+  function csvData(text: string): LabelData {
+    const { fields, records } = parseCsv(text);
+    return { fields: withFieldKeys(undefined, fields), records, previewRecord: 0 };
+  }
+  async function persist(template: LabelData) {
     if (!persistData) return;
     try {
       await database.saveTemplate(editor.document.id, template);
@@ -98,8 +107,8 @@
     }
   }
   function record(index: number) {
-    const template = editor.document.template;
-    if (template) editor.execute(updateDocument({ template: { ...template, currentRecord: index } }));
+    const template = editor.document.data;
+    if (template) editor.execute(updateDocument({ data: { ...template, previewRecord: index } }));
   }
   function map(
     element:
@@ -133,7 +142,7 @@
         >Saved data<select
           onchange={(e) => {
             const item = templates[+e.currentTarget.value];
-            if (item) editor.execute(updateDocument({ template: structuredClone(item.value) }));
+            if (item) editor.execute(updateDocument({ data: structuredClone(item.value) }));
           }}
           ><option value="">Choose saved data</option>{#each templates as item, index}<option value={index}
               >{String(item.key)} · {item.value.records.length} records</option
@@ -142,8 +151,8 @@
       >{/if}
   </div>
   {#if error}<p class="mb-notice bad" role="alert">{error}</p>{/if}
-  {#if editor.document.template}
-    {@const template = editor.document.template}
+  {#if editor.document.data}
+    {@const template = editor.document.data}
     <div class="sheet-tools">
       <button type="button" onclick={onDock}>{docked ? 'Collapse sheet' : 'Expand sheet'}</button>
       <button type="button" onclick={clearData}>Clear data</button>
@@ -157,9 +166,9 @@
           type="range"
           min="0"
           max={Math.max(0, template.records.length - 1)}
-          value={template.currentRecord}
+          value={template.previewRecord}
           oninput={(e) => record(+e.currentTarget.value)}
-        /> <span class="muted">{template.currentRecord + 1} of {template.records.length}</span></label
+        /> <span class="muted">{template.previewRecord + 1} of {template.records.length}</span></label
       >
       <dl class="mb-datalist">
         {#each allFieldNames(template) as field (field)}<dt>{field}</dt>

@@ -23,8 +23,8 @@
  * which lists the resource; without it, as the Studio module is called (`moduleCarry`), because no text names a family
  * such as `Face.ttf`. An outlined path names the face it was drawn with by id, as before (`sourceFontResourceId`).
  */
-import type { Font, Id, LabelDocument, Resource, ResourceOrigin } from '../model/model.js';
-import { base64ByteLength, fontHash } from './resources.js';
+import type { Font, Id, LabelDocument, Resource } from '../model/model.js';
+import { base64ByteLength, fontHash, modelOrigin, type StoredOrigin } from './resources.js';
 import { exactValue, type V5Carry, type V5ResourceEntry } from './v5-carry.js';
 
 /**
@@ -37,7 +37,7 @@ export interface V5Resource {
   mediaType: string;
   sha256: string;
   dataBase64: string | null;
-  origin?: ResourceOrigin;
+  origin?: StoredOrigin;
 }
 /**
  * The base64 the v5 writer writes for each resource (story E3-20), since the document holds no bytes: the text a file
@@ -60,7 +60,7 @@ export interface V5StateFont {
   family: string;
   weight: number;
   style: 'normal' | 'italic';
-  origin?: ResourceOrigin;
+  origin?: StoredOrigin;
 }
 
 /** The SHA-256 of each id of `resources`; an id listed twice names the bytes of its first entry. */
@@ -130,7 +130,8 @@ export function readResources(
         name: item.name,
         mediaType: item.mediaType,
         byteLength: text === undefined ? 0 : base64ByteLength(text),
-        ...(item.origin ? { origin: structuredClone(item.origin) } : {}),
+        // An origin of a source v6 does not know rides in the carry only (story E3-15).
+        ...(modelOrigin(item.origin) ? { origin: structuredClone(modelOrigin(item.origin)!) } : {}),
       };
       if (text !== undefined && data && !data.has(item.sha256)) data.set(item.sha256, text);
       byHash.set(item.sha256, resource);

@@ -18,6 +18,7 @@ import {
   type PathCommand,
   type Point,
   type ShapeElement,
+  type ShapeNumbers,
 } from '../../model/model.js';
 import { fromMicrometres, fromMillidegrees, fromPermille, fromThousandths, transformInMm } from '../../model/units.js';
 
@@ -112,7 +113,13 @@ export function insetOutline(element: ShapeElement): { inset: number; width: num
 /** A rectangle's corner radius as the drawing gives it: at most half its shorter side (`engine/thermal-svg.ts`). */
 function cornerRadiusMm(element: ShapeElement): number {
   const box = transformInMm(element.transform);
-  return Math.max(0, Math.min(Math.min(box.width, box.height) / 2, fromMicrometres(element.cornerRadius ?? 0)));
+  return Math.max(
+    0,
+    Math.min(
+      Math.min(box.width, box.height) / 2,
+      fromMicrometres((element as ShapeElement & ShapeNumbers).cornerRadius ?? 0),
+    ),
+  );
 }
 /** The radius of a rectangle's filled corners, which meet the outer edge of its outline. */
 function fillRadius(element: ShapeElement): number {

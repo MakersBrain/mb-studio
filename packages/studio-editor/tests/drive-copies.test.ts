@@ -31,7 +31,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function fixture() {
   const original = defaultDocument();
-  original.template = { fields: ['name'], currentRecord: 0, records: [{ name: 'private' }] };
+  original.data = { fields: [{ key: 'name' }], previewRecord: 0, records: [{ name: 'private' }] };
   const file = { id: 'original', name: 'original.json', version: '1' };
   const copy = { ...file, id: 'copy' };
   const service = {
@@ -101,7 +101,7 @@ it('switches to a fresh copy after confirmation and preserves in-flight edits, u
   const uploaded = parseDocument(await service.create.mock.calls[0][2].text());
   expect(uploaded.id).not.toBe(before.id);
   expect(uploaded.id).not.toBe(original.id);
-  expect(uploaded.template?.records).toEqual(original.template?.records);
+  expect(uploaded.data?.records).toEqual(original.data?.records);
   expect(editor.documentSession).not.toBe(previous);
   expect(editor.document).toMatchObject({ id: uploaded.id, title: 'Edited while saving' });
   expect(session.saveState).toBe('Drive à enregistrer');

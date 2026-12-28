@@ -255,13 +255,13 @@ describe('stories stay with their frames', () => {
       transform: transformFromMm({ x: 1, y: 1, width: 10, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
-      constraints: [{ kind: 'zone', value: 'a' }],
+      constraints: { zone: 'a' },
     });
     const withText = addElement(text.frame, { stories: [text.story], fonts: text.fonts }).apply(document);
     const expanded = expandClonedZones(withText);
     invariants(expanded, 'expandClonedZones');
     expect(expanded.stories.length).toBe(2);
-    withText.template = { fields: [], records: [{}, {}, {}], currentRecord: 0 };
+    withText.data = { fields: [], records: [{}, {}, {}], previewRecord: 0 };
     const pages = materializeZonePages(withText, [pageZones(withText)[0]]);
     expect(pages).toHaveLength(3);
     for (const page of pages) {
@@ -285,7 +285,7 @@ describe('stories stay with their frames', () => {
       { text: 'Hi {{name}}' },
     );
     const doc = addElement(text.frame, { stories: [text.story], fonts: text.fonts }).apply(document);
-    doc.template = { fields: ['name'], records: [{ name: 'Ann' }], currentRecord: 0 };
+    doc.data = { fields: [{ key: 'name' }], records: [{ name: 'Ann' }], previewRecord: 0 };
     const record = materializeRecord(doc, 0);
     invariants(record, 'materializeRecord');
     expect(record.stories[0].text).toBe('Hi Ann');

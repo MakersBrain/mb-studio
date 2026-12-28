@@ -84,16 +84,24 @@ export function base64ByteLength(data: string): number {
 }
 
 /**
+ * An origin as a v5 file's editor state or another writer can hold it: a key and any lower-case source. The model holds
+ * only the sources v6 knows (`ResourceOrigin`, `modelOrigin`); a v5 file's other origins ride in the carry.
+ */
+export interface StoredOrigin {
+  key: string;
+  source: string;
+}
+/**
  * The origin as saved in a file: the account part of the key is left empty (`drive::fileId`), so a shared
  * design never names the Drive account or connection it was assembled from.
  */
-export function portableOrigin(origin: ResourceOrigin | undefined): ResourceOrigin | undefined {
+export function portableOrigin<T extends StoredOrigin>(origin: T | undefined): T | undefined {
   const valid = resourceOrigin(origin);
   if (!valid) return undefined;
   const first = valid.key.indexOf(':');
   const second = first < 0 ? -1 : valid.key.indexOf(':', first + 1);
-  if (second < 0 || second === first + 1) return valid.key === origin?.key ? origin : valid;
-  return { key: valid.key.slice(0, first + 1) + valid.key.slice(second), source: valid.source };
+  if (second < 0 || second === first + 1) return (valid.key === origin?.key ? origin : valid) as T;
+  return { key: valid.key.slice(0, first + 1) + valid.key.slice(second), source: valid.source } as T;
 }
 /** A resource with its origin made portable; the same object when there is nothing to strip. */
 export function portableResource<T extends Resource>(resource: T): T {
@@ -111,8 +119,23 @@ export function portableOrigins<T extends Pick<LabelDocument, 'resources'>>(docu
   return { ...document, resources: document.resources.map(portableResource) };
 }
 /** A valid origin, or undefined; documents from other writers may carry anything here. */
-export function resourceOrigin(value: unknown): ResourceOrigin | undefined {
+export function resourceOrigin(value: unknown): StoredOrigin | undefined {
   if (!isRecord(value) || typeof value.key !== 'string' || typeof value.source !== 'string') return undefined;
   if (!value.key || value.key.length > 2048 || !/^[a-z][a-z0-9-]*$/.test(value.source)) return undefined;
   return { key: value.key, source: value.source };
+}
+const MODEL_SOURCES: ReadonlySet<string> = new Set<ResourceOrigin['source']>([
+  'browser',
+  'drive',
+  'library',
+  'external',
+  'team',
+]);
+/**
+ * A valid origin whose source v6 knows (`browser`, `drive`, `library`, `external` or `team`), as the model holds it
+ * (story E3-15), or undefined: the converter drops another source's origin (`resource.origin_dropped`).
+ */
+export function modelOrigin(value: unknown): ResourceOrigin | undefined {
+  const origin = resourceOrigin(value);
+  return origin && MODEL_SOURCES.has(origin.source) ? (origin as ResourceOrigin) : undefined;
 }

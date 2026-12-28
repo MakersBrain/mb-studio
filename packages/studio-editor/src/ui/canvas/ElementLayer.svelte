@@ -183,7 +183,7 @@
   /** The list is the paint order, bottom first (story E3-09). */
   const sortedElements = $derived(activePage(displayDocument).elements);
   const movedIds = $derived(drag?.kind === 'move' ? new Set(drag.ids) : undefined);
-  const currentRecord = $derived(currentResolvedRecord(editor.document.template));
+  const currentRecord = $derived(currentResolvedRecord(editor.document.data));
   const { merged, displayRuns, runsFit, textStyle, registerFonts } = createTextFit({ record: () => currentRecord });
   let fontGeneration = $state(0);
   $effect(() => {

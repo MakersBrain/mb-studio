@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import type { TemplateData } from '../../src/model/model.js';
+import type { LabelData } from '../../src/model/model.js';
 import {
   allFieldNames,
   resolveRecord,
@@ -11,13 +11,13 @@ import { defaultDocument } from '../../src/model/model.js';
 import { materializeRecord } from '../../src/core/template/materialize.js';
 import { withElements } from '../helpers/text.js';
 
-const template: TemplateData = {
-  fields: ['name', 'price'],
+const template: LabelData = {
+  fields: [{ key: 'name' }, { key: 'price' }],
   records: [
     { name: 'Jam', price: '4.5' },
     { name: 'Tea', price: '3' },
   ],
-  currentRecord: 0,
+  previewRecord: 0,
   derived: [
     { name: 'price_short', expression: '{{price | number:0}} €' },
     { name: 'line', expression: '{{name | upper}} · {{price_short}}' },
@@ -40,13 +40,13 @@ describe('derived fields', () => {
     expect(resolveRecord({ ...template, derived: [] }, record)).toBe(record);
   });
   it('throws on a broken formula unless lenient, which shows the error in the cell', () => {
-    const broken: TemplateData = { ...template, derived: [{ name: 'x', expression: '{{missing}}' }] };
+    const broken: LabelData = { ...template, derived: [{ name: 'x', expression: '{{missing}}' }] };
     expect(() => resolveRecord(broken, template.records[0])).toThrow('unknown field: missing');
     expect(resolveRecord(broken, template.records[0], { lenient: true }).x).toContain('unknown field: missing');
   });
   it('materialises elements with derived values', () => {
     const document = defaultDocument();
-    document.template = template;
+    document.data = template;
     withElements(document, [
       {
         id: 't',

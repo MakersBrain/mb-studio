@@ -160,7 +160,7 @@ describe('a line whose box has a height (story E3-52)', () => {
   it.each([
     ['renamed', patchElement('line', { name: 'Rule' })],
     ['locked', setLocked(['line'], true)],
-    ['given a constraint', patchElement('line', { constraints: [{ kind: 'inside-media' }] })],
+    ['given a constraint', patchElement('line', { constraints: { preserveAspect: true } })],
   ] as const)('keeps its box and its dots once %s, which leaves its print as it is', async (_change, command) => {
     const { document, carry } = await open();
     const changed = command.apply(document);

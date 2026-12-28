@@ -3,18 +3,21 @@ import { ditherSetting } from '../document-settings.js';
 import { storyFontIds } from '../text/stories.js';
 import {
   activePage,
+  defaultProfile,
   storyOf,
   uuid,
   type Id,
+  type LabelData,
   type LabelDocument,
   type ColorRef,
   type LabelElement,
   type Paint,
   type PathElement,
+  type ShapeNumbers,
   type Story,
   type Stroke,
-  type TemplateData,
 } from '../../model/model.js';
+import { printRaster } from '../raster.js';
 import type { V5Carry } from '../v5-carry.js';
 import { writeResources } from '../v5-resources.js';
 
@@ -81,35 +84,45 @@ function layoutElement(element: LabelElement): LabelElement {
   const common = {
     ...pick(element, 'id', 'name', 'visible', 'locked', 'opacity'),
     transform: pick(element.transform, 'x', 'y', 'width', 'height', 'rotation'),
-    constraints: element.constraints?.map((constraint) => pick(constraint, 'kind', 'value')),
+    ...(element.constraints ? { constraints: pick(element.constraints, 'preserveAspect', 'zone') } : {}),
     ...(element.stroke ? { stroke: strokeValue(element.stroke) } : {}),
     ...(element.fill ? { fill: paintValue(element.fill) } : {}),
   };
   if (element.type === 'path')
     return {
       ...common,
-      ...pick(element, 'type', 'fillRule', 'sourceText', 'sourceFontResourceId'),
+      ...pick(element, 'type', 'fillRule'),
+      ...(element.outlinedText ? { outlinedText: pick(element.outlinedText, 'text', 'font') } : {}),
       commands: element.commands.map((command) => ({ kind: command.kind, values: command.values }) as typeof command),
       generator: pathGenerator(element.generator),
     };
   return {
     ...common,
-    ...pick(element, 'type', 'cornerRadius', 'sides', 'points', 'innerRadius', 'rounded', 'randomAmount', 'randomSeed'),
-  };
+    ...pick(
+      element as typeof element & ShapeNumbers,
+      'type',
+      'cornerRadius',
+      'sides',
+      'points',
+      'innerRadius',
+      'rounded',
+      'randomAmount',
+      'randomSeed',
+    ),
+  } as LabelElement;
 }
 
-/** Rebuild the layout's data definition without copying imported row caches or extra metadata. */
-function emptyTemplate({ fields, fieldLabels, quantityField, derived }: TemplateData): TemplateData {
-  const names = new Set([...fields, ...(derived ?? []).map((field) => field.name)]);
+/**
+ * The layout's data without its records (C3, story E3-15): the fields with their labels, the derived columns and the
+ * quantity field, without imported row caches or extra metadata.
+ */
+function emptyData({ fields, derived, quantityField }: LabelData): LabelData {
   return {
-    fields: [...fields],
-    ...(quantityField && { quantityField }),
-    ...(fieldLabels && {
-      fieldLabels: Object.fromEntries(Object.entries(fieldLabels).filter(([name]) => names.has(name))),
-    }),
+    fields: fields.map((field) => pick(field, 'key', 'label')),
     ...(derived && { derived: derived.map(({ name, expression }) => ({ name, expression })) }),
+    ...(quantityField && { quantityField }),
     records: [],
-    currentRecord: 0,
+    previewRecord: 0,
   };
 }
 
@@ -123,7 +136,7 @@ export function usedFaces(document: LabelDocument): { fonts: Set<Id>; resources:
   const usedResources = new Set<string>();
   for (const element of activePage(document).elements) {
     if (element.type === 'image' || element.type === 'svg') usedResources.add(element.resource);
-    if (element.type === 'path' && element.sourceFontResourceId) used.add(element.sourceFontResourceId);
+    if (element.type === 'path' && element.outlinedText?.font) used.add(element.outlinedText.font);
     const story = element.type === 'text' ? storyOf(document, element) : undefined;
     if (story) for (const id of storyFontIds(document.fonts, story)) used.add(id);
   }
@@ -138,9 +151,12 @@ function layoutStory(story: Story): Story {
 }
 
 /**
- * Templates include only the stories, artwork and faces still referenced by the layout, including hidden layers. The
- * page and the output profiles are kept whole: the profile's raster holds the dither of an imported file (story
- * E3-14), the only imported extension a template kept before.
+ * The reusable copy of `document` the Sheets contract asks for (C3, story E3-15): a new id; its pages, and only the
+ * stories, artwork and faces the layout still names, hidden layers included, with the resources keyed by hash and
+ * without their origins; its data without records; and no extensions. The output profiles are kept, and the default
+ * profile's raster is the dither the label prints with (`printRaster`): since E3-14 the raster holds the label's own
+ * dither, and an image's own dither prints the whole label in v5, so a label whose images have their own dither would
+ * otherwise print with auto at 128.
  */
 export function emptyLayout(document: LabelDocument): LabelDocument {
   const { fonts: used, resources: usedResources } = usedFaces(document);
@@ -148,24 +164,27 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
   const page = activePage(document);
   const shown = new Set(page.elements.flatMap((element) => (element.type === 'text' ? [element.story] : [])));
   // The SDK regenerates editor state and per-image settings from the elements.
-  const { template } = document;
-  return {
-    ...pick(document, 'version', 'title', 'coordinateSystem', 'createdAt', 'modifiedAt'),
+  const { data } = document;
+  const outputs = structuredClone(document.outputs);
+  const layout: LabelDocument = {
+    ...pick(document, 'format', 'version', 'title', 'createdAt', 'modifiedAt', 'display'),
     id: uuid(),
     pages: document.pages.map((item) =>
       item === page ? { ...structuredClone(item), elements: page.elements.map(layoutElement) } : structuredClone(item),
     ),
-    outputs: structuredClone(document.outputs),
+    outputs,
     ...pick(document, 'defaultOutput'),
     stories: document.stories.filter((story) => shown.has(story.id)).map(layoutStory),
     resources: document.resources
       .filter(({ sha256 }) => usedResources.has(sha256))
       .map((resource) => pick(resource, 'sha256', 'name', 'mediaType', 'byteLength')),
     fonts: fonts.map((font) => structuredClone(pick(font, 'id', 'family', 'weight', 'style', 'source'))),
-    ...(template && { template: emptyTemplate(template) }),
+    ...(data && { data: emptyData(data) }),
     // The boxes of the file's lines, which keep the layout's unedited lines where they printed (story E3-52).
     ...(document.lineBoxes && { lineBoxes: structuredClone(document.lineBoxes) }),
   };
+  defaultProfile(layout).raster = printRaster(document);
+  return layout;
 }
 
 /**
@@ -173,8 +192,10 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
  * only the artwork and faces its layout names, without their origins, as `emptyLayout` keeps them: so the carry keeps
  * the resource ids the layout's elements and fonts name, none of the other ids a file held for the same bytes, and no
  * origin of the file; and each font of the editor state is written as today's editor writes it. The element entries are
- * kept whole. Another program's dither is written as a template wrote it before story E3-14 (`ditherSetting`): its
- * algorithm and threshold, or nothing when the editor could not read it.
+ * kept whole, and so are the file's ids of the elements whose ids the reader replaced (story E3-15). Another
+ * program's dither is written as a template wrote it before story E3-14 (`ditherSetting`): its algorithm and threshold,
+ * or nothing when the editor could not read it. The template and the extensions the file held are the source's, not the
+ * copy's (story E3-15).
  */
 export function emptyLayoutCarry(layout: LabelDocument, carry: V5Carry): V5Carry {
   const written = writeResources(layout, carry);
@@ -185,7 +206,8 @@ export function emptyLayoutCarry(layout: LabelDocument, carry: V5Carry): V5Carry
     const story = element.type === 'text' ? storyOf(layout, element) : undefined;
     if (story) for (const id of storyFontIds(layout.fonts, story)) named.add(id);
   }
-  const document = structuredClone(carry.document);
+  // The template and the extensions the file held are the source's, which the copy leaves out (story E3-15).
+  const { template: _template, extensions: _extensions, ...document } = structuredClone(carry.document);
   const dither = document.exact?.dither;
   if (dither)
     document.exact = { ...document.exact, dither: { value: dither.value, exact: ditherSetting(dither.exact) } };
@@ -198,5 +220,6 @@ export function emptyLayoutCarry(layout: LabelDocument, carry: V5Carry): V5Carry
         origin: { value: undefined, exact: undefined },
       })),
     elements: structuredClone(carry.elements),
+    ...(carry.ids ? { ids: { ...carry.ids } } : {}),
   };
 }

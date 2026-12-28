@@ -40,27 +40,27 @@ describe('data selection', () => {
   });
   it('keeps the working copy isolated, including formulas, constants and an explicit quantity column', async () => {
     const original = defaultDocument();
-    const layout = prepareDraft(original, { fields: ['sku'], records: [], currentRecord: 0 }, 'Copies', [
+    const layout = prepareDraft(original, { fields: [{ key: 'sku' }], records: [], previewRecord: 0 }, 'Copies', [
       'code',
       'brand',
     ]).document;
-    layout.template!.derived = [{ name: 'code', expression: '{{sku|prefix:ID-}}' }];
+    layout.data!.derived = [{ name: 'code', expression: '{{sku|prefix:ID-}}' }];
     const mapping = suggestMapping(layout, fields);
     expect(mapping.bindings).toContainEqual({ name: 'sku', source: 'SKU' });
     mapping.bindings.find((b) => b.name === 'brand')!.constant = 'Maker';
     mapping.quantity = 'Copies';
-    const { template, quantity } = recordsFor(table, [1, 0], layout, mapping);
-    expect(template.records).toEqual([
+    const { data, quantity } = recordsFor(table, [1, 0], layout, mapping);
+    expect(data.records).toEqual([
       { brand: 'Maker', sku: '0018', Copies: '2' },
       { brand: 'Maker', sku: '0018', Copies: '4' },
     ]);
-    const draft = prepareDraft(layout, template, quantity, []);
-    expect(layout.template!.records).toEqual([]);
+    const draft = prepareDraft(layout, data, quantity, []);
+    expect(layout.data!.records).toEqual([]);
     expect(draft.document.id).not.toBe(layout.id);
     expect(materializeRecord(draft.document, 1).stories).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
-    expect(parseDocument(await serializeDocument(draft.document, emptyCarry())).template).toMatchObject({
+    expect(parseDocument(await serializeDocument(draft.document, emptyCarry())).data).toMatchObject({
       quantityField: 'Copies',
-      records: template.records,
+      records: data.records,
     });
     expect(suggestMapping(layout, ['New column'], mapping).bindings.find((b) => b.name === 'sku')?.source).toBe('');
   });
@@ -70,12 +70,12 @@ describe('data selection', () => {
     const bindings = starterBindings(source.fields, layout);
     const mapped = recordsFor(source, [0], layout, { bindings, quantity: '', fixed: 5 });
     expect(mapped.quantity).toBe('Copies 2');
-    expect(mapped.template.records[0]).toMatchObject({
+    expect(mapped.data.records[0]).toMatchObject({
       Copies: '2',
       'Copies 2': '5',
       'Field 2': 'abc',
       'Field 3': '123',
     });
-    expect(Object.hasOwn(mapped.template.records[0], '__proto__')).toBe(true);
+    expect(Object.hasOwn(mapped.data.records[0], '__proto__')).toBe(true);
   });
 });

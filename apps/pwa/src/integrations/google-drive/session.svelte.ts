@@ -283,7 +283,7 @@ export function createDriveSession(
       if (
         library?.current &&
         mode !== 'template' &&
-        document.template?.records.length &&
+        document.data?.records.length &&
         !confirm(
           tr(
             'Include all records in this Drive label?',

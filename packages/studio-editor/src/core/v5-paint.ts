@@ -34,18 +34,23 @@
  *   prints itself, the colour is written, since v5 outlines such a shape only when it names one.
  */
 import type {
+  Constraint,
   FillGradient,
   FillPattern,
   LabelElement,
   Paint,
   PathElement,
   PathGenerator,
+  RectangleElement,
   ShapeElement,
+  ShapeNumbers,
   Stroke,
 } from '../model/model.js';
 import { fromThousandths, toMicrometres, toThousandths } from '../model/units.js';
 import { BLACK, TRANSPARENT, colourHex, cssColour, hexColour, sdkColour, svgPaint } from './colour.js';
 import { exactValue, type ExactForm, type V5Carry, type V5ElementCarry } from './v5-carry.js';
+import { v4Constraints, type ConstraintsForm } from './v5-constraints.js';
+import { sameValue } from './same-value.js';
 import { generatorFromEditor, generatorToEditor, type EditorGenerator } from './paint.js';
 
 /** The paint fields of a shape or path as the editor held them before story E3-11: millimetres and CSS colours. */
@@ -71,12 +76,20 @@ export interface V4ShapeFields {
 }
 /** A path generator as the editor held it before story E3-11, in the editor's units (`EditorGenerator`). */
 export type V4Generator = EditorGenerator;
-type V6Key = 'fill' | 'stroke' | 'cornerRadius' | 'sides' | 'points' | 'innerRadius' | 'rounded' | 'randomAmount';
+type V6Key =
+  'fill' | 'stroke' | 'cornerRadius' | 'sides' | 'points' | 'innerRadius' | 'rounded' | 'randomAmount' | 'constraints';
 /** A shape as the editor held it before story E3-11, as the v5 writer still writes it. */
-export interface V4Shape extends Omit<ShapeElement, V6Key | 'randomSeed'>, V4Paint, V4ShapeFields {}
+export interface V4Shape extends Omit<ShapeElement, V6Key | 'randomSeed'>, V4Paint, V4ShapeFields {
+  /** The constraints as a v4 list (story E3-15, `core/v5-constraints.ts`). */
+  constraints?: Constraint[];
+}
 /** A path as the editor held it before story E3-11, as the v5 writer still writes it. */
-export interface V4Path extends Omit<PathElement, V6Key | 'generator'>, V4Paint {
+export interface V4Path extends Omit<PathElement, V6Key | 'generator' | 'outlinedText'>, V4Paint {
   generator?: V4Generator;
+  constraints?: Constraint[];
+  /** The text the path was outlined from and the id of its font, the model's `outlinedText` (story E3-15). */
+  sourceText?: string;
+  sourceFontResourceId?: string;
 }
 export type V4Painted = V4Shape | V4Path;
 /** A shape or path of the model. */
@@ -138,7 +151,7 @@ function modelPrintsAsSvg(element: Painted): boolean {
     strokeWidth: element.stroke ? fromThousandths(element.stroke.width) : 0,
     strokeDash: element.stroke?.dash,
     strokeCap: element.stroke?.cap,
-    cornerRadius: element.type === 'rectangle' ? fromThousandths((element as ShapeElement).cornerRadius ?? 0) : 0,
+    cornerRadius: element.type === 'rectangle' ? fromThousandths((element as RectangleElement).cornerRadius ?? 0) : 0,
   });
 }
 
@@ -195,7 +208,7 @@ const paintKeys = new Set<string>([...strokeKeys, ...fillKeys]);
  * where the shape stands instead (`lacking`), and a colour comes with where it prints (`at`, `colourAt`).
  */
 function modelValue(element: Painted, key: V4Key, at: PrintContext): unknown {
-  const shape = element as ShapeElement;
+  const shape = element as ShapeElement & ShapeNumbers;
   const stroke = element.stroke;
   switch (key) {
     case 'strokeWidth':
@@ -414,7 +427,7 @@ function v4Generator(generator: PathGenerator | undefined): V4Generator | undefi
 
 /** The v4 value of `key` the model's `element` writes, without the carry. `strokeColor` is `strokeColour`'s. */
 function writtenValue(element: Painted, key: V4Key): unknown {
-  const shape = element as ShapeElement;
+  const shape = element as ShapeElement & ShapeNumbers;
   const fill = element.fill;
   const milli = (value: number | undefined) => (value === undefined ? undefined : fromThousandths(value));
   switch (key) {
@@ -533,11 +546,25 @@ export function toV4Painted(element: Painted, entry: V5ElementCarry | undefined,
       if (index === paintAt) putPaint();
     } else if (key === 'points') put('sides');
     else if ((shapeKeys as readonly string[]).includes(key)) put(key as V4Key);
-    else {
+    // The v4 forms of story E3-15's fields, with what the carry keeps of the file's while the model's are those read.
+    else if (key === 'name') result.name = exactValue(entry?.exact?.name, element.name, element.name);
+    else if (key === 'constraints') {
+      const list = v4Constraints(element.constraints, entry?.exact?.constraints as ConstraintsForm | undefined);
+      if (list) result.constraints = list;
+    } else if (key === 'outlinedText' && element.type === 'path' && element.outlinedText) {
+      const outlined = element.outlinedText;
+      result.sourceText = outlined.text;
+      const font = exactValue(entry?.outlinedFont, outlined, outlined.font);
+      if (font !== undefined) result.sourceFontResourceId = font;
+    } else {
       result[key] = field;
       if (key === 'type' && paintAt < 0) putPaint();
     }
   }
+  // A font the file named for a path with no text, which v6 has no place for.
+  const font = entry?.outlinedFont;
+  if (element.type === 'path' && !element.outlinedText && font && sameValue(font.value, undefined))
+    result.sourceFontResourceId = font.exact;
   if (!Object.hasOwn(result, 'filled')) putPaint();
   for (const key of v4Keys) put(key);
   return result as unknown as V4Painted;
@@ -583,7 +610,7 @@ export function heldFill(element: Painted, entry: V5ElementCarry | undefined): P
     strokeWidth: element.stroke ? fromThousandths(element.stroke.width) : 0,
     strokeDash: element.stroke?.dash,
     strokeCap: element.stroke?.cap,
-    cornerRadius: element.type === 'rectangle' ? fromThousandths((element as ShapeElement).cornerRadius ?? 0) : 0,
+    cornerRadius: element.type === 'rectangle' ? fromThousandths((element as RectangleElement).cornerRadius ?? 0) : 0,
   });
   return readFill(filled as unknown as V4Painted, drawn);
 }

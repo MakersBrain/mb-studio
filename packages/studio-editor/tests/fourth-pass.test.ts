@@ -141,17 +141,11 @@ describe('zones, touch and recoverable jobs', () => {
       visible: true,
       locked: false,
       stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
-      constraints: [{ kind: 'zone', value: 'a' }],
+      constraints: { zone: 'a' },
     } as LabelElement;
     activePage(doc).elements = [element];
     const expanded = expandClonedZones(doc);
-    expect(
-      activePage(expanded).elements.map((item) => [
-        item.id,
-        item.transform.x,
-        item.constraints?.find((value) => value.kind === 'zone')?.value,
-      ]),
-    ).toEqual([
+    expect(activePage(expanded).elements.map((item) => [item.id, item.transform.x, item.constraints?.zone])).toEqual([
       ['x', 1_000, 'a'],
       ['x@b', 1_000, 'b'],
     ]);
@@ -179,7 +173,7 @@ describe('operational zone batches', () => {
       { id: 'left', name: 'Left', x: 0, y: 0, width: 20, height: 20 },
       { id: 'right', name: 'Right', x: 25, y: 0, width: 20, height: 20 },
     ].map(zoneFromMm);
-    doc.template = { fields: ['name'], records: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], currentRecord: 0 };
+    doc.data = { fields: [{ key: 'name' }], records: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], previewRecord: 0 };
     withElements(doc, [
       {
         id: 'text',
@@ -203,7 +197,7 @@ describe('operational zone batches', () => {
       activePage(pages[0]).elements.map((item) => [
         item.type === 'text' ? frameText(pages[0], item) : '',
         item.transform.x,
-        item.constraints?.find((value) => value.kind === 'zone')?.value,
+        item.constraints?.zone,
       ]),
     ).toEqual([
       ['A', 1_000, 'left'],
@@ -216,6 +210,6 @@ describe('operational zone batches', () => {
         item.transform.x,
       ]),
     ).toEqual([['C', 1_000]]);
-    expect(pages.every((page) => page.template === undefined)).toBe(true);
+    expect(pages.every((page) => page.data === undefined)).toBe(true);
   });
 });
