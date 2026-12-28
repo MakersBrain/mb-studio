@@ -1474,7 +1474,7 @@ As the Studio developer, I want every engine call of the editor to send the
 v6 document, so that `toThermalDocument` leaves the output path while the
 editor still saves v5.
 
-- **Repository:** mb-studio.
+- **Repository:** mb-studio, and mb-studio-sdk for task 7's code.
 - **Serves:** labels unchanged.
 - **Tasks:**
   1. The editor gets the `Engine` object for the worker and inline hosts,
@@ -1511,6 +1511,16 @@ editor still saves v5.
      `planPrint` in Node, and compares the rasters with the thermal records
      and the plans with the plan records. It runs in CI beside
      `check:v5-corpus` until E3-23 makes it replace that check.
+  7. Since E3-04 the v6 methods refuse a valid document that the v5 code
+     cannot draw yet (a stroke or background other than solid, a text
+     inset, justified text) with `document.invalid`, whose message is
+     "The label document is invalid." (mb-studio-sdk `docs/engine-api.md`,
+     "The v6 functions"): it reads as if the file were broken. Before the
+     editor's previews go through `renderPage`, give that case a code of
+     its own in mb-studio-sdk, with its case in
+     `fixtures/engine-errors.json` and the editor's `STUDIO_ERROR_CODES`,
+     and a message saying that the design is valid but cannot be previewed
+     or printed until E4 draws it; the preview shows that message.
 - **Acceptance criteria:**
   - The emulator browser tests, the print-shop and downloads specs and the
     visual baselines pass unchanged.
@@ -1519,10 +1529,13 @@ editor still saves v5.
   - The thermal preview of three corpus files shows their records' rasters
     (a browser test).
   - `toThermalDocument` has no caller left outside the corpus tool.
+  - A design with justified text, previewed through `renderPage`, shows
+    task 7's message, not "The label document is invalid.".
 - **Test level:** unit, contract, browser, emulator.
 - **Size:** L.
 - **Depends on:** E3-15, E3-16, E3-05.
-- **English copy:** none.
+- **English copy:** the message of task 7's code, which this story writes
+  (E3-04 left it open).
 
 ### E3-22 Evaluate templates in the engine
 
