@@ -1180,6 +1180,11 @@ export dialog").
      (decision 2, "can come later"; Appendix A).
   6. Until the design closes, the dialog keeps its last format, settings
      and options.
+  7. The PDF's "Include the Studio design" (E5-20, E4-27, E4 decision 5)
+     starts off for each design; task 6 keeps the maker's choice while the
+     design stays open. It is drawn disabled, with its reason under it, when
+     E4-27's `fontEmbedding` reports a font that does not allow it; when it is
+     ticked and the design has data records, the note below shows under it.
 - **Acceptance criteria:**
   - For each 1.0 format and the leaflet fixture, the options shown are the
     adapter's `optionsSchema`, and each badge and description is the
@@ -1198,6 +1203,9 @@ export dialog").
     `optionsSchema` gives it, and the saved design's output is unchanged
     afterwards. Picking "This export only" after "Print shop PDF" sends no
     `profile` and every shown value, crop marks and bleed among them.
+  - "Include the Studio design" starts off; for a design with a font of
+    `fsType` 4 it is disabled with its reason; ticked for the price tags
+    fixture, which has data records, it shows the note.
   - Keyboard: the dialog opens with focus on Format; Tab stays in it;
     Escape, Cancel, Close and the backdrop each return focus to the opener.
   - The spec runs in the `engines` job. Every control is 44 px with a coarse
@@ -1215,6 +1223,11 @@ export dialog").
     2; Appendix D, P17); "From {output}, changed for this export." (new);
     "{format} options"; "From {output}: {value}" (new), with E5's display
     values ("203 dpi", "Black and white", "CMYK").
+  - For the PDF's design option (E4-27, new): "Include the Studio design";
+    its hint "The PDF reopens in Studio with everything editable. Fonts are
+    included."; disabled, "A font in this design does not allow it.";
+    ticked for a design with data records, "This PDF includes the design,
+    its data and its fonts."
 
 ### E7-13b The export dialog: what to export, totals and limits
 

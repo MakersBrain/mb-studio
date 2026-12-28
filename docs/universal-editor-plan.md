@@ -1198,6 +1198,66 @@ pending decisions on their behalf:
   process with a memory limit and a timeout. E3-51's criteria are amended
   with its numbers when it lands.
 
+Settled on 2026-12-28, when the product owner had an agent take the E4
+questions
+([stories/e4-scene-backends.md](stories/e4-scene-backends.md#decisions-on-the-open-questions)):
+
+- **E4 builds the engine-driven text editor, behind gates.** E4-41 to E4-44
+  and E4-48 are built after the mid-range phone run (E4-36) and the input
+  spike (E4-40); E4-22 and E4-37 ship without waiting for them. The switch is
+  per browser: a browser where IME or autocorrect is unreliable, or where the
+  screen reader check (E4-44) has not passed, keeps the DOM editor with the
+  line jump, and the DOM editor stays in 1.0 anyway for text on a path. Gboard
+  composes Latin words too, so E4-48 is the Android gate for Latin; a CJK-only
+  failure does not block. The whole editor moves to 1.1 if the phone misses
+  the keystroke budget with the input proxy, or if E4-41 to E4-44 and E4-48
+  pass 15 developer days without meeting their criteria.
+- **The agent and the cloud print the engine's lines.** Through the agent,
+  each line piece becomes a native v5 text element at the engine's x and
+  baseline, with `no-wrap`, the shrink scale and the soft hyphen's character,
+  because v5 pastes an SVG as an opaque white rectangle. Through the cloud, an
+  SVG of the engine's glyph outlines, black as today. `text-runs-svg.ts` is
+  deleted. The emulator check compares lines, their text and baselines within
+  one dot, and records glyph differences.
+- **Four more causes join the one re-baseline.** Unfitted QR codes, 96 dpi
+  drawings, `cover` images and crops change with outline text; group opacity
+  changes nothing. Every re-baselined QR code must decode from its printed
+  dots, the dots backend draws paths without anti-aliasing as v5 draws native
+  shapes, and the guide and release notes name the causes.
+- **Lines are written with no height.** The scene follows E3-52, and E3-52 is
+  amended: the editor writes every line it edits with a box of no height,
+  drawn lines included. The schema's `line` description gives the height rule
+  as a reading of older data.
+- **The Studio design in a PDF is opt-in.** "Include the Studio design" is an
+  option on Export PDF and on `pdf` outputs, off by default, because the
+  package carries full font files and every data record. System print, label
+  sheet and thermal PDFs never carry it. It is disabled when a font's licence
+  does not allow it, and with data records the dialog says the PDF includes
+  them. PDF/A-3b is claimed only when krilla's validation passes. This amends
+  E5-20 and E7-13a.
+- **SVG export converts text to outlines by default.** Cutting and engraving
+  software asks for outlines. "Keep as text" embeds only fonts that allow
+  editing and subsetting; others become outlines with a notice. This amends
+  E5-15.
+- **The renderer's limits.** 200 pages per document, no limit per call, 50
+  megapixels per decoded image (back to 25 if the phone cannot hold it) and
+  128 MiB per rendered page. The job limit is 1,000 labels including copies,
+  each page of a multi-page design counted, enforced by the engine. The editor
+  checks the image limit when an image is placed.
+- **The crate archive, an engineering decision.** While a fork is patched in,
+  the attached crate is tested without text layout and PDF export, and turning
+  either on names the fork. mb-printer-cli keeps those features off or adds
+  the same patch.
+- **Group opacity multiplies,** as E1 settled. A later story that gives groups
+  their own opacity in the editor first switches every backend and the canvas
+  to isolated groups, in one change.
+- **The shared dev shell does not change.** CI installs the PDF tools with
+  apt; local runs use `nix shell` for them, or leave the PDF tests to CI.
+
+The other three were accepted as recommended: the canvas shows a missing
+character as Adobe NotDef's box with a notice, 1.0 lays out Latin, Greek and
+Cyrillic, and the v5 dithering copy stays until C2.
+
 Proposed in section 3, to confirm:
 
 - Every output is written once, in Rust, through the scene. Template
@@ -1232,7 +1292,7 @@ with another repository). Each item gives a recommended answer to start from.
 | E1 v6 schema and contracts | 1 | 1.0 | S1 | written: [stories/e1-v6-schema.md](stories/e1-v6-schema.md); its twelve questions decided |
 | E2 SDK split and engine | 2 | 1.0 | S3, C1 | written: [stories/e2-sdk-split.md](stories/e2-sdk-split.md); its fifteen questions decided |
 | E3 Editor on v6: pages, profiles, package | 3 | 1.0 | E1, S7, C3, C4, X2 | written: [stories/e3-editor-v6.md](stories/e3-editor-v6.md); its fifteen questions decided |
-| E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | written: [stories/e4-scene-backends.md](stories/e4-scene-backends.md) |
+| E4 Scene and backends | 4 | 1.0 | S2, S4, X5 | written: [stories/e4-scene-backends.md](stories/e4-scene-backends.md); its thirteen questions decided |
 | E5 Registries: formats and element kinds | 5 | 1.0 | E1, X6 | written: [stories/e5-registries.md](stories/e5-registries.md); its nine questions decided |
 | E6a Outputs: system print, imposition | 6 | 1.0 | E3, E4, E5 (U4 and U5 decided) | written: [stories/e6a-outputs.md](stories/e6a-outputs.md); its ten questions decided |
 | E6b Outputs: ZPL and TSPL, print-and-cut | 6 | 1.1 | S8, S9, S10, C2, C5 | after those items |
@@ -3636,29 +3696,29 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   opened after another took the height of the one before for a moment, and
   a save in Playwright's WebKit at times hung.
 - 2026-12-28 — The E4 stories are written
-  ([stories/e4-scene-backends.md](stories/e4-scene-backends.md)): 49
-  stories, 9 S, 28 M and 12 L, about 61 to 101 days, checked against
-  mb-studio ac891d1, mb-studio-sdk e1d7730, mb-printer-sdk d7d1a3b and the
-  MakersBrain forks of parley (29fd529) and krilla (cff03cf), which E4-01
-  and E4-02 pin through the workspace `[patch.crates-io]`; while a fork is
-  patched in, the crate archive is tested without text layout and PDF
-  export (question 8). The scene's dots backend takes v5's drawing rules,
-  shared with v5 until C2. The thermal records record v5 and stay as they
-  are, as does `fixtures/engine-print.json` for the two goldens that print
-  their v6 raster on purpose; E4 adds scene records, and the one
-  re-baseline (E4-22) lists where the scene differs from them, shipping
-  with the canvas's engine lines (E4-37). Dithering moves to the printer
-  module for the editor through a new `prepare` export (E4-20), but v5's
-  copy stays until C2 for mb-printer-cli, the agent and the cloud;
-  `svg-export.ts`, `print-image.ts` and `batch-pdf.ts` go, pdf-lib becomes
-  a test dependency, and `text-runs-svg.ts` stays until C2 unless question
-  2 is answered yes. Thirteen questions are open with recommended answers,
-  among them the engine-driven text editor (9 to 15 days, after a
-  mid-range phone run and an input spike), which differences between v5
-  and the scene join the re-baseline (unfitted QR codes, 96 dpi drawings,
-  `cover` and crops), and multiplying group opacity. Can start now: E4-01
-  to E4-04, E4-16, E4-20, E4-47's CI half, the phone run and the input
-  spike, and E4-49 once question 9 is answered. The SDK tracks, the vector
-  PDF export (E4-28, 13 to 21 days down its chain) among them, need
-  nothing from E3; E4-21, E4-22, E4-25's worker half, the canvas's engine
-  lines (E4-37) and the stories after them wait for it.
+  ([stories/e4-scene-backends.md](stories/e4-scene-backends.md)): 49 stories,
+  9 S, 27 M and 13 L, about 62 to 102 days, checked against mb-studio ac891d1,
+  mb-studio-sdk e1d7730, mb-printer-sdk d7d1a3b and the MakersBrain forks of
+  parley (29fd529) and krilla (cff03cf), which E4-01 and E4-02 pin through the
+  workspace `[patch.crates-io]`; while a fork is patched in, the crate archive
+  is tested without text layout and PDF export (decision 8). The scene's dots
+  backend takes v5's drawing rules, shared with v5 until C2. The thermal
+  records record v5 and stay as they are, as does `fixtures/engine-print.json`
+  for the two goldens that print their v6 raster on purpose; E4 adds scene
+  records, and the one re-baseline (E4-22) lists where the scene differs from
+  them, shipping with the canvas's engine lines (E4-37). Dithering moves to
+  the printer module for the editor through a new `prepare` export (E4-20),
+  but v5's copy stays until C2 for mb-printer-cli, the agent and the cloud;
+  `svg-export.ts`, `print-image.ts`, `batch-pdf.ts` and `text-runs-svg.ts` go,
+  and pdf-lib becomes a test dependency. The thirteen questions were decided
+  the same day (section 9): the engine-driven text editor is built behind a
+  phone run, an input spike and per-browser gates, within a 15-day time box;
+  the agent prints the engine's lines as native v5 text and the cloud as
+  outlines; unfitted QR codes, 96 dpi drawings, `cover` images and crops join
+  the re-baseline; a PDF includes the Studio design only when asked; SVG
+  converts text to outlines by default; group opacity multiplies; the shared
+  dev shell does not change. Can start now: E4-01 to E4-04, E4-16, E4-20,
+  E4-47, E4-49, the phone run and the input spike. The SDK tracks, the vector
+  PDF export (E4-28, 14 to 22 days down its chain) among them, need nothing
+  from E3; E4-21, E4-22, E4-25's worker half, the canvas's engine lines
+  (E4-37) and the stories after them wait for it.
