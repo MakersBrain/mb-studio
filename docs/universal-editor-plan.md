@@ -1161,6 +1161,43 @@ answers to the 42 questions of the
   (3.7). Measuring between two layers and a reference object for align and
   distribute come after 1.0.
 
+Settled on 2026-12-28, when the product owner had an agent take five
+pending decisions on their behalf:
+
+- **The S2 keystroke gate passes on the flagship.** E4 can start. A
+  mid-range Android phone runs the S2 harness during E4, before E4 commits
+  to the engine-driven text editor, and X2's manual run before 1.0 stays as
+  the backstop. E4 lays out one paragraph per keystroke, with a layout cache
+  per paragraph.
+- **The narrow-box soft hyphen goes upstream, and E4 carries the fix.** The
+  product owner proposes the one-line change on linebender/parley#999
+  personally, in their own words (Linebender's policy on LLM
+  contributions). E4 pins a MakersBrain fork branch, #999's head plus that
+  change and its test, through the workspace `[patch.crates-io]`, without
+  waiting for upstream's answer, and returns to upstream once a parley
+  release carries both. No mb-studio-render release ships text layout to
+  crate users until then.
+- **E3-11: the print matches the canvas everywhere.** Unedited files print
+  as before. A filled shape given an outline prints it, and an older file's
+  filled shape without an outline colour prints none once edited (about 530
+  to 670 dots fewer than the build before). A shape with neither fill nor
+  outline prints nothing, where the label was refused. This amends E3-11's
+  "labels unchanged" for edited shapes.
+- **The SDK's ellipse outline is fixed.** mb-studio-sdk's `ellipse()` prints
+  the ring inside the ellipse's box, the inset rule of `rect()` and the
+  canvas, in a change of its own with re-baselined goldens: a deliberate
+  break of thermal byte identity for outlined ellipses. mb-studio and
+  mb-printer-cli each take it with a pin bump. mb-printer-sdk main no longer
+  has a renderer, so nothing changes there.
+- **E3-51 bounds a PDF with the WebAssembly memory and a worker**, not with
+  a walk of its bytes or a patched hayro. The PDF calls run in a fresh
+  worker with a memory maximum of at most 512 MiB and a time limit. A trap
+  at the maximum or a timeout is `pdf.too_large`, and the 25-megapixel
+  refusal of images inside a PDF is dropped. Native callers stay unbounded,
+  as documented; one taking untrusted PDFs runs the import in a child
+  process with a memory limit and a timeout. E3-51's criteria are amended
+  with its numbers when it lands.
+
 Proposed in section 3, to confirm:
 
 - Every output is written once, in Rust, through the scene. Template
@@ -3585,3 +3622,16 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   times hung with the Library's list, as each `EditorDatabase` tried a Blob
   once and WebKit at times never ended a second try (`database.ts` keeps the
   refusal per page; the CI failures of PR 131).
+- 2026-12-28 — Five owner decisions, taken by an agent on the product
+  owner's behalf, are recorded in section 9: the S2 keystroke gate passes on
+  the flagship and E4 can start, with a mid-range phone run during E4; the
+  narrow-box soft hyphen is proposed on linebender/parley#999 by the
+  product owner and carried in a MakersBrain fork meanwhile; E3-11's print
+  matches the canvas everywhere (PR 131, merged); the SDK's ellipse outline
+  is fixed in its own change; and E3-51 bounds a PDF with a WebAssembly
+  memory maximum and a fresh worker per call. E3-51's first approach, a walk
+  of the PDF's bytes before hayro parses them, was set aside after its
+  review refused about 4 % of ordinary PDFs and let two small PDFs inflate
+  3 GiB. PR 133 fixed two bugs found merging E3-20 into E3-11: a label
+  opened after another took the height of the one before for a moment, and
+  a save in Playwright's WebKit at times hung.
