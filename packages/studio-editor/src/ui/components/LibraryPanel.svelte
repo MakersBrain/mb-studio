@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { defaultDocument } from '../../model/model.js';
   import { emptyLayout, emptyLayoutCarry } from '../../core/template/layout.js';
-  import { cloneCarry, emptyCarry } from '../../core/v5-carry.js';
+  import { emptyCarry } from '../../core/v5-carry.js';
   import type { EditorStore } from '../store.svelte.js';
   import { EditorDatabase, type RecentItem, type StoredDocument } from '../../persistence/database.js';
   import { storedDocuments } from '../../formats/files.js';
@@ -29,8 +29,23 @@
     await refresh();
     status = `Saved ${document.title} to this browser.`;
   }
-  async function open({ document, carry }: StoredDocument) {
-    editor.replace(structuredClone(document), cloneCarry(carry));
+  /**
+   * The design `listed` names, read as stored now: the list reads the designs without checking their bytes (story
+   * E3-19), and opening one checks them.
+   */
+  async function stored(listed: StoredDocument) {
+    const read = await database.getDocument(listed.document.id);
+    if (!read) {
+      status = `${listed.document.title} is no longer in this browser.`;
+      await refresh();
+    }
+    return read;
+  }
+  async function open(listed: StoredDocument) {
+    const read = await stored(listed);
+    if (!read) return;
+    const { document, carry } = read;
+    editor.replace(document, carry);
     await database.saveRecent({ id: document.id, kind: 'document', openedAt: new Date().toISOString() });
     await refresh();
     status = `Opened ${document.title} from this browser.`;
@@ -39,7 +54,10 @@
     editor.replace(defaultDocument(), emptyCarry());
     status = 'Created a new unsaved label.';
   }
-  async function rename({ document, carry }: StoredDocument, title: string) {
+  async function rename(listed: StoredDocument, title: string) {
+    const read = await stored(listed);
+    if (!read) return;
+    const { document, carry } = read;
     const copy = structuredClone(document);
     copy.title = title.trim() || document.title;
     copy.modifiedAt = new Date().toISOString();

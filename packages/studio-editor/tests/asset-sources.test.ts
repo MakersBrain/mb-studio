@@ -100,6 +100,10 @@ function browserFixture(extra: { saved?: Resource[]; privateAssets?: CatalogueAs
   const documents = extra.documents ?? [];
   const database = {
     listDocuments: vi.fn(async () => documents.map((document) => ({ document, carry: emptyCarry() }))),
+    getDocument: vi.fn(async (id: string) => {
+      const document = documents.find((item) => item.id === id);
+      return document && { document, carry: emptyCarry() };
+    }),
     removeDocument: vi.fn(async () => {}),
   };
   const source = createBrowserAssetSource({

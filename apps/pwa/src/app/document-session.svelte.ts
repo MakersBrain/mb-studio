@@ -34,6 +34,12 @@ export function createDocumentSession({
   let armed = $state(false);
   let lastTemplateId: string | undefined;
   let lastTemplate: LabelDocument['template'];
+  /**
+   * The document the editor starts with. The autosave replaces it only while it is unchanged: the database may make
+   * `start` wait, for instance while another tab holds it during an upgrade (story E3-19), and what the user did in the
+   * meantime is kept, and autosaved once the session is armed.
+   */
+  const initial = untrack(() => editor.document);
   const report = (label: string) => (error: unknown) => status(`${label}: ${message(error)}`);
   const autosave = createAutosaver(database, 1500, report('Autosave unavailable'), 5000, (document) => {
     savedDocument = document;
@@ -71,10 +77,13 @@ export function createDocumentSession({
     async start() {
       try {
         const recovered = await database.latestAutosave();
-        if (recovered) {
+        const time = recovered && new SvelteDate(recovered.savedAt).toLocaleTimeString();
+        if (recovered && editor.document !== initial)
+          status(`Kept the changes made here; the autosave from ${time} was not opened`);
+        else if (recovered) {
           editor.replace(recovered.document, recovered.carry);
           rememberRecent(recovered.document.id);
-          status(`Recovered autosave from ${new SvelteDate(recovered.savedAt).toLocaleTimeString()}`);
+          status(`Recovered autosave from ${time}`);
         }
       } catch (error) {
         report('Autosave recovery unavailable')(error);

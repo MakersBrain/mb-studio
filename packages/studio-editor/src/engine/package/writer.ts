@@ -28,9 +28,9 @@
  * size checked.
  *
  * Where each resource's bytes come from is the caller's `PackageResourceSources`: `openedPackageResources` for the
- * package the document was opened from, and E3-19's blob store, which gives a `Blob` by SHA-256 (checked here when it
- * is read) or `CheckedResourceBytes` (copied unread, for bytes the store has checked). A resource that no source gives
- * is written from its `dataBase64`, as a document read from a flat file holds it.
+ * package the document was opened from, and `blobStoreResources` for E3-19's blob store, which gives a `Blob` by
+ * SHA-256, checked here when it is read. `CheckedResourceBytes` are copied unread, for bytes this session has checked.
+ * A resource that no source gives is written from its `dataBase64`, as a document read from a flat file holds it.
  *
  * It rejects with the reader's `PackageError` when a slice of the opened file fails its check (the refusal the reader
  * gives for it: `package.crc_mismatch`, `package.resource_hash`, and the others of step 8), with the `EngineError`s of
@@ -270,4 +270,21 @@ export function openedPackageResources(opened: OpenedPackage): PackageResourceSo
     if (blob && method === 0) return { data: blob.slice(dataStart, dataStart + compressed), crc32: crc };
     return { data: bytes ?? (await opened.readResource(item)), crc32: crc };
   };
+}
+
+/** What the writer reads of E3-19's blob store: `EditorDatabase.blob` (`persistence/database.ts`). */
+export interface PackageBlobStore {
+  /** The bytes the store keeps under `sha256`, or undefined. */
+  blob(sha256: string): Promise<Blob | undefined>;
+}
+
+/**
+ * E3-19's blob store as a source for the writer: the `Blob` the store keeps under a resource's SHA-256, or undefined
+ * when it has none. The writer reads it and holds it to the resource's SHA-256 and `byteLength` before it writes it:
+ * the store checked the bytes when it stored them, maybe in another session, and keeps no CRC-32, so it gives a `Blob`,
+ * not `CheckedResourceBytes`. A caller saving a package it opened asks `openedPackageResources` first, so that the
+ * entries of the opened file are copied as slices.
+ */
+export function blobStoreResources(store: PackageBlobStore): PackageResourceSources {
+  return (resource) => store.blob(resource.sha256);
 }

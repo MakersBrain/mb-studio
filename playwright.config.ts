@@ -4,8 +4,8 @@ const port = process.env.PLAYWRIGHT_PORT ?? '4173';
 const origin = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
 /**
  * Firefox and WebKit run tests/browser/engine-worker.spec.ts (story E2-33), tests/browser/format-worker.spec.ts
- * (story E5-07), tests/browser/package-reader.spec.ts (story E3-17) and tests/browser/package-writer.spec.ts (story
- * E3-18) only, where PLAYWRIGHT_ALL_ENGINES=1 says their browsers match the pinned Playwright: CI's engines job and the
+ * (story E5-07), tests/browser/package-reader.spec.ts (story E3-17), tests/browser/package-writer.spec.ts (story
+ * E3-18) and tests/browser/blob-store.spec.ts (story E3-19) only, where PLAYWRIGHT_ALL_ENGINES=1 says their browsers match the pinned Playwright: CI's engines job and the
  * pinned image (`npm run test:engines`). The web dev shell's Firefox and WebKit builds do not speak this Playwright's
  * protocol (docs/spikes/s3-wasm-size.md).
  */
@@ -49,6 +49,7 @@ export default defineConfig<{ withholdModule: boolean }>({
             'format-worker.spec.ts',
             'package-reader.spec.ts',
             'package-writer.spec.ts',
+            'blob-store.spec.ts',
           ],
           // The engine is slower in Playwright's Firefox: the resource test (E2-31), which triples this timeout, took two
           // minutes there on a 24-core host, and CI's 4-vCPU runner runs both engines at once.
