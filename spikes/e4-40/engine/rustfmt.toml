@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The width spike S2's code is written to, so its copied files stay as S2 wrote them.
+max_width = 110
+use_small_heuristics = "Max"

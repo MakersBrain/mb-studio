@@ -4,15 +4,15 @@
 //!
 //! Input is a JSON array of frames shaped like the v6 draft (a story plus the frame's box and
 //! overflow). Output is a flat `f32` array, see [`write_element`].
+//!
+//! Spike E4-40 keeps the parley engine only and adds what an editor drawing the caret and the
+//! selection needs: every line's box and every cluster's x, advance and flags in UTF-16 offsets
+//! of the story text ([`EditLine`], [`EditCluster`], [`write_edit`]), and E4-10's shrink-to-fit
+//! search on wrapped text ([`Element::shrink_wrap`], [`Element::fixed_scale`]).
 
 use serde::Deserialize;
 
-#[cfg(feature = "cosmic")]
-pub mod cosmic_impl;
-#[cfg(feature = "parley")]
 pub mod parley_impl;
-#[cfg(feature = "rb")]
-pub mod rb_impl;
 
 #[cfg(target_arch = "wasm32")]
 mod ffi;
@@ -80,6 +80,16 @@ pub struct Element {
     pub runs: Vec<RunIn>,
     #[serde(default)]
     pub paragraphs: Vec<StyleIn>,
+    /// E4-40: `shrink-to-fit` wraps and searches the largest scale in permille, at most 1000, at
+    /// which the story's height fits the box, by bisection in at most 11 layouts (story E4-10).
+    /// Without it, `shrink-to-fit` is S2's: one line per paragraph, one factor from an unwrapped
+    /// layout, as today's canvas shrinks.
+    #[serde(default)]
+    pub shrink_wrap: bool,
+    /// E4-40: lay `shrink-to-fit` out at this factor, without searching: the fallback that keeps
+    /// the frame's current scale while the user types and searches again when typing pauses.
+    #[serde(default)]
+    pub fixed_scale: Option<f32>,
 }
 
 /// A run resolved against the story defaults, with its byte range in the story text.
@@ -187,6 +197,50 @@ pub struct Glyph {
     pub size: f32,
 }
 
+/// E4-40: one line as an editor needs it, offsets in UTF-16 code units of the story text (what
+/// `EditContext`, a `textarea`'s selection and `TextMetrics` count).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EditLine {
+    pub start: u32,
+    /// End of the line's text, its trailing spaces included, the paragraph's line feed not.
+    pub end: u32,
+    /// Top and height of the line box, micrometres from the top of the text block.
+    pub top: f32,
+    pub height: f32,
+    pub baseline: f32,
+    /// Where a caret on an empty line stands: the alignment offset, micrometres from the box's left.
+    pub x: f32,
+    /// Visual width of the line, hanging spaces and justification included.
+    pub width: f32,
+    /// Index of the paragraph (text between line feeds).
+    pub paragraph: u32,
+}
+
+/// The cluster's text runs right to left.
+pub const CLUSTER_RTL: u32 = 1;
+/// The cluster is a space or a no-break space.
+pub const CLUSTER_SPACE: u32 = 2;
+/// Parley's word boundary: a word starts at this cluster.
+pub const CLUSTER_WORD: u32 = 4;
+/// The line breaks after this cluster (soft wrap).
+pub const CLUSTER_SOFT_BREAK: u32 = 8;
+/// The cluster continues a ligature that the cluster before it starts.
+pub const CLUSTER_LIGATURE_CONTINUATION: u32 = 16;
+
+/// E4-40: one grapheme cluster as laid out, in visual order on its line. A caret stands at its
+/// left edge `x` or its right edge `x + advance`; which one is "before" depends on `CLUSTER_RTL`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EditCluster {
+    pub start: u32,
+    pub end: u32,
+    pub line: u32,
+    /// Left edge, micrometres from the box's left, after alignment and justification.
+    pub x: f32,
+    /// Advance, justification and letter spacing included (parley's `Cluster::advance`).
+    pub advance: f32,
+    pub flags: u32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Laid {
     pub lines: Vec<Line>,
@@ -194,6 +248,11 @@ pub struct Laid {
     pub height: f32,
     /// Shrink-to-fit factor applied to the sizes (1 otherwise).
     pub scale: f32,
+    /// E4-40: the editor's view of the same layout.
+    pub edit_lines: Vec<EditLine>,
+    pub clusters: Vec<EditCluster>,
+    /// E4-40: how many layouts the call made (a shrink-to-fit search makes several).
+    pub layouts: u32,
 }
 
 pub trait Engine {
@@ -205,8 +264,25 @@ pub trait Engine {
     /// The frame's overflow rule on top of the engine: shrink-to-fit lays out once unwrapped,
     /// then again at the factor that fits, as the SDK shrinks every run alike.
     fn lay_out(&mut self, element: &Element) -> Laid {
+        let mut laid = self.lay_out_fitted(element);
+        if laid.layouts == 0 {
+            laid.layouts = 1;
+        }
+        laid
+    }
+
+    /// [`Engine::lay_out`] before the layout count is filled in.
+    fn lay_out_fitted(&mut self, element: &Element) -> Laid {
         if element.overflow != Overflow::ShrinkToFit {
             return self.lay_out_scaled(element, 1.0, element.wraps());
+        }
+        if let Some(scale) = element.fixed_scale {
+            let mut laid = self.lay_out_scaled(element, scale, element.shrink_wrap);
+            laid.scale = scale;
+            return laid;
+        }
+        if element.shrink_wrap {
+            return self.shrink_wrapped(element);
         }
         let first = self.lay_out_scaled(element, 1.0, false);
         let widest = first.lines.iter().map(|l| l.width).fold(0.0f32, f32::max);
@@ -222,7 +298,65 @@ pub trait Engine {
         }
         let mut laid = self.lay_out_scaled(element, scale, false);
         laid.scale = scale;
+        laid.layouts = 2;
         laid
+    }
+
+    /// E4-10's search: the largest scale in permille, at most 1000, at which the wrapped story's
+    /// height fits the box, by bisection: one layout at 1000, then at most ten more.
+    fn shrink_wrapped(&mut self, element: &Element) -> Laid {
+        let fits = |laid: &Laid| {
+            laid.height <= element.height + 0.5 && laid.lines.iter().all(|l| l.width <= element.width + 0.5)
+        };
+        let full = self.lay_out_scaled(element, 1.0, true);
+        if fits(&full) {
+            return Laid { layouts: 1, ..full };
+        }
+        let (mut lo, mut hi) = (0u32, 1000u32);
+        let mut best: Option<Laid> = None;
+        let mut layouts = 1;
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2;
+            let laid = self.lay_out_scaled(element, mid as f32 / 1000.0, true);
+            layouts += 1;
+            if fits(&laid) {
+                lo = mid;
+                best = Some(laid);
+            } else {
+                hi = mid;
+            }
+        }
+        let scale = lo.max(1) as f32 / 1000.0;
+        let mut laid = match best {
+            Some(laid) => laid,
+            None => {
+                layouts += 1;
+                self.lay_out_scaled(element, scale, true)
+            }
+        };
+        laid.scale = scale;
+        laid.layouts = layouts;
+        laid
+    }
+}
+
+/// Byte offset to UTF-16 offset for a story text.
+pub struct Utf16Index(Vec<u32>);
+impl Utf16Index {
+    pub fn new(text: &str) -> Self {
+        let mut map = vec![0u32; text.len() + 1];
+        let mut units = 0u32;
+        for (b, c) in text.char_indices() {
+            for k in 0..c.len_utf8() {
+                map[b + k] = units;
+            }
+            units += c.len_utf16() as u32;
+        }
+        map[text.len()] = units;
+        Self(map)
+    }
+    pub fn at(&self, byte: usize) -> u32 {
+        self.0[byte.min(self.0.len() - 1)]
     }
 }
 
@@ -251,12 +385,7 @@ pub const GLYPH_FIELDS: usize = 7;
 
 /// Flat output: `[lines, glyphs, height, scale]`, then 8 numbers per line, then 7 per glyph.
 pub fn write_element(laid: &Laid, out: &mut Vec<f32>) {
-    out.extend_from_slice(&[
-        laid.lines.len() as f32,
-        laid.glyphs.len() as f32,
-        laid.height,
-        laid.scale,
-    ]);
+    out.extend_from_slice(&[laid.lines.len() as f32, laid.glyphs.len() as f32, laid.height, laid.scale]);
     for l in &laid.lines {
         out.extend_from_slice(&[
             l.start as f32,
@@ -282,6 +411,41 @@ pub fn write_element(laid: &Laid, out: &mut Vec<f32>) {
     }
 }
 
+pub const EDIT_LINE_FIELDS: usize = 8;
+pub const CLUSTER_FIELDS: usize = 6;
+
+/// E4-40's flat output after [`write_element`]: `[edit lines, clusters, layouts]`, then 8 numbers
+/// per edit line, then 6 per cluster.
+pub fn write_edit(laid: &Laid, out: &mut Vec<f32>) {
+    out.extend_from_slice(&[laid.edit_lines.len() as f32, laid.clusters.len() as f32, laid.layouts as f32]);
+    for l in &laid.edit_lines {
+        out.extend_from_slice(&[
+            l.start as f32,
+            l.end as f32,
+            l.top,
+            l.height,
+            l.baseline,
+            l.x,
+            l.width,
+            l.paragraph as f32,
+        ]);
+    }
+    for c in &laid.clusters {
+        out.extend_from_slice(&[c.start as f32, c.end as f32, c.line as f32, c.x, c.advance, c.flags as f32]);
+    }
+}
+
+/// E4-40: parses one element (a JSON object), lays it out and writes S2's block for it, then the
+/// editor's block.
+pub fn lay_out_edit_json(engine: &mut dyn Engine, json: &[u8], out: &mut Vec<f32>) -> Result<(), String> {
+    let element: Element = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+    out.clear();
+    let laid = engine.lay_out(&element);
+    write_element(&laid, out);
+    write_edit(&laid, out);
+    Ok(())
+}
+
 /// Parses a JSON array of elements and lays each out.
 pub fn lay_out_json(engine: &mut dyn Engine, json: &[u8], out: &mut Vec<f32>) -> Result<(), String> {
     let elements: Vec<Element> = serde_json::from_slice(json).map_err(|e| e.to_string())?;
@@ -294,15 +458,10 @@ pub fn lay_out_json(engine: &mut dyn Engine, json: &[u8], out: &mut Vec<f32>) ->
     Ok(())
 }
 
-/// Builds the engine this binary was compiled for (wasm builds enable exactly one).
+/// Builds the engine (E4-40 builds parley only).
 pub fn new_engine(name: &str) -> Option<Box<dyn Engine>> {
     match name {
-        #[cfg(feature = "rb")]
-        "rb" => Some(Box::new(rb_impl::RbEngine::default())),
-        #[cfg(feature = "parley")]
         "parley" => Some(Box::new(parley_impl::ParleyEngine::new())),
-        #[cfg(feature = "cosmic")]
-        "cosmic" => Some(Box::new(cosmic_impl::CosmicEngine::new())),
         _ => None,
     }
 }

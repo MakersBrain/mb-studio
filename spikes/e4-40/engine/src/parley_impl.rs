@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Candidate 1: parley (linebender). One `Layout` per paragraph, because parley aligns a whole
 //! layout and v6 sets alignment per paragraph. Units are micrometres; quantisation is off.
+//!
+//! E4-40 adds the editor's view of each line ([`crate::EditLine`], [`crate::EditCluster`]),
+//! walked from parley's own clusters as `Cluster::visual_offset` walks them.
 
-use crate::{Align, CharIndex, Element, Engine, FAMILY, Glyph, Laid, Line};
+use crate::{
+    Align, CLUSTER_LIGATURE_CONTINUATION, CLUSTER_RTL, CLUSTER_SOFT_BREAK, CLUSTER_SPACE, CLUSTER_WORD,
+    CharIndex, EditCluster, EditLine, Element, Engine, FAMILY, Glyph, Laid, Line, Utf16Index,
+};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, LayoutContext,
-    LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty,
+    Alignment, AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, LayoutContext, LineHeight,
+    OverflowWrap, PositionedLayoutItem, StyleProperty,
 };
 use std::sync::Arc;
 
@@ -68,10 +74,7 @@ impl Engine for ParleyEngine {
     }
     fn add_font(&mut self, bytes: Vec<u8>) -> u32 {
         let added = self.fcx.collection.register_fonts(Blob::new(Arc::new(bytes)), None);
-        let weight = added
-            .first()
-            .and_then(|(_, fonts)| fonts.first())
-            .map_or(400.0, |f| f.weight().value());
+        let weight = added.first().and_then(|(_, fonts)| fonts.first()).map_or(400.0, |f| f.weight().value());
         self.weights.push(weight);
         (self.weights.len() - 1) as u32
     }
@@ -79,10 +82,11 @@ impl Engine for ParleyEngine {
     fn lay_out_scaled(&mut self, element: &Element, scale: f32, wrap: bool) -> Laid {
         let text = element.text.as_str();
         let chars = CharIndex::new(text);
+        let units = Utf16Index::new(text);
         let runs = element.resolved_runs(scale);
         let mut laid = Laid { scale: 1.0, ..Laid::default() };
         let mut top = 0.0f32;
-        for para in element.paragraphs() {
+        for (para_index, para) in element.paragraphs().into_iter().enumerate() {
             let ptext = &text[para.start..para.end];
             let first = runs
                 .iter()
@@ -135,7 +139,9 @@ impl Engine for ParleyEngine {
                 // clusters once per line and hand each glyph run the next ones.
                 let mut taken: Vec<(usize, usize)> = Vec::new();
                 for item in line.items() {
-                    let PositionedLayoutItem::GlyphRun(gr) = item else { continue };
+                    let PositionedLayoutItem::GlyphRun(gr) = item else {
+                        continue;
+                    };
                     let ri = gr.style().brush;
                     let run = &runs[ri as usize];
                     let skip = match taken.iter_mut().find(|(run, _)| *run == gr.run().index()) {
@@ -189,6 +195,54 @@ impl Engine for ParleyEngine {
                         g.x += shift;
                     }
                 }
+                // E4-40: every cluster of the line in visual order, its left edge and advance as
+                // parley's `Cluster::visual_offset` and `Cursor::geometry` take them, shifted as the
+                // glyphs are for unwrapped lines.
+                let shift = if wrap { 0.0 } else { offset - m.offset };
+                let left = m.offset + m.inline_min_coord + shift;
+                let line_index = laid.edit_lines.len() as u32;
+                let mut x = left;
+                for run in line.runs() {
+                    for cluster in run.visual_clusters() {
+                        let r = cluster.text_range();
+                        let mut flags = 0;
+                        if cluster.is_rtl() {
+                            flags |= CLUSTER_RTL;
+                        }
+                        if cluster.is_space_or_nbsp() {
+                            flags |= CLUSTER_SPACE;
+                        }
+                        if cluster.is_word_boundary() {
+                            flags |= CLUSTER_WORD;
+                        }
+                        if cluster.is_soft_line_break() {
+                            flags |= CLUSTER_SOFT_BREAK;
+                        }
+                        if cluster.is_ligature_continuation() {
+                            flags |= CLUSTER_LIGATURE_CONTINUATION;
+                        }
+                        let advance = cluster.advance();
+                        laid.clusters.push(EditCluster {
+                            start: units.at(para.start + r.start),
+                            end: units.at(para.start + r.end),
+                            line: line_index,
+                            x,
+                            advance,
+                            flags,
+                        });
+                        x += advance;
+                    }
+                }
+                laid.edit_lines.push(EditLine {
+                    start: units.at(para.start + range.start),
+                    end: units.at(para.start + range.end),
+                    top: top + m.block_min_coord,
+                    height: m.block_max_coord - m.block_min_coord,
+                    baseline: top + m.baseline,
+                    x: left,
+                    width: x - left,
+                    paragraph: para_index as u32,
+                });
                 // Parley breaks after a soft hyphen but draws no hyphen; CSS (hyphens: manual)
                 // shows one. Add it here. Spike workaround with known defects, not a fix: the
                 // breaker did not count the hyphen's width, so a line can overrun the box by one

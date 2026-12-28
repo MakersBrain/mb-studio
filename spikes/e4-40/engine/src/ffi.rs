@@ -11,13 +11,7 @@ thread_local! {
 }
 
 fn compiled() -> &'static str {
-    if cfg!(feature = "parley") {
-        "parley"
-    } else if cfg!(feature = "cosmic") {
-        "cosmic"
-    } else {
-        "rb"
-    }
+    "parley"
 }
 
 #[unsafe(no_mangle)]
@@ -74,6 +68,27 @@ pub unsafe extern "C" fn s2_layout(ptr: *const u8, len: usize) -> i32 {
                     out.push(parsed.map_or(-1.0, |v| v.len() as f32));
                     1
                 }
+            }
+        })
+    })
+}
+
+/// E4-40: lays out one frame (a JSON object) and writes S2's block, then the editor's block
+/// (`write_edit`); returns the number of f32 written, or -1.
+/// # Safety
+/// `ptr` and `len` describe readable memory holding UTF-8 JSON.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn e40_layout(ptr: *const u8, len: usize) -> i32 {
+    let json = unsafe { std::slice::from_raw_parts(ptr, len) };
+    ENGINE.with(|e| {
+        OUT.with(|out| {
+            let mut out = out.borrow_mut();
+            match e.borrow_mut().as_mut() {
+                Some(engine) => match crate::lay_out_edit_json(engine.as_mut(), json, &mut out) {
+                    Ok(()) => out.len() as i32,
+                    Err(_) => -1,
+                },
+                None => -1,
             }
         })
     })
