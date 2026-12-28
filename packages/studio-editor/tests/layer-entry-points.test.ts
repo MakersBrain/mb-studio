@@ -50,6 +50,7 @@ const INTERNAL = [
   'engine/resource-store.ts',
   'engine/studio-errors.ts',
   'engine/printer-calls.ts',
+  'engine/zip/archive.ts',
   'engine/zip/crc32.ts',
   'engine/package/inflate.ts',
   'engine/package/json.ts',
