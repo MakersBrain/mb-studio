@@ -21,6 +21,9 @@
  * - each element id outside v6's pattern replaced (`id.replaced`), as the converter replaces it, with its story's and
  *   every reference, the carry keeping the file's (`ids`).
  *
+ * The boxes of the file's lines (`LabelDocument.lineBoxes`, story E3-52), which v6 has no place for, stay on the
+ * document as the reader gives them, under the model's ids.
+ *
  * `fileForm` gives the writer the document and the carry with the file's ids and the groups without children back.
  */
 import type {
@@ -33,6 +36,7 @@ import type {
   LabelPage,
   TextElement,
 } from '../model/model.js';
+import { RESOLVED_LABEL_DOCUMENT, resolutionStamp } from './continuous.js';
 import { sha256Hex } from './sha256.js';
 import { readConstraints } from './v5-constraints.js';
 import { fromV4Template, type V4Template } from './v5-data.js';
@@ -171,6 +175,7 @@ function replaceIds(document: LabelDocument, page: LabelPage, carry: V5Carry): v
     return copy;
   });
   document.stories = document.stories.map((story) => (map.has(story.id) ? { ...story, id: to(story.id) } : story));
+  if (document.lineBoxes) document.lineBoxes = rekeyed(document.lineBoxes, to);
   const ids6: Record<Id, Id> = { ...carry.ids };
   for (const [file, model] of map) {
     ids6[model] = file;
@@ -181,6 +186,10 @@ function replaceIds(document: LabelDocument, page: LabelPage, carry: V5Carry): v
   }
   carry.ids = ids6;
 }
+
+/** `record` with each key `key` under `to(key)`. */
+const rekeyed = <T>(record: Record<Id, T>, to: (id: Id) => Id): Record<Id, T> =>
+  Object.fromEntries(Object.entries(record).map(([id, value]) => [to(id), value]));
 
 /** The extensions the model holds, the carry keeping the others with the order of all of them. */
 function readExtensions(extensions: Record<string, unknown> | undefined, carry: V5Carry) {
@@ -240,6 +249,8 @@ export function toV6Model(input: object, carry: V5Carry): LabelDocument {
     ...(source.defaultOutput !== undefined ? { defaultOutput: source.defaultOutput } : {}),
     ...(data ? { data } : {}),
     ...(extensions ? { extensions } : {}),
+    // The boxes of the file's lines (story E3-52), which v6 has no place for either.
+    ...(source.lineBoxes && Object.keys(source.lineBoxes).length ? { lineBoxes: source.lineBoxes } : {}),
   };
   replaceIds(document, page, carry);
   return document;
@@ -266,8 +277,8 @@ export function fileExtensions(document: LabelDocument, carry: V5Carry): Record<
  * The document and the carry the v5 writer writes `document` with: the file's id of each element and story the reader
  * replaced, with every reference, and the groups without children it took out back where they were, the last taken
  * out first, at most at the end of the list or of the group's children; a group whose parent is gone comes back
- * without one. The carry's entries are under the file's ids. `document` and `carry` are returned as they are when the
- * carry has neither.
+ * without one. The carry's entries and the line boxes are under the file's ids. `document` and `carry` are returned as
+ * they are when the carry has neither.
  */
 export function fileForm(document: LabelDocument, carry: V5Carry): { document: LabelDocument; carry: V5Carry } {
   const ids = carry.ids ?? {};
@@ -300,8 +311,14 @@ export function fileForm(document: LabelDocument, carry: V5Carry): { document: L
   );
   const entries: Record<Id, V5ElementCarry> = {};
   for (const [id, entry] of Object.entries(carry.elements)) entries[from(id)] = entry;
-  return {
-    document: { ...document, pages: [{ ...page, elements }, ...document.pages.slice(1)], stories },
-    carry: { ...carry, elements: entries },
+  const written: LabelDocument = {
+    ...document,
+    pages: [{ ...page, elements }, ...document.pages.slice(1)],
+    stories,
+    ...(document.lineBoxes ? { lineBoxes: rekeyed(document.lineBoxes, from) } : {}),
   };
+  // A copy keeps the resolution stamp of a document resolved for output (`toV5Media`), which a spread drops.
+  const stamp = resolutionStamp(document);
+  if (stamp) Object.defineProperty(written, RESOLVED_LABEL_DOCUMENT, { value: stamp, enumerable: false });
+  return { document: written, carry: { ...carry, elements: entries } };
 }

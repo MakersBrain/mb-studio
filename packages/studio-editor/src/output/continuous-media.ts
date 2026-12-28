@@ -90,6 +90,8 @@ export function documentLayoutFingerprint(document: LabelDocument): string {
     profile: defaultProfile(document),
     resources: document.resources.map(({ sha256 }) => sha256),
     fonts: document.fonts.map(({ id, source }) => ({ id, source })),
+    // The box an unedited line is printed in (story E3-52).
+    ...(document.lineBoxes ? { lineBoxes: document.lineBoxes } : {}),
   });
 }
 

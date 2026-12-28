@@ -14,6 +14,7 @@ import { fromMicrometres, toMicrometres, toThousandths, transformFromMm } from '
 import type { EditorPort } from './editor-port.js';
 import { visibleLabelArea } from './view.js';
 import { generatedPathCommands } from './geometry/canvas-geometry.js';
+import { NO_HEIGHT } from './geometry/line-geometry.js';
 import { BLACK, cssColour, hexColour } from './colour.js';
 import { solidPaint, toolGenerator } from './paint.js';
 import { newText } from './text/stories.js';
@@ -187,9 +188,10 @@ export function insertPlacement(
   return at;
 }
 
+/** A line's box has no height (story E3-52, `line-geometry.ts`): the line is the segment across it. */
 const defaultSize = (type: InsertType): InsertSize => ({
   width: type === 'text' ? 25 : 12,
-  height: type === 'text' ? 7 : 12,
+  height: type === 'text' ? 7 : type === 'line' ? fromMicrometres(NO_HEIGHT) : 12,
 });
 
 /**

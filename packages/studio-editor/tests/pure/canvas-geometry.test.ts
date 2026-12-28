@@ -18,6 +18,9 @@ import {
 } from '../../src/core/geometry/canvas-geometry.js';
 import { shapePathData, shapeVertices } from '../../src/core/geometry/shape-geometry.js';
 import { transformFromMm } from '../../src/model/units.js';
+import { activePage, defaultDocument, withPageElements, type ShapeElement } from '../../src/model/model.js';
+import { selectionBounds } from '../../src/core/geometry/zones.js';
+import { resizeElements } from '../../src/core/commands.js';
 
 const base = { id: 'x', name: 'x', visible: true, locked: false } as const;
 
@@ -28,6 +31,51 @@ it('preserves the opposite resize edge and centers aspect-constrained side handl
   expect(resizedBounds(bounds, { x: 2, y: 3 }, true, 'se')).toEqual({ x: 10, y: 20, width: 16, height: 8 });
   expect(resizedBounds(bounds, { x: 2, y: 0 }, true, 'e', true)).toEqual({ x: 8, y: 19, width: 14, height: 7 });
   expect(resizedBounds(bounds, { x: 100, y: 100 }, false, 'nw')).toEqual({ x: 19.9, y: 24.9, width: 0.1, height: 0.1 });
+});
+
+it('resizes a level line with a handle along its length and leaves it on its row (story E3-52)', () => {
+  const rule: ShapeElement = {
+    ...base,
+    id: 'rule',
+    type: 'line',
+    transform: { x: 5000, y: 9999, width: 20000, height: 2, rotation: 0 },
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+  };
+  const document = withPageElements(defaultDocument(), [rule]);
+  // The bounds the selection overlay gives the handles: the line's box, 0.002 mm high, to the last bit of its bottom less
+  // its top.
+  const bounds = selectionBounds(document, ['rule'])!;
+  expect(bounds).toMatchObject({ x: 5, y: 9.999, width: 20 });
+  expect(bounds.height).toBeCloseTo(0.002, 9);
+  for (const handle of ['e', 'se', 'ne'] as const) {
+    const resized = resizedBounds(bounds, { x: 4, y: 0 }, false, handle);
+    expect(resized, handle).toEqual({ ...bounds, width: 24 });
+    const [line] = activePage(resizeElements(['rule'], resized).apply(document)).elements;
+    expect(line.transform, handle).toEqual({ ...rule.transform, width: 24000 });
+  }
+  const west = resizedBounds(bounds, { x: 4, y: 0 }, false, 'w');
+  expect(activePage(resizeElements(['rule'], west).apply(document)).elements[0].transform).toEqual({
+    ...rule.transform,
+    x: 9000,
+    width: 16000,
+  });
+});
+
+it('resizes a box of no width with a handle along its height and keeps its width (story E3-52)', () => {
+  // A line in a box 2 µm wide and 12 mm tall, as another writer may save a drawn line upright: its selection bounds
+  // are 0.002 mm wide, which the south and north handles leave so, rather than raise them to 0.1 mm.
+  const upright: ShapeElement = {
+    ...base,
+    id: 'upright',
+    type: 'line',
+    transform: { x: 5000, y: 2000, width: 2, height: 12000, rotation: 0 },
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+  };
+  const bounds = selectionBounds(withPageElements(defaultDocument(), [upright]), ['upright'])!;
+  expect(bounds).toMatchObject({ x: 5, y: 2, height: 12 });
+  expect(bounds.width).toBeCloseTo(0.002, 9);
+  expect(resizedBounds(bounds, { x: 0, y: 4 }, false, 's')).toEqual({ ...bounds, height: 16 });
+  expect(resizedBounds(bounds, { x: 0, y: 4 }, false, 'n')).toEqual({ ...bounds, y: 6, height: 8 });
 });
 
 it('keeps click placement, drag minimum size, and tenth-millimetre rounding', () => {
@@ -48,9 +96,10 @@ it('converts pointer deltas at the current zoom and snaps rotations to fifteen d
 });
 
 it('draws lines from endpoints and ellipses from their centre', () => {
+  // A box of no height across the segment (story E3-52): its middle is the segment's middle.
   expect(drawnLinePlacement({ x: 2, y: 3 }, { x: 5, y: 7 })).toMatchObject({
-    at: { x: 1, y: 4.8 },
-    size: { width: 5, height: 0.5 },
+    at: { x: 1, y: 4.999 },
+    size: { width: 5, height: 0.002 },
     rotation: expect.closeTo(53.13, 1),
   });
   expect(drawnEllipsePlacement({ x: 10, y: 10 }, { x: 13, y: 12 })).toEqual({
@@ -79,6 +128,12 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
   };
   expect(hitTestElement(line, { x: 15, y: 10.25 }, 0.4)).toBe(true);
   expect(hitTestElement(line, { x: 15, y: 8 }, 0.4)).toBe(false);
+  // A level line from 10 to 20 mm, in a box of no height (story E3-52): hit along it and at its ends, not beyond.
+  const level = { ...line, transform: transformFromMm({ x: 10, y: 9.999, width: 10, height: 0.002, rotation: 0 }) };
+  expect(hitTestElement(level, { x: 19.9, y: 10.1 }, 0.4)).toBe(true);
+  expect(hitTestElement(level, { x: 20.3, y: 10 }, 0.4)).toBe(true);
+  expect(hitTestElement(level, { x: 25, y: 10 }, 0.4)).toBe(false);
+  expect(hitTestElement(level, { x: 5, y: 10 }, 0.4)).toBe(false);
   const path = {
     ...base,
     type: 'path' as const,

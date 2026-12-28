@@ -73,8 +73,8 @@ describe('constraints (story E3-15, decision W8)', () => {
     const { carry, document } = open('common');
     const command = duplicateElements(['text-zone']);
     const duplicated = command.apply(document);
-    copyCarryEntries(carry, command.copied);
-    const [copy] = [...command.copied.keys()];
+    copyCarryEntries(carry, command.copied!);
+    const [copy] = [...command.copied!.keys()];
     expect(state(await saved(duplicated, carry), copy).constraints).toEqual([
       { kind: 'zone', value: 'left' },
       { kind: 'inside-media' },
@@ -144,6 +144,18 @@ describe('what v6 refuses (story E3-15)', () => {
     const file = await saved(edited, carry);
     expect(file.elements.find((item) => item.id === 'élément 1')?.visible).toBe(false);
     expect(file.elements.some((item) => item.id === id)).toBe(false);
+  });
+
+  it('keeps the box of a line whose id it replaces, under the model’s id, and writes it under the file’s', async () => {
+    // The corpus's line in a zone, under an id v6 refuses: its box has a height, which the file keeps (story E3-52).
+    const text = committed.files.get('common.mbs.json')!.replaceAll('"line-zone"', '"ligne é"');
+    const carry = emptyCarry();
+    const document = parseDocument(text, carry);
+    const id = replacementId('ligne é', new Set());
+    expect(element(document, id).type).toBe('line');
+    expect(Object.keys(document.lineBoxes ?? {})).toContain(id);
+    expect(Object.keys(document.lineBoxes ?? {})).not.toContain('ligne é');
+    expect(await serializeDocument(document, carry)).toBe(text);
   });
 
   it('cuts the title and a name at 256 characters, and writes the file’s while they are unchanged', async () => {

@@ -294,6 +294,9 @@ export const emptyCarry = (): V5Carry => ({ document: {}, resources: [], element
  * such a file can print a few dots differently in the preview, print and export than in its saved file, which keeps
  * them: 3 and 10 dots for the two such shapes of a review's test file. The adapter and the engine worker take no
  * carry, and E3-25 deletes it, after which every route prints the model.
+ *
+ * The box a file gave a line is not kept here but in the document (`LabelDocument.lineBoxes`, story E3-52,
+ * `core/v5-line.ts`), so that the module, too, prints an unedited line where the file did.
  */
 export const moduleCarry = (): V5Carry => emptyCarry();
 

@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   checkFiles,
   checkStoredEntries,
+  committedFile,
   corpusNames,
   readCommittedCorpus,
   type CommittedCorpus,
 } from '../../../../tools/convert-v5-corpus/check.js';
-import { parseDocument, storedDocuments } from '../../src/formats/files.js';
+import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
 import type { StoredDocumentCodec } from '../../src/persistence/database.js';
 import { documentTexts, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { isPainted } from '../../src/core/v5-paint.js';
 import * as studioNode from '@makersbrain/studio-sdk/node';
+import * as printerNode from '@makersbrain/printer-sdk/node';
+import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
+import { prepareDocumentForOutput } from '../../src/output/output-preparation.js';
 import { activePage } from '../../src/model/model.js';
 
 /**
@@ -119,6 +125,11 @@ describe('entries stored before E3-07', () => {
  * the module prints them, and the drawings of shapes and paths, whose SVG writes the colours, by the raster the
  * module prints from either input.
  *
+ * Since story E3-52 the model holds a line the SDK drew along its box's diagonal as that diagonal, in a box of no
+ * height (`core/v5-line.ts`), and the document keeps the file's box (`lineBoxes`), which the module gets as the saved
+ * file does: an unedited file prints the same either way. Once its lines are edited, such a file prints the `v6`
+ * raster of the converter's thermal record for it.
+ *
  * Since story E3-15 the carry also holds what v6 refuses, and the module gets the model's form: an element id v6 refuses
  * replaced (`replacementId`), a title or an element name cut at 256 characters, no group without children, which
  * prints nothing, and a derived column without the label v6 has no place for, which the module does not print. Those
@@ -207,6 +218,17 @@ describe('the thermal input the printer module receives', () => {
     };
     // The raster of one page, or the module's refusal: a label too large to render (the crop corpus file) is refused
     // for both inputs alike.
+    /** The raster of one page as the converter's thermal records hold it (`tools/convert-v5/tests/support`). */
+    const raster = (value: ReturnType<typeof toThermalDocument>) => {
+      const { width, height, pixels } = studioNode.renderMonoPage(JSON.stringify(value));
+      const black = Array.from(pixels).reduce((sum, byte) => {
+        let bits = 0;
+        for (let bit = byte; bit; bit >>= 1) bits += bit & 1;
+        return sum + bits;
+      }, 0);
+      return { black, height, sha256: createHash('sha256').update(pixels).digest('hex'), width };
+    };
+    let lines = 0;
     const page = (value: ReturnType<typeof toThermalDocument>) => {
       try {
         const { width, height, pixels } = studioNode.renderMonoPage(JSON.stringify(value));
@@ -238,8 +260,87 @@ describe('the thermal input the printer module receives', () => {
       expect(outsideTheCarry(received, carry.ids ?? {}), name).toEqual(outsideTheCarry(checked, {}));
       const printedPage = page(received);
       expect(printedPage, name).toEqual(page(checked));
+      // Without the file's boxes, as once every line is edited, a line prints as the converted file prints it.
+      const record = JSON.parse(committedFile(`tools/convert-v5/fixtures/expected/${name}.thermal.json`)) as {
+        v6?: Record<string, unknown> & { reason: string };
+      };
+      if (record.v6?.reason.startsWith('E3-52: ')) {
+        const { lineBoxes: _boxes, ...edited } = document;
+        const { reason: _reason, dither: _dither, ...v6 } = record.v6;
+        const editedPage = toThermalDocument(edited, moduleCarry(), data);
+        expect(raster(editedPage), name).toEqual(v6);
+        expect(page(editedPage), name).not.toEqual(printedPage);
+        lines += 1;
+      }
       // Every file that draws a shape or path is compared by its raster.
       if ('refused' in printedPage) expect(drawn.size, name).toBe(0);
     }
+    expect(lines).toBe(3);
+  });
+});
+
+describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
+  it('is in the model where the converter puts it, every other line too', () => {
+    let native = 0;
+    let lines = 0;
+    for (const name of corpusNames(committed)) {
+      const carry = emptyCarry();
+      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
+      const golden = JSON.parse(committedFile(`tools/convert-v5/fixtures/expected/${name}.mbs.json`)) as {
+        pages: { elements: { id: string; transform: unknown }[] }[];
+      };
+      for (const line of activePage(document).elements.filter((element) => element.type === 'line')) {
+        const converted = golden.pages[0].elements.find((element) => element.id === line.id);
+        expect(converted?.transform, `${name} ${line.id}`).toEqual(line.transform);
+        const entry = document.lineBoxes?.[line.id];
+        expect(entry, `${name} ${line.id}`).toBeDefined();
+        if (!isDeepStrictEqual(entry!.box, line.transform)) native += 1;
+        lines += 1;
+      }
+    }
+    // colours, common (two), elements and media-continuous-fit; and the four drawn lines of shapes-drawn, whose boxes
+    // the document keeps as they are, since an edit writes them with no height.
+    expect([native, lines]).toEqual([5, 9]);
+  });
+});
+
+describe('a fit-content label with a line the SDK drew along its box’s diagonal (story E3-52)', () => {
+  it('keeps its length unedited where the module measures it, for the preview, the print and the exports', async () => {
+    const text = committed.files.get('media-continuous-fit.mbs.json')!;
+    const document = parseDocument(text, emptyCarry());
+    expect(Object.keys(document.lineBoxes ?? {})).toHaveLength(1);
+    const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
+    const length = async (value: typeof document) =>
+      (await prepareDocumentForOutput(value, { measurer: sdk })).resolvedLengthMm;
+    // The length the editor before E3-52 measured, and its Export JSON wrote.
+    expect(await length(document)).toBe(23.146);
+    // Once the line is edited, the label is measured with the line the model holds: 0.125 mm longer.
+    const { lineBoxes: _boxes, ...edited } = document;
+    expect(await length(edited)).toBe(23.271);
+  });
+
+  it('writes the roll settings it was resolved with, on roll defaults, as one without a line does', async () => {
+    const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
+    /** The editor state's roll settings of the file saved for output, the label on roll defaults (story E3-14). */
+    const preparedSettings = async (withLines: boolean) => {
+      const file = JSON.parse(committed.files.get('media-continuous-fit.mbs.json')!) as {
+        elements: { id: string; type: string }[];
+        extensions: Record<string, Record<string, unknown>>;
+      };
+      delete file.extensions['makersbrain.editor:state'].continuousSettings;
+      if (!withLines) file.elements = file.elements.filter((element) => element.type !== 'line');
+      const carry = emptyCarry();
+      const document = parseDocument(`${JSON.stringify(file, null, 2)}\n`, carry);
+      expect(activePage(document).elements.some((element) => element.type === 'line')).toBe(withLines);
+      const prepared = await prepareDocumentForOutput(document, { measurer: sdk, materializer: sdk });
+      const saved = JSON.parse(await serializeDocument(prepared.document, carry)) as typeof file;
+      return saved.extensions['makersbrain.editor:state'].continuousSettings;
+    };
+    // The document the writer puts its lines in keeps the stamp of the resolved copy (`writtenLines`), so the label
+    // is written as resolved, with its settings, rather than as an unresolved one on roll defaults, which leaves them
+    // out.
+    const withLines = await preparedSettings(true);
+    expect(withLines).toBeDefined();
+    expect(withLines).toEqual(await preparedSettings(false));
   });
 });

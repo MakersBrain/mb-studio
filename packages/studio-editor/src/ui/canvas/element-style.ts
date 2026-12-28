@@ -70,7 +70,9 @@ export const styleFor = (
   const [x, y, shift] = shape
     ? [Math.floor(left), Math.floor(top), `translate(${left - Math.floor(left)}px,${top - Math.floor(top)}px) `]
     : [left, top, ''];
-  return `${visual}left:${x}px;top:${y}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:${shift}rotate(${box.rotation}deg);opacity:${fromPermille(effectiveOpacity(document, element))};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
+  // A line is drawn across the middle of its box, which `--mb-middle` gives in pixels from its top (story E3-52).
+  const middle = element.type === 'line' ? `--mb-middle:${(box.height * pxPerMm) / 2}px;` : '';
+  return `${visual}${middle}left:${x}px;top:${y}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:${shift}rotate(${box.rotation}deg);opacity:${fromPermille(effectiveOpacity(document, element))};z-index:${rank}`;
 };
 /** The colour the canvas fills an element's SVG outline with, `none` when it is not filled. */
 export const fillColour = (element: PaintedElement): string =>

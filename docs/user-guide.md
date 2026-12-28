@@ -182,6 +182,25 @@ rectangle, ellipse, text or line at that size, and Escape puts the tool away.
 Double-click a text element to edit it in place; Ctrl+Enter commits and Escape
 cancels.
 
+A line runs across the middle of its box and turns about its centre. A line from
+an older file whose box has any height, more than 2 micrometres, shows where it
+prints: along the box's diagonal, or across its middle when it is dashed, dotted
+or has rounded or square ends. Until such a line is changed, the file saves,
+previews, prints and measures as before, and its PNG and PDF exports are the
+same, as they are for a dashed, dotted or capped line that an older file holds
+in a box of no height. Export SVG, Export print PNG and the data mapping preview
+draw the canvas rather than the print, so they draw a diagonal line where it
+prints, along its box's diagonal, rather than level across the middle of its
+box. Renaming, locking, hiding or constraining a line changes nothing in its
+print. Once you move, resize or turn it, or change its outline or opacity, it is
+saved as a line through the middle of its box and prints the line the canvas
+shows. A line along a box's diagonal then prints with its outline's own width,
+which can be clearly lighter: a 0.3 mm line across a 12 by 12 mm box printed 484
+dots and prints 374. A dashed, dotted or capped line prints the rows of its
+outline: the same 0.3 mm line, dashed, printed four rows and prints the middle
+two, and a thinner one, down to 0.1 mm, prints whole rows too, at most a dot
+from its outline, as a solid line that thin does.
+
 The layer list shows an icon per element kind and a short description taken
 from the content (the text, the barcode value, the image name or the group
 size) beside the element's name. Double-click a name or press F2 to rename it,
@@ -207,11 +226,13 @@ which multiplies into each element in it, on the canvas as in print: an
 element at 50 % in a group at 50 % shows at 25 %.
 
 With elements selected, the arrow keys nudge by 0.1 mm (1 mm with Shift),
-Ctrl+Arrow resizes by the same steps, Ctrl+Alt+Arrow rotates a single element
-by one degree and the bracket keys rotate by 15 degrees (one with Shift).
-Press ? for the full shortcut list. The status bar under the label shows the
-media size, shape and dpi, the pointer position in millimetres, the size and
-position of the selection, and the zoom.
+Ctrl+Arrow resizes by the same steps, except across a line, which has no
+height: Ctrl+Up and Ctrl+Down leave a level line as it is, and all four leave
+an upright line alone. Ctrl+Alt+Arrow rotates a single element by one degree
+and the bracket keys rotate by 15 degrees (one with Shift). Press ? for the
+full shortcut list. The status bar under the label shows the media size, shape
+and dpi, the pointer position in millimetres, the size and position of the
+selection, and the zoom.
 
 ## QR codes
 

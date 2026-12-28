@@ -13,6 +13,10 @@ import type { StudioDocument } from '../../src/model/generated.js';
  * proves at compile time that the model's document is the generated type; each test proves at run time that the
  * engine's `validate` accepts it serialised as JSON, as a package's `document.json`, since the model holds no bytes
  * (story E3-20). The documents are `defaultDocument()` and every file of the v5 corpus as the editor reads it.
+ *
+ * One field of the document is not v6's: the boxes of a v5 file's lines (`lineBoxes`, story E3-52), which keep an
+ * unedited line printing where its file printed it on every route and go with the carry in E3-25. It is the only field
+ * left out of the JSON validated, and a v6 writer leaves it out (story E3-16).
  */
 const studio = (document: StudioDocument): StudioDocument => document;
 const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
@@ -20,7 +24,8 @@ const corpus = [...readCommittedCorpus().files].filter(([name]) => name.endsWith
 
 /** The codes and fields of what `validate` refuses `document` for: none when it accepts it. */
 async function refused(document: LabelDocument): Promise<string[]> {
-  const bytes = new TextEncoder().encode(JSON.stringify(studio(document)));
+  const { lineBoxes: _lineBoxes, ...v6 } = studio(document) as LabelDocument;
+  const bytes = new TextEncoder().encode(JSON.stringify(v6));
   const result = await methods.validateV6(bytes, { container: 'package' });
   return result.valid ? [] : result.errors.map((error) => `${error.code} ${JSON.stringify(error.details ?? {})}`);
 }
@@ -45,6 +50,16 @@ describe('the in-memory document is a v6 StudioDocument (story E3-15)', () => {
     const document = parseDocument(text, emptyCarry());
     assertStudioDocument(document);
     expect(await refused(document)).toEqual([]);
+  });
+
+  it('holds no other field than v6 allows but the line boxes, which v6 refuses', async () => {
+    const withLines = corpus.map(([name, text]) => [name, parseDocument(text, emptyCarry())] as const);
+    const boxed = withLines.filter(([, document]) => document.lineBoxes);
+    expect(boxed.map(([name]) => name)).toContain('common.mbs.json');
+    const [, document] = boxed[0];
+    const bytes = new TextEncoder().encode(JSON.stringify(document));
+    const result = await methods.validateV6(bytes, { container: 'package' });
+    expect(result.valid).toBe(false);
   });
 });
 

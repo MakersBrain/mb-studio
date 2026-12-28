@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it, vi } from 'vitest';
-import { addElement } from '../../src/core/commands.js';
+import { addElement, patchElement } from '../../src/core/commands.js';
 import { defaultToolDefaults, insertElement, type InsertType } from '../../src/core/insert.js';
 import { ZOOM_STEP } from '../../src/core/view.js';
 import { activePage, defaultDocument, type Id, type PathElement } from '../../src/model/model.js';
@@ -356,6 +356,67 @@ describe('editor keys: shortcuts', () => {
     expect(editor.selectedElements[0].transform.height).toBe(height - 1000);
     for (let i = 0; i < 40; i++) press(keys, 'ArrowLeft', { ctrlKey: true, shiftKey: true });
     expect(editor.selectedElements[0].transform.width).toBe(100);
+  });
+
+  it('resizes a level line along its length with Mod+Arrow and leaves it on its row (story E3-52)', () => {
+    const { editor, keys } = setup();
+    const line = insertElement(editor, 'line');
+    editor.select([line.id]);
+    // A box of no height, which the selection's bounds take as they are: 0.002 mm high.
+    expect(line.transform.height).toBe(2);
+    const { x, y, width } = line.transform;
+    for (let i = 0; i < 10; i++) press(keys, 'ArrowRight', { ctrlKey: true });
+    press(keys, 'ArrowLeft', { ctrlKey: true, shiftKey: true });
+    expect(editor.selectedElements[0].transform).toMatchObject({ x, y, width: width, height: 2 });
+    press(keys, 'ArrowRight', { ctrlKey: true, shiftKey: true });
+    expect(editor.selectedElements[0].transform).toMatchObject({ x, y, width: width + 1000, height: 2 });
+  });
+
+  it('leaves a level line as it is with Mod+Up and Mod+Down, whose box has no height to change (story E3-52)', () => {
+    const { editor, keys } = setup();
+    const line = insertElement(editor, 'line');
+    editor.select([line.id]);
+    const executed = editor.executed.length;
+    for (const key of ['ArrowDown', 'ArrowUp'])
+      for (const shiftKey of [false, true]) press(keys, key, { ctrlKey: true, shiftKey });
+    // No command, so a line read with its file's box keeps it (`LabelDocument.lineBoxes`).
+    expect(editor.executed.length).toBe(executed);
+    expect(editor.selectedElements[0].transform).toEqual(line.transform);
+  });
+
+  it('leaves an upright line as it is with Mod+Left and Mod+Right, as across it it has no width (story E3-52)', () => {
+    const { editor, keys } = setup();
+    const inserted = insertElement(editor, 'line');
+    // Turned upright about its middle: its segment is 2 µm wide across the label, as long as the line down it, while
+    // the selection's bounds, which do not turn, are its box, of no height.
+    editor.execute(patchElement(inserted.id, { transform: { ...inserted.transform, rotation: 90000 } }));
+    const [line] = activePage(editor.document).elements.filter((element) => element.id === inserted.id);
+    editor.select([line.id]);
+    const executed = editor.executed.length;
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'])
+      for (const shiftKey of [false, true]) press(keys, key, { ctrlKey: true, shiftKey });
+    expect(editor.executed.length).toBe(executed);
+    expect(editor.selectedElements[0].transform).toEqual(line.transform);
+    // Turned 45 degrees, it reaches across and down, and Mod+Right lengthens it.
+    editor.execute(patchElement(inserted.id, { transform: { ...inserted.transform, rotation: 45000 } }));
+    press(keys, 'ArrowRight', { ctrlKey: true });
+    expect(editor.selectedElements[0].transform).toMatchObject({ width: line.transform.width + 100, height: 2 });
+  });
+
+  it('keeps the width of a selection Mod+Down makes taller, a level line in it included (story E3-52)', () => {
+    const { editor, keys } = setup();
+    // A level line 20.005 mm long, off the hundredth of a millimetre the keys round a size they change to, above a
+    // rectangle, so that the selection has a height to change.
+    const rule = insertElement(editor, 'line');
+    editor.execute(patchElement(rule.id, { transform: { x: 5000, y: 4999, width: 20005, height: 2, rotation: 0 } }));
+    const box = insertElement(editor, 'rectangle');
+    editor.execute(patchElement(box.id, { transform: { x: 5000, y: 10000, width: 10000, height: 5005, rotation: 0 } }));
+    editor.select([rule.id, box.id]);
+    press(keys, 'ArrowDown', { ctrlKey: true });
+    const transform = (id: Id) => activePage(editor.document).elements.find((element) => element.id === id)!.transform;
+    expect(transform(rule.id)).toMatchObject({ x: 5000, width: 20005, height: 2 });
+    expect(transform(box.id)).toMatchObject({ x: 5000, width: 10000 });
+    expect(transform(box.id).height).toBeGreaterThan(5005);
   });
 
   it('rotates one element with [ and ], Shift for 1 degree, and Mod+Alt+Arrow', () => {

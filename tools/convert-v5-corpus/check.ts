@@ -35,6 +35,7 @@ import { documentTexts, toThermalDocument } from '../../packages/studio-editor/s
 import { ResourceData } from '../../packages/studio-editor/src/core/resource-data.js';
 import { decodeEditorMetadata } from '../../packages/studio-editor/src/engine/editor-metadata.js';
 import { emptyCarry, type V5Carry } from '../../packages/studio-editor/src/core/v5-carry.js';
+import { writtenLineBox } from '../../packages/studio-editor/src/core/v5-line.js';
 import { continuousSettings, isResolvedLabelDocument } from '../../packages/studio-editor/src/core/continuous.js';
 import { resolveContinuousDocument } from '../../packages/studio-editor/src/output/continuous-media.js';
 import type { DocumentMeasurement } from '../../packages/studio-editor/src/engine/sdk-types.js';
@@ -124,28 +125,34 @@ export interface CommittedCorpus {
   source: string;
 }
 
+/** The sibling mb-studio-sdk checkout, or the one `MB_STUDIO_SDK_DIR` names. */
+const defaultSdkDir = () => process.env.MB_STUDIO_SDK_DIR ?? fileURLToPath(new URL('../mb-studio-sdk/', root));
+/** The commit `.github/studio-sdk-ref` pins. */
+const pinnedSdkRef = () => readFileSync(new URL('.github/studio-sdk-ref', root), 'utf8').trim();
+const sdkGit = (sdkDir: string, ...command: string[]) =>
+  execFileSync('git', ['-C', sdkDir, ...command], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 1 << 28,
+  });
+
 /**
- * Reads the corpus with `git show <sdkRef>:<path>` from the mb-studio-sdk checkout at `sdkDir`: by default the
+ * The text of `path` in mb-studio-sdk with `git show <sdkRef>:<path>` from the checkout at `sdkDir`: by default the
  * sibling checkout and the commit `.github/studio-sdk-ref` pins.
  */
-export function readCommittedCorpus(
-  sdkDir = process.env.MB_STUDIO_SDK_DIR ?? fileURLToPath(new URL('../mb-studio-sdk/', root)),
-  sdkRef = readFileSync(new URL('.github/studio-sdk-ref', root), 'utf8').trim(),
-): CommittedCorpus {
-  const git = (...command: string[]) =>
-    execFileSync('git', ['-C', sdkDir, ...command], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: 1 << 28,
-    });
-  const show = (path: string) => {
-    try {
-      return git('show', `${sdkRef}:${path}`);
-    } catch (error) {
-      const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
-      throw new Error(`Cannot read ${path} at ${sdkRef} from ${sdkDir}: ${reason}`, { cause: error });
-    }
-  };
+export function committedFile(path: string, sdkDir = defaultSdkDir(), sdkRef = pinnedSdkRef()): string {
+  try {
+    return sdkGit(sdkDir, 'show', `${sdkRef}:${path}`);
+  } catch (error) {
+    const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
+    throw new Error(`Cannot read ${path} at ${sdkRef} from ${sdkDir}: ${reason}`, { cause: error });
+  }
+}
+
+/** Reads the corpus with `committedFile`: by default from the sibling checkout at the pinned commit. */
+export function readCommittedCorpus(sdkDir = defaultSdkDir(), sdkRef = pinnedSdkRef()): CommittedCorpus {
+  const git = (...command: string[]) => sdkGit(sdkDir, ...command);
+  const show = (path: string) => committedFile(path, sdkDir, sdkRef);
   let listing: string[];
   try {
     listing = git('ls-tree', '--name-only', `${sdkRef}:${SDK_CORPUS}`).split('\n').filter(Boolean);
@@ -187,23 +194,28 @@ function valueDifferences(a: unknown, b: unknown, path = ''): string[] {
 }
 /**
  * The elements' own boxes as the measurement of a fit-content label, as the corpus was resolved with: in millimetres,
- * as the model held them when the corpus was written (story E3-10 holds micrometres).
+ * as the model held them when the corpus was written (story E3-10 holds micrometres). A line is measured by the box
+ * the writer writes it in (`writtenLineBox`, story E3-52), the file's while it is unedited, as every route measures it.
  */
 function boxMeasurement(document: LabelDocument): DocumentMeasurement {
   return {
     layoutVersion: 'corpus-element-boxes',
     elements: activePage(document)
       .elements.filter((element) => element.type !== 'group')
-      .map((element) => ({
-        instanceId: element.id,
-        sourceElementId: element.id,
-        bounds: {
-          x: fromMicrometres(element.transform.x),
-          y: fromMicrometres(element.transform.y),
-          width: fromMicrometres(element.transform.width),
-          height: fromMicrometres(element.transform.height),
-        },
-      })),
+      .map((element) => {
+        const box =
+          element.type === 'line' ? writtenLineBox(element, document.lineBoxes?.[element.id]) : element.transform;
+        return {
+          instanceId: element.id,
+          sourceElementId: element.id,
+          bounds: {
+            x: fromMicrometres(box.x),
+            y: fromMicrometres(box.y),
+            width: fromMicrometres(box.width),
+            height: fromMicrometres(box.height),
+          },
+        };
+      }),
   };
 }
 /**
