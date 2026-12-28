@@ -13,6 +13,7 @@
     downloadBytes,
     emptyCarry,
     emptyLayout,
+    emptyLayoutCarry,
     exportBatchPdf,
     resolveRecord,
     storedDocuments,
@@ -180,7 +181,7 @@
       const saved = (await database.listDocuments()).filter(({ document }) => validMedia(document));
       library = saved.map(({ document, carry }) => {
         const layout = emptyLayout(document);
-        carries[layout.id] = carry;
+        carries[layout.id] = emptyLayoutCarry(layout, carry);
         return layout;
       });
       if (printing && request === generation) {
@@ -236,7 +237,7 @@
     if (!ref) return;
     try {
       local = mappedLayout(doc, ref);
-      carries[local.id] = carry;
+      carries[local.id] = emptyLayoutCarry(local, carry);
       templateId = local.id;
     } catch (reason) {
       libraryMessage = reason instanceof Error ? reason.message : tr('Invalid template.', 'Modèle invalide.');

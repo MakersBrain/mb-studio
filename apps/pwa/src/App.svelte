@@ -9,6 +9,7 @@
     DataView,
     emptyCarry,
     emptyLayout,
+    emptyLayoutCarry,
     reviewQuantities,
     DirectPrintPanel,
     ExternalResourceConnectionsPanel,
@@ -75,8 +76,9 @@
   async function saveCopy(withRecords: boolean) {
     const copy = withRecords ? { ...editor.document, id: uuid() } : emptyLayout(editor.document);
     try {
-      // Both copies keep the element ids, so the carry applies to them (story E3-07).
-      await database.saveDocument(copy, editor.carry);
+      // Both copies keep the element ids, so the carry applies to them (story E3-07); a template keeps only the
+      // resource ids it names (story E3-13).
+      await database.saveDocument(copy, withRecords ? editor.carry : emptyLayoutCarry(copy, editor.carry));
       status = withRecords
         ? 'Saved a copy with records in the browser library.'
         : 'Saved a template without records in the browser library.';

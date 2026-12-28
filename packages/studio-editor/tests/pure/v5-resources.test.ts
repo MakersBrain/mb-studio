@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
 import { copyElements, pasteElements } from '../../src/core/clipboard.js';
 import { duplicateElements, removeElements } from '../../src/core/commands.js';
+import { emptyLayout, emptyLayoutCarry } from '../../src/core/template/layout.js';
 import { fontFile, shownResources } from '../../src/core/resources.js';
 import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { toSdkDocument, toThermalDocument } from '../../src/engine/sdk-document.js';
@@ -101,6 +102,46 @@ describe('templates', () => {
     const refused = /res-browser and res-browser-twin declare one SHA-256 over different data/;
     expect(() => templateDocument(JSON.stringify(file), 'Liar')).toThrow(refused);
     expect(() => templateDocument(file, 'Liar')).toThrow(refused);
+  });
+});
+
+describe('templates without data', () => {
+  it('keep the resource ids their layout names, and no origin, as emptyLayout keeps the resources', () => {
+    // `cover` names the twin id of the bytes `contain` names; without it, nothing names the twin.
+    const images = open('images');
+    const layout = emptyLayout(removeElements(['cover']).apply(images.document));
+    const ids = (text: string) => v5(text).resources.map(({ id }) => id);
+    expect(ids(serializeDocument(layout, images.carry))).toContain('res-ramp-copy');
+    const saved = serializeDocument(layout, emptyLayoutCarry(layout, images.carry));
+    expect(ids(saved)).not.toContain('res-ramp-copy');
+    expect(resourceOf(saved, 'contain')).toBe('res-ramp');
+    // A twin with an origin after a first id without one: today's writer gives the twin its own origin back while the
+    // resource has none, which a template, whose resources lose their origins, must not.
+    const value = JSON.parse(committed.files.get('resources.mbs.json')!);
+    const origins = value.extensions['makersbrain.editor:state'].resourceOrigins;
+    origins['res-browser-twin'] = { key: 'browser::twin', source: 'browser' };
+    delete origins['res-browser'];
+    const text = `${JSON.stringify(value, null, 2)}\n`;
+    const carry = emptyCarry();
+    const document = parseDocument(text, carry);
+    const before = serializeDocument(document, carry);
+    const template = emptyLayout(document);
+    const stateOf = (written: string) =>
+      v5(written).extensions['makersbrain.editor:state'] as {
+        resourceOrigins?: Record<string, unknown>;
+        fonts: Record<string, unknown>[];
+      };
+    expect(stateOf(serializeDocument(template, carry)).resourceOrigins).toHaveProperty('res-browser-twin');
+    const written = serializeDocument(template, emptyLayoutCarry(template, carry));
+    expect(stateOf(written).resourceOrigins).toBeUndefined();
+    expect(stateOf(written).fonts.map((font) => 'origin' in font)).toEqual([false]);
+    const named = (file: string) =>
+      v5(file)
+        .elements.filter(({ resource }) => resource)
+        .map(({ resource }) => resource);
+    expect(named(written)).toEqual(named(text));
+    // The carry it was made from is unchanged.
+    expect(serializeDocument(document, carry)).toBe(before);
   });
 });
 

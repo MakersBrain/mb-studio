@@ -3,6 +3,7 @@ import {
   addElement,
   addResource,
   emptyLayout,
+  emptyLayoutCarry,
   importAsset,
   isStudioFileName,
   serializeDocument,
@@ -147,7 +148,8 @@ export function createDriveSession(
       const opened = await files.open(data).catch(() => {
         throw new DriveError(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
       });
-      return { document: emptyLayout(opened.document), carry: opened.carry };
+      const layout = emptyLayout(opened.document);
+      return { document: layout, carry: emptyLayoutCarry(layout, opened.carry) };
     });
   }
   function open(reload?: DriveFile, launch?: DriveLaunch) {
@@ -244,7 +246,10 @@ export function createDriveSession(
           )
         )
           return;
-        editor.replace(template ? emptyLayout(document) : { ...document, id: uuid() }, carry);
+        if (template) {
+          const layout = emptyLayout(document);
+          editor.replace(layout, emptyLayoutCarry(layout, carry));
+        } else editor.replace({ ...document, id: uuid() }, carry);
         link = template
           ? undefined
           : {
@@ -288,9 +293,11 @@ export function createDriveSession(
       if ((!existing && !destination && !parent) || !current()) return;
       const id = mode === 'copy' ? uuid() : (existing?.documentId ?? document.id);
       const source = mode === 'template' ? emptyLayout(document) : { ...document, id };
+      // A template keeps only the resource ids it names (story E3-13).
+      const written = mode === 'template' ? emptyLayoutCarry(source, carry) : carry;
       const prepared = await prepare(source);
       if (!current()) return;
-      const data = new Blob([serializeDocument(prepared.document, carry)], { type: 'application/json' });
+      const data = new Blob([serializeDocument(prepared.document, written)], { type: 'application/json' });
       if (destination || existing?.libraryFile) {
         if (data.size > labelLimit)
           throw new DriveError(
