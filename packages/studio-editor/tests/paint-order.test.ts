@@ -169,8 +169,8 @@ describe('the equivalence guard', () => {
     expect(page(JSON.stringify(arrayOrder)).pixels).not.toBe(before.pixels);
   });
 
-  // The converter (mb-studio-sdk `tools/convert-v5`) is a Rust command the test job does not build: set
-  // MB_CONVERT_V5 to a built `convert-v5` to check that it converts both files to the same v6 document.
+  // The converter (mb-studio-sdk `tools/convert-v5`) is a Rust command: CI's static job builds it at the Studio SDK
+  // pin and names it in MB_CONVERT_V5. Elsewhere set MB_CONVERT_V5 to a built `convert-v5`, or the check is skipped.
   it.skipIf(!process.env.MB_CONVERT_V5)('converts the files before and after to the same v6 document', () => {
     const folder = mkdtempSync(join(tmpdir(), 'paint-order-'));
     try {
