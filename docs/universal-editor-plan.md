@@ -2765,3 +2765,60 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   (`meta_ignored` in `meta.json`), not `malformed`; E3-17's task 7 is
   amended. E3-19 and E3-04 wire the sinks, E3-23 the open and its message,
   E3-28 the Drive source. Nothing changes for users.
+- 2026-12-28 — E3-18: the `.mbs` writer is
+  `packages/studio-editor/src/engine/package/writer.ts`, exported from
+  `/engine` (`writePackage`, `openedPackageResources`,
+  `packageDocumentJson`, `packageMetaJson`, `PACKAGE_WRITE_ERRORS`), and
+  only the engine worker may import it in `apps/pwa`. It writes P19's order
+  (`mimetype`, the canonical `document.json` without `dataBase64`,
+  `meta.json`, the caller's thumbnail, then each resource once in hash
+  order, stored), deflates the two JSON entries with `CompressionStream`
+  and stores either one when deflate would beat the ratio of 100 or not
+  shrink it. Resources come through an interface E3-19 plugs into,
+  `PackageResourceSources`: lookups asked in order, each giving a `Blob` or
+  bytes (read once, held to the resource's SHA-256 and `byteLength`, CRC-32
+  computed) or `CheckedResourceBytes` (`{ data, crc32 }`, copied unread),
+  then the resource's own `dataBase64`. `openedPackageResources(opened)` is
+  the lookup for the opened file: a stored entry whose `PackageEntry.checked`
+  is set is a slice of the opened `Blob` with the central directory's
+  CRC-32; any other entry goes through `readResource` first, so a corrupt
+  one rejects with the reader's `package.crc_mismatch` or
+  `package.resource_hash`. Every resource is resolved before the `Blob` is
+  built, so a failed save writes nothing; a resource without matching bytes
+  is `format.resource_data_missing` or `format.resource_data_mismatch`
+  (the flat writer's codes, held equal by a test). The zip part is
+  `engine/zip/archive.ts` (`writeZip`, `readZipDirectory`, `readZipEntry`,
+  with the CRC-32 moved beside it), internal to the package, for E5-13 to
+  E5-15 to import by path; E3-16's canonical form moved to
+  `model/canonical.ts`, re-exported by `formats/flat-file.ts`, so the engine
+  can write it. Packages of `label-thermal.json` and `leaflet-a5.json` pass a
+  port of `check_writer_rules` and the eager reader with no notice, and
+  write the same bytes each time. The 10,000 near-identical elements are
+  10,000 paths (16 MB of `document.json`, deflated 127 times smaller in
+  Node and 126.5 in Chromium): 10,000 copies of the label's border
+  rectangle deflate almost exactly 100 times smaller in Node and less in
+  Chromium, too close to tell the writer's choice. The browser spec stores
+  `document.json` exactly where the browser's own deflate passes the ratio;
+  Firefox and WebKit run it in CI's engines job only. Reference run: the
+  SDK's `tests/package_folder.rs` (mb-studio-sdk's E3-18 branch, d44c74c)
+  over the six packages the tests and the tool wrote (the label, the label
+  with a thumbnail, the label resaved, the leaflet, the 10,000 paths and a
+  13.6 MB package of `convert-drive --package`) accepted all six with no
+  notice, as did `scripts/package-reference.sh` at the pin; the script now
+  runs the SDK's test when the pin has it. `tools/convert-drive --package`
+  converts a `document.too_large` file again with the converter's
+  `--allow-over-flat-limit`, writes it with this writer (vite-node, without
+  the token), reads it back with Studio's reader and the Studio module, and
+  in the update uploads it and renames the file to `.mbs` with the
+  package's media type in one multipart request; rollback restores content,
+  name and type. The converter at the pin lacks the option, so the tool
+  stops before reading Drive and says to re-pin; with the SDK branch's
+  converter, an update and its rollback ran end to end against the mock
+  Drive. Open once the SDK change is pinned: `npm run sdk:pin`, then
+  `scripts/package-reference.sh` to make `package-reference.json` again,
+  delete the script's own crate, and
+  run `--package` with a converter built from the new pin (the option check
+  then passes; it can stay as a guard). E3-19 gives its blob store as a
+  `PackageResourceSources`, E3-23 calls the writer in the engine worker with
+  the build's version as `generatorVersion`, E3-29 passes the thumbnail.
+  Nothing changes for users.
