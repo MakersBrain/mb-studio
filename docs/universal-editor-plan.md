@@ -4148,19 +4148,35 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   refused (hayro); the v5 imports (`importFirstPdfPage`, `inspectLaPoste`)
   take no signal, as before; E3-52's re-pin brings E4-03, E4-01 and E4-04;
   E4-21 moves the printer pin past mb-printer-sdk#60.
+- 2026-12-28 — E3-52 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#34,
+  `3c51523`), with main merged through the ellipse fix (mb-studio-sdk#24),
+  mb-studio-sdk#28, E4-03, E4-01, E4-04, E4-02, E4-16 and the E4-04
+  follow-up (mb-studio-sdk#25, #27, #26, #29, #30 and #31): convert-v5 reads
+  a native line whose box has a height as the diagonal v5 prints
+  (`printed_line`), and a drawn line mb-studio saved with no height as the
+  editor does (`flat_line_box`), so it prints the same in v6; the projection
+  writes a line across the middle of its box and grows a drawn line of no
+  height to its outline, declaring an outline no wider than a 96 dpi pixel 8
+  times its size (`line_box`, `line_scale`). `colours`, `elements` and
+  `media-continuous-fit` have v6 rasters (`elements` 64,170 black dots with
+  the ellipse fix, 22 fewer than the editor's 64,192), and E4-04's corpus
+  scenes and E4-16's scene records are written with them (208 records held
+  to `records.json`, 76 to `engine-print.json`); mb-studio re-pins at this
+  merge. A drawn line of no height that another writer saved prints its
+  outline whole in v6, where v5 printed a hairline or nothing.
 - 2026-12-28 — E3-52 is done in mb-studio, after mb-studio-sdk's half
-  (`tools/convert-v5` and `project.rs`), with the Studio SDK to be pinned at
-  that merge. A native line whose box has a height reads as the diagonal the
-  SDK prints (`diagonalLine`, `core/geometry/line-geometry.ts`): as long and
-  as turned as it, about the same centre, in a box of no height, which is 2
-  µm (1 µm for an odd height) since v5 and v6 refuse 0. The document, not
-  the carry, keeps the file's box with what the line's print depends on as
-  read, its kind, box, outline and opacity (`LabelDocument.lineBoxes`,
-  `core/v5-line.ts`), so every route writes it, the engine worker's and a
-  template's empty layout too: an unedited file saves, previews, prints,
-  exports and measures as before (`check:v5-corpus`, 18 files; the module's
-  raster equals the carried one for every corpus file, and
-  media-continuous-fit resolves to 23.146 mm,
+  (`tools/convert-v5` and `project.rs`, MakersBrain/mb-studio-sdk#34), with
+  the Studio SDK pinned at its merge, `3c51523`. A native line whose box has
+  a height reads as the diagonal the SDK prints (`diagonalLine`,
+  `core/geometry/line-geometry.ts`): as long and as turned as it, about the
+  same centre, in a box of no height, which is 2 µm (1 µm for an odd height)
+  since v5 and v6 refuse 0. The document, not the carry, keeps the file's
+  box with what the line's print depends on as read, its kind, box, outline
+  and opacity (`LabelDocument.lineBoxes`, `core/v5-line.ts`), so every route
+  writes it, the engine worker's and a template's empty layout too: an
+  unedited file saves, previews, prints, exports and measures as before
+  (`check:v5-corpus`, 18 files; the module's raster equals the carried one
+  for every corpus file, and media-continuous-fit resolves to 23.146 mm,
   `tests/pure/v5-corpus.test.ts`), and a rename, lock or constraint keeps
   the review line's 484 dots. A drawn line of no height that an editor
   before E3-52 or another writer saved, its drawing in a box 1 or 2 µm high,
@@ -4229,6 +4245,8 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   of no height another writer saved, which v5 printed as a hairline or not
   at all, prints its outline whole once converted to v6; the diagonal's
   angle uses `Math.atan2`, which matched Rust's on 737,000 boxes in V8, but
-  another engine's last bit could round a half millidegree the other way;
-  the re-pin also runs `npm run generate:model-types` and
-  `scripts/package-reference.sh`, which stamp the pin.
+  another engine's last bit could round a half millidegree the other way.
+  The re-pin to `3c51523` (from `8270e78`, over E4-03, E4-01, E4-04, E4-02,
+  E4-16 and the E4-04 follow-up) moves only the commit that the model types
+  and the package reference name, and `tests/pure/v5-corpus.test.ts` reads
+  the new goldens and records there; the printer pin stays at `13fe0f7`.
