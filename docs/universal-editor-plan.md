@@ -4066,40 +4066,46 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   (`pdfCall` in `v6-methods.ts`) handle rejections; the PDF functions stay
   behind the trap guard, but the importer answers the module's traps as wire
   errors, so a PDF never stops the engine worker. In test mode the engine
-  worker reports each PDF worker's start and end (`__mbPerf.pdfWorkers`),
-  `trapNext` makes a PDF call answer as its worker does when its instance
-  traps, and `holdNext` keeps a call from its worker until it is cancelled.
-  `tests/studio-sdk-wasm-types.ts` checks `PdfSdkWasm` against
-  `@makersbrain/studio-sdk/pdf`, an importer and its worker type. Nothing in
-  mb-studio loads `./pdf` through CommonJS; the unit tests load the wrapper's
-  Node entry with Node's `require` (`tests/helpers/pdf-wrapper.ts`), as Node
-  20.19 and 22.12 allow, since their `browser` condition would give the
-  browser build. Tests: every PDF case of `engine-errors.json` through the
-  Node wrapper and `withStudioErrors`; through the engine worker,
-  `content-3gib.pdf` and `jpeg-65535.pdf` give `pdf.too_large` with `limit:
-  "memory"` and the code's message, each call in a worker that stops, and the
-  next imports read their PDF; a v6 import cancelled while it runs terminates
-  its worker; `engine-v6-outputs` checks the wrapper's imports against the
-  module's own results; in Chromium the bomb shows its message in the asset
-  import and the La Poste panel without restarting the engine worker, a
-  cancelled import terminates its worker, and the release build imports a PDF
-  offline after one online import. The ellipse fix changes no record of
-  mb-studio's own: the tests read the re-recorded records at the pins and pass
-  unchanged (`print-through-pages.test.ts` against `page-plans.json`, which
-  fails on its `media-round m04s-53` case at the old printer pin, and the 27
-  changed plan records of `thermal-plan/records.json`;
-  `engine-v6-outputs.test.ts` against the same plan records;
-  `engine-v6.test.ts` and the worker's `renderPage` spec against the four
-  changed pages of `engine-v6.json`); `check:v5-corpus` compares the thermal
-  input, which the fix leaves as it was; the converter's `*.thermal.json`
-  rasters and the `shapes` hash of `wasm/render-goldens.json` are the SDK's
-  own checks; `package-reference.json` changes only its pin; and the visual
-  baselines draw no ellipse. For users: a PDF that would exhaust the reader
-  shows "The PDF is larger than the label engine imports." instead of
-  restarting the label engine, the next import works, and unfilled ellipses,
-  and filled ones with an outline colour, print their outline. Left open:
-  Firefox and WebKit run the nested PDF worker, the bomb, cancel and offline
-  specs first in CI's engines job; the soft-masked 600 dpi scans stay refused
-  (hayro); the v5 imports (`importFirstPdfPage`, `inspectLaPoste`) take no
-  signal, as before; E3-52's re-pin brings E4-03, E4-01 and E4-04; E4-21 moves
-  the printer pin past mb-printer-sdk#60.
+  worker reports each PDF worker's start and end (`__mbPerf.pdfWorkers`), and
+  `holdNext` keeps a call from its worker until it is cancelled; `trapNext`
+  names a function of the Studio or printer module only, since a PDF bomb
+  makes a call's worker trap for real. `tests/studio-sdk-wasm-types.ts` checks
+  `PdfSdkWasm` against `@makersbrain/studio-sdk/pdf`, an importer and its
+  worker type. Nothing in mb-studio loads `./pdf` through CommonJS; the unit
+  tests load the wrapper's Node entry with Node's `require`
+  (`tests/helpers/pdf-wrapper.ts`), as Node 20.19 and 22.12 allow, since their
+  `browser` condition would give the browser build. Tests: every PDF case of
+  `engine-errors.json` through the Node wrapper and `withStudioErrors`;
+  `createV6Methods` on a fake importer gives `engine.unknown` for an `Error`,
+  a wire error as it is, and `engine.cancelled` once the call's signal fires;
+  through the engine worker, `content-3gib.pdf` and `jpeg-65535.pdf` give
+  `pdf.too_large` with `limit: "memory"` and the code's message, each call in
+  a worker that stops, and the next imports read their PDF; a v6 import
+  cancelled while it runs terminates its worker; `engine-v6-outputs` checks
+  the wrapper's imports against the module's own results; in Chromium, in the
+  app's own engine worker (a spec that imports `printer-sdk.js` gets a second
+  instance, with an engine worker of its own, which the test hooks do not
+  reach), the bomb shows its message in the asset import and the La Poste
+  panel and gives its details to a v6 import without restarting the engine
+  worker, a held import that is cancelled terminates its worker within 2 s and
+  the next runs, the service worker holds the PDF worker chunk and not the
+  module as it installs, and the release build imports a PDF offline after one
+  online import. The ellipse fix changes no record of mb-studio's own: the
+  tests read the re-recorded records at the pins and pass unchanged
+  (`print-through-pages.test.ts` against `page-plans.json`, which fails on its
+  `media-round m04s-53` case at the old printer pin, and the 27 changed plan
+  records of `thermal-plan/records.json`; `engine-v6-outputs.test.ts` against
+  the same plan records; `engine-v6.test.ts` and the worker's `renderPage`
+  spec against the four changed pages of `engine-v6.json`); `check:v5-corpus`
+  compares the thermal input, which the fix leaves as it was; the converter's
+  `*.thermal.json` rasters and the `shapes` hash of `wasm/render-goldens.json`
+  are the SDK's own checks; `package-reference.json` changes only its pin; and
+  the visual baselines draw no ellipse. For users: a PDF that would exhaust
+  the reader shows "The PDF is larger than the label engine imports." instead
+  of restarting the label engine, the next import works, and unfilled
+  ellipses, and filled ones with an outline colour, print their outline. Left
+  open: Firefox and WebKit run the nested PDF worker, the bomb, cancel and
+  offline specs first in CI's engines job; the soft-masked 600 dpi scans stay
+  refused (hayro); the v5 imports (`importFirstPdfPage`, `inspectLaPoste`)
+  take no signal, as before; E3-52's re-pin brings E4-03, E4-01 and E4-04;
+  E4-21 moves the printer pin past mb-printer-sdk#60.
