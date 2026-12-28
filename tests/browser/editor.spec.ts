@@ -2883,32 +2883,21 @@ test('the font menu offers common families and embeds one from the catalogue whe
   await expect(page.locator('.element.text .text-body')).toHaveCSS('font-family', /Georgia.*serif/);
 });
 
-test('bold embeds the bundled bold face even where other text names it without a file', async ({ page }) => {
-  // Text A is set in an embedded Oswald Regular; text B names Oswald Bold, which the label has no file for, so the label
-  // holds a font of the built-in face for it (story E3-12). Bold on A must still embed the bundled bold face.
+/**
+ * A v5 label holding one text element per entry of `texts`, each in the family and weight the editor state names and
+ * the font of `file` when it gives one, with a font of the editor state for each of `files`: Oswald Regular's bytes under
+ * the family and weight given.
+ */
+async function textLabel(
+  texts: { id: string; family: string; weight: number; file?: string }[],
+  files: { id: string; family: string; weight: number }[],
+) {
   const regular = await readFile(new URL('../../packages/studio-editor/assets/fonts/oswald-400.ttf', import.meta.url));
   const data = regular.toString('base64');
   const sha256 = createHash('sha256').update(regular).digest('hex');
-  const text = (id: string, y: number, fontResource: string | null) => ({
-    id,
-    transform: { x: 2000, y, width: 70000, height: 10000, rotationMillidegrees: 0 },
-    zOrder: y === 2000 ? 0 : 1,
-    visible: true,
-    locked: false,
-    groupId: null,
-    constraints: null,
-    type: 'text',
-    text: id === 'a' ? 'Embedded regular' : 'Named bold',
-    fontResource,
-    fontSize: 5000,
-    horizontalAlign: 'left',
-    verticalAlign: 'top',
-    overflow: 'word-wrap',
-    lineHeightPermille: 1200,
-  });
   const file = {
     version: 5,
-    name: 'Bold beside a named face',
+    name: 'Text label',
     media: {
       width: 80000,
       height: 50000,
@@ -2921,40 +2910,71 @@ test('bold embeds the bundled bold face even where other text names it without a
       zones: [],
     },
     coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
-    elements: [text('a', 2000, 'oswald-400'), text('b', 20000, null)],
-    resources: [{ id: 'oswald-400', mediaType: 'font/ttf', sha256, dataBase64: data }],
+    elements: texts.map((text, index) => ({
+      id: text.id,
+      transform: { x: 2000, y: 2000 + index * 18000, width: 70000, height: 10000, rotationMillidegrees: 0 },
+      zOrder: index,
+      visible: true,
+      locked: false,
+      groupId: null,
+      constraints: null,
+      type: 'text',
+      text: `Text ${text.id}`,
+      fontResource: text.file ?? null,
+      fontSize: 5000,
+      horizontalAlign: 'left',
+      verticalAlign: 'top',
+      overflow: 'word-wrap',
+      lineHeightPermille: 1200,
+    })),
+    resources: files.map((font) => ({ id: font.id, mediaType: 'font/ttf', sha256, dataBase64: data })),
     fields: [],
     extensions: {
       'makersbrain.editor:state': {
-        elements: {
-          a: { name: 'a', visible: true, locked: false, fontFamily: 'Oswald', fontWeight: 400 },
-          b: { name: 'b', visible: true, locked: false, fontFamily: 'Oswald', fontWeight: 700 },
-        },
-        fonts: [
-          {
-            id: 'oswald-400',
-            name: 'Oswald Regular.ttf',
-            mimeType: 'font/ttf',
-            sha256,
-            data,
-            family: 'Oswald',
-            weight: 400,
-            style: 'normal',
-          },
-        ],
+        elements: Object.fromEntries(
+          texts.map((text) => [
+            text.id,
+            { name: text.id, visible: true, locked: false, fontFamily: text.family, fontWeight: text.weight },
+          ]),
+        ),
+        fonts: files.map((font) => ({
+          id: font.id,
+          name: `${font.family}.ttf`,
+          mimeType: 'font/ttf',
+          sha256,
+          data,
+          family: font.family,
+          weight: font.weight,
+          style: 'normal',
+        })),
       },
     },
   };
+  return Buffer.from(JSON.stringify(file));
+}
+
+async function openLabel(page: Page, buffer: Buffer) {
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await page.goto('/');
   const input = page.locator('input[type=file][accept*=".mbs.json"]');
   await expect(input).toBeAttached();
-  await input.setInputFiles({
-    name: 'bold.mbs.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(file)),
-  });
+  await input.setInputFiles({ name: 'label.mbs.json', mimeType: 'application/json', buffer });
   await expect(page.locator('footer')).toContainText('Opened');
+}
+
+test('bold embeds the bundled bold face even where other text names it without a file', async ({ page }) => {
+  // Text A is set in an embedded Oswald Regular; text B names Oswald Bold, which the label has no file for, so the label
+  // holds a font of the built-in face for it (story E3-12). Bold on A must still embed the bundled bold face.
+  await openLabel(
+    page,
+    await textLabel(
+      [
+        { id: 'a', family: 'Oswald', weight: 400, file: 'oswald-400' },
+        { id: 'b', family: 'Oswald', weight: 700 },
+      ],
+      [{ id: 'oswald-400', family: 'Oswald', weight: 400 }],
+    ),
+  );
   await page
     .locator('.element.text')
     .first()
@@ -2976,6 +2996,41 @@ test('bold embeds the bundled bold face even where other text names it without a
   expect(bold).toMatchObject({ family: 'Oswald', weight: 700 });
   expect(saved.elements.find((item: { id: string }) => item.id === 'a').fontResource).toBe(bold.id);
   expect(saved.elements.find((item: { id: string }) => item.id === 'b').fontResource).toBe(bold.id);
+});
+
+test('bold without a bold face says what prints and how to embed one', async ({ page }) => {
+  // A family the label embeds only upright and the app does not bundle, and a family the label has no file for.
+  await openLabel(
+    page,
+    await textLabel(
+      [
+        { id: 'a', family: 'Test Face', weight: 400, file: 'test-face' },
+        { id: 'b', family: 'Georgia', weight: 400 },
+      ],
+      [{ id: 'test-face', family: 'Test Face', weight: 400 }],
+    ),
+  );
+  const inspector = page.locator('#inspector');
+  const bold = inspector.getByRole('button', { name: 'Bold' });
+  const status = page.locator('.font-status');
+  await page
+    .locator('.element.text')
+    .nth(0)
+    .click({ position: { x: 10, y: 10 } });
+  await bold.click();
+  await expect(status).toHaveText(
+    'Test Face has no bold face in this label, so the text keeps its embedded face on the canvas and in print. ' +
+      'Import the bold font file from the Assets tab, then choose it in the Font menu.',
+  );
+  await page
+    .locator('.element.text')
+    .nth(1)
+    .click({ position: { x: 10, y: 10 } });
+  await bold.click();
+  await expect(status).toHaveText(
+    'Georgia Bold is not embedded, so the printer will use its default face, not what the canvas shows. ' +
+      'Import the bold font file from the Assets tab, then choose it in the Font menu.',
+  );
 });
 
 test('calibrates physical 100% and restores the scale after reload', async ({ page }) => {

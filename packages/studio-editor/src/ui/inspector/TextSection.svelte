@@ -10,6 +10,7 @@
   import { fromMicrometres, toMicrometres } from '../../model/units.js';
   import { fontById, fontFile, fontHash } from '../../core/resources.js';
   import { FontTable, fontFace } from '../../core/text/faces.js';
+  import { printedFont } from '../../core/text/stories.js';
   import {
     MIXED,
     boxStyle,
@@ -275,7 +276,8 @@
   /**
    * Bold, italic and back: switch to the family's face of that weight and style, embedding it when
    * the editor can. Without one, the canvas and the printer slant the face they have; a family the label has no file
-   * for takes the weight, and an embedded face stays as it is, as it prints (story E3-12).
+   * for takes the weight, which the printer prints in its default face, and an embedded face stays as it is, as it
+   * prints (story E3-12); the status says so.
    */
   async function setFace(id: string, family: string, weight: number, style: 'normal' | 'italic' = 'normal') {
     fontWarning = false;
@@ -318,12 +320,20 @@
       if (embedded) character(id, { italic });
       else builtinFace(id, family, weight, italic);
       const missing = `${weight === 700 ? 'bold' : 'regular'}${style === 'italic' ? ' italic' : ''}`;
-      fontStatus =
-        style === 'italic'
-          ? `${family} has no ${missing} face in this label; the canvas and the printer slant the upright one.`
-          : embedded
-            ? `${family} has no ${missing} face in this label; the canvas and the printer keep the embedded face.`
-            : `${family} has no ${missing} face in this label; the canvas fakes it and the printer keeps the embedded face.`;
+      if (style === 'italic')
+        fontStatus = `${family} has no ${missing} face in this label; the canvas and the printer slant the upright one.`;
+      else if (embedded)
+        fontStatus = `${family} has no ${missing} face in this label, so the text keeps its embedded face on the canvas and in print. Import the ${missing} font file from the Assets tab, then choose it in the Font menu.`;
+      else {
+        // Text in the built-in face prints in a face of its family and weight the label embeds, an italic-only one
+        // included (`printedFont`), which the canvas then shows too: nothing to say.
+        const table = fontTable(id);
+        if (printedFont(table.fonts, table.builtin(family, weight), false)) {
+          fontStatus = '';
+          return;
+        }
+        fontStatus = `${family} ${weight === 700 ? 'Bold' : 'Regular'} is not embedded, so the printer will use its default face, not what the canvas shows. Import the ${missing} font file from the Assets tab, then choose it in the Font menu.`;
+      }
       fontWarning = true;
     } catch (error) {
       fontStatus = error instanceof Error ? error.message : String(error);
