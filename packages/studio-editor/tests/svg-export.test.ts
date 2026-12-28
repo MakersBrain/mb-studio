@@ -190,6 +190,27 @@ describe('SVG export', () => {
     expect(svg).toContain('M0 1.2V0H1.2');
   });
 
+  it("multiplies each element's opacity by its groups', as the print does", async () => {
+    // The mapping preview and the print shop's image draw from this export (story E4-49, decision 9).
+    const box = (id: string, x: number, opacity: number) => ({
+      id,
+      name: id,
+      transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
+      visible: true,
+      locked: false,
+      opacity,
+    });
+    const document = defaultDocument();
+    document.elements = [
+      { ...box('child', 1, 500), type: 'rectangle', fill: { type: 'solid', color: '#000000' } },
+      { ...box('alone', 10, 500), type: 'ellipse', fill: { type: 'solid', color: '#000000' } },
+      { ...box('group', 1, 500), type: 'group', children: ['child'] },
+    ];
+    const svg = new TextDecoder().decode(await exportSvg(document));
+    expect(svg).toMatch(/opacity="0\.25" ><rect /);
+    expect(svg).toMatch(/opacity="0\.5" ><ellipse /);
+  });
+
   it('keeps runs of spaces in exported text', async () => {
     const document = defaultDocument();
     withElements(document, [
