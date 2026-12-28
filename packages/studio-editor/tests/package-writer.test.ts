@@ -128,6 +128,73 @@ function countingSource(blob: Blob) {
   };
 }
 
+/**
+ * A PNG of `width` by `height` grey pixels in 16 levels, pseudo-random from `seed`, its pixels in a stored deflate
+ * block: any deflater makes it about half its size, smaller whatever its version and well inside the ratio of 100.
+ */
+function noisyPng(width: number, height: number, seed: number): Uint8Array {
+  const be32 = (value: number) =>
+    Uint8Array.of(value >>> 24, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff);
+  const join = (...parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  };
+  const chunk = (kind: string, body: Uint8Array) => {
+    const typed = join(encoder.encode(kind), body);
+    return join(be32(body.length), typed, be32(crc32(typed)));
+  };
+  // Each row starts with its filter byte, 0; a linear congruential generator gives the pixels.
+  const rows = new Uint8Array((width + 1) * height);
+  let state = seed >>> 0;
+  for (let at = 0; at < rows.length; at++) {
+    if (at % (width + 1) === 0) continue;
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    rows[at] = state >>> 28;
+  }
+  expect(rows.length).toBeLessThan(0x10000);
+  let a = 1;
+  let b = 0;
+  for (const byte of rows) {
+    a = (a + byte) % 65_521;
+    b = (b + a) % 65_521;
+  }
+  const stored = join(
+    Uint8Array.of(1, rows.length & 0xff, rows.length >> 8, ~rows.length & 0xff, (~rows.length >> 8) & 0xff),
+    rows,
+  );
+  const zlib = join(Uint8Array.of(0x78, 0x01), stored, be32(((b << 16) | a) >>> 0));
+  return join(
+    Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+    chunk('IHDR', join(be32(width), be32(height), Uint8Array.of(8, 0, 0, 0, 0))),
+    chunk('IDAT', zlib),
+    chunk('IEND', new Uint8Array(0)),
+  );
+}
+
+/** The label with two images whose bytes deflate to about half, `noisyPng`, in place of its own small PNG. */
+async function deflatableResources(): Promise<StudioDocument> {
+  const label = await fixture('label-thermal');
+  const resources: Resource[] = [noisyPng(64, 32, 1), noisyPng(48, 40, 2)].map((image) => ({
+    sha256: sha256Hex(image),
+    mediaType: 'image/png',
+    byteLength: image.length,
+    dataBase64: Buffer.from(image).toString('base64'),
+  }));
+  const logo = label.pages[0].elements.find((element) => element.type === 'image')!;
+  const elements = [
+    ...label.pages[0].elements.map((element) =>
+      element === logo ? { ...logo, resource: resources[0].sha256 } : element,
+    ),
+    { ...logo, id: 'second-image', resource: resources[1].sha256 },
+  ];
+  return { ...label, resources, pages: [{ ...label.pages[0], elements }, ...label.pages.slice(1)] };
+}
+
 /** A copy of the label with one more image resource and an element showing it, so the package has two resources. */
 async function twoResources(): Promise<StudioDocument> {
   const label = await fixture('label-thermal');
@@ -476,7 +543,7 @@ describe('saving a package that was opened', () => {
   });
 
   it('writes stored, from its checked bytes, a resource another zip tool deflated', async () => {
-    const document = await twoResources();
+    const document = await deflatableResources();
     const bytes = resourceBytes(document);
     // The package as another zip tool might write it: the same entries, the resources deflated too.
     const other = await writeZip(
