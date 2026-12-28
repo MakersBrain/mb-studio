@@ -3903,6 +3903,32 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   the `mb-printer-cli` checkout and cargo, and the browser test of an asset
   dropped from the chooser fails the same way on main in the local dev
   shell, so both are left to CI.
+- 2026-12-28 — E4-40 is done
+  ([spikes/e4-40-text-input.md](spikes/e4-40-text-input.md); its harness is on
+  the kept branch `spike/e4-40-text-input`, `3b11e7e`): the input proxy is
+  EditContext in Chromium, on a transparent layer over the drawn frame with a
+  visually hidden copy of the text for screen readers, its DOM selection set
+  after the frame, and a hidden textarea under the caret in Firefox, Safari
+  and wherever EditContext is missing. With the layout the engine returns each
+  line's box and each cluster's x, advance and flags in UTF-16 offsets, as an
+  option of E4-14's `measureText`, and the editor places carets and selections
+  from that table in TypeScript. In Chromium at 4x a keystroke in S2's frame
+  through EditContext with its copy costs 9.1 ms at the p95 on a quiet machine
+  (S2: 6.0 to 9.6 without an editor) and 19.3 under load; the copy adds 0.3 ms
+  a key with its selection set after the frame and 4.0 with it set at once,
+  3.9 and 17.6 in a long story. The textarea misses 16 ms under load, which
+  matters as Chrome on Android's fallback; a shrink-to-fit frame that wraps
+  misses with E4-10's search and lays out at its current scale while typing,
+  running past the frame's bottom until typing pauses; a long story laid out
+  whole misses, so a keystroke lays out its paragraph; Firefox's keystroke at
+  X2 is unknown and at risk. IME composition, replacements and dead keys pass
+  with scripted input only; the desktop IME, Gboard, Safari and screen reader
+  rows, and the phone's keystroke p95 with the proxy, which decides decision
+  1's gate, are owner steps the record lists. E4-43 becomes L unless the
+  owner's phone shows the system's copy and paste menu working through the
+  proxy, and E4-44 L if a screen reader's touch exploration needs the copy
+  laid over the drawn lines; E4-10, E4-14, E4-41, E4-42 and E4-44 gain what
+  the record found. Nothing changes for users.
 - 2026-12-28 — E3-51 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#23,
   `56682ee`), by bounding the PDF module rather than what hayro decodes. The
   module is linked with a memory maximum of 512 MiB, which every instance
