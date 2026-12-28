@@ -6,7 +6,12 @@
   import { emptyLayout, emptyLayoutCarry } from '../../core/template/layout.js';
   import { emptyCarry } from '../../core/v5-carry.js';
   import type { EditorStore } from '../store.svelte.js';
-  import { EditorDatabase, type RecentItem, type StoredDocument } from '../../persistence/database.js';
+  import {
+    EditorDatabase,
+    missingBytesNotice,
+    type RecentItem,
+    type StoredDocument,
+  } from '../../persistence/database.js';
   import { storedDocuments } from '../../formats/files.js';
   let {
     title = 'Document library',
@@ -30,8 +35,8 @@
     status = `Saved ${document.title} to this browser.`;
   }
   /**
-   * The design `listed` names, read as stored now: the list reads the designs without checking their bytes (story
-   * E3-19), and opening one checks them.
+   * The design `listed` names, read as stored now: the list reads no bytes (story E3-20), and opening one reads and
+   * checks them.
    */
   async function stored(listed: StoredDocument) {
     const read = await database.getDocument(listed.document.id);
@@ -48,7 +53,7 @@
     editor.replace(document, carry);
     await database.saveRecent({ id: document.id, kind: 'document', openedAt: new Date().toISOString() });
     await refresh();
-    status = `Opened ${document.title} from this browser.`;
+    status = read.missing.length ? missingBytesNotice(document.title) : `Opened ${document.title} from this browser.`;
   }
   function create() {
     editor.replace(defaultDocument(), emptyCarry());

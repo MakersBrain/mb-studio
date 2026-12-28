@@ -26,7 +26,7 @@ import { PrinterModuleError } from '../src/engine/printer-error.js';
 import { toSdkDocument } from '../src/engine/sdk-document.js';
 import type { LaPosteSlot, PrinterDefinition, SdkPlanAction, SheetDiagnostic } from '../src/engine/sdk-types.js';
 import { unknownError } from '../src/engine/host.js';
-import { defaultDocument, type ImageElement, type LabelDocument } from '../src/model/model.js';
+import { defaultDocument, type ImageElement, type LabelDocument, type ResourceFile } from '../src/model/model.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 
 /**
@@ -711,8 +711,9 @@ describe('createPrinterSdk', () => {
 describe('the La Poste stamp cache', () => {
   const pdf = new Uint8Array([37, 80, 68, 70]);
   const slot = (inspected: LaPosteSlot[], index: number) => inspected.find((item) => item.slot === index)!;
-  const imagePixels = (document: Awaited<ReturnType<typeof imageDocument>>) =>
-    [...Buffer.from(document.resources[0].dataBase64, 'base64')].slice(2);
+  // A stamp's resource carries its bytes (story E3-20).
+  const imagePixels = (document: LabelDocument) =>
+    [...Buffer.from((document.resources[0] as ResourceFile).dataBase64, 'base64')].slice(2);
 
   it('shows each inspected stamp in gray and builds its document without extracting it again', async () => {
     const wasm = fakeWasm();

@@ -138,10 +138,10 @@ describe('reading the paint order of a v5 file', () => {
 });
 
 describe('the equivalence guard', () => {
-  it('saves a file it opens with the elements reordered and zOrder renumbered, and nothing else', () => {
+  it('saves a file it opens with the elements reordered and zOrder renumbered, and nothing else', async () => {
     const before = fixture('before.mbs.json');
     const opened = open(before);
-    const saved = serializeDocument(opened.document, opened.carry);
+    const saved = await serializeDocument(opened.document, opened.carry);
     expect(saved).toBe(fixture('after.mbs.json'));
     expect(saved).toBe(renumbered(before));
     // The thermal fallback keeps the key order the file held, `groupId` last where a command had added it.
@@ -151,7 +151,7 @@ describe('the equivalence guard', () => {
     // Opened again, it is the same document, and saving keeps its bytes.
     const again = open(saved);
     expect(again.document).toEqual(opened.document);
-    expect(serializeDocument(again.document, again.carry)).toBe(saved);
+    expect(await serializeDocument(again.document, again.carry)).toBe(saved);
   });
 
   it('prints the same raster before and after', () => {
@@ -387,37 +387,37 @@ describe('the thermal fallback of an edited element', () => {
   const fallback = (text: string, id: string) =>
     (JSON.parse(text) as V5File).extensions['makersbrain.editor:state'].elements[id].fallback!;
 
-  it('keeps the key order the file held while the element keeps its keys', () => {
+  it('keeps the key order the file held while the element keeps its keys', async () => {
     const { document, carry } = open(fixture('before.mbs.json'));
     const editor = new EditorStore(document, carry);
     const ring = editor.document.elements.find((element) => element.id === 'ring') as ShapeElement;
     editor.execute(patchElement('ring', { stroke: { ...ring.stroke!, width: 800 } }));
-    const saved = serializeDocument(editor.document, editor.carry);
+    const saved = await serializeDocument(editor.document, editor.carry);
     expect(fallback(saved, 'ring')).toMatchObject({ strokeWidth: 0.8, zIndex: 6, groupId: 'badge' });
     expect(Object.keys(fallback(saved, 'ring'))).toEqual(Object.keys(fallback(fixture('after.mbs.json'), 'ring')));
   });
 
-  it('writes the place and group the element has now, and gives a duplicate its source’s key order', () => {
+  it('writes the place and group the element has now, and gives a duplicate its source’s key order', async () => {
     const { document, carry } = open(fixture('before.mbs.json'));
     const editor = new EditorStore(document, carry);
     const command = duplicateElements(['ring']);
     editor.execute(command);
     const [copy] = command.copied!.keys();
     editor.execute(moveToGroup(['tie'], undefined));
-    const saved = serializeDocument(editor.document, editor.carry);
+    const saved = await serializeDocument(editor.document, editor.carry);
     expect(Object.keys(fallback(saved, copy)).at(-1)).toBe('groupId');
     expect(fallback(saved, copy)).toMatchObject({ id: copy, zIndex: 7, groupId: 'badge' });
     expect(fallback(saved, 'tie')).not.toHaveProperty('groupId');
     expect(fallback(saved, 'tie').zIndex).toBe(5);
   });
 
-  it('writes zIndex before visible and groupId after locked for an element the file did not hold', () => {
+  it('writes zIndex before visible and groupId after locked for an element the file did not hold', async () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
     document.elements = [
       { ...rectangle('dashed'), stroke: { paint: { type: 'solid', color: '#000000' }, width: 200, dash: 'dashed' } },
       group('g', ['dashed']),
     ] as LabelElement[];
-    const saved = serializeDocument(document, emptyCarry());
+    const saved = await serializeDocument(document, emptyCarry());
     expect(Object.keys(fallback(saved, 'dashed')).slice(0, 7)).toEqual([
       'id',
       'name',

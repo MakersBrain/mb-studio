@@ -38,8 +38,12 @@ import {
   readResources,
   resourceHashes,
   writeResources,
+  type ResourceTexts,
   type V5Resource,
 } from '../core/v5-resources.js';
+import { resourceTexts, resourceData as pageResourceData } from '../core/resource-data.js';
+import { usedFaces } from '../core/template/layout.js';
+import type { Resource } from '../model/model.js';
 import { runsDrawing } from './text-runs-svg.js';
 export interface SdkBounds {
   x: number;
@@ -144,18 +148,98 @@ const rendersContained = (element: LabelElement): boolean =>
  * what the file holds and the model has no place for (story E3-07, `core/v5-carry.ts`): pass the carry kept beside the
  * document, or `emptyCarry()` for a document that has none. Transforms are written as the model holds them, in v5's
  * micrometres and millidegrees; the editor state's opacities, its thermal fallbacks and their drawings in the v4 units
- * (`v4Units`, story E3-10).
+ * (`v4Units`, story E3-10). The document holds no bytes (story E3-20): `data` gives each resource's base64, from the
+ * index of `core/resource-data.ts` (`documentTexts`), or what the engine worker was sent (`ownTexts`).
  */
-export function toSdkDocument(document: LabelDocument, carry: V5Carry): SdkDocument {
-  return sdkDocument(document, carry, false);
+export function toSdkDocument(document: LabelDocument, carry: V5Carry, data: ResourceTexts = noTexts): SdkDocument {
+  return sdkDocument(document, carry, false, data);
 }
 
 /**
  * Only convert fitted QR codes after record substitution. Files keep the editable QR data. The thermal input holds the
- * editor state too, so it takes the carry as `toSdkDocument` does.
+ * editor state too, so it takes the carry and the bytes as `toSdkDocument` does.
  */
-export function toThermalDocument(document: LabelDocument, carry: V5Carry): SdkDocument {
-  return sdkDocument(document, carry, true);
+export function toThermalDocument(document: LabelDocument, carry: V5Carry, data: ResourceTexts = noTexts): SdkDocument {
+  return sdkDocument(document, carry, true, data);
+}
+
+/**
+ * The bytes a resource carries itself (`ownTexts`), as a document the engine generated does; a resource without them
+ * throws `ResourceDataMissingError`, so that no writer writes a document without its bytes.
+ */
+const noTexts: ResourceTexts = (resource) => {
+  const own = (resource as Resource & { dataBase64?: unknown }).dataBase64;
+  if (typeof own !== 'string') throw new ResourceDataMissingError();
+  return own;
+};
+
+/**
+ * The base64 each resource carries itself, as `dataBase64`, written as it is, empty where a resource carries none: a
+ * document that crossed to the engine worker (story E2-35), whose page sends each resource with an empty `dataBase64`,
+ * which the Studio module reads from its store, or the text the store refused, which the worker writes back into it
+ * (`engine/resource-store.ts`); or a document of the old form the browser stored before story E3-07.
+ */
+export const ownTexts: ResourceTexts = (resource) => {
+  const data = (resource as Resource & { dataBase64?: unknown }).dataBase64;
+  return typeof data === 'string' ? data : '';
+};
+
+/**
+ * A resource whose bytes the index lacks, so that no file, export or print request can be written with it: the browser
+ * could not read it when the design was opened (story E3-20).
+ */
+export class ResourceDataMissingError extends Error {
+  constructor() {
+    super('Some images or fonts of this design could not be read from this browser. Replace or delete them first.');
+    this.name = 'ResourceDataMissingError';
+  }
+}
+
+/**
+ * The bytes of each resource of `document`, as the writers of files, exports and print requests take them: those a
+ * resource carries itself, as a stamp the engine cut from a La Poste sheet does (`ResourceFile`), else those of the
+ * index (`resourceTexts`): the text a file held, or the canonical base64 of the bytes. A resource the index lacks,
+ * whose blob the browser could not read back when the design was opened, is left out where nothing in the document
+ * uses it any more, as once its image is deleted or replaced; rejects with `ResourceDataMissingError` while something
+ * does.
+ */
+export async function documentTexts(document: LabelDocument, data = pageResourceData): Promise<ResourceTexts> {
+  const texts = await resourceTexts(
+    document.resources.filter((resource) => !ownTexts(resource)),
+    data,
+  );
+  const used = usedFaces(document).resources;
+  const text: ResourceTexts = (resource) => {
+    const found = ownTexts(resource) || texts.get(resource.sha256);
+    if (found === undefined && used.has(resource.sha256)) throw new ResourceDataMissingError();
+    return found;
+  };
+  document.resources.forEach(text);
+  return text;
+}
+
+/**
+ * `document` as an output or a preview takes it (story E3-20): every export, print and thermal preview starts from it,
+ * so that each refuses alike a design whose bytes the browser could not read back. Rejects with
+ * `ResourceDataMissingError` while the document uses a resource that carries no bytes itself and that the index
+ * (`data`) lacks; leaves out such a resource where nothing uses it any more, as once its image is deleted, with the
+ * font faces made from it, as the writers leave them out (`documentTexts`). Reads no bytes: it asks the index only
+ * whether it holds each hash.
+ */
+export function outputDocument<T extends LabelDocument>(document: T, data = pageResourceData): T {
+  const missing = new Set(
+    document.resources
+      .filter((resource) => !ownTexts(resource) && !data.has(resource.sha256))
+      .map((resource) => resource.sha256),
+  );
+  if (!missing.size) return document;
+  const used = usedFaces(document).resources;
+  for (const sha256 of missing) if (used.has(sha256)) throw new ResourceDataMissingError();
+  return {
+    ...document,
+    resources: document.resources.filter((resource) => !missing.has(resource.sha256)),
+    fonts: document.fonts.filter((font) => !('resource' in font.source) || !missing.has(font.source.resource)),
+  };
 }
 
 const version5ElementFields = [
@@ -252,10 +336,10 @@ function editorRuns(value: unknown, fonts: readonly Face[]): TextRun[] | undefin
   });
 }
 
-function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean): SdkDocument {
+function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, data: ResourceTexts): SdkDocument {
   assertV4Document(document);
   // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
-  const written = writeResources(document, carry);
+  const written = writeResources(document, carry, data);
   const units = new Map(document.elements.map((element) => [element.id, v4Units(element, carry.elements[element.id])]));
   // Shapes and paths in the v4 form, with the paint the file held while unedited (story E3-11).
   const painted = new Map(
@@ -408,7 +492,8 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
       id: resource.id,
       mediaType: resource.mediaType,
       sha256: resource.sha256,
-      dataBase64: resource.dataBase64,
+      // `null` only in the value the browser stores, whose bytes the blob store keeps (`StoredDocumentCodec`).
+      dataBase64: resource.dataBase64 as string,
     })),
     fields: allFieldNames(document.template).map((key) => ({
       key,
@@ -522,9 +607,11 @@ export function v5PaintOrder<T extends Record<string, unknown>>(elements: readon
  * Resources go into the model by hash and fonts by source, and their ids into the carry (story E3-13,
  * `core/v5-resources.ts`). Since E3-10 the model holds each transform in micrometres and millidegrees, as the file does,
  * and each opacity in permille, with the fraction the editor state held in the carry when permille rounds it
- * (`inPermille`).
+ * (`inPermille`). Since E3-20 the model holds no bytes: `data`, when given, receives the base64 of each resource by
+ * SHA-256, for the caller that opens the document to keep in the index of `core/resource-data.ts` (`parseDocument` and
+ * the browser's database do); without it, as for a list of designs, the bytes are read no further.
  */
-export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument {
+export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<string, string>): LabelDocument {
   if (!value || typeof value !== 'object') throw new Error('Document must be an object');
   const sdk = value as Partial<SdkDocument>;
   if (
@@ -666,6 +753,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument 
     // Read as fractions, as the editor state holds them, opacities are held in permille (story E3-10).
     elements.map((element) => inPermille(element, carry)),
     carry,
+    data,
   );
   const zones = sdk.media.zones?.map((zone) => ({
     id: zone.id,

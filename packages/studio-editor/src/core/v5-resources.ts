@@ -23,18 +23,29 @@ import type { Font, Id, LabelDocument, LabelElement, Resource, ResourceOrigin, T
 import { base64ByteLength, fontHash } from './resources.js';
 import { exactValue, type V5Carry, type V5ResourceEntry } from './v5-carry.js';
 
-/** A resource as a v5 file lists it, with the name and origin the editor state gives its id. */
+/**
+ * A resource as a v5 file lists it, with the name and origin the editor state gives its id. `dataBase64` is `null` in
+ * a document the browser stores, where the blob store keeps the bytes (story E3-19).
+ */
 export interface V5Resource {
   id: Id;
   name: string;
   mediaType: string;
   sha256: string;
-  dataBase64: string;
+  dataBase64: string | null;
   origin?: ResourceOrigin;
 }
 /**
+ * The base64 the v5 writer writes for each resource (story E3-20), since the document holds no bytes: the text a file
+ * holds, or `null` for a stored document whose bytes the blob store keeps. Undefined leaves the resource out: one that
+ * nothing in the document uses, whose bytes the browser could not read back (`documentTexts`, engine/sdk-document.ts).
+ */
+export type ResourceTexts = (resource: Resource) => string | null | undefined;
+/**
  * A font as the editor state of a v5 file lists it (`fonts`), and as the model held it before E3-13: its v5 resource id,
- * name, bytes and face. The keys are in the order the editor writes them.
+ * name, bytes and face. The keys are in the order the editor writes them. `data` is `null` in a document the browser
+ * stores, as `dataBase64` is (story E3-19); the type declares a file's editor state, which the corpus check covers
+ * (tools/convert-v5-corpus), so it leaves that out.
  */
 export interface V5StateFont {
   id: string;
@@ -92,27 +103,31 @@ export function readResourceReference(
  * The model's resources and fonts for the resources of a v5 file and the fonts of its editor state, `plain` being
  * the resources that are neither such a font nor a drawing the editor generated, in the file's order, and the
  * document's elements, already read, with the faces their text names by a resource's id named by its SHA-256 instead.
- * `carry` receives every id.
+ * `carry` receives every id. The model holds no bytes (story E3-20): `data` receives the base64 of each SHA-256, the
+ * first the file holds, for the caller to keep in the index of `core/resource-data.ts`. A resource whose bytes a stored
+ * document leaves to the blob store (`null`) has the byte length 0 here, which the database gives from the blob.
  */
 export function readResources(
   plain: readonly V5Resource[],
   stateFonts: readonly V5StateFont[],
   elements: readonly LabelElement[],
   carry: V5Carry | undefined,
+  data?: Map<string, string>,
 ): Pick<LabelDocument, 'resources' | 'fonts' | 'elements'> {
   const resources: Resource[] = [];
   const byHash = new Map<string, Resource>();
   const take = (item: V5Resource): Resource => {
     let resource = byHash.get(item.sha256);
     if (!resource) {
+      const text = typeof item.dataBase64 === 'string' ? item.dataBase64 : undefined;
       resource = {
         sha256: item.sha256,
         name: item.name,
         mediaType: item.mediaType,
-        byteLength: base64ByteLength(item.dataBase64),
+        byteLength: text === undefined ? 0 : base64ByteLength(text),
         ...(item.origin ? { origin: structuredClone(item.origin) } : {}),
-        dataBase64: item.dataBase64,
       };
+      if (text !== undefined && data && !data.has(item.sha256)) data.set(item.sha256, text);
       byHash.set(item.sha256, resource);
       resources.push(resource);
     }
@@ -191,9 +206,13 @@ export interface WrittenResources {
 
 /**
  * The resources of `document` by id, as a v5 file holds them, with the ids, names, media types and origins `carry`
- * keeps (see the module's comment).
+ * keeps (see the module's comment), and the bytes `data` gives each.
  */
-export function writeResources(document: LabelDocument, carry: V5Carry): WrittenResources {
+export function writeResources(
+  document: LabelDocument,
+  carry: V5Carry,
+  data: ResourceTexts = () => null,
+): WrittenResources {
   const byHash = new Map<string, Resource>();
   for (const resource of document.resources) if (!byHash.has(resource.sha256)) byHash.set(resource.sha256, resource);
   const fontHashes = new Set(document.fonts.map(fontHash));
@@ -202,13 +221,15 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
   const written = new Map<Id, string>();
   const firstId = new Map<string, Id>();
   const add = (id: Id, resource: Resource, entry?: V5ResourceEntry) => {
+    const dataBase64 = data(resource);
+    if (dataBase64 === undefined) return;
     const origin = entry ? exactValue(entry.origin, resource.origin, resource.origin) : resource.origin;
     resources.push({
       id,
       name: entry ? exactValue(entry.name, resource.name, resource.name) : resource.name,
       mediaType: entry ? exactValue(entry.mediaType, resource.mediaType, resource.mediaType) : resource.mediaType,
       sha256: resource.sha256,
-      dataBase64: resource.dataBase64,
+      dataBase64,
       ...(origin ? { origin } : {}),
     });
     if (!written.has(id)) written.set(id, resource.sha256);
@@ -229,8 +250,9 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
   for (const font of document.fonts) {
     const sha256 = fontHash(font);
     const resource = sha256 === undefined ? undefined : byHash.get(sha256);
-    // A built-in face has no resource.
-    if (!resource) continue;
+    // A built-in face has no resource; a font left without bytes is left out.
+    const fontData = resource && data(resource);
+    if (!resource || fontData === undefined) continue;
     const entry = fontEntries.get(font.id);
     const own = entry?.sha256 === resource.sha256 ? entry : undefined;
     const origin = own ? exactValue(own.origin, resource.origin, resource.origin) : resource.origin;
@@ -239,7 +261,7 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
       name: own ? exactValue(own.name, resource.name, resource.name) : resource.name,
       mimeType: own ? exactValue(own.mediaType, resource.mediaType, resource.mediaType) : resource.mediaType,
       sha256: resource.sha256,
-      data: resource.dataBase64,
+      data: fontData as string,
       family: font.family,
       weight: font.weight,
       style: font.style,

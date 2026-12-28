@@ -11,7 +11,7 @@ const base = {
 
 describe('layer labels', () => {
   const document = defaultDocument();
-  document.resources = [{ sha256: 'r1', name: 'logo.png', mediaType: 'image/png', byteLength: 0, dataBase64: '' }];
+  document.resources = [{ sha256: 'r1', name: 'logo.png', mediaType: 'image/png', byteLength: 0 }];
   it('describe text, codes, artwork, groups and shapes without changing the stored name', () => {
     const text: LabelElement = {
       ...base,

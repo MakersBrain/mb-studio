@@ -11,6 +11,7 @@ async function printCard(page: Page, points: [number, number][]) {
       const source = `${root}packages/studio-editor/src`;
       const { defaultDocument } = await import(`${source}/model/model.ts`);
       const { exportPrintPng } = await import(`${source}/ui/canvas/print-image.ts`);
+      const { adoptTexts } = await import(`${source}/core/resource-data.ts`);
       const bytes = new Uint8Array(
         await (await fetch(`${root}packages/studio-editor/assets/fonts/oswald-700.ttf`)).arrayBuffer(),
       );
@@ -29,9 +30,10 @@ async function printCard(page: Page, points: [number, number][]) {
           name: 'Oswald',
           mediaType: 'font/ttf',
           byteLength: bytes.length,
-          dataBase64: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')),
         },
       ];
+      // The page's index holds the face's bytes, as for a design the editor has open (story E3-20).
+      adoptTexts(document, new Map([['x', btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))]]));
       document.fonts = [
         {
           id: 'print-test-oswald',

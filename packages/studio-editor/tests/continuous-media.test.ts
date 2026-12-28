@@ -215,14 +215,14 @@ describe('continuous settings serialization', () => {
     expect(fromSdkDocument(canonical).media.continuousSettings).toEqual(source.media.continuousSettings);
   });
 
-  it('rejects unresolved fit-content JSON and serializes a prepared document', () => {
+  it('rejects unresolved fit-content JSON and serializes a prepared document', async () => {
     const source = continuous();
-    expect(() => serializeDocument(source, emptyCarry())).toThrowError(
+    await expect(serializeDocument(source, emptyCarry())).rejects.toThrowError(
       expect.objectContaining({ code: 'continuous.unresolved_document' }),
     );
-    expect(() =>
+    await expect(
       serializeDocument(resolveContinuousDocument(source, measurement(20)).document, emptyCarry()),
-    ).not.toThrow();
+    ).resolves.toBeTypeOf('string');
   });
 
   it('resolves from the current record while preserving template authoring data for JSON', async () => {
@@ -271,7 +271,7 @@ describe('continuous settings serialization', () => {
     expect(prepared.document.elements[0]).toMatchObject({ text: '{{name}}' });
     expect(prepared.document.template?.records).toHaveLength(2);
     expect(prepared.document.media.height).toBe(28);
-    expect(() => serializeDocument(prepared.document, emptyCarry())).not.toThrow();
+    await expect(serializeDocument(prepared.document, emptyCarry())).resolves.toBeTypeOf('string');
   });
 
   it('normalizes invalid SDK zone graphs to the stable resolution code', async () => {

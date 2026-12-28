@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { renderPng, validateDocument } from '@makersbrain/studio-sdk/node';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Font, LabelDocument, Resource, TextElement } from '../src/model/model.js';
+import type { Font, LabelDocument, Resource, ResourceFile, TextElement } from '../src/model/model.js';
 import {
   MIXED,
   boxStylePatch,
@@ -24,7 +24,7 @@ import { emptyCarry } from '../src/core/v5-carry.js';
 import { transformFromMm } from '../src/model/units.js';
 
 /** The file of an Inter face, as a document resource. */
-const file = (path: string, weight: number): Resource => ({
+const file = (path: string, weight: number): ResourceFile => ({
   sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
   name: `Inter ${weight}`,
   mediaType: 'font/ttf',
@@ -44,7 +44,12 @@ const bold = face('inter-700', files[1], 700);
 /** A font with its bytes, as outlining takes it. */
 const outline = (font: Font) => ({
   id: font.id,
-  dataBase64: files.find(({ sha256 }) => 'resource' in font.source && font.source.resource === sha256)!.dataBase64,
+  bytes: new Uint8Array(
+    Buffer.from(
+      files.find(({ sha256 }) => 'resource' in font.source && font.source.resource === sha256)!.dataBase64,
+      'base64',
+    ),
+  ),
 });
 
 const text = (patch: Partial<TextElement> = {}): TextElement => ({
@@ -261,13 +266,14 @@ describe('text runs in documents', () => {
     });
     const document = label(element);
     const dejavu = bundledFace('DejaVu Sans', 700)!.sha256;
-    document.resources.push({
+    const face: ResourceFile = {
       sha256: dejavu,
       name: 'DejaVu Sans Bold',
       mediaType: 'font/ttf',
       byteLength: 0,
       dataBase64: '',
-    });
+    };
+    document.resources.push(face);
     document.fonts.push({
       id: 'dejavu-700',
       family: 'DejaVu Sans',
@@ -326,8 +332,8 @@ describe('text runs in documents', () => {
     expect(plain.runs).toBeUndefined();
   });
 
-  it('export runs as SVG spans', () => {
-    const svg = new TextDecoder().decode(exportSvg(label(styled)));
+  it('export runs as SVG spans', async () => {
+    const svg = new TextDecoder().decode(await exportSvg(label(styled)));
     expect(svg).toContain('<tspan font-family="Inter" font-weight="700" font-size="6" fill="#c0392b">world</tspan>');
     expect(svg).toContain('>Hello <tspan');
   });

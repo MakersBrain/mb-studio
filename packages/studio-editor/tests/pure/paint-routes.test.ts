@@ -62,9 +62,9 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
     ['filled-ellipse', 300],
   ] as const;
 
-  it('saves its bytes and prints the same on both routes while unedited', () => {
+  it('saves its bytes and prints the same on both routes while unedited', async () => {
     const { document, carry } = open();
-    expect(serializeDocument(document, carry)).toBe(file);
+    expect(await serializeDocument(document, carry)).toBe(file);
     routes(document, carry);
     // The model holds what printed: a fill, no outline; the carry keeps the width the file held.
     for (const [id, width] of filled) {
@@ -75,27 +75,27 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
     expect(shape(document, 'filled-outline').stroke).toEqual({ paint: solidPaint('#000000'), width: 300 });
   });
 
-  it.each(filled)('prints nothing for %s once unticked, on both routes, and after saving and reopening', (id) => {
+  it.each(filled)('prints nothing for %s once unticked, on both routes, and after saving and reopening', async (id) => {
     const { document, carry } = open();
     const unticked = patchElement(id, { fill: undefined } as Partial<LabelElement>).apply(document);
     expect(routes(unticked, carry)).toEqual(page(without(document, id), carry));
     // The shape is drawn, a drawing of nothing, since v5 refuses an unfilled shape without an outline.
     expect(drawing(unticked, carry, id)).toContain('fill="none" stroke="black" stroke-width="0"');
     const reopenedCarry = emptyCarry();
-    const reopened = parseDocument(serializeDocument(unticked, carry), reopenedCarry);
+    const reopened = parseDocument(await serializeDocument(unticked, carry), reopenedCarry);
     expect(shape(reopened, id)).toMatchObject({ visible: true });
     expect(shape(reopened, id).fill).toBeUndefined();
     expect(shape(reopened, id).stroke).toBeUndefined();
     expect(routes(reopened, reopenedCarry)).toEqual(page(without(document, id), carry));
   });
 
-  it('keeps the fill Filled removed beside the document, and writes it in no file', () => {
+  it('keeps the fill Filled removed beside the document, and writes it in no file', async () => {
     const { document, carry } = open();
     const unticked = patchElement('filled-plain', { fill: undefined } as Partial<LabelElement>).apply(document);
-    const saved = serializeDocument(unticked, carry);
+    const saved = await serializeDocument(unticked, carry);
     keepRemovedFill(carry, shape(document, 'filled-plain'));
     expect(heldFill(shape(unticked, 'filled-plain'), carry.elements['filled-plain'])).toEqual(solidPaint('#cccccc'));
-    expect(serializeDocument(unticked, carry)).toBe(saved);
+    expect(await serializeDocument(unticked, carry)).toBe(saved);
     expect(saved).not.toContain('removedFill');
   });
 
@@ -147,7 +147,7 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
 });
 
 describe('a line or an unfilled shape without an outline (story E3-11)', () => {
-  it('is drawn, which prints nothing, where v5 refuses the shape itself', () => {
+  it('is drawn, which prints nothing, where v5 refuses the shape itself', async () => {
     const document = defaultDocument('2030-01-01T00:00:00Z');
     const base = {
       visible: true,
@@ -167,7 +167,7 @@ describe('a line or an unfilled shape without an outline (story E3-11)', () => {
     expect(written.map((element) => element.type)).toEqual(['svg', 'svg', 'svg', 'svg']);
     // Reopened, each prints what it printed: a stroke 0 wide without a colour is none, as the converter reads it.
     const carry = emptyCarry();
-    const reopened = parseDocument(serializeDocument(document, emptyCarry()), carry);
+    const reopened = parseDocument(await serializeDocument(document, emptyCarry()), carry);
     expect(reopened.elements.map((element) => [element.type, (element as ShapeElement).stroke])).toEqual([
       ['rectangle', undefined],
       ['ellipse', undefined],
@@ -211,20 +211,20 @@ describe('an older file’s colours, once its shape prints another way (story E3
     ],
   ];
 
-  it('saves its bytes and prints the same on both routes while unedited', () => {
+  it('saves its bytes and prints the same on both routes while unedited', async () => {
     const { document, carry } = openColours();
-    expect(serializeDocument(document, carry)).toBe(colours);
+    expect(await serializeDocument(document, carry)).toBe(colours);
     routes(document, carry);
   });
 
   it.each(ids.flatMap((id) => edits.map(([name, edit]) => [id, name, edit] as const)))(
     'prints %s the same on both routes, and reopened, after %s',
-    (id, _name, edit) => {
+    async (id, _name, edit) => {
       const { document, carry } = openColours();
       const edited = patchElement(id, edit(shape(document, id)) as Partial<LabelElement>).apply(document);
       const printed = routes(edited, carry);
       const reopenedCarry = emptyCarry();
-      const reopened = parseDocument(serializeDocument(edited, carry), reopenedCarry);
+      const reopened = parseDocument(await serializeDocument(edited, carry), reopenedCarry);
       expect(routes(reopened, reopenedCarry)).toEqual(printed);
     },
   );

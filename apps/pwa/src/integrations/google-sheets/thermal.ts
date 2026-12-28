@@ -8,17 +8,24 @@ import {
   type LabelDocument,
   type PrinterSdk,
   type Resource,
+  type ResourceFile,
 } from '@makersbrain/studio-editor';
+import { resourceBytes } from '@makersbrain/studio-editor/core';
 import { decodePng, imageDocument, pngResource } from '@makersbrain/studio-editor/engine';
 import { transformFromMm, transformInMm } from '@makersbrain/studio-editor/model';
 
 type Renderer = Pick<PrinterSdk, 'exportPng' | 'measure'>;
 
-/** Match the SDK's integer contain fit, so white space outside the image stays transparent to other layers. */
-function logoSize(image: ImageElement, resource: Resource, dpi: number) {
-  const data = resource.dataBase64;
-  if (resource.mediaType !== 'image/png' || !data.startsWith('iVBORw0KGgo') || data.length < 32) return;
-  const header = new DataView(Uint8Array.from(atob(data.slice(0, 32)), (c) => c.charCodeAt(0)).buffer);
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/**
+ * Match the SDK's integer contain fit, so white space outside the image stays transparent to other layers. The PNG's
+ * header is read from the page's index (story E3-20).
+ */
+async function logoSize(image: ImageElement, resource: Resource, dpi: number) {
+  if (resource.mediaType !== 'image/png') return;
+  const bytes = await resourceBytes(resource);
+  if (!bytes || bytes.length < 24 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) return;
+  const header = new DataView(bytes.buffer, bytes.byteOffset, 24);
   const w = header.getUint32(16);
   const h = header.getUint32(20);
   if (!w || !h || w * h < 256 * 1024) return;
@@ -37,7 +44,8 @@ function logoSize(image: ImageElement, resource: Resource, dpi: number) {
  * hash of each logo's resource to the PNG that replaces it.
  */
 async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
-  const replacements = new Map<string, Resource>();
+  // Each replacement carries its bytes: the review's documents are never opened or stored.
+  const replacements = new Map<string, ResourceFile>();
   const images = doc.elements.filter((element) => element.type === 'image');
   // Error diffusion depends on neighbouring artwork and Bayer depends on placement.
   if (!images.every((image) => image.dither?.algorithm === 'threshold' && image.dither.threshold === 128))
@@ -50,7 +58,7 @@ async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
     if (images.some((other) => other !== image && other.resource === image.resource)) continue;
     const resource = doc.resources.find((entry) => entry.sha256 === image.resource);
     if (!resource) continue;
-    const size = logoSize(image, resource, doc.media.dpi);
+    const size = await logoSize(image, resource, doc.media.dpi);
     if (!size) continue;
     const pitch = 25.4 / doc.media.dpi;
     const width = size.width * pitch;
@@ -77,7 +85,7 @@ async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
 
 /** One renderer per review. Neither the artwork nor the resolved rows go into browser storage. */
 export function sheetRenderer(sdk: Renderer, rowCount: number) {
-  let logos: Promise<Map<string, Resource>> | undefined;
+  let logos: Promise<Map<string, ResourceFile>> | undefined;
   return async (doc: LabelDocument) => {
     if (rowCount > 1) {
       const cached = await (logos ??= prepareLogos(sdk, doc));

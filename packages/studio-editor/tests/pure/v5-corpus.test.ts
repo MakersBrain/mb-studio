@@ -9,7 +9,7 @@ import {
 } from '../../../../tools/convert-v5-corpus/check.js';
 import { parseDocument, storedDocuments } from '../../src/formats/files.js';
 import type { StoredDocumentCodec } from '../../src/persistence/database.js';
-import { toThermalDocument } from '../../src/engine/sdk-document.js';
+import { documentTexts, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { isPainted } from '../../src/core/v5-paint.js';
 import * as studioNode from '@makersbrain/studio-sdk/node';
@@ -33,34 +33,34 @@ const nextDigit = (key: string) => (text: string) =>
   text.replace(new RegExp(`("${key}": )(\\d)`), (_, prefix: string, digit: string) => prefix + ((+digit + 1) % 10));
 
 describe('the v5 corpus check', () => {
-  it('passes on the committed corpus', () => {
+  it('passes on the committed corpus', async () => {
     expect(committed.files.size).toBe(54);
-    expect(checkFiles(committed)).toEqual([]);
+    expect(await checkFiles(committed)).toEqual([]);
   });
 
-  it('fails when one byte of a v5 file changes', () => {
+  it('fails when one byte of a v5 file changes', async () => {
     // A byte the editor writes differently: a tab for the first space of the indentation.
-    expect(checkFiles(withOneByte('common.mbs.json', (text) => text.replace('\n  "', '\n\t "')))).toEqual([
+    expect(await checkFiles(withOneByte('common.mbs.json', (text) => text.replace('\n  "', '\n\t "')))).toEqual([
       'common.mbs.json: the editor no longer saves it byte for byte',
     ]);
     // A value the editor reads and writes back: the label it prints is no longer the one recorded.
-    expect(checkFiles(withOneByte('groups.mbs.json', nextDigit('x')))).toEqual([
+    expect(await checkFiles(withOneByte('groups.mbs.json', nextDigit('x')))).toEqual([
       'groups.thermal-input.json: the editor no longer prints it byte for byte',
     ]);
     // A known file, which the editor did not write, must stay the copy in this repository.
-    expect(checkFiles(withOneByte('product-label.mbs.json', nextDigit('dpi')))).toContainEqual(
+    expect(await checkFiles(withOneByte('product-label.mbs.json', nextDigit('dpi')))).toContainEqual(
       `product-label: tests/fixtures/product-label.mbs.json differs from product-label.mbs.json in ${committed.source}`,
     );
   });
 
-  it('fails when one byte of a thermal input changes', () => {
-    expect(checkFiles(withOneByte('text.thermal-input.json', nextDigit('width')))).toEqual([
+  it('fails when one byte of a thermal input changes', async () => {
+    expect(await checkFiles(withOneByte('text.thermal-input.json', nextDigit('width')))).toEqual([
       'text.thermal-input.json: the editor no longer prints it byte for byte',
     ]);
   });
 
-  it('no longer compares the in-memory model the corpus recorded with today’s', () => {
-    expect(checkFiles(withOneByte('common.editor.json', nextDigit('x')))).toEqual([]);
+  it('no longer compares the in-memory model the corpus recorded with today’s', async () => {
+    expect(await checkFiles(withOneByte('common.editor.json', nextDigit('x')))).toEqual([]);
   });
 });
 
@@ -119,7 +119,7 @@ describe('entries stored before E3-07', () => {
  * module prints from either input.
  */
 describe('the thermal input the printer module receives', () => {
-  it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', () => {
+  it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', async () => {
     // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
     // by hash, as the module reads them.
     const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>) => {
@@ -196,8 +196,9 @@ describe('the thermal input the printer module receives', () => {
           ...carry.elements[element.id],
           exact: { marker: { value: undefined, exact: 'carry-sentinel' } },
         };
-      const checked = toThermalDocument(document, carry);
-      const received = toThermalDocument(document, moduleCarry());
+      const data = await documentTexts(document);
+      const checked = toThermalDocument(document, carry, data);
+      const received = toThermalDocument(document, moduleCarry(), data);
       if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
       expect(JSON.stringify(received), name).not.toContain('carry-sentinel');
       const painted = new Set(document.elements.filter(isPainted).map((element) => element.id));

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { untrack } from 'svelte';
 import { SvelteDate } from 'svelte/reactivity';
-import { createAutosaver, type EditorDatabase, type EditorStore, type LabelDocument } from '@makersbrain/studio-editor';
+import {
+  createAutosaver,
+  missingBytesNotice,
+  type EditorDatabase,
+  type EditorStore,
+  type LabelDocument,
+} from '@makersbrain/studio-editor';
 import type { DocumentFileHandle, DocumentFileService } from './document-files.js';
 import { debounced } from './persistence-timer.js';
 
@@ -83,7 +89,9 @@ export function createDocumentSession({
         else if (recovered) {
           editor.replace(recovered.document, recovered.carry);
           rememberRecent(recovered.document.id);
-          status(`Recovered autosave from ${time}`);
+          status(
+            recovered.missing.length ? missingBytesNotice(recovered.document.title) : `Recovered autosave from ${time}`,
+          );
         }
       } catch (error) {
         report('Autosave recovery unavailable')(error);

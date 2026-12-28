@@ -59,7 +59,7 @@ async function openApp(page: Page): Promise<Worker> {
       };
       /** Opens a file of a document of `sizes` in the editor, as Upload does; gives the resources the worker put. */
       const open = async (sizes: number[], seed: number) => {
-        const text = serializeDocument(await make(sizes, seed), emptyCarry());
+        const text = await serializeDocument(await make(sizes, seed), emptyCarry());
         const input = document.querySelector<HTMLInputElement>('input[type=file][accept*=".mbs.json"]')!;
         const files = new DataTransfer();
         files.items.add(new File([text], `e2-47-${seed}.mbs.json`, { type: 'application/json' }));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import fixtureJson from './fixtures/sdk-v5-text.mbs.json';
-import { defaultDocument, fromSdkDocument, toSdkDocument, type SdkDocument } from '../src/index.js';
+import { defaultDocument, fromSdkDocument, toSdkDocument, type ResourceFile, type SdkDocument } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 describe('mb-printer-sdk document compatibility', () => {
   it('reads canonical micrometres and writes them without geometry drift', () => {
@@ -26,9 +26,14 @@ describe('mb-printer-sdk document compatibility', () => {
 describe('image rendering metadata', () => {
   it('round-trips non-destructive image inversion and emits the SDK render extension', () => {
     const document = defaultDocument('2026-01-01T00:00:00Z');
-    document.resources = [
-      { sha256: 'hash', name: 'photo.png', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' },
-    ];
+    const photo: ResourceFile = {
+      sha256: 'hash',
+      name: 'photo.png',
+      mediaType: 'image/png',
+      byteLength: 1,
+      dataBase64: 'AA==',
+    };
+    document.resources = [photo];
     document.elements = [
       {
         id: 'picture',
@@ -81,7 +86,9 @@ it('preserves external canonical fonts, fields, and render policy without editor
     'fixture:source': { producer: 'sdk', revision: 4 },
   };
   const carry = emptyCarry();
-  const decoded = fromSdkDocument(fixture, carry);
+  // The model holds no bytes (story E3-20): the reader gives them beside it.
+  const texts = new Map<string, string>();
+  const decoded = fromSdkDocument(fixture, carry, texts);
   // A font resource no font of the editor state is: text names it by its SHA-256 until E3-12 gives it a font (E3-13).
   expect(decoded.elements[0]).toMatchObject({ type: 'text', fontResourceId: 'hash' });
   expect(decoded.elements[1]).toMatchObject({
@@ -97,7 +104,7 @@ it('preserves external canonical fonts, fields, and render policy without editor
   ]);
   expect(decoded.template).toMatchObject({ fields: ['name'], fieldLabels: { name: 'Customer name' }, records: [] });
   expect(decoded.extensions).toEqual(fixture.extensions);
-  const encoded = toSdkDocument(decoded, carry);
+  const encoded = toSdkDocument(decoded, carry, (resource) => texts.get(resource.sha256)!);
   expect(encoded.elements[0].fontResource).toBe('font');
   expect(encoded.fields).toEqual(fixture.fields);
   expect(encoded.media.zones).toEqual(fixture.media.zones);
@@ -113,7 +120,11 @@ it('preserves external canonical fonts, fields, and render policy without editor
   expect(encoded.extensions['fixture:source']).toEqual({ producer: 'sdk', revision: 4 });
   if (decoded.elements[1].type !== 'image') throw new Error('expected image');
   decoded.elements[1].invert = false;
-  expect(toSdkDocument(decoded, emptyCarry()).extensions['makersbrain.render:images']).toEqual({
+  expect(
+    toSdkDocument(decoded, emptyCarry(), (resource) => texts.get(resource.sha256)!).extensions[
+      'makersbrain.render:images'
+    ],
+  ).toEqual({
     picture: { futureMode: 'preserve-me' },
   });
 });

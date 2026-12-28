@@ -40,7 +40,7 @@ describe('SVG export', () => {
       }),
     ).toEqual(expect.arrayContaining([expect.stringContaining('under 10 mm'), expect.stringContaining('quiet zone')]));
   });
-  it('exports physical dimensions, vector shapes, text, and embedded assets', () => {
+  it('exports physical dimensions, vector shapes, text, and embedded assets', async () => {
     const document = defaultDocument();
     document.media.width = 62;
     document.media.height = 29;
@@ -72,7 +72,7 @@ describe('SVG export', () => {
         locked: false,
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('width="62mm" height="29mm"');
     expect(svg).toContain('<rect');
     expect(svg).toContain('A&amp;B');
@@ -80,7 +80,7 @@ describe('SVG export', () => {
     expect(svg).toContain('letter-spacing="0.2"');
   });
 
-  it('exports generated box faces with independent fills', () => {
+  it('exports generated box faces with independent fills', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -111,12 +111,12 @@ describe('SVG export', () => {
         },
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('fill="#111111"');
     expect(svg).toContain('fill="#222222"');
   });
 
-  it('exports linear and radial fills as reusable SVG gradients', () => {
+  it('exports linear and radial fills as reusable SVG gradients', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -153,7 +153,7 @@ describe('SVG export', () => {
         },
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('<linearGradient id="mb-gradient-linear"');
     expect(svg).toContain('gradientTransform="rotate(45');
     expect(svg).toContain('<radialGradient id="mb-gradient-radial"');
@@ -161,7 +161,7 @@ describe('SVG export', () => {
     expect(svg).toContain('fill="url(#mb-gradient-linear)"');
   });
 
-  it('exports deterministic built-in pattern fills', () => {
+  it('exports deterministic built-in pattern fills', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -175,21 +175,21 @@ describe('SVG export', () => {
         fill: { type: 'pattern', pattern: 'grid', foreground: '#000000', background: '#ffffff', scale: 2000 },
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('<pattern id="mb-pattern-pattern"');
     expect(svg).toContain('fill="url(#mb-pattern-pattern)"');
     expect(svg).toContain('patternUnits="userSpaceOnUse"');
   });
 
-  it('exports optional registration marks outside the editable element list', () => {
+  it('exports optional registration marks outside the editable element list', async () => {
     const document = defaultDocument();
     document.media.registrationMarks = true;
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('data-mb="registration-marks"');
     expect(svg).toContain('M0 1.2V0H1.2');
   });
 
-  it('keeps runs of spaces in exported text', () => {
+  it('keeps runs of spaces in exported text', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -208,12 +208,12 @@ describe('SVG export', () => {
         locked: false,
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toMatch(/<text [^>]*xml:space="preserve"[^>]*style="white-space:pre"/);
     expect(svg).toContain('>Deposit          400€</tspan>');
   });
 
-  it('exports italic, underlined and coloured text', () => {
+  it('exports italic, underlined and coloured text', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -235,11 +235,11 @@ describe('SVG export', () => {
         locked: false,
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toMatch(/<text [^>]*font-style="italic" text-decoration="underline" fill="#7b4c2d"/);
   });
 
-  it('exports text assigned to an editable path with a textPath reference', () => {
+  it('exports text assigned to an editable path with a textPath reference', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -273,13 +273,13 @@ describe('SVG export', () => {
         locked: false,
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('id="mb-text-path-path"');
     expect(svg).toContain('href="#mb-text-path-path"');
     expect(svg).toContain('startOffset="12%"');
   });
 
-  it('exports QR modules as a path with configurable quiet zone and metadata', () => {
+  it('exports QR modules as a path with configurable quiet zone and metadata', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -294,7 +294,7 @@ describe('SVG export', () => {
         locked: false,
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain('data-mb="qr"');
     expect(svg).toContain('data-mb-quiet-zone="2"');
     expect(svg).toContain('<path d="M');
@@ -307,7 +307,7 @@ describe('SVG export', () => {
     ['ean13', 'ean13'],
     ['upc-a', 'upca'],
     ['code39', 'code39'],
-  ] as const)('exports %s as vector bars named %s, which import back', (symbology, exported) => {
+  ] as const)('exports %s as vector bars named %s, which import back', async (symbology, exported) => {
     const document = defaultDocument();
     const value =
       symbology === 'ean13'
@@ -330,14 +330,14 @@ describe('SVG export', () => {
         locked: false,
       },
     ];
-    const svg = new TextDecoder().decode(exportSvg(document));
+    const svg = new TextDecoder().decode(await exportSvg(document));
     expect(svg).toContain(`data-mb-symbology="${exported}"`);
     expect(svg).toContain('<path d="M');
     expect(svg).toContain('<text');
     expect(importedSvgElementFromSvg(svg)).toEqual({ type: 'barcode', data: value, symbology, humanReadable: true });
   });
 
-  it('rejects invalid EAN and UPC values and keeps template metadata', () => {
+  it('rejects invalid EAN and UPC values and keeps template metadata', async () => {
     const document = defaultDocument();
     document.elements = [
       {
@@ -352,11 +352,11 @@ describe('SVG export', () => {
         locked: false,
       },
     ];
-    expect(() => exportSvg(document)).toThrow('check digit');
+    await expect(exportSvg(document)).rejects.toThrow('check digit');
     (document.elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '5901234123457';
     const source = structuredClone(document);
     (source.elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '{{ean}}';
-    const svg = new TextDecoder().decode(exportSvg(document, { templateSource: source }));
+    const svg = new TextDecoder().decode(await exportSvg(document, { templateSource: source }));
     expect(svg).toContain('data-mb-template="{{ean}}"');
   });
 });

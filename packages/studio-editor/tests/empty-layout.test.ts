@@ -11,23 +11,27 @@ import {
   type LabelDocument,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { adoptResource } from '../src/core/resource-data.js';
 
 /** Embeds a font `id` in `document`, with a file of its own. */
 function addFont(document: LabelDocument, id: string): Font {
   const font: Font = { id, family: id, weight: 400, style: 'normal', source: { resource: `sha-${id}` } };
-  document.resources.push({
-    sha256: `sha-${id}`,
-    name: id,
-    mediaType: 'font/ttf',
-    byteLength: 1,
-    dataBase64: btoa(id),
-  });
+  // The document holds no bytes (story E3-20): they go into the page's index.
+  document.resources.push(
+    adoptResource({
+      sha256: `sha-${id}`,
+      name: id,
+      mediaType: 'font/ttf',
+      byteLength: 1,
+      dataBase64: btoa(id),
+    }),
+  );
   document.fonts.push(font);
   return font;
 }
 
-it('drops deleted art, unused fonts, extension caches and row values only from the reusable template', () => {
-  const document = fromSdkDocument(fixture);
+it('drops deleted art, unused fonts, extension caches and row values only from the reusable template', async () => {
+  const document = parseDocument(JSON.stringify(fixture));
   const data = {
     fields: ['name', 'copies'],
     fieldLabels: { name: 'Customer name', removed: 'private-label' },
@@ -45,7 +49,9 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
   document.fonts = [];
   addFont(document, 'unused-font');
   for (const id of ['kept', 'removed']) {
-    document.resources.push({ sha256: id, name: id, mediaType: 'image/svg+xml', byteLength: 1, dataBase64: btoa(id) });
+    document.resources.push(
+      adoptResource({ sha256: id, name: id, mediaType: 'image/svg+xml', byteLength: 1, dataBase64: btoa(id) }),
+    );
     document.elements.push({
       type: 'svg',
       id,
@@ -57,15 +63,15 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
     });
   }
   const source = removeElements(['removed']).apply(document);
-  const before = serializeDocument(source, emptyCarry());
+  const before = await serializeDocument(source, emptyCarry());
   const layout = emptyLayout(source);
-  const encoded = serializeDocument(layout, emptyCarry());
+  const encoded = await serializeDocument(layout, emptyCarry());
   for (const value of ['private-', 'vendor:source', 'removed', btoa('removed'), 'unused-font', btoa('unused-font')]) {
     expect(before).toContain(value);
     expect(JSON.stringify(layout)).not.toContain(value);
     expect(encoded).not.toContain(value);
   }
-  expect(serializeDocument(source, emptyCarry())).toBe(before);
+  expect(await serializeDocument(source, emptyCarry())).toBe(before);
   expect(layout.id).not.toBe(source.id);
   expect(layout.extensions).toEqual({
     'makersbrain.render:dither': { algorithm: 'threshold', threshold: 119 },
@@ -83,7 +89,7 @@ it('drops deleted art, unused fonts, extension caches and row values only from t
   });
 });
 
-it('keeps canonical, implicit and outlined font references and regenerates vector fallbacks once', () => {
+it('keeps canonical, implicit and outlined font references and regenerates vector fallbacks once', async () => {
   const doc = fromSdkDocument(fixture);
   const text = doc.elements[0];
   if (text.type !== 'text') throw new Error('Expected text fixture');
@@ -108,18 +114,18 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
       ],
     },
   );
-  const input = JSON.parse(serializeDocument(doc, emptyCarry()));
+  const input = JSON.parse(await serializeDocument(doc, emptyCarry()));
   const state = input.extensions['makersbrain.editor:state'];
   state.fonts[0].rowCache = 'private-font-cache';
   state.elements.vector.fallback.rowCache = 'private-path-cache';
   state.elements.vector.fallback.commands[0].sample = 'private-command-cache';
   const source = parseDocument(JSON.stringify(input));
-  expect(serializeDocument(source, emptyCarry())).toContain('private-path-cache');
+  expect(await serializeDocument(source, emptyCarry())).toContain('private-path-cache');
   const layout = emptyLayout(source);
-  expect(serializeDocument(layout, emptyCarry())).not.toContain('private-');
+  expect(await serializeDocument(layout, emptyCarry())).not.toContain('private-');
   expect(layout.fonts.map((item) => item.id)).toEqual(['explicit', 'implicit', 'outline']);
   expect(layout.resources.map((item) => item.sha256)).toEqual(['sha-explicit', 'sha-implicit', 'sha-outline']);
-  const encoded = JSON.parse(serializeDocument(layout, emptyCarry()));
+  const encoded = JSON.parse(await serializeDocument(layout, emptyCarry()));
   expect(encoded.elements[0].fontResource).toBe('explicit');
   expect(encoded.elements[1].fontResource).toBe('implicit');
   expect(encoded.resources.map((r: { id: string }) => r.id)).toEqual([

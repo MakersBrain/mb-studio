@@ -2,6 +2,7 @@
 import type { EngineCall } from '../../engine/engine.js';
 import type { DocumentMaterializer } from '../../engine/materialization.js';
 import { holdResources } from '../../engine/resource-retainer.js';
+import { outputDocument } from '../../engine/sdk-document.js';
 import type { LabelDocument } from '../../model/model.js';
 import { resolveRecord } from '../../core/template/derived.js';
 import { reviewQuantities } from './quantities.js';
@@ -27,12 +28,14 @@ export interface BatchPage {
  * ends (`holdResources`, story E2-47).
  */
 export async function materializeBatchPages(
-  document: LabelDocument,
+  source: LabelDocument,
   materializer: DocumentMaterializer,
   zoneIds: string[],
   quantityField?: string,
   call: EngineCall = {},
 ): Promise<BatchPage[]> {
+  // Refuses a design whose bytes the browser could not read back, as every output does (story E3-20).
+  const document = outputDocument(source);
   const release = holdResources(materializer, document);
   try {
     return await materializeHeld(document, materializer, zoneIds, quantityField, call);

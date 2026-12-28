@@ -3,9 +3,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { OutlineFont } from '../../src/core/text/text-outline.js';
 import type { TextElement } from '../../src/model/model.js';
 
-const base64 = readFileSync('assets/fonts/inter-400.ttf').toString('base64');
 /** A document font with the bytes of its file. */
-const font: OutlineFont = { id: 'font', dataBase64: base64 };
+const font: OutlineFont = { id: 'font', bytes: new Uint8Array(readFileSync('assets/fonts/inter-400.ttf')) };
 const text: TextElement = {
   id: 'text',
   name: 'Label',

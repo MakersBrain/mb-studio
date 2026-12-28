@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it, vi } from 'vitest';
 import { createAssetPlacement } from '../src/sources/asset-placement.js';
-import { createEditorStore, defaultDocument, exportSvg, importAsset, type Resource } from '../src/index.js';
+import { createEditorStore, defaultDocument, exportSvg, importAsset, type ResourceFile } from '../src/index.js';
+import { resourceData } from '../src/core/resource-data.js';
 
-it('places resources at explicit drop coordinates with the selected image profile', () => {
+it('places resources at explicit drop coordinates with the selected image profile', async () => {
   const editor = createEditorStore(defaultDocument());
   const placement = createAssetPlacement({
     editor,
@@ -14,7 +15,7 @@ it('places resources at explicit drop coordinates with the selected image profil
     status: vi.fn(),
     refresh: vi.fn(),
   });
-  const resource: Resource = {
+  const resource: ResourceFile = {
     sha256: 'hash',
     name: 'Image',
     mediaType: 'image/png',
@@ -23,8 +24,11 @@ it('places resources at explicit drop coordinates with the selected image profil
   };
   placement.place(resource, 12, 8, { x: 25, y: 15 });
   placement.place({ ...resource, name: 'Image again' }, 12, 8, { x: 0, y: 0 });
-  // The same bytes are one resource, with the first name; each element keeps its own (W6).
-  expect(editor.document.resources).toEqual([resource]);
+  // The same bytes are one resource, with the first name; each element keeps its own (W6). The document holds no bytes:
+  // the page's index does (story E3-20).
+  const { dataBase64, ...metadata } = resource;
+  expect(editor.document.resources).toEqual([metadata]);
+  expect(await resourceData.text('hash')).toBe(dataBase64);
   expect(editor.document.elements.map((element) => element.name)).toEqual(['Image', 'Image again']);
   expect(editor.document.elements[0]).toMatchObject({
     resource: 'hash',
@@ -160,9 +164,13 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
   };
   const value = 'https://example.test/shop?ref=123&tag=a&amp;b';
   document.elements.push({ ...base, id: 'qr', type: 'qr-code', data: value, errorCorrection: 'M', fitToBox: true });
-  const file = () => new File([new Uint8Array(exportSvg(document))], 'shop.svg', { type: 'image/svg+xml' });
-  expect((await importAsset(file())).editableElement).toMatchObject({ type: 'qr-code', data: value, fitToBox: true });
-  expect((await importAsset(file(), undefined, 203, { preserveSvg: true })).editableElement).toBeUndefined();
+  const file = async () => new File([new Uint8Array(await exportSvg(document))], 'shop.svg', { type: 'image/svg+xml' });
+  expect((await importAsset(await file())).editableElement).toMatchObject({
+    type: 'qr-code',
+    data: value,
+    fitToBox: true,
+  });
+  expect((await importAsset(await file(), undefined, 203, { preserveSvg: true })).editableElement).toBeUndefined();
 
   document.elements.push({
     ...base,
@@ -172,7 +180,7 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
     symbology: 'code128',
     humanReadable: true,
   });
-  const composite = file();
+  const composite = await file();
   const editor = createEditorStore(defaultDocument());
   const placement = createAssetPlacement({
     editor,
@@ -185,9 +193,9 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
   });
   await placement.asset(composite);
   expect(editor.document.elements).toMatchObject([{ type: 'svg' }]);
-  expect(atob(editor.document.resources[0].dataBase64)).toBe(await composite.text());
+  expect(atob((await resourceData.text(editor.document.resources[0].sha256))!)).toBe(await composite.text());
   document.elements.shift();
-  expect((await importAsset(file())).editableElement).toMatchObject({
+  expect((await importAsset(await file())).editableElement).toMatchObject({
     type: 'barcode',
     data: 'A&B',
     humanReadable: true,
@@ -235,5 +243,5 @@ it('places a catalogue code as original artwork even when it could be edited loc
     contentUrl: '',
   });
   expect(editor.document.elements).toMatchObject([{ type: 'svg' }]);
-  expect(atob(editor.document.resources[0].dataBase64)).toBe(svg);
+  expect(atob((await resourceData.text(editor.document.resources[0].sha256))!)).toBe(svg);
 });

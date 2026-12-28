@@ -12,8 +12,9 @@
   import { elementRootBounds, elementRootOffset } from '../../core/geometry/zones.js';
   import { currentResolvedRecord } from '../../core/template/derived.js';
   import { fontFiles } from '../../core/resources.js';
+  import { resourceData } from '../../core/resource-data.js';
   import { screenToLabel } from '../../core/view.js';
-  import type { LabelDocument, LabelElement, Resource } from '../../model/model.js';
+  import type { LabelDocument, LabelElement } from '../../model/model.js';
   import { elementAncestry, isEffectivelyLocked, isEffectivelyVisible, parentGroup } from '../../model/model.js';
   import { fromMicrometres, fromMillidegrees, fromPermille } from '../../model/units.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
@@ -150,15 +151,24 @@
     return !!movedIds && elementAncestry(editor.document, element).some((item) => movedIds!.has(item.id));
   }
   const resourcesByHash = $derived(new Map(editor.document.resources.map((item) => [item.sha256, item])));
-  /** Data URLs are built once per resource object; rebuilding a base64 string per render made every element re-render pay for embedded images. */
-  const resourceUrls = new WeakMap<Resource, string>();
-  function resourceUrl(resource: Resource): string {
-    let url = resourceUrls.get(resource);
-    if (!url) {
-      url = `data:${resource.mediaType};base64,${resource.dataBase64}`;
-      resourceUrls.set(resource, url);
-    }
-    return url;
+  /**
+   * The document holds no bytes (story E3-20): an image shows the object URL the page's index makes once for its
+   * bytes, and revokes when it lets them go. The index is not reactive: `resourceChanges` counts its changes, so that
+   * bytes that come after the document show without waiting for another change. `subscribe` calls at once when the
+   * index holds bytes, as when a design opened from Home mounts the canvas: untracked, so that the effect does not run
+   * again for its own change.
+   */
+  let resourceChanges = $state(0);
+  $effect(() =>
+    untrack(() =>
+      resourceData.subscribe(() => {
+        resourceChanges += 1;
+      }),
+    ),
+  );
+  function resourceUrl(sha256: string): string | undefined {
+    void resourceChanges;
+    return resourcesByHash.has(sha256) ? resourceData.url(sha256) : undefined;
   }
   /** The list is the paint order, bottom first (story E3-09). */
   const sortedElements = $derived(displayDocument.elements);
@@ -168,6 +178,8 @@
   let fontGeneration = $state(0);
   $effect(() => {
     const fonts = fontFiles(editor.document);
+    // A face whose bytes come later is registered then.
+    void resourceChanges;
     untrack(() =>
       registerFonts(fonts, () => {
         fontGeneration += 1;
@@ -322,12 +334,12 @@
             /></svg
           >
         {:else if element.type === 'image' || element.type === 'svg'}
-          {@const resource = resourcesByHash.get(element.resource)}
-          {#if resource}<img
+          {@const url = resourceUrl(element.resource)}
+          {#if url}<img
               class="asset"
               style={`object-fit:${element.type === 'image' && element.fit === 'stretch' ? 'fill' : element.type === 'image' && element.fit === 'cover' ? 'cover' : 'contain'};filter:${element.type === 'image' && element.invert ? 'invert(1)' : 'none'}`}
               alt={element.name}
-              src={resourceUrl(resource)}
+              src={url}
             />{:else}<span class="placeholder">Missing asset</span>{/if}
         {:else}<span class="placeholder">{element.type}</span>{/if}
       </button>

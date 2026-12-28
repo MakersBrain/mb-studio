@@ -224,7 +224,9 @@ describe('asset chooser insertion', () => {
     const editor = createEditorStore(defaultDocument());
     const first = await insertGraphic(editor, resource('logo.svg'));
     const second = await insertGraphic(editor, resource('logo copy.svg'));
-    expect(editor.document.resources).toEqual([resource('logo.svg')]);
+    // The document holds no bytes (story E3-20).
+    const { dataBase64: _bytes, ...metadata } = resource('logo.svg');
+    expect(editor.document.resources).toEqual([metadata]);
     expect([first, second].map((element) => element && 'resource' in element && element.resource)).toEqual([
       'a'.repeat(64),
       'a'.repeat(64),
@@ -241,7 +243,8 @@ describe('asset chooser insertion', () => {
     expect(first.applied).toBe(0);
     const [font] = editor.document.fonts;
     expect(font).toMatchObject({ family: 'Lato', weight: 400, style: 'normal', source: { resource: face.sha256 } });
-    expect(editor.document.resources).toEqual([face]);
+    const { dataBase64: _face, ...faceMetadata } = face;
+    expect(editor.document.resources).toEqual([faceMetadata]);
     const text = editor.document.elements.find((element) => element.id === first.added);
     expect(text).toMatchObject({ type: 'text', text: 'Lato', fontFamily: 'Lato', fontResourceId: font.id });
     editor.select([first.added!]);

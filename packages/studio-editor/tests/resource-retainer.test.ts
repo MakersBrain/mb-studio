@@ -223,3 +223,38 @@ describe('the hashes the editor keeps (E2-47)', () => {
     retainer.dispose();
   });
 });
+
+describe("the page's index of bytes (story E3-20)", () => {
+  it("gives the index the engine's list with each open document's history, and the documents being replaced", () => {
+    const retain = vi.fn((_keep: string[]): Promise<void> | undefined => Promise.resolve());
+    const use = vi.fn();
+    const retainer = createResourceRetainer({ retain, use });
+    let history = [b, 'not-a-hash'];
+    const open = { session: 1, document: documentOf([a]), history: () => history };
+    const source = (): OpenDocument => open;
+    retainer.open(source);
+    // The history's bytes, which undo and redo bring back, are the page's alone: the engine is not asked to keep them.
+    expect(use.mock.calls).toEqual([[[a, b]]]);
+    expect(retain.mock.calls).toEqual([[[a]]]);
+    // A document being replaced leaves the engine's list, and stays in the index's until its session changes.
+    const done = retainer.replacing(source);
+    expect(retain.mock.calls.at(-1)).toEqual([[]]);
+    expect(use).toHaveBeenCalledOnce();
+    done();
+    vi.advanceTimersByTime(1_000);
+    expect(retain.mock.calls.at(-1)).toEqual([[a]]);
+    expect(use).toHaveBeenCalledOnce();
+    // An edit that changes the history sends the index its list as it sends the engine's.
+    history = [c];
+    retainer.changed();
+    vi.advanceTimersByTime(1_000);
+    expect(use.mock.calls.at(-1)).toEqual([[a, c]]);
+    // Without an engine yet, the index still gets its list.
+    retain.mockReturnValue(undefined);
+    open.session = 2;
+    open.document = documentOf([d]);
+    retainer.changed();
+    expect(use.mock.calls.at(-1)).toEqual([[c, d]]);
+    retainer.dispose();
+  });
+});

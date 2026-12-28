@@ -47,6 +47,15 @@
  * the module already holds, is that hash (story E2-46), so a resource the page sends again takes no more WebAssembly
  * memory.
  *
+ * Since story E3-20 the editor's documents hold no bytes: a resource of a `resources[]` list with a `sha256` and no data
+ * at all is the page's index's (`core/resource-data.ts`). The page shares it as it shares text, its put being the
+ * index's `Blob`, which crosses to the worker without being read on the page; the worker reads it and puts its bytes
+ * into the module, and keeps their canonical base64 where the module refuses them. The call carries the resource with
+ * an empty `dataBase64`, which the page takes out again of anything it writes back. A key holds one `Blob` or one text,
+ * so the same bytes reached once as text and once as the index's `Blob` go under two keys of their hash, and the module
+ * takes the second put without storing them twice (story E2-46). A resource the index lacks goes without data, and the
+ * module reads it from its store or answers `resource.missing` as the document's own error.
+ *
  * Every output is the one the module gives the document with its data, with two exceptions. A JSON syntax error after
  * an emptied resource reports the column of the shorter text the module was given. And the module's 16 MiB input
  * limit counts the base64 of the resources it reads from its store, but not other data the page empties: the copy of
@@ -56,6 +65,7 @@
  * so the module hashes them on every call.
  */
 import type { EngineError } from './engine.js';
+import { base64Of, resourceData } from '../core/resource-data.js';
 
 /** Where a value is in a call's arguments or result: array indices and object keys, from the top. */
 export type WirePath = (string | number)[];
@@ -64,10 +74,13 @@ export interface WireResource {
   path: WirePath;
   key: string;
 }
-/** Data the worker stores under `key` before the call runs. */
+/**
+ * Data the worker stores under `key` before the call runs: base64 text or the index's `Blob` of a resource, whose bytes
+ * go into the module, or a byte argument, which the worker keeps.
+ */
 export interface WirePut {
   key: string;
-  data: string | Uint8Array;
+  data: string | Uint8Array | Blob;
 }
 /** What a call posts beside its arguments: the data put, and where the arguments' shared data was emptied. */
 export interface WireResources {
@@ -114,6 +127,31 @@ export function resourceMissingError(path: WirePath): EngineError {
     message: 'A resource the call refers to is not in the label engine.',
     ...(field && { details: { field } }),
   };
+}
+
+/**
+ * Each resource of a `resources[]` list in `value`, at any depth, whose `sha256` is 64 lower-case hex digits and which
+ * has neither `dataBase64` nor `data`: a resource of an editor's document since story E3-20, whose bytes the page's
+ * index keeps. `path` is where its `dataBase64` goes.
+ */
+function detachedResources(
+  value: unknown,
+  found: { owner: Record<string, unknown>; sha256: string; path: WirePath }[] = [],
+  path: WirePath = [],
+) {
+  if (Array.isArray(value)) value.forEach((item, index) => detachedResources(item, found, [...path, index]));
+  else if (isPlainObject(value))
+    for (const key of Object.keys(value)) {
+      const item = value[key];
+      if (key === 'resources' && Array.isArray(item))
+        item.forEach((entry, index) => {
+          if (!isPlainObject(entry) || typeof entry.sha256 !== 'string' || !SHA256.test(entry.sha256)) return;
+          if (!('dataBase64' in entry) && !('data' in entry))
+            found.push({ owner: entry, sha256: entry.sha256, path: [...path, key, index, 'dataBase64'] });
+        });
+      else detachedResources(item, found, [...path, key]);
+    }
+  return found;
 }
 
 /** A text resource in a value: the object that names it, the key of its data, and where that data is. */
@@ -242,8 +280,11 @@ class Lru<V> {
 /** One call's arguments, ready to post: shared data emptied, the puts and the list beside them. */
 export interface SharedCall {
   resources: WireResources;
-  /** The data of every key the call shares, to write a result's emptied resources back. */
-  local: Map<string, string | Uint8Array>;
+  /**
+   * The data of every key the call shares, to write a result's emptied resources back: an index's `Blob` is not written
+   * back, its resource left without data, as the page holds it.
+   */
+  local: Map<string, string | Uint8Array | Blob>;
   /** The order of this share among the sender's shares, for `forget`. */
   serial: number;
 }
@@ -276,13 +317,20 @@ export interface ResourceSender {
    */
   retain(keep: ReadonlySet<string>, dropped: Iterable<string>, serial: number): void;
   /** Writes back, in a result, the data the worker emptied, from the arguments of its call. */
-  restore(value: unknown, shared: WireResource[], local: Map<string, string | Uint8Array>): void;
+  restore(value: unknown, shared: WireResource[], local: Map<string, string | Uint8Array | Blob>): void;
 }
 
-export function createResourceSender(budget = RESOURCE_STORE_BUDGET): ResourceSender {
-  // A text key's data is kept to compare a resource's data with what was put under its hash; a byte key's hash is
-  // the page's own, so only its size is kept.
-  const held = new Lru<{ data?: string; serial: number }>(budget);
+/**
+ * Where the page finds the bytes of a resource its documents hold without them (story E3-20): the index's `Blob`, or
+ * the text it keeps where that is not canonical base64; undefined where it holds none.
+ */
+export type ResourceLookup = (sha256: string) => Blob | string | undefined;
+const indexLookup: ResourceLookup = (sha256) => resourceData.blob(sha256) ?? resourceData.rawText(sha256);
+
+export function createResourceSender(budget = RESOURCE_STORE_BUDGET, lookup = indexLookup): ResourceSender {
+  // A text key's data is kept to compare a resource's data with what was put under its hash, and an index's `Blob` to
+  // compare it with the one a later call gives; a byte key's hash is the page's own, so only its size is kept.
+  const held = new Lru<{ data?: string | Blob; serial: number }>(budget);
   let serials = 0;
   const generations = new Map<string, number>();
   const textKey = (sha256: string) => {
@@ -330,8 +378,15 @@ export function createResourceSender(budget = RESOURCE_STORE_BUDGET): ResourceSe
       const serial = ++serials;
       const puts: WirePut[] = [];
       const shared: WireResource[] = [];
-      const local = new Map<string, string | Uint8Array>();
-      const use = (key: string, data: string | Uint8Array, path: WirePath, put: () => void) => {
+      const local = new Map<string, string | Uint8Array | Blob>();
+      // Resources sent without data: the index's text goes as any text does, its `Blob` as a put of its own below.
+      const blobs: { owner: Record<string, unknown>; sha256: string; path: WirePath; blob: Blob }[] = [];
+      for (const resource of detachedResources(args)) {
+        const source = lookup(resource.sha256);
+        if (typeof source === 'string') resource.owner.dataBase64 = source;
+        else if (source) blobs.push({ ...resource, blob: source });
+      }
+      const use = (key: string, data: string | Uint8Array | Blob, path: WirePath, put: () => void) => {
         if (!local.has(key)) {
           local.set(key, data);
           if (!held.has(key)) {
@@ -351,6 +406,21 @@ export function createResourceSender(budget = RESOURCE_STORE_BUDGET): ResourceSe
           held.set(key, { data: resource.data, serial }, resource.data.length),
         );
         resource.owner[resource.dataKey] = '';
+      }
+      for (const { owner, sha256, path, blob } of blobs) {
+        let key = textKey(sha256);
+        owner.dataBase64 = '';
+        // The call puts this hash as text already: the module reads the bytes it stored from them.
+        if (local.has(key) && local.get(key) !== blob) continue;
+        const own = held.peek(key)?.data;
+        // The hash went under this key as other data: it goes under its next key, and the module takes the same bytes
+        // again without storing them twice.
+        if (own !== undefined && own !== blob && !local.has(key)) {
+          held.delete(key);
+          retire(key);
+          key = textKey(sha256);
+        }
+        use(key, blob, path, () => held.set(key, { data: blob, serial }, blob.size));
       }
       for (const { parent, step, path } of byteArguments(args)) {
         const digest = digests.get(JSON.stringify(path));
@@ -373,7 +443,9 @@ export function createResourceSender(budget = RESOURCE_STORE_BUDGET): ResourceSe
         const data = local.get(key);
         const place = at(value, path);
         if (data === undefined || !place) throw new Error('The engine worker emptied a resource it was not sent.');
-        place.parent[place.step] = data;
+        // A resource of the index goes back without data, as the page holds it.
+        if (data instanceof Blob) delete place.parent[place.step];
+        else place.parent[place.step] = data;
       }
     },
   };
@@ -501,34 +573,50 @@ export function createResourceStore(module: ResourceModule, budget = RESOURCE_ST
   const kept = new Lru<string | Uint8Array>(budget);
   // The keys of `kept` the module refused with `resource.store_full`: a retain may free room for them.
   const full = new Set<string>();
+  /** Puts `bytes` into the module under the hash of `key`; false where it refuses them, keeping the key's `full`. */
+  const putBytes = async (key: string, bytes: Uint8Array<ArrayBuffer>, mediaType: string) => {
+    const sha256 = key.slice(0, 64);
+    if (hashes.has(sha256) && (await digest(bytes)) === sha256) {
+      held.add(key);
+      return true;
+    }
+    try {
+      module.putResource(sha256, mediaType, bytes);
+      hashes.add(sha256);
+      held.add(key);
+      return true;
+    } catch (error) {
+      // A trap is not a refusal: the call fails with it.
+      if (!isResourceError(error)) throw error;
+      if ((error as { code: string }).code === RESOURCE_STORE_FULL) full.add(key);
+      return false;
+    }
+  };
   const put = async (key: string, data: string, mediaType: string) => {
     // Bytes over the module's limit are refused there; refused here, they never grow its memory.
     const bytes = (data.length / 4) * 3 - 2 > MAX_RESOURCE_BYTES ? undefined : canonicalBytes(data);
-    if (bytes && bytes.byteLength <= MAX_RESOURCE_BYTES) {
-      const sha256 = key.slice(0, 64);
-      if (hashes.has(sha256) && (await digest(bytes)) === sha256) {
-        held.add(key);
-        return;
-      }
-      try {
-        module.putResource(sha256, mediaType, bytes);
-        hashes.add(sha256);
-        held.add(key);
-        return;
-      } catch (error) {
-        // A trap is not a refusal: the call fails with it.
-        if (!isResourceError(error)) throw error;
-        if ((error as { code: string }).code === RESOURCE_STORE_FULL) full.add(key);
-      }
-    }
+    if (bytes && bytes.byteLength <= MAX_RESOURCE_BYTES && (await putBytes(key, bytes, mediaType))) return;
     kept.set(key, data, data.length);
+  };
+  /**
+   * The index's `Blob` of a resource (story E3-20), read here: its bytes go into the module, and their canonical base64
+   * is kept where it refuses them, or where they are over its limit, as text the page put would be.
+   */
+  const putBlob = async (key: string, blob: Blob, mediaType: string) => {
+    // The module may detach the bytes it is given: a refusal reads the blob again.
+    if (blob.size <= MAX_RESOURCE_BYTES && (await putBytes(key, new Uint8Array(await blob.arrayBuffer()), mediaType)))
+      return;
+    const text = base64Of(new Uint8Array(await blob.arrayBuffer()));
+    kept.set(key, text, text.length);
   };
   return {
     async receive(args, { puts, shared }) {
       for (const { key, data } of puts) {
         if (held.has(key) || kept.has(key)) continue;
-        if (typeof data !== 'string') kept.set(key, data, data.byteLength);
-        else await put(key, data, mediaTypeAt(args, shared.find((entry) => entry.key === key)?.path ?? []));
+        const mediaType = () => mediaTypeAt(args, shared.find((entry) => entry.key === key)?.path ?? []);
+        if (data instanceof Blob) await putBlob(key, data, mediaType());
+        else if (typeof data !== 'string') kept.set(key, data, data.byteLength);
+        else await put(key, data, mediaType());
       }
       const stored: ReceivedCall['stored'] = new Map();
       const text = new Map<string, { key: string; data: string }>();

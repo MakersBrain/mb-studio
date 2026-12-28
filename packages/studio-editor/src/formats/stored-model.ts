@@ -155,6 +155,7 @@ function resourcesByHash(
   stored: { resources?: unknown; fonts?: unknown },
   elements: readonly unknown[],
   carry: V5Carry,
+  data: Map<string, string>,
 ): Pick<LabelDocument, 'elements' | 'resources' | 'fonts'> {
   const resources = (Array.isArray(stored.resources) ? stored.resources : []) as StoredResource[];
   const fonts = (Array.isArray(stored.fonts) ? stored.fonts : []) as StoredFont[];
@@ -173,7 +174,7 @@ function resourcesByHash(
     if (typeof resourceId !== 'string') return element;
     return { ...rest, resource: readResourceReference(element.id, resourceId, hashes, carry) };
   });
-  return readResources(plain, fonts, named as LabelElement[], carry);
+  return readResources(plain, fonts, named as LabelElement[], carry, data);
 }
 
 /**
@@ -232,13 +233,19 @@ function paints(element: unknown, carry: V5Carry): unknown {
  * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
  * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
  */
-export function readStoredEntry(value: object): { document: LabelDocument; carry: V5Carry } {
+export function readStoredEntry(value: object): {
+  document: LabelDocument;
+  carry: V5Carry;
+  /** The base64 of each resource by SHA-256, which the model no longer holds (story E3-20). */
+  data: Map<string, string>;
+} {
   const stored = value as { elements?: unknown; resources?: unknown; fonts?: unknown };
   const carry = emptyCarry();
-  if (!Array.isArray(stored.elements)) return { document: stored as LabelDocument, carry };
+  const data = new Map<string, string>();
+  if (!Array.isArray(stored.elements)) return { document: stored as LabelDocument, carry, data };
   keyOrder(stored.elements, carry);
   const elements = paintOrder(stored.elements).map(codeNames);
-  const read = resourcesByHash(stored, elements, carry);
+  const read = resourcesByHash(stored, elements, carry, data);
   return {
     document: {
       ...stored,
@@ -246,5 +253,6 @@ export function readStoredEntry(value: object): { document: LabelDocument; carry
       elements: read.elements.map((element) => paints(units(element, carry), carry)),
     } as LabelDocument,
     carry,
+    data,
   };
 }

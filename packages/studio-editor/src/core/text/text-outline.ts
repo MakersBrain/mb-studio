@@ -6,17 +6,18 @@ import { resolveRun, runLines } from './text-runs.js';
 import { BLACK } from '../colour.js';
 import { solidPaint } from '../paint.js';
 
-/** A document font with the bytes of its resource (`fontFile`, `core/resources.ts`). */
+/**
+ * A document font with the bytes of its resource (`fontFile`, `core/resources.ts`), which the page's index holds
+ * (story E3-20, `core/resource-data.ts`).
+ */
 export interface OutlineFont {
   id: Id;
-  dataBase64: string;
+  bytes: Uint8Array;
 }
 
 function parseFont(font: OutlineFont): Font {
-  const binary = atob(font.dataBase64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return parseOpenType(bytes.buffer);
+  const { bytes } = font;
+  return parseOpenType(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
 }
 
 /**

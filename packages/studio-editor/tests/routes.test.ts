@@ -90,7 +90,7 @@ function fixture(options: Partial<RoutesConfig> = {}) {
     listDocuments: vi.fn(async () => documents.map((document) => ({ document, carry: emptyCarry() }))),
     getDocument: vi.fn(async (id: string) => {
       const document = stored.get(id);
-      return document && { document: structuredClone(document), carry: emptyCarry() };
+      return document && { document: structuredClone(document), carry: emptyCarry(), missing: [] as string[] };
     }),
     saveRecent: vi.fn(async () => {}),
   };
@@ -263,7 +263,7 @@ describe('createRoutes', () => {
       const document = savedDocument('Shelf label');
       stored.set(document.id, document);
       await routes.openRecent(document);
-      // Read as stored (story E3-19): the list does not check the bytes the blob store gives back.
+      // Read when opened (stories E3-19 and E3-20): the list reads no bytes.
       expect(database.getDocument).toHaveBeenCalledWith(document.id);
       expect(routes.home).toBe(false);
       expect(routes.editor).toBe(original);
