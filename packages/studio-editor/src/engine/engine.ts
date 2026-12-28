@@ -287,7 +287,10 @@ export interface RenderOptions {
   profile: Id;
   /** The record whose fields fill the page: an index into `data.records`, or a row the document does not store. */
   record?: number | DataRecord;
-  /** As `MaterializeRequest.locale`: the locale that fills `record`, `en` when absent (story E3-04). */
+  /**
+   * As `MaterializeRequest.locale`: the locale that fills `record`. The engine worker passes the browser's language,
+   * else `en`, when it is absent (story E3-04).
+   */
   locale?: string;
   /**
    * As `MaterializeRequest.currentDate`: the `{{@date}}` value that fills `record`, `YYYY-MM-DD`. The engine worker
@@ -329,8 +332,9 @@ export interface ExportRequest {
 export interface MaterializeRequest {
   records: RecordSelection;
   /**
-   * BCP 47 locale of the date and number formats. Absent: `en`, as for `EvaluationContext.locale`; a v6 document names
-   * no locale of its own.
+   * BCP 47 locale of the date and number formats; a v6 document names no locale of its own. Absent: the browser's
+   * language (`navigator.language`), else `en`, which the engine worker passes, as the v5 adapter does (story E3-04);
+   * the module itself takes `en`.
    */
   locale?: string;
   /**

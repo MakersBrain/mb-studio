@@ -104,15 +104,27 @@ export function v6ResolveRecord(
 }
 
 /**
+ * The locale a call that fills records takes when it names none: the browser's language, as the v5 adapter's
+ * `materializeOptions` and the batch's records take it, else `en`.
+ */
+export function hostLocale(): string {
+  return globalThis.navigator?.language || 'en';
+}
+
+/**
  * The v6 methods over `module`, for the engine worker (and a host that holds the module itself, `createPrinterSdk`).
- * A call that fills records without `currentDate` gets today's date in the host's time zone (`hostToday`).
+ * A call that fills records (`renderPage`, `materialize`, `materializeZoneBatchV6`) without `locale` gets the host's
+ * language (`hostLocale`), and without `currentDate` today's date in the host's time zone (`hostToday`), as the v5
+ * adapter fills them; the module's own defaults, `en` and `1970-01-01`, are never reached through the worker.
+ * `resolveRecord` keeps those defaults, as the TypeScript `resolveRecord` does.
  */
 export function createV6Methods(module: StudioV6Module): V6Methods {
   const started = (call: EngineCall | undefined) => {
     if (call?.signal?.aborted) throw cancelledError();
   };
-  const dated = <T extends { currentDate?: string }>(request: T): T => ({
+  const dated = <T extends { locale?: string; currentDate?: string }>(request: T): T => ({
     ...request,
+    locale: request.locale ?? hostLocale(),
     currentDate: request.currentDate ?? hostToday(),
   });
   return {
