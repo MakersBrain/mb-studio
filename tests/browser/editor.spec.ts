@@ -6,6 +6,7 @@ import { test } from './engine-fixture.js';
 import { PDFDocument } from 'pdf-lib';
 import { labelFileTypes } from '../../packages/studio-editor/src/formats/files.js';
 import { openPanel, panelButton } from './panels.js';
+import { recordCachedFiles } from './service-worker-cache.js';
 
 /** Opens a menu-bar dialog, e.g. Label > Assets…. */
 async function openMenu(page: Page, menu: string) {
@@ -40,8 +41,11 @@ test('open, edit, save, and reload the installed shell offline', async ({ page, 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await download).suggestedFilename()).toContain('.mbs.json');
   await page.evaluate(() => navigator.serviceWorker.ready);
+  const cached = recordCachedFiles(page);
   await page.reload();
   await expect(page.locator('footer')).toContainText('Online');
+  // The dev server's modules are cached on first use, each after the page has it.
+  await cached();
   await context.setOffline(true);
   await page.reload();
   await expect(page).toHaveTitle('MakersBrain Studio');

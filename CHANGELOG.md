@@ -6,6 +6,14 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A file the app loads on first use stays available offline.** The
+  service worker now keeps running until its copy of such a file is in the
+  cache: the browser could stop it before, for instance during a long
+  download on a slow connection, such as the DuckDB reader's 36 MB module.
+  The file was then missing offline, so a data reader, a label font or PDF
+  import could fail there until the app had used it online again. The
+  files the app starts with, which the service worker stores when it
+  installs, were not affected.
 - **The engine renders, measures and materializes v6 documents** (story
   E3-04), though nothing calls it yet: E3-21 moves the previews, batches
   and prints to it. In the `/engine` exports, a breaking change:
