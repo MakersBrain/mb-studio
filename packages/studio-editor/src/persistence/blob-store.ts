@@ -53,11 +53,26 @@ export async function storableResources(resources: readonly Resource[]): Promise
 }
 
 /**
- * Records that `resource` holds the bytes the blob store keeps under its SHA-256, as their canonical base64: a document
+ * Records that `resource` holds bytes checked against its SHA-256, as their canonical base64 (`blobData`): a document
  * read back from the store has nothing left to check.
  */
 export function markStorable(resource: Resource) {
   checked.set(resource, { sha256: resource.sha256, dataBase64: resource.dataBase64, storable: true });
+}
+
+/**
+ * The canonical base64 of the bytes of `blob`, which the blob store keeps under `sha256`, and whether they were checked
+ * against it; undefined when they are other bytes. Where the page has no `crypto.subtle` they come unchecked, and
+ * a document read with them keeps them in its stored entry at its next save, as `storableResources` gives none there.
+ */
+export async function blobData(
+  sha256: string,
+  blob: Blob,
+): Promise<{ dataBase64: string; checked: boolean } | undefined> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle && (await sha256Hex(bytes)) !== sha256) return undefined;
+  return { dataBase64: base64Of(bytes), checked: !!subtle };
 }
 
 /** The `Blob` the blob store keeps for `resource`, of its media type. */
@@ -65,9 +80,8 @@ export function resourceBlob(resource: StorableResource): Blob {
   return new Blob([resource.bytes ?? canonicalBytes(resource.dataBase64)!], { type: resource.mediaType });
 }
 
-/** The canonical base64 of the bytes of `blob`. */
-export async function blobBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+/** The canonical base64 of `bytes`. */
+function base64Of(bytes: Uint8Array<ArrayBuffer>): string {
   const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
   if (native) return native.call(bytes);
   let binary = '';

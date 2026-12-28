@@ -2,7 +2,10 @@
 import type { FontFile, LabelDocument, Resource, TemplateData } from '../model/model.js';
 import { base64ByteLength, portableOrigins, portableResource, resourceOrigin } from '../core/resources.js';
 import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
-import { blobBase64, markStorable, resourceBlob, storableResources } from './blob-store.js';
+import { blobData, markStorable, resourceBlob, storableResources } from './blob-store.js';
+
+/** The bytes of each blob read in one call, as `blobData` gives them, each read once. */
+type BlobReads = Map<string, ReturnType<typeof blobData>>;
 
 const DB_NAME = 'makersbrain-studio';
 /**
@@ -164,9 +167,9 @@ export class EditorDatabase {
    */
   async listDocuments(): Promise<StoredDocument[]> {
     const { entries, blobs } = await this.#readEntries('documents', undefined, (value) => this.#detached(value));
-    const base64 = new Map<string, Promise<string>>();
+    const reads: BlobReads = new Map();
     const read = await Promise.all(
-      entries.map(({ key, value }) => this.#readDocument('documents', key, value, value, blobs, base64)),
+      entries.map(({ key, value }) => this.#readDocument('documents', key, value, value, blobs, reads)),
     );
     return read
       .flatMap((item) => (item ? [{ document: item.document, carry: item.carry }] : []))
@@ -198,9 +201,9 @@ export class EditorDatabase {
       (value) => this.#detached(value?.document),
     );
     entries.sort((a, b) => b.value.savedAt.localeCompare(a.value.savedAt));
-    const base64 = new Map<string, Promise<string>>();
+    const reads: BlobReads = new Map();
     for (const { key, value } of entries) {
-      const read = await this.#readDocument('autosaves', key, value.document, value, blobs, base64);
+      const read = await this.#readDocument('autosaves', key, value.document, value, blobs, reads);
       if (!read) continue;
       if (read.upgraded !== undefined)
         this.#writeBack('autosaves', key, value, { document: read.upgraded, savedAt: value.savedAt });
@@ -359,9 +362,10 @@ export class EditorDatabase {
     return { entries, blobs };
   }
   /**
-   * Reads the stored `value` of the entry `key` of `store` (`entry`, the whole entry), its bytes put back from `blobs`
-   * (as base64, each made once in `base64`); undefined when it cannot be read or a blob it names is missing. An entry
-   * stored in the old form is written back from `documents`; `latestAutosave` writes back its own.
+   * Reads the stored `value` of the entry `key` of `store` (`entry`, the whole entry), its bytes put back from `blobs`,
+   * each checked against its SHA-256 and made base64 once in `reads`; undefined when it cannot be read or a blob it
+   * names is missing or holds other bytes. An entry stored in the old form is written back from `documents`;
+   * `latestAutosave` writes back its own.
    */
   async #readDocument(
     store: 'documents' | 'autosaves',
@@ -369,18 +373,22 @@ export class EditorDatabase {
     value: unknown,
     entry: unknown,
     blobs: ReadonlyMap<string, Blob>,
-    base64: Map<string, Promise<string>>,
+    reads: BlobReads,
   ) {
     const codec = this.documents;
     if (!codec) return undefined;
     const data = new Map<string, string>();
+    const checked = new Set<string>();
     try {
       for (const sha256 of this.#detached(value)) {
         const blob = blobs.get(sha256);
         if (!blob) return undefined;
-        let text = base64.get(sha256);
-        if (!text) base64.set(sha256, (text = blobBase64(blob)));
-        data.set(sha256, await text);
+        let pending = reads.get(sha256);
+        if (!pending) reads.set(sha256, (pending = blobData(sha256, blob)));
+        const bytes = await pending;
+        if (!bytes) return undefined;
+        data.set(sha256, bytes.dataBase64);
+        if (bytes.checked) checked.add(sha256);
       }
     } catch {
       return undefined;
@@ -391,9 +399,9 @@ export class EditorDatabase {
     } catch {
       return undefined;
     }
-    // The bytes the store gave back need no check before they are stored again.
+    // The bytes the store gave back, checked as they were read, need no check before they are stored again.
     for (const resource of read.document.resources)
-      if (data.get(resource.sha256) === resource.dataBase64) markStorable(resource);
+      if (checked.has(resource.sha256) && data.get(resource.sha256) === resource.dataBase64) markStorable(resource);
     if (read.upgraded !== undefined && store === 'documents') this.#writeBack(store, key, entry, read.upgraded);
     return read;
   }

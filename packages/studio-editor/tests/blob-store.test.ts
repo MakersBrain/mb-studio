@@ -224,6 +224,10 @@ describe('the blob store (story E3-19)', () => {
     expect(stored.resources.map((item) => item.dataBase64)).toEqual([named.dataBase64, named.dataBase64, 'AB==']);
     expect(await blobKeys(database)).toEqual([]);
     expect(await database.getDocument(document.id)).toEqual(asRead(document));
+    // Read back and saved again, they are still checked, and stay in the entry.
+    await database.saveDocument((await database.getDocument(document.id))!.document, emptyCarry());
+    expect(detachedResources(await database.get('documents', document.id))).toEqual([]);
+    expect(await blobKeys(database)).toEqual([]);
   });
 
   it('reads an entry stored before E3-19 with its bytes, and moves them to the blob store at its next save', async () => {
@@ -249,6 +253,48 @@ describe('the blob store (story E3-19)', () => {
     expect(await database.getDocument(document.id)).toBeUndefined();
     expect(await database.listDocuments()).toEqual([]);
     expect(detachedResources(await database.get('documents', document.id))).toEqual([hash]);
+  });
+
+  it('checks the bytes of each blob as it reads them, and leaves out a document whose blob holds other bytes', async () => {
+    const database = new EditorDatabase(storedDocuments);
+    const image = await resource('kept.png', someBytes(11, 4096));
+    const document = design('Checked bytes', [image]);
+    await database.saveDocument(document, emptyCarry());
+    // Read back, its bytes were checked: the next save neither checks nor writes them again.
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    const read = (await database.getDocument(document.id))!.document;
+    expect(digest).toHaveBeenCalledOnce();
+    await database.autosave({ ...read, title: 'Edited' }, emptyCarry());
+    expect(digest).toHaveBeenCalledOnce();
+    digest.mockRestore();
+    // Other bytes under its SHA-256, which no write of the editor stores, never reach a document.
+    await database.put('blobs', image.sha256, new Blob([someBytes(12, 4096)], { type: 'image/png' }));
+    expect(await database.getDocument(document.id)).toBeUndefined();
+    expect(await database.listDocuments()).toEqual([]);
+    expect(await database.latestAutosave()).toBeUndefined();
+    expect(detachedResources(await database.get('documents', document.id))).toEqual([image.sha256]);
+  });
+
+  it('checks again at the next save the bytes it read where it could not check them', async () => {
+    const database = new EditorDatabase(storedDocuments);
+    const image = await resource('unchecked.png', someBytes(14, 4096));
+    const document = design('Read unchecked', [image]);
+    await database.saveDocument(document, emptyCarry());
+    // A page without `crypto.subtle` reads the bytes unchecked.
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto), subtle: undefined });
+    let read: LabelDocument;
+    try {
+      read = (await database.getDocument(document.id))!.document;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(read.resources[0].dataBase64).toBe(image.dataBase64);
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    await database.autosave({ ...read, title: 'Checked now' }, emptyCarry());
+    expect(digest).toHaveBeenCalledOnce();
+    digest.mockRestore();
+    const stored = (await database.get<{ document: unknown }>('autosaves', document.id))!;
+    expect(detachedResources(stored.document)).toEqual([image.sha256]);
   });
 
   it('stores writes in the order they were made, even when the first checks new bytes', async () => {
