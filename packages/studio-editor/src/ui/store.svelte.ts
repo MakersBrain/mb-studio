@@ -16,7 +16,7 @@ import type { CharacterChange } from '../core/text/text-runs.js';
 import type { FontTable } from '../core/text/faces.js';
 import { clampZoom, type ViewportSize } from '../core/view.js';
 import { defaultToolDefaults, type InsertType, type ToolDefaults } from '../core/insert.js';
-import { copyCarryEntries, emptyCarry, type V5Carry } from '../core/v5-carry.js';
+import { copyCarryEntries, emptyCarry, type V5Carry, type V5DocumentCarry } from '../core/v5-carry.js';
 
 /**
  * A text element being edited in place: its draft and selected characters, so the Inspector can
@@ -56,6 +56,21 @@ export interface ViewState {
   showCutLine: boolean;
 }
 
+/**
+ * The carry's document values as undo and redo restore them (story E3-14): the roll settings held or left to their
+ * defaults and the exact forms change with the page and its profile (`updatePageSetup`), so a step restores them with
+ * the document. Show cut line, a view setting, stays as it is.
+ */
+function documentValues(carry: V5Carry): V5DocumentCarry {
+  const { showCutLine: _showCutLine, ...values } = carry.document;
+  return structuredClone(values);
+}
+function restoreDocumentValues(carry: V5Carry, values: V5DocumentCarry): void {
+  const document = carry.document;
+  for (const key of Object.keys(document) as (keyof V5DocumentCarry)[]) if (key !== 'showCutLine') delete document[key];
+  Object.assign(document, structuredClone(values));
+}
+
 const defaultView = (): ViewState => ({
   zoom: 1,
   pan: { x: 0, y: 0 },
@@ -86,9 +101,10 @@ export class EditorStore implements EditorPort {
   document: LabelDocument = $state.raw(undefined as unknown as LabelDocument);
   /**
    * What the open document's v5 file holds and its model has no place for (story E3-07, `core/v5-carry.ts`): kept
-   * beside the document, outside the undo history, and written with it. Only `replace` swaps it; duplicate and paste
-   * add the entries of their copies, and no entry is removed until then, so undo and redo always find it. Raw state,
-   * so a component given `editor.carry` sees the swap; adding an entry changes nothing shown.
+   * beside the document and written with it. Only `replace` swaps it; duplicate and paste add the entries of their
+   * copies, and no entry is removed until then, so undo and redo always find it. Its document values but Show cut line
+   * follow undo and redo, as a change to the page and its profile changes them (story E3-14). Raw state, so a component
+   * given `editor.carry` sees the swap; adding an entry changes nothing shown.
    */
   carry: V5Carry = $state.raw(emptyCarry());
   readonly selection = new SvelteSet<Id>();
@@ -116,7 +132,10 @@ export class EditorStore implements EditorPort {
   constructor(document: LabelDocument, carry: V5Carry = emptyCarry()) {
     this.carry = carry;
     this.view.showCutLine = carry.document.showCutLine === true;
-    this.#history = new DocumentHistory(document);
+    this.#history = new DocumentHistory(document, 100, {
+      read: () => documentValues(this.carry),
+      restore: (values) => restoreDocumentValues(this.carry, values as V5DocumentCarry),
+    });
     this.#sync(this.#history.state);
   }
 

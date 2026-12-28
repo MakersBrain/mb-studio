@@ -12,10 +12,12 @@
  *   exact opacity and transform, E3-11 the exact colours; E3-12 the text fields of the v4 element (`text`); E3-13 the
  *   resource ids (`resources`, and each image's and SVG's `resource`); E3-14 the media's orientation, Show cut line
  *   and the exact media values (`document`); E3-15 the constraint kinds `inside-media` and `min-size`.
- * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`), outside the undo history:
- *   `replace` swaps it with the document, and nothing removes an entry until the document is replaced, so undo and redo
- *   always find it. A document stored in the browser needs no carry of its own: the stored value is the v5 file, which
- *   holds these values, and reading it back fills a new carry (`persistence/database.ts`).
+ * - **Where it lives.** In memory, beside the document in `EditorStore` (`ui/store.svelte.ts`): `replace` swaps it with
+ *   the document, and nothing removes an element's or a resource's entry until the document is replaced, so undo and
+ *   redo always find it. The document values (`document`) but Show cut line change with the page and its profile
+ *   (`updatePageSetup`), and undo and redo restore them with the document (`DocumentHistory`). A document stored in the
+ *   browser needs no carry of its own: the stored value is the v5 file, which holds these values, and reading it back
+ *   fills a new carry (`persistence/database.ts`).
  * - **Copies.** Duplicate and paste copy the source element's entry to the new id (`copyCarryEntries`), as the
  *   commands copy the whole element; the clipboard holds the entries of the elements it copied (`carryEntries`). An
  *   inserted element has none and is written as today's editor writes a new element.

@@ -167,6 +167,39 @@ describe('editor commands and history', () => {
     expect(activePage(history.document).elements[0].name).toBe('a');
     expect(history.state.canUndo).toBe(false);
   });
+  it('restores the state kept beside the documents with them, and takes a change to it alone as a step', () => {
+    // The editor keeps its carry's document values so (story E3-14): a change to the page can change them as it applies.
+    let side = { held: 0 };
+    const history = new DocumentHistory(defaultDocument('2026-01-01T00:00:00Z'), 100, {
+      read: () => structuredClone(side),
+      restore: (state) => (side = structuredClone(state as typeof side)),
+    });
+    const hold = (coalesceKey?: string) => ({
+      label: 'Hold',
+      coalesceKey,
+      apply: (document: LabelDocument) => {
+        side.held += 1;
+        return document;
+      },
+    });
+    history.execute(hold());
+    expect(history.state.canUndo).toBe(true);
+    history.execute(hold('roll'));
+    history.execute(hold('roll'));
+    expect(side.held).toBe(3);
+    history.undo();
+    expect(side.held).toBe(1);
+    history.undo();
+    expect(side.held).toBe(0);
+    expect(history.state.canUndo).toBe(false);
+    history.redo();
+    history.redo();
+    expect(side.held).toBe(3);
+    // A command that changes neither the document nor the state is no step.
+    history.execute({ label: 'Nothing', apply: (document: LabelDocument) => document });
+    expect(history.undo().undoLabel).toBe('Hold');
+    expect(side.held).toBe(1);
+  });
   it('aligns, distributes, groups, and removes selections', () => {
     let doc = defaultDocument();
     activePage(doc).elements = [shape('a', 0), shape('b', 10), shape('c', 30)];
