@@ -3623,17 +3623,41 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   in Chromium at 4x CPU throttle, a key typed at the end of a
   4,800-character text of 150 runs takes 19 ms (median of 60) as on main,
   and an arrow press on 200 selected text frames 132 to 135 ms against
-  main's 128 to 134. For users: bold on text in an embedded font that lacks
-  a bold face no longer shows a faked bold the printer never printed, and
-  the status says the canvas and the printer keep the embedded face (a new
-  string; the owner is asked to accept it); text shows on the canvas in the
-  colour it prints, and SVG exports write text colours as hex; letter
-  spacing and line height keep three decimals; text in a font only another
-  program's file names shows in it on the canvas and in the print image.
-  Open: a text path still names any element, as before, where v6 names a
-  path; `PathElement.sourceText` stays for E3-15; pasting text set in an
-  embedded font into a label without that font's file adds the font without
-  its resource, and the file then names a resource it lacks, as before; text
-  set in a family named like such a font's file, extension included, would
-  show in that face on the canvas but print in the built-in face; and E3-21
-  can read the stories directly when previews go through `renderPage`.
+  main's 128 to 134. Fixed after the review: Bold looked for the face among
+  the built-in fonts too, so text in an embedded face beside text naming
+  that face's bold without a file lost its embedded face (`setFace` takes
+  only fonts with a file, as before; a browser test); a run whose size
+  changed wrote its colour as hex where the file held CSS text (the carry
+  keeps each run field's v4 value by the v6 value it was read as, `fields`);
+  a font's new text box took one more undo step (its name and text are one
+  command again); and the review's probe that random command sequences keep
+  every story with its frame is now `tests/story-invariants.test.ts`. For
+  users: bold on text in an embedded font that lacks a bold face no longer
+  shows a faked bold the printer never printed; the notice wording was
+  decided for the owner: "{family} has no {missing} face in this label, so
+  the text keeps its embedded face on the canvas and in print. Import the
+  {missing} font file from the Assets tab, then choose it in the Font menu."
+  where the text keeps an embedded face, and "{family} Bold is not embedded,
+  so the printer will use its default face, not what the canvas shows.
+  Import the {missing} font file from the Assets tab, then choose it in the
+  Font menu." (Regular for another weight) where it takes the built-in font
+  of the new weight and nothing the label embeds prints it, which replaces
+  "the canvas fakes it and the printer keeps the embedded face"; where the
+  label embeds that family and weight only in italic, which then prints and
+  shows, no notice shows. Text shows on the canvas in the colour it prints,
+  and SVG exports write text colours as hex; letter spacing and line height
+  keep three decimals; text in a font only another program's file names
+  shows in it on the canvas and in the print image. Open: a text path still
+  names any element, as before, where v6 names a path;
+  `PathElement.sourceText` stays for E3-15; the clipboard carries fonts
+  without their resources, so pasting text set in an embedded font into a
+  label without that font's file adds the font without its resource, and the
+  file then names a resource it lacks, as before; text set in a family named
+  like such a font's file, extension included, would show in that face on
+  the canvas but print in the built-in face; E7-20 should add both new
+  notices to its "label" to "design" list; the italic notice for a family
+  without a file ("the canvas and the printer slant the upright one") is
+  also inaccurate; `chooseFont`'s "default serif/monospace face" suggests
+  more than one default face; `missing` says "regular" for any weight other
+  than 700; Bold or Italic on "System sans" shows no notice; and E3-21 can
+  read the stories directly when previews go through `renderPage`.
