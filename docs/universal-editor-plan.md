@@ -3780,4 +3780,3 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   engine's last bit could round a half millidegree the other way; the re-pin
   also runs `npm run generate:model-types` and
   `scripts/package-reference.sh`, which stamp the pin.
-||||||| ddcd3ba
