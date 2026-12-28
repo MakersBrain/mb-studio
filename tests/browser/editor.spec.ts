@@ -754,9 +754,13 @@ test('assigned elements align and snap in zone root coordinates', async ({ page 
 
   const width = Number(await page.getByLabel('Width').inputValue());
   expect(Number(await page.getByLabel('X (mm)').inputValue())).toBeCloseTo(20 - width, 4);
-  const left = Number.parseFloat(
-    await page.locator('.element.rectangle').evaluate((element) => (element as HTMLElement).style.left),
-  );
+  // A shape's element sits on whole pixels, its transform moving it the rest of the way (story E3-11).
+  const left = await page
+    .locator('.element.rectangle')
+    .evaluate(
+      (element) =>
+        Number.parseFloat((element as HTMLElement).style.left) + new DOMMatrix(getComputedStyle(element).transform).m41,
+    );
   expect(left).toBeCloseTo((40 - width) * 3.7795275591, 3);
 });
 
@@ -1298,8 +1302,7 @@ test('authoritative SDK renders a zone-local element with one non-origin transla
           id: 'box',
           name: 'Box',
           type: 'rectangle' as const,
-          strokeWidth: 0.2,
-          filled: true,
+          fill: { type: 'solid' as const, color: '#000000' },
           transform: { x: 1_000, y: 2_000, width: 2_000, height: 2_000, rotation: 0 },
           visible: true,
           locked: false,

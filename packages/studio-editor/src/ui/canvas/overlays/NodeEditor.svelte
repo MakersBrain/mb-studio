@@ -12,7 +12,7 @@
   import { deletePathNode, patchElement, updateGeneratedPath } from '../../../core/commands.js';
   import { labelToScreen } from '../../../core/view.js';
   import type { LabelElement, Point } from '../../../model/model.js';
-  import { fromMicrometres, transformInMm } from '../../../model/units.js';
+  import { fromMicrometres, fromThousandths, toThousandths, transformInMm } from '../../../model/units.js';
   import type { EditorStore } from '../../store.svelte.js';
   import { insertPathNodeAt, pathHandles, pathNodes, pathPoint, type PathHandle, type PathNode } from './path-nodes.js';
   interface Props {
@@ -82,16 +82,30 @@
     const element = editor.document.elements.find((item) => item.id === boxHandleDrag!.elementId);
     if (!element || element.type !== 'path' || element.generator?.kind !== 'box3d') return;
     const point = pathPoint(editor, media, event, element);
+    // The point in thousandths of the box, as the model holds it (story E3-11).
+    const moved = {
+      x: toThousandths(Math.max(-1, Math.min(2, point.x))),
+      y: toThousandths(Math.max(-1, Math.min(2, point.y))),
+    };
+    const [first, second] = element.generator.vanishing;
     const generator = {
       ...element.generator,
-      ...(boxHandleDrag.which === 'primary'
-        ? { vanishingX: Math.max(-1, Math.min(2, point.x)), vanishingY: Math.max(-1, Math.min(2, point.y)) }
-        : {
-            secondVanishingX: Math.max(-1, Math.min(2, point.x)),
-            secondVanishingY: Math.max(-1, Math.min(2, point.y)),
-          }),
+      vanishing:
+        boxHandleDrag.which === 'primary'
+          ? [moved, second ?? { x: 1500, y: 500 }]
+          : [first ?? { x: 500, y: 50 }, moved],
     };
     editor.execute(updateGeneratedPath(element.id, generator));
+  }
+  /** A 3D box's vanishing points as fractions of its box. */
+  function vanishingPoints(generator: Extract<NonNullable<PathElement['generator']>, { kind: 'box3d' }>) {
+    const [first, second] = generator.vanishing;
+    return {
+      vanishingX: fromThousandths(first?.x ?? 500),
+      vanishingY: fromThousandths(first?.y ?? 50),
+      secondVanishingX: fromThousandths(second?.x ?? 1500),
+      secondVanishingY: fromThousandths(second?.y ?? 500),
+    };
   }
   function finishBoxHandle(event: PointerEvent) {
     if (boxHandleDrag?.pointerId === event.pointerId) boxHandleDrag = undefined;
@@ -263,39 +277,29 @@
             onclick={(event) => event.stopPropagation()}
           />{/each}{/if}
       {#if editor.tool === 'box3d' && activePath.generator?.kind === 'box3d'}
-        <line
-          class="box-guide"
-          x1="0.2"
-          y1="0.25"
-          x2={activePath.generator.vanishingX}
-          y2={activePath.generator.vanishingY}
-        />
-        <line
-          class="box-guide"
-          x1="0.8"
-          y1="0.25"
-          x2={activePath.generator.vanishingX}
-          y2={activePath.generator.vanishingY}
-        />
+        {@const box = vanishingPoints(activePath.generator)}
+        <line class="box-guide" x1="0.2" y1="0.25" x2={box.vanishingX} y2={box.vanishingY} />
+        <line class="box-guide" x1="0.8" y1="0.25" x2={box.vanishingX} y2={box.vanishingY} />
         {#if activePath.generator.perspective === 'two-point'}<line
             class="box-guide secondary"
             x1="0.2"
             y1="0.25"
-            x2={activePath.generator.secondVanishingX}
-            y2={activePath.generator.secondVanishingY}
+            x2={box.secondVanishingX}
+            y2={box.secondVanishingY}
           /><line
             class="box-guide secondary"
             x1="0.2"
             y1="0.75"
-            x2={activePath.generator.secondVanishingX}
-            y2={activePath.generator.secondVanishingY}
+            x2={box.secondVanishingX}
+            y2={box.secondVanishingY}
           />{/if}
       {/if}
       {#if activePath.generator?.kind === 'box3d'}
+        {@const box = vanishingPoints(activePath.generator)}
         <circle
           class="box-handle"
-          cx={activePath.generator.vanishingX}
-          cy={activePath.generator.vanishingY}
+          cx={box.vanishingX}
+          cy={box.vanishingY}
           r="0.035"
           role="button"
           tabindex="0"
@@ -307,8 +311,8 @@
         />
         {#if activePath.generator.perspective === 'two-point'}<circle
             class="box-handle secondary"
-            cx={activePath.generator.secondVanishingX}
-            cy={activePath.generator.secondVanishingY}
+            cx={box.secondVanishingX}
+            cy={box.secondVanishingY}
             r="0.035"
             role="button"
             tabindex="0"

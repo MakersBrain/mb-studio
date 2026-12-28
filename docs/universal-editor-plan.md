@@ -1161,6 +1161,43 @@ answers to the 42 questions of the
   (3.7). Measuring between two layers and a reference object for align and
   distribute come after 1.0.
 
+Settled on 2026-12-28, when the product owner had an agent take five
+pending decisions on their behalf:
+
+- **The S2 keystroke gate passes on the flagship.** E4 can start. A
+  mid-range Android phone runs the S2 harness during E4, before E4 commits
+  to the engine-driven text editor, and X2's manual run before 1.0 stays as
+  the backstop. E4 lays out one paragraph per keystroke, with a layout cache
+  per paragraph.
+- **The narrow-box soft hyphen goes upstream, and E4 carries the fix.** The
+  product owner proposes the one-line change on linebender/parley#999
+  personally, in their own words (Linebender's policy on LLM
+  contributions). E4 pins a MakersBrain fork branch, #999's head plus that
+  change and its test, through the workspace `[patch.crates-io]`, without
+  waiting for upstream's answer, and returns to upstream once a parley
+  release carries both. No mb-studio-render release ships text layout to
+  crate users until then.
+- **E3-11: the print matches the canvas everywhere.** Unedited files print
+  as before. A filled shape given an outline prints it, and an older file's
+  filled shape without an outline colour prints none once edited (about 530
+  to 670 dots fewer than the build before). A shape with neither fill nor
+  outline prints nothing, where the label was refused. This amends E3-11's
+  "labels unchanged" for edited shapes.
+- **The SDK's ellipse outline is fixed.** mb-studio-sdk's `ellipse()` prints
+  the ring inside the ellipse's box, the inset rule of `rect()` and the
+  canvas, in a change of its own with re-baselined goldens: a deliberate
+  break of thermal byte identity for outlined ellipses. mb-studio and
+  mb-printer-cli each take it with a pin bump. mb-printer-sdk main no longer
+  has a renderer, so nothing changes there.
+- **E3-51 bounds a PDF with the WebAssembly memory and a worker**, not with
+  a walk of its bytes or a patched hayro. The PDF calls run in a fresh
+  worker with a memory maximum of at most 512 MiB and a time limit. A trap
+  at the maximum or a timeout is `pdf.too_large`, and the 25-megapixel
+  refusal of images inside a PDF is dropped. Native callers stay unbounded,
+  as documented; one taking untrusted PDFs runs the import in a child
+  process with a memory limit and a timeout. E3-51's criteria are amended
+  with its numbers when it lands.
+
 Proposed in section 3, to confirm:
 
 - Every output is written once, in Rust, through the scene. Template
@@ -3097,8 +3134,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   Library panel 10 more, and now Home makes 5 (the recovered autosave) and
   the opens none. Where the browser refuses to store a `Blob` in IndexedDB,
   the write that meets the refusal stores its entry with its bytes instead,
-  as before E3-19, and so does every later write of that `EditorDatabase`,
-  with a console warning. A write stores the entry and the blobs the store
+  as before E3-19, and so does every later write of every `EditorDatabase`
+  of the page (since E3-11's merge of E3-20: WebKit at times never ended a
+  second database's try), with a console warning. A write stores the entry and the blobs the store
   lacks in one transaction over its store and `blobs`; the writes of one
   `EditorDatabase` land in call order, so E3-07's write-back ordering holds
   per instance (the app's autosave and the Library's saves use different
@@ -3457,3 +3495,143 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   (`blobStoreResources`); the Sheets dialog still does not listen to
   `onBlocked`, and nothing opens the older tab's draft that a blocked tab
   did not open.
+- 2026-12-28 — E3-11 is done: shapes and paths hold v6's paints, `fill` and
+  `stroke` (`ShapePaintFields`), with colours as `#RRGGBB` or `#RRGGBBAA`,
+  stroke widths and corner radii in micrometres, a star's `points`, inner
+  radii, roundness, randomness and pattern scales in permille, and path
+  generators in v6's thousandths (`generatorFromEditor`, `core/paint.ts`),
+  each command rounding once. A v5 file's paint is read as it printed, as
+  the converter reads it (`tools/convert-v5/src/paints.rs`, mb-studio-sdk):
+  through `sdkColour` for a shape the SDK printed, through svgtypes' reading
+  for one the editor drew (`cssColour` and `svgPaint`, `core/colour.ts`,
+  which reads `url()` in one pass as svgtypes' `parse_func_iri` does), so a
+  named or `rgb()` colour becomes hex, an unreadable fill black, an
+  unreadable stroke none (a line's transparent), and a filled native shape
+  without an outline colour has no stroke. Each v4 value the model would not
+  write back goes to the carry (`paint`, by v4 field, `core/v5-paint.ts`),
+  so the file saves as it was read while that value is not edited; an edited
+  colour saves as hex. The v4 fields of a paint the shape lacks (an outline
+  width without a colour, a drawing's stroke `none`) are kept with whether
+  the shape is drawn (`lacks`), and each colour's text with where it was
+  read (`colourAt`: drawn, or the SDK's own and, for an outline, filled or
+  not), since `aliceblue`, `#cccccc80` or `transparent` print black on a
+  shape the SDK draws and as named in a drawing; each is written while the
+  shape prints that way, or where reading it where the shape now prints, as
+  that route reads it, gives the model's colour (`red` or `#333` on a shape
+  the SDK drew, once drawn; only the field the paint is read from, so a fill
+  colour under a gradient is not, and only a text that route parses, not one
+  it falls back on: `garbage` or `rebeccapurple` once drawn, which the
+  converter would report), the model's hex elsewhere, so both routes print
+  what the canvas shows after any edit; `heldStrokeWidth` gives the
+  inspector the width the file held. A line or unfilled shape whose outline
+  rounds under a micrometre, which v5 refuses, is drawn, a drawing of
+  nothing, as `project.rs` hides it (`v5RefusesOutline`), and such a shape
+  of a file is saved as a drawing even unedited (the build before refused
+  the label); a corner radius is drawn only from a micrometre, as the writer
+  rounds it. The writer derives the v4 form from the model (`toV4Painted`),
+  from which the editor state, the thermal fallback, its drawing and the
+  SDK's shape fields are written as before, and `readStoredEntry` has a
+  sixth step that reads a stored entry's paints the same way, adding to each
+  element's carry entry. `check:v5-corpus` stays byte for byte, the
+  `colours` and `shapes-drawn` files included. The printer module's input
+  (`moduleCarry`) differs from the corpus check's in paint it prints the
+  same (a hex colour, a black fill written out, no width for an outline
+  without a colour), which `tests/pure/v5-corpus.test.ts` checks with the
+  module's raster of every corpus file, and
+  `tests/pure/paint-routes.test.ts` with rasters of a file the build before
+  saved (`tests/fixtures/older-paints.mbs.json` and
+  `older-colours.mbs.json`), unedited and after each paint edit; a re-run of
+  the review's comparison, 1,510 edit sequences on four files, prints the
+  same on both routes in each but the 33 of the two drawings with finer
+  values, below. Outside the corpus, a drawing whose gradient offsets, stop
+  opacities, pattern scale or polygon and star fractions are finer than v6's
+  units prints them rounded on the module's route, as the converter rounds
+  them (3 and 10 dots on the two such shapes of a review's test file), while
+  its saved file keeps them: the adapter and the engine worker take no
+  carry, so this stays until E3-25. Unlike the converter, the model keeps
+  dash, cap and join as held, every gradient stop and face fill, and absent
+  polygon fields absent. A run of the inspector's paint fields and of each
+  insert against the build before saved the same v5 files, except a value
+  rounded to the micrometre or permille, the v4 `fillColor` of a pattern
+  (now its foreground) or of an unfilled shape (now black), and the outlines
+  below; outlined text and asset placements save `#000000` where they saved
+  `black` and leave out the black `strokeColor`, which prints the same; a
+  union whose first shape is unfilled is filled black, where it took that
+  shape's unused fill colour; and a thermal fallback that an edit rebuilds
+  lists new keys after the file's. For users: a filled rectangle, ellipse or
+  triangle with no outline colour no longer shows on the canvas or in an SVG
+  export the outline it never printed, and a filled one with an outline
+  prints it, so a shape inserted with Fill on, or whose Filled box is
+  ticked, or whose outline width is set, now prints the black outline the
+  canvas shows (the owner is asked to accept this); such a shape of an older
+  file keeps no outline when it is unticked, given rounded corners, a
+  gradient or a pattern, or united, where the build before printed the
+  outline its canvas showed, and unticked it prints nothing, as a line or
+  unfilled shape with a 0 outline does, where the preview, print and export
+  refused the label; a stroke colour or dash chosen for it starts from the
+  width its file held and prints as before; ticking Filled again gives a
+  shape back its own fill, kept in its carry entry (`removedFill`, never
+  written), which duplicate and paste copy and opening another document
+  drops, or an older unfilled shape the colour or pattern its file held
+  (`heldFill`), else the tool's colour; the canvas draws only what prints:
+  the element itself no longer outlines a rectangle, ellipse or triangle nor
+  fills a triangle or line with ink (`ElementLayer.svelte`), a shape's
+  outline, and a rectangle's or ellipse's solid fill, are drawn in an SVG in
+  millimetres (`outlineViewBox`), a rectangle's and an ellipse's outline
+  inside the box as both routes print them (`insetOutline`), with the dashes
+  they print (`strokeDashArray`), and a line is scaled to its width, so
+  every outline shows at its printed width at every zoom (0.2 to 1.0 mm
+  within 0.02 mm at 100 and 200%), where a CSS border was rounded to whole
+  pixels before the zoom and a millimetre was a pixel; a shape's element has
+  no border, its hover mark an outline over its edges (a pseudo-element on
+  each shape doubled the restyle of an arrow press on 500 selected shapes;
+  it takes 153 to 187 ms at 4x CPU throttle, as on main, measured with the
+  review's `many.mbs.json`), and sits on whole pixels, its transform moving
+  it the rest of the way, so the shape reaches the edges of its box, where
+  Chrome drew it a pixel inside them and up to half a pixel more times the
+  zoom (`inspector-sections.spec.ts` finds the edges of two filled
+  rectangles at fractional places within half a pixel of the label's and a
+  pixel of the thermal preview's at 100, 200 and 400%); a line is drawn in
+  its outline's colour, a triangle's outline spans its box, and a click in a
+  corner of the box outside the triangle reaches the shape beneath
+  (`triangleClip`, `hitTestElement`), through a child clipped to the
+  triangle that takes the element's clicks, so its hover mark and focus ring
+  stay whole (X4); a line takes clicks in a strip three screen pixels either
+  side of it at every zoom (`--inverse-zoom`), where its pixel-tall element
+  left 2 to 5; text keeps its border and place, and no visual baseline shows
+  a shape; choosing a fill colour fills the shape, as do Gradient and
+  Pattern; colour fields show an old file's named or `rgb()` colours; SVG
+  exports write hex with an opacity for alpha. Left open: a swatch reference
+  draws black until the model has swatches; the inspector edits only solid
+  strokes, and E3-21 meets the projection's limits (mb-studio-sdk
+  `project.rs`: no gradient stroke, a dashed one drawn, alpha dropped from a
+  native shape's colours) when previews go through `renderPage`;
+  `PathElement.sourceText` stays for E3-12 and E3-15; the Pattern scale
+  field keeps its "(mm)" label for a scale in permille of the default size.
+  Found when comparing the canvas with the preview, and left as they were:
+  the SDK's own ellipse prints almost none of its outline (4 dots for a 15
+  by 9 mm ellipse with a 0.6 mm outline), an mb-studio-sdk fault whose fix
+  waits for the owner, and a line whose box has a height prints its box's
+  diagonal when the SDK draws it, a line at mid-height when drawn, and shows
+  at the top of its box on the canvas, which E3-52 takes; a triangle,
+  polygon or star with a gradient shows its first stop's colour on the canvas,
+  as before. Found after merging E3-20, and fixed: a label opened after
+  another took the height of the one before until the preview caught up, so a
+  pointer aimed at its first box missed (`Canvas.svelte` takes the preview's
+  height only for a continuous label); and a save in Playwright's WebKit at
+  times hung with the Library's list, as each `EditorDatabase` tried a Blob
+  once and WebKit at times never ended a second try (`database.ts` keeps the
+  refusal per page; the CI failures of PR 131).
+- 2026-12-28 — Five owner decisions, taken by an agent on the product
+  owner's behalf, are recorded in section 9: the S2 keystroke gate passes on
+  the flagship and E4 can start, with a mid-range phone run during E4; the
+  narrow-box soft hyphen is proposed on linebender/parley#999 by the
+  product owner and carried in a MakersBrain fork meanwhile; E3-11's print
+  matches the canvas everywhere (PR 131, merged); the SDK's ellipse outline
+  is fixed in its own change; and E3-51 bounds a PDF with a WebAssembly
+  memory maximum and a fresh worker per call. E3-51's first approach, a walk
+  of the PDF's bytes before hayro parses them, was set aside after its
+  review refused about 4 % of ordinary PDFs and let two small PDFs inflate
+  3 GiB. PR 133 fixed two bugs found merging E3-20 into E3-11: a label
+  opened after another took the height of the one before for a moment, and
+  a save in Playwright's WebKit at times hung.

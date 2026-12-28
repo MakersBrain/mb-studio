@@ -50,10 +50,8 @@ async function printCard(page: Page, points: [number, number][]) {
           id: 'white',
           name: 'White',
           type: 'rectangle',
-          filled: true,
-          fillColor: '#ffffff',
-          strokeColor: '#ffffff',
-          strokeWidth: 0,
+          stroke: { paint: { type: 'solid', color: '#ffffff' }, width: 0 },
+          fill: { type: 'solid', color: '#ffffff' },
           transform: { x: 10_000, y: 10_000, width: 30_000, height: 30_000, rotation: 0 },
         },
         {

@@ -21,12 +21,11 @@ function fixture() {
   doc.elements = [
     { ...base('outer'), type: 'group', children: ['inner'], constraints: [{ kind: 'zone', value: 'left' }] },
     { ...base('inner'), type: 'group', children: ['a', 'b'] },
-    { ...base('a'), type: 'rectangle', strokeWidth: 0.2, filled: false },
+    { ...base('a'), type: 'rectangle', stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 } },
     {
       ...base('b'),
       type: 'rectangle',
-      strokeWidth: 0.2,
-      filled: false,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
       constraints: [{ kind: 'zone', value: 'right' }],
     },
     { ...base('target'), type: 'group', children: [], constraints: [{ kind: 'zone', value: 'right' }] },

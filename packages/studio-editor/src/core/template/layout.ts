@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ditherSetting, gradientSetting, patternSetting, textFontIds } from '../document-settings.js';
+import { ditherSetting, textFontIds } from '../document-settings.js';
 import {
   uuid,
   type Id,
   type LabelDocument,
+  type ColorRef,
   type LabelElement,
+  type Paint,
   type PathElement,
+  type Stroke,
   type TemplateData,
 } from '../../model/model.js';
 import type { V5Carry } from '../v5-carry.js';
@@ -22,22 +25,17 @@ function pathGenerator(generator: PathElement['generator']) {
     case 'spiral':
       return pick(generator, 'kind', 'turns', 'divergence', 'innerRadius', 'reverse');
     case 'box3d':
-      return pick(
-        generator,
-        'kind',
-        'perspective',
-        'vanishingX',
-        'vanishingY',
-        'depth',
-        'secondVanishingX',
-        'secondVanishingY',
-        'faceFills',
-      );
+      return {
+        ...pick(generator, 'kind', 'perspective'),
+        vanishing: generator.vanishing.map((point) => pick(point, 'x', 'y')),
+        ...pick(generator, 'depth'),
+        ...(generator.faceFills ? { faceFills: generator.faceFills.map(colourRef) } : {}),
+      };
     case 'dipPen':
       return pick(
         generator,
         'kind',
-        'widthMm',
+        'width',
         'thinning',
         'angle',
         'mass',
@@ -48,31 +46,40 @@ function pathGenerator(generator: PathElement['generator']) {
       );
   }
 }
+const colourRef = (colour: ColorRef): ColorRef => (typeof colour === 'string' ? colour : { swatch: colour.swatch });
+function paintValue(paint: Paint): Paint {
+  switch (paint.type) {
+    case 'solid':
+      return { type: 'solid', color: colourRef(paint.color) };
+    case 'pattern':
+      return {
+        ...pick(paint, 'type', 'pattern'),
+        foreground: colourRef(paint.foreground),
+        background: colourRef(paint.background),
+        ...pick(paint, 'scale'),
+      };
+    default:
+      return {
+        ...pick(paint, 'type', 'angle'),
+        stops: paint.stops.map((stop) => ({ offset: stop.offset, color: colourRef(stop.color) })),
+      };
+  }
+}
+const strokeValue = (stroke: Stroke): Stroke => ({
+  paint: paintValue(stroke.paint),
+  ...pick(stroke, 'width', 'dash', 'cap', 'join'),
+});
 
 // Unlike native SDK elements, these editable fallbacks are stored as entire
 // objects in the editor extension. A previous import may have added row caches.
 function layoutElement(element: LabelElement): LabelElement {
   if (element.type !== 'path' && element.type !== 'star' && element.type !== 'polygon') return element;
   const common = {
-    ...pick(
-      element,
-      'id',
-      'name',
-      'visible',
-      'locked',
-      'opacity',
-      'strokeWidth',
-      'filled',
-      'fillColor',
-      'strokeColor',
-      'strokeDash',
-      'strokeCap',
-      'strokeJoin',
-    ),
+    ...pick(element, 'id', 'name', 'visible', 'locked', 'opacity'),
     transform: pick(element.transform, 'x', 'y', 'width', 'height', 'rotation'),
     constraints: element.constraints?.map((constraint) => pick(constraint, 'kind', 'value')),
-    fillGradient: gradientSetting(element.fillGradient),
-    fillPattern: patternSetting(element.fillPattern),
+    ...(element.stroke ? { stroke: strokeValue(element.stroke) } : {}),
+    ...(element.fill ? { fill: paintValue(element.fill) } : {}),
   };
   if (element.type === 'path')
     return {
@@ -83,7 +90,7 @@ function layoutElement(element: LabelElement): LabelElement {
     };
   return {
     ...common,
-    ...pick(element, 'type', 'cornerRadius', 'sides', 'innerRadius', 'rounded', 'randomAmount', 'randomSeed'),
+    ...pick(element, 'type', 'cornerRadius', 'sides', 'points', 'innerRadius', 'rounded', 'randomAmount', 'randomSeed'),
   };
 }
 

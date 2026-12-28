@@ -15,11 +15,10 @@ it('lowers editable star shapes to hashed SVG resources and restores them', () =
       transform: transformFromMm({ x: 2, y: 3, width: 12, height: 10, rotation: 7 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.3,
-      filled: true,
-      fillColor: 'black',
-      sides: 7,
-      innerRadius: 0.35,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+      fill: { type: 'solid', color: '#000000' },
+      points: 7,
+      innerRadius: 350,
     },
   ];
 
@@ -30,7 +29,7 @@ it('lowers editable star shapes to hashed SVG resources and restores them', () =
   expect(sdk.resources[0].sha256).toMatch(/^[0-9a-f]{64}$/);
   expect(atob(sdk.resources[0].dataBase64)).toContain('<polygon');
 
-  expect(fromSdkDocument(sdk).elements[0]).toMatchObject({ type: 'star', sides: 7, innerRadius: 0.35 });
+  expect(fromSdkDocument(sdk).elements[0]).toMatchObject({ type: 'star', points: 7, innerRadius: 350 });
 });
 
 it('keeps editable gradients in thermal SVG fallbacks', () => {
@@ -43,14 +42,13 @@ it('keeps editable gradients in thermal SVG fallbacks', () => {
       transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: true,
-      fillGradient: {
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+      fill: {
         type: 'linear',
-        angle: 90,
+        angle: 90_000,
         stops: [
           { offset: 0, color: '#111111' },
-          { offset: 1, color: '#eeeeee' },
+          { offset: 1000, color: '#eeeeee' },
         ],
       },
       commands: [
@@ -78,8 +76,8 @@ it('renders generated box faces with separate fills in thermal SVG', () => {
       transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: true,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+      fill: { type: 'solid', color: '#000000' },
       commands: [
         { kind: 'M', values: [0, 0] },
         { kind: 'L', values: [1, 0] },
@@ -90,11 +88,11 @@ it('renders generated box faces with separate fills in thermal SVG', () => {
       generator: {
         kind: 'box3d',
         perspective: 'one-point',
-        vanishingX: 0.5,
-        vanishingY: 0.05,
-        depth: 1,
-        secondVanishingX: 1.5,
-        secondVanishingY: 0.5,
+        vanishing: [
+          { x: 500, y: 50 },
+          { x: 1500, y: 500 },
+        ],
+        depth: 1000,
         faceFills: ['#111111', '#222222'],
       },
     },
@@ -117,25 +115,23 @@ it('restores gradients on native shape elements through SDK metadata', () => {
       transform: transformFromMm({ x: 1, y: 2, width: 12, height: 6, rotation: 0 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: true,
-      fillGradient: {
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+      fill: {
         type: 'radial',
-        angle: 0,
         stops: [
-          { offset: 0, color: 'black' },
-          { offset: 1, color: 'white' },
+          { offset: 0, color: '#000000' },
+          { offset: 1000, color: '#ffffff' },
         ],
       },
     },
   ];
   const restored = fromSdkDocument(toSdkDocument(document, emptyCarry()));
   expect(restored.elements[0]).toMatchObject({
-    fillGradient: {
+    fill: {
       type: 'radial',
       stops: [
-        { offset: 0, color: 'black' },
-        { offset: 1, color: 'white' },
+        { offset: 0, color: '#000000' },
+        { offset: 1000, color: '#ffffff' },
       ],
     },
   });
@@ -164,9 +160,8 @@ it('keeps built-in patterns in thermal SVG fallbacks', () => {
       transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: true,
-      fillPattern: { type: 'dots', foreground: 'black', background: 'white', scale: 2 },
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+      fill: { type: 'pattern', pattern: 'dots', foreground: '#000000', background: '#ffffff', scale: 2000 },
       commands: [
         { kind: 'M', values: [0, 0] },
         { kind: 'L', values: [1, 0] },
@@ -191,24 +186,22 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
     transform: transformFromMm({ x: 2, y: 2, width: 20, height: 8, rotation: 0 }),
     visible: true,
     locked: false,
-    strokeWidth: 0.4,
-    filled: type !== 'line',
     ...extra,
   });
   document.elements = [
-    shape('plain', 'rectangle', { fillColor: '#336699', opacity: 500 }),
-    shape('rounded', 'rectangle', { cornerRadius: 2, fillColor: '#336699', opacity: 500 }),
+    shape('plain', 'rectangle', { fill: { type: 'solid', color: '#336699' }, opacity: 500 }),
+    shape('rounded', 'rectangle', { fill: { type: 'solid', color: '#336699' }, cornerRadius: 2000, opacity: 500 }),
     shape('gradient', 'ellipse', {
-      fillGradient: {
+      fill: {
         type: 'linear',
         angle: 0,
         stops: [
           { offset: 0, color: '#000000' },
-          { offset: 1, color: '#ffffff' },
+          { offset: 1000, color: '#ffffff' },
         ],
       },
     }),
-    shape('dashed', 'line', { strokeDash: 'dashed', strokeColor: 'red' }),
+    shape('dashed', 'line', { stroke: { paint: { type: 'solid', color: '#ff0000' }, width: 400, dash: 'dashed' } }),
   ] as typeof document.elements;
 
   const sdk = toSdkDocument(document, emptyCarry());
@@ -220,6 +213,6 @@ it('sends shapes with paint the SDK cannot draw natively as SVG, and keeps plain
     atob(sdk.resources.find((resource) => resource.id === `thermal-svg-${id}`)!.dataBase64);
   expect(drawing('rounded')).toMatch(/<rect [^>]*rx="2"[^>]*opacity="0.5"/);
   expect(drawing('gradient')).toContain('<linearGradient');
-  expect(drawing('dashed')).toMatch(/<line [^>]*fill="none" stroke="red"[^>]*stroke-dasharray="3 2"/);
+  expect(drawing('dashed')).toMatch(/<line [^>]*fill="none" stroke="#ff0000"[^>]*stroke-dasharray="3 2"/);
   expect(fromSdkDocument(JSON.parse(JSON.stringify(sdk))).elements).toEqual(document.elements);
 });

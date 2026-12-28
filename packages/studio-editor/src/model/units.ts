@@ -36,6 +36,13 @@ export const fromMillidegrees = (millidegrees: Millidegrees): number => millideg
 export const toPermille = (fraction: number): Permille => thousandths(Math.max(0, Math.min(1, fraction)));
 /** Permille as a fraction from 0 to 1, exactly. */
 export const fromPermille = (permille: Permille): number => permille / 1000;
+/**
+ * A value as whole thousandths of it, unclamped (story E3-11): a pattern's scale, a polygon's or star's fractions and
+ * a path generator's values, which v6 holds as thousandths of the editor's.
+ */
+export const toThousandths = (value: number): number => thousandths(value);
+/** Thousandths as the value, exactly. */
+export const fromThousandths = (value: number): number => value / 1000;
 
 /** An element's transform in the units the canvas, the fields and the geometry work in: millimetres and degrees. */
 export interface TransformMm {

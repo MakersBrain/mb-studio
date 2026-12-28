@@ -7,7 +7,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { hitTestElement, pathSubpaths } from '../../core/geometry/canvas-geometry.js';
-  import { shapePathData } from '../../core/geometry/shape-geometry.js';
+  import { colourHex } from '../../core/colour.js';
+  import { strokeWidthMm } from '../../core/paint.js';
   import { elementRootBounds, elementRootOffset } from '../../core/geometry/zones.js';
   import { currentResolvedRecord } from '../../core/template/derived.js';
   import { fontFiles } from '../../core/resources.js';
@@ -18,7 +19,21 @@
   import { fromMicrometres, fromMillidegrees, fromPermille } from '../../model/units.js';
   import { fontStack } from '../../sources/fonts/fonts.js';
   import type { EditorStore } from '../store.svelte.js';
-  import { pathD, pathDCommands, rootPathD, styleFor, textPathFor } from './element-style.js';
+  import {
+    fillColour,
+    insetOutline,
+    outlineViewBox,
+    pathD,
+    pathDCommands,
+    rootPathD,
+    shapeOutlineD,
+    strokeColour,
+    strokeDashArray,
+    styleFor,
+    svgFill,
+    textPathFor,
+    triangleClip,
+  } from './element-style.js';
   import type { CanvasInteractions } from './interaction.svelte.js';
   import { createTextFit, RUNS_BODY, runStyle, textBoxStyle } from './text-fit.js';
   interface Props {
@@ -68,10 +83,11 @@
       );
       const tolerance = Math.max(1.5 / editor.view.zoom, 0.35);
       if (!event.altKey && !hitTestElement(element, point, tolerance)) {
+        // A triangle's element lets clicks through to the child clipped to its triangle, which stands for it.
         const underlying = document
           .elementsFromPoint(event.clientX, event.clientY)
-          .find((node) => node.classList.contains('element') && node !== event.currentTarget) as
-          HTMLElement | undefined;
+          .map((node) => node.closest<HTMLElement>('.element'))
+          .find((node) => node && node !== event.currentTarget);
         const id = underlying?.dataset.id;
         if (!parentGroup(editor.document, element.id) && id && id !== element.id) {
           editor.select([id], event.shiftKey);
@@ -184,7 +200,7 @@
   }
 </script>
 
-<div class="elements">
+<div class="elements" style:--inverse-zoom={1 / editor.view.zoom}>
   {#each sortedElements as element, rank (element.id)}
     {#if element.type !== 'group' && isEffectivelyVisible(displayDocument, element)}
       <button
@@ -227,59 +243,93 @@
             >▥ {merged(element.data)}</span
           >
         {:else if element.type === 'qr-code'}<span class="placeholder" style:color={element.color}>▦</span>
-        {:else if element.type === 'rectangle'}<span class="shape-preview rectangle-preview"></span>
-        {:else if element.type === 'ellipse'}<span class="shape-preview ellipse-preview"></span>
-        {:else if element.type === 'triangle' || element.type === 'polygon' || element.type === 'star'}
-          <span class="shape-preview {element.type}-preview"></span><svg
+        {:else if element.type === 'rectangle' || element.type === 'ellipse'}{@const outline =
+            insetOutline(element)}<span class="shape-preview {element.type}-preview"></span><svg
             class="shape-outline"
-            viewBox="0 0 1 1"
+            viewBox={outlineViewBox(element)}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            >{#if element.type === 'rectangle'}<rect
+                x={outline.inset}
+                y={outline.inset}
+                width={outline.width}
+                height={outline.height}
+                rx={outline.radius}
+                fill={svgFill(element)}
+                stroke={strokeColour(element)}
+                stroke-width={strokeWidthMm(element)}
+                stroke-dasharray={strokeDashArray(element)}
+                stroke-linejoin={element.stroke?.join ?? 'miter'}
+              />{:else}<ellipse
+                cx={outline.inset + outline.width / 2}
+                cy={outline.inset + outline.height / 2}
+                rx={outline.width / 2}
+                ry={outline.height / 2}
+                fill={svgFill(element)}
+                stroke={strokeColour(element)}
+                stroke-width={strokeWidthMm(element)}
+                stroke-dasharray={strokeDashArray(element)}
+              />{/if}</svg
+          >
+        {:else if element.type === 'triangle' || element.type === 'polygon' || element.type === 'star'}
+          {#if element.type === 'triangle'}<span class="hit-area" style:clip-path={triangleClip(element)}
+            ></span>{/if}<span class="shape-preview {element.type}-preview"></span><svg
+            class="shape-outline"
+            viewBox={outlineViewBox(element)}
             preserveAspectRatio="none"
             aria-hidden="true"
             ><path
-              d={shapePathData(element)}
-              fill={element.filled ? (element.fillColor ?? 'black') : 'none'}
-              stroke={element.strokeColor ?? 'black'}
-              stroke-width={element.strokeWidth /
-                fromMicrometres(Math.max(element.transform.width, element.transform.height))}
-              stroke-linecap={element.strokeCap ?? 'butt'}
-              stroke-linejoin={element.strokeJoin ?? 'miter'}
+              d={shapeOutlineD(element)}
+              fill={fillColour(element)}
+              stroke={strokeColour(element)}
+              stroke-width={strokeWidthMm(element)}
+              stroke-dasharray={strokeDashArray(element)}
+              stroke-linecap={element.stroke?.cap ?? 'butt'}
+              stroke-linejoin={element.stroke?.join ?? 'miter'}
             /></svg
           >
         {:else if element.type === 'line'}<span class="shape-preview line-preview"></span>
-        {:else if element.type === 'path'}<svg class="path-preview" viewBox="0 0 1 1" preserveAspectRatio="none"
+        {:else if element.type === 'path'}{@const gradient =
+            element.fill?.type === 'linear' || element.fill?.type === 'radial' ? element.fill : undefined}<svg
+            class="path-preview"
+            viewBox="0 0 1 1"
+            preserveAspectRatio="none"
             ><defs
-              >{#if element.fillGradient}<linearGradient
+              >{#if gradient && gradient.stops.length >= 2}<linearGradient
                   id={`gradient-${element.id}`}
                   x1="0"
                   y1="0"
                   x2="1"
                   y2="0"
-                  gradientTransform={`rotate(${element.fillGradient.angle} .5 .5)`}
-                  >{#each element.fillGradient.stops as stop}<stop
-                      offset={stop.offset}
-                      stop-color={stop.color}
-                      stop-opacity={stop.opacity ?? 1}
+                  gradientTransform={`rotate(${fromMillidegrees(gradient.angle ?? 0)} .5 .5)`}
+                  >{#each gradient.stops as stop}<stop
+                      offset={fromPermille(stop.offset)}
+                      stop-color={colourHex(stop.color)}
                     />{/each}</linearGradient
                 >{/if}</defs
             >{#if element.generator?.kind === 'box3d' && element.generator.faceFills?.length}{#each pathSubpaths(element.commands) as face, faceIndex}<path
                   d={pathDCommands(face)}
-                  fill={element.generator.faceFills[faceIndex] ?? 'none'}
+                  fill={element.generator.faceFills[faceIndex] === undefined
+                    ? 'none'
+                    : colourHex(element.generator.faceFills[faceIndex])}
                   stroke="none"
                 />{/each}{/if}<!-- svelte-ignore a11y_no_static_element_interactions --><path
               d={pathD(element)}
               fill={element.generator?.kind === 'box3d' && element.generator.faceFills?.length
                 ? 'none'
-                : element.filled
-                  ? element.fillGradient
-                    ? `url(#gradient-${element.id})`
-                    : (element.fillColor ?? 'black')
-                  : 'none'}
+                : gradient && gradient.stops.length >= 2
+                  ? `url(#gradient-${element.id})`
+                  : fillColour(element)}
               fill-rule={element.fillRule ?? 'nonzero'}
-              stroke={element.strokeColor ?? 'black'}
-              stroke-width={element.strokeWidth /
+              stroke={strokeColour(element)}
+              stroke-width={strokeWidthMm(element) /
                 fromMicrometres(Math.max(element.transform.width, element.transform.height))}
-              stroke-linecap={element.strokeCap ?? 'butt'}
-              stroke-linejoin={element.strokeJoin ?? 'miter'}
+              stroke-dasharray={strokeDashArray(
+                element,
+                fromMicrometres(Math.max(element.transform.width, element.transform.height)),
+              )}
+              stroke-linecap={element.stroke?.cap ?? 'butt'}
+              stroke-linejoin={element.stroke?.join ?? 'miter'}
               ondblclick={(event) => onpathdblclick(event, element)}
             /></svg
           >
@@ -361,6 +411,35 @@
     border-color: transparent;
     outline: 0;
   }
+  /* A shape draws to the edges of its box, as it prints: its element has no border, which would put the drawing a
+     pixel inside, and its hover mark is an outline drawn over its edges instead, which neither moves the drawing nor
+     adds an element to restyle when 500 selected shapes move (story E3-11). The focus ring replaces it while the
+     shape has keyboard focus. Text keeps the border. */
+  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path) {
+    border: 0;
+  }
+  .element:is(.rectangle, .ellipse, .triangle, .polygon, .star, .line, .path):not(.selected):not(:focus-visible):hover {
+    outline: 1px dashed var(--mble-border-strong);
+    outline-offset: -1px;
+  }
+  /* A line's box is a pixel tall: a strip a few screen pixels either side of it, which does not grow with the zoom,
+     takes its clicks too (story E3-11). */
+  .element.line::before {
+    position: absolute;
+    inset: calc(-3px * var(--inverse-zoom, 1)) 0;
+    content: '';
+  }
+  /* A triangle takes clicks in the triangle it draws, not in the corners of its box: its element lets them through to
+     a child clipped to the triangle, so the hover mark and the focus ring drawn on the element stay whole (story
+     E3-11). */
+  .element.triangle {
+    pointer-events: none;
+  }
+  .element span.hit-area {
+    position: absolute;
+    inset: 0;
+    pointer-events: auto;
+  }
   .element.locked {
     cursor: not-allowed;
   }
@@ -391,12 +470,13 @@
     height: auto;
     overflow: visible;
   }
+  /* The preview draws a gradient or a pattern fill, and a polygon's or a star's fill; the outline, and a rectangle's or
+     an ellipse's solid fill, are drawn over it in millimetres (`.shape-outline`), where a CSS border would be rounded
+     to whole pixels before the zoom. */
   .element span.shape-preview {
     box-sizing: border-box;
     display: block;
-    border-width: var(--mb-stroke-width, 1px);
-    border-style: var(--mb-stroke-style, solid);
-    border-color: var(--mb-stroke, var(--mble-ink));
+    border: 0;
     background: var(--mb-fill, transparent);
   }
   .rectangle-preview {
@@ -412,11 +492,6 @@
   .star-preview {
     clip-path: var(--mb-polygon);
   }
-  .element span.triangle-preview,
-  .element span.polygon-preview,
-  .element span.star-preview {
-    border: 0;
-  }
   .shape-outline {
     position: absolute;
     inset: 0;
@@ -426,10 +501,14 @@
     overflow: visible;
     pointer-events: none;
   }
+  /* A line is its outline, centred on the element's 1px box: it has no fill, and nothing shows without an outline. It
+     is scaled to its width, which a transform keeps exact where a box's height is rounded to whole pixels before the
+     zoom (story E3-11). */
   .element span.line-preview {
-    height: var(--mb-stroke-width, 1px);
-    margin-top: calc(50% - var(--mb-stroke-width, 1px) / 2);
+    height: 1px;
     border: 0;
+    background: var(--mb-stroke, transparent);
+    transform: scaleY(var(--mb-stroke-scale, 1));
   }
   .path-preview {
     display: block;
@@ -446,29 +525,17 @@
     pointer-events: none;
     z-index: 1;
   }
-  .rectangle,
-  .ellipse,
-  .triangle {
-    border: 1px solid var(--mble-ink);
-  }
-  .rectangle {
-    border-radius: 0;
-  }
+  /* The shape preview inside draws a shape's fill and outline, as it prints: the element itself draws nothing but the
+     dashed hover outline, rounded for an ellipse (story E3-11). */
   .ellipse {
     border-radius: 50%;
-  }
-  .triangle {
-    clip-path: polygon(50% 0, 100% 100%, 0 100%);
-    background: var(--mble-ink);
-  }
-  .line {
-    background: var(--mble-ink);
   }
   .placeholder {
     font-size: var(--mble-text-micro);
   }
   /* With the exact printer raster on the label, the browser's own rendering stays hidden even when selected: the selection box marks the element and the inline editor takes over for text edits. */
-  .element.exact span,
+  .element.exact span:not(.hit-area),
+  .element.exact .shape-outline,
   .element.exact .asset {
     visibility: hidden;
   }

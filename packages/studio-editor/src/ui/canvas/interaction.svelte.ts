@@ -12,6 +12,7 @@ import {
 import { screenToLabel } from '../../core/view.js';
 import { elementRootBounds, elementRootOffset } from '../../core/geometry/zones.js';
 import { insertElement } from '../../core/insert.js';
+import { toolGenerator } from '../../core/paint.js';
 import { GestureTracker } from './gestures.js';
 import {
   pointerDelta,
@@ -21,9 +22,7 @@ import {
   drawnLinePlacement,
   drawnPathPlacement,
   drawnRadialPlacement,
-  spiralPathCommands,
-  box3dPathCommands,
-  dipPenPathCommands,
+  generatedPathCommands,
   pressureOutlineCommands,
   smoothFreehandPoints,
   drawnPlacement,
@@ -351,75 +350,22 @@ export function createCanvasInteractions(options: {
             },
           }
         : placement;
-    const pressureThinning = options.editor.toolDefaults.dipThinning;
+    // The generator in the model's units, and the commands it draws (story E3-11).
+    const generator =
+      tool === 'spiral' || tool === 'box3d' || tool === 'dipPen'
+        ? toolGenerator(options.editor.toolDefaults, tool, true)
+        : undefined;
     insertElement(
       options.editor,
       tool,
-      tool === 'spiral'
+      generator
         ? {
-            ...placement,
-            commands: spiralPathCommands(
-              options.editor.toolDefaults.turns,
-              options.editor.toolDefaults.divergence,
-              options.editor.toolDefaults.spiralInnerRadius,
-              options.editor.toolDefaults.spiralReverse,
-            ),
-            generator: {
-              kind: 'spiral',
-              turns: options.editor.toolDefaults.turns,
-              divergence: options.editor.toolDefaults.divergence,
-              innerRadius: options.editor.toolDefaults.spiralInnerRadius,
-              reverse: options.editor.toolDefaults.spiralReverse,
-            },
+            ...(tool === 'dipPen' ? dipPlacement : placement),
+            commands: generatedPathCommands(generator),
+            ...(tool === 'dipPen' ? { filled: true } : {}),
+            generator,
           }
-        : tool === 'box3d'
-          ? {
-              ...placement,
-              commands: box3dPathCommands(
-                options.editor.toolDefaults.boxVanishingX,
-                options.editor.toolDefaults.boxVanishingY,
-                options.editor.toolDefaults.boxDepth,
-                options.editor.toolDefaults.boxPerspective,
-                options.editor.toolDefaults.boxSecondVanishingX,
-                options.editor.toolDefaults.boxSecondVanishingY,
-              ),
-              generator: {
-                kind: 'box3d',
-                perspective: options.editor.toolDefaults.boxPerspective,
-                vanishingX: options.editor.toolDefaults.boxVanishingX,
-                vanishingY: options.editor.toolDefaults.boxVanishingY,
-                depth: options.editor.toolDefaults.boxDepth,
-                secondVanishingX: options.editor.toolDefaults.boxSecondVanishingX,
-                secondVanishingY: options.editor.toolDefaults.boxSecondVanishingY,
-                faceFills: ['#ffffff', '#e8e8e8', '#d0d0d0', '#b8b8b8'],
-              },
-            }
-          : tool === 'dipPen'
-            ? {
-                ...dipPlacement,
-                commands: dipPenPathCommands(
-                  pressureThinning,
-                  options.editor.toolDefaults.dipAngle,
-                  options.editor.toolDefaults.dipMass,
-                  options.editor.toolDefaults.dipFixation,
-                  options.editor.toolDefaults.pressureSensitive,
-                  options.editor.toolDefaults.minWidth,
-                  options.editor.toolDefaults.maxWidth,
-                ),
-                filled: true,
-                generator: {
-                  kind: 'dipPen',
-                  widthMm: options.editor.toolDefaults.dipWidth,
-                  thinning: pressureThinning,
-                  angle: options.editor.toolDefaults.dipAngle,
-                  mass: options.editor.toolDefaults.dipMass,
-                  fixation: options.editor.toolDefaults.dipFixation,
-                  pressureSensitive: options.editor.toolDefaults.pressureSensitive,
-                  minWidth: options.editor.toolDefaults.minWidth,
-                  maxWidth: options.editor.toolDefaults.maxWidth,
-                },
-              }
-            : placement,
+        : placement,
     );
     drewJustNow = true;
   }

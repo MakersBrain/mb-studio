@@ -24,7 +24,7 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { Id, LabelDocument, ResourceOrigin, Transform } from '../model/model.js';
+import type { Id, LabelDocument, Paint, ResourceOrigin, Transform } from '../model/model.js';
 import type { TransformMm } from '../model/units.js';
 
 /**
@@ -70,6 +70,15 @@ export interface V5ElementCarry {
    */
   fallbackKeys?: string[];
   /**
+   * The paint fields of a shape or path as the file held them (story E3-11, `core/v5-paint.ts`), by their v4 key
+   * (`fillColor`, `strokeWidth`, `fillGradient`, `sides`, ...), where the v4 form written from the model would differ:
+   * a CSS colour that is not hex, a colour the print read as another, a stroke or fill that never printed, a length or
+   * fraction the model rounds. Each `value` is the model value the key is written from (the fill, the stroke's paint,
+   * width, dash, cap or join, or the field itself), so a key keeps the file's value while that is unchanged. The editor
+   * state, the thermal fallback, its drawing and the SDK's shape fields take them (`toV4Painted`).
+   */
+  paint?: Record<string, ExactForm>;
+  /**
    * The resource id an image or SVG named in the file (story E3-13), with the SHA-256 the element was read as naming:
    * two ids can hold the same bytes, which the model keeps as one resource.
    */
@@ -79,6 +88,12 @@ export interface V5ElementCarry {
    * the model names by its SHA-256 (`core/v5-resources.ts`).
    */
   face?: ExactForm<string, Id>;
+  /**
+   * The fill the inspector's Filled box removed from the shape this session (story E3-11), which ticking the box gives
+   * back (`heldFill`, `core/v5-paint.ts`). Not from the file and never written: it is kept here because an entry
+   * follows its element as the inspector needs, copied by duplicate and paste, dropped when another document opens.
+   */
+  removedFill?: Paint;
 }
 
 /**
@@ -138,11 +153,18 @@ export const emptyCarry = (): V5Carry => ({ document: {}, resources: [], element
 /**
  * The carry the adapter writes its calls into the Studio module with (`engine/printer-sdk-adapter.ts`): render,
  * measure, materialize, validate, plan and export. The module reads no editor state, which is where the exact forms
- * and constraints go, and the document values and resource ids the carry keeps change no raster, measurement, plan or
- * validation, so these calls answer the same with or without the document's carry. Without its resource ids, a call
- * names each resource by an id of its hash, once however many ids the file had for the same bytes (story E3-13): the
- * module reads the same bytes. A materialized copy keeps the element ids, so its caller writes it with the source's
- * carry, and the adapter strips the copy's element state anyway.
+ * and constraints go, and the document values and resource ids the carry keeps change no measurement, plan or
+ * validation. Without its resource ids, a call names each resource by an id of its hash, once however many ids the
+ * file had for the same bytes (story E3-13): the module reads the same bytes. A materialized copy keeps the element
+ * ids, so its caller writes it with the source's carry, and the adapter strips the copy's element state anyway.
+ *
+ * The module prints the model's paint, not the text the file held (story E3-11). The model holds each colour as it
+ * printed, so every file of the v5 corpus prints the same raster either way. A drawing whose values were finer than
+ * v6 keeps them (a gradient stop's offset, a pattern's scale, a polygon's or star's roundness, inner radius or
+ * randomness, in permille; a stop's opacity, in 255ths) is drawn with them rounded, as the converter rounds them, so
+ * such a file can print a few dots differently in the preview, print and export than in its saved file, which keeps
+ * them: 3 and 10 dots for the two such shapes of a review's test file. The adapter and the engine worker take no
+ * carry, and E3-25 deletes it, after which every route prints the model.
  */
 export const moduleCarry = (): V5Carry => emptyCarry();
 

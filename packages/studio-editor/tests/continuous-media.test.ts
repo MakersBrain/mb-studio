@@ -379,8 +379,7 @@ describe('layout fingerprint', () => {
         transform: { x: 1_000, y: 1_000, width: 5_000, height: 5_000, rotation: 0 },
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: false,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
       },
     ];
     const reordered = JSON.parse(
@@ -393,8 +392,7 @@ describe('layout fingerprint', () => {
           type: item.type,
           visible: item.visible,
           locked: item.locked,
-          strokeWidth: 0.2,
-          filled: false,
+          stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
         })),
       }),
     ) as typeof base;

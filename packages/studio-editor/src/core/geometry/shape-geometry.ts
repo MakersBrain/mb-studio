@@ -1,9 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ShapeElement } from '../../model/model.js';
+import { fromThousandths } from '../../model/units.js';
 
-export function shapeVertices(
-  element: Pick<ShapeElement, 'type' | 'sides' | 'innerRadius' | 'rounded' | 'randomAmount' | 'randomSeed'>,
-): [number, number][] {
+/**
+ * What a polygon's or star's outline is drawn from, in the editor's units: a polygon's sides or a star's points, and
+ * fractions. The thermal drawing passes the v4 form it writes (story E3-11); the canvas passes `shapeOutline`.
+ */
+export interface ShapeOutline {
+  type: ShapeElement['type'];
+  sides?: number;
+  innerRadius?: number;
+  rounded?: number;
+  randomAmount?: number;
+  randomSeed?: number;
+}
+/** The outline of a model shape, whose fractions are permille and whose star counts `points` (story E3-11). */
+export function shapeOutline(element: ShapeElement): ShapeOutline {
+  const fraction = (value: number | undefined) => (value === undefined ? undefined : fromThousandths(value));
+  return {
+    type: element.type,
+    sides: element.type === 'star' ? element.points : element.sides,
+    innerRadius: fraction(element.innerRadius),
+    rounded: fraction(element.rounded),
+    randomAmount: fraction(element.randomAmount),
+    randomSeed: element.randomSeed,
+  };
+}
+
+export function shapeVertices(element: ShapeOutline): [number, number][] {
   const sides =
     element.type === 'triangle'
       ? 3
@@ -40,11 +64,7 @@ export function shapeVertices(
 }
 
 /** Shared SVG path geometry for polygon/star rendering, including true quadratic rounded corners. */
-export function shapePathData(
-  element: Pick<ShapeElement, 'type' | 'sides' | 'innerRadius' | 'rounded' | 'randomAmount' | 'randomSeed'>,
-  width = 1,
-  height = 1,
-): string {
+export function shapePathData(element: ShapeOutline, width = 1, height = 1): string {
   const points = shapeVertices(element);
   if (!points.length) return '';
   const rounded = Math.max(0, Math.min(0.45, element.rounded ?? 0));

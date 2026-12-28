@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { defaultDocument } from '../src/model/model.js';
+import { defaultDocument, type ShapeElement } from '../src/model/model.js';
 import { storedDocuments } from '../src/formats/files.js';
 import { readStoredEntry } from '../src/formats/stored-model.js';
 
@@ -70,7 +70,14 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
       data: '{{link}}',
     });
     expect(Object.keys(qr)).not.toContain('value');
-    expect(box).toEqual({ ...before.elements[3], transform, zIndex: undefined });
+    // The paint in v6's form (story E3-11, the step after the units): a black outline 0.3 mm wide, unfilled.
+    const { strokeWidth: _width, filled: _filled, ...plain } = before.elements[3] as Record<string, unknown>;
+    expect(box).toEqual({
+      ...plain,
+      transform,
+      zIndex: undefined,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+    });
     expect(Object.keys(box)).not.toContain('zIndex');
   });
 
@@ -139,7 +146,13 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
     // Each value keeps its place: the transform its keys' order, the element its keys' order.
     expect(Object.keys(plain.transform)).toEqual(['rotation', 'x', 'y', 'width', 'height']);
     expect(plain.transform).toEqual({ rotation: 0, x: 2_000, y: -3_250, width: 4_000, height: 5_000 });
-    expect(Object.keys(dashed)).toEqual(Object.keys(before.elements[0]).filter((key) => key !== 'zIndex'));
+    // The paint keys become `stroke` where the first of them was (story E3-11).
+    expect(Object.keys(dashed)).toEqual(['id', 'name', 'type', 'visible', 'locked', 'stroke', 'transform', 'opacity']);
+    expect((dashed as ShapeElement).stroke).toEqual({
+      paint: { type: 'solid', color: '#000000' },
+      width: 300,
+      dash: 'dashed',
+    });
     // `Math.round` gave -0.0005 degrees no millidegree: the carry keeps the rotation it rounded.
     expect(carry.elements.plain.transform?.exact).toEqual(before.elements[1].transform);
     expect(plain.opacity).toBe(500);
@@ -180,5 +193,108 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
     });
     expect(carry.elements.dashed.exact?.opacity).toEqual({ value: 123, exact: 0.12345 });
     expect(carry.elements.dashed.transform).toBeUndefined();
+  });
+});
+
+/**
+ * An entry whose shape held its paint in the v4 form, its colours as CSS text: a dashed rectangle, which the writer
+ * printed as a drawing with the element as its thermal fallback, with a transform in unrounded millimetres.
+ */
+function paintedEntry() {
+  return {
+    ...defaultDocument('2030-01-01T00:00:00Z'),
+    elements: [
+      {
+        zIndex: 0,
+        id: 'badge',
+        name: 'Badge',
+        type: 'rectangle',
+        visible: true,
+        locked: false,
+        transform: { x: 1.23456, y: 2, width: 30, height: 12, rotation: 0 },
+        strokeWidth: 0.4,
+        strokeColor: 'rgb(255, 0, 0)',
+        strokeDash: 'dashed',
+        filled: true,
+        fillColor: 'navy',
+      },
+    ],
+  };
+}
+
+describe('entries stored before E3-07 with paints in the v4 form (story E3-11)', () => {
+  it('read into v6 paints, the stored colours added to what the earlier steps put in the carry', () => {
+    const entry = paintedEntry();
+    const before = structuredClone(entry);
+    const { document, carry } = readStoredEntry(entry);
+    expect(entry).toEqual(before);
+    const [badge] = document.elements as ShapeElement[];
+    // The colours as resvg read them from the drawing, each paint field where the first field it stands for was.
+    expect(badge.stroke).toEqual({ paint: { type: 'solid', color: '#ff0000' }, width: 400, dash: 'dashed' });
+    expect(badge.fill).toEqual({ type: 'solid', color: '#000080' });
+    expect(Object.keys(badge)).toEqual(['id', 'name', 'type', 'visible', 'locked', 'transform', 'stroke', 'fill']);
+    // Step 6 adds to the element's entry: the key order of step 1 and the transform of step 5 stay.
+    expect(carry.elements.badge.fallbackKeys).toEqual(Object.keys(before.elements[0]));
+    expect(carry.elements.badge.transform).toEqual({ value: badge.transform, exact: before.elements[0].transform });
+    expect(carry.elements.badge.paint).toEqual({
+      strokeColor: {
+        value: { paint: { type: 'solid', color: '#ff0000' }, at: { drawn: true } },
+        exact: 'rgb(255, 0, 0)',
+      },
+      fillColor: { value: { fill: { type: 'solid', color: '#000080' }, at: { drawn: true } }, exact: 'navy' },
+    });
+  });
+
+  it('read a drawn shape’s colours as resvg read them, and those of a shape the SDK drew as v5 printed them', () => {
+    const rectangle = (id: string, zIndex: number) => ({
+      zIndex,
+      id,
+      name: id,
+      type: 'rectangle',
+      visible: true,
+      locked: false,
+      transform: { x: 1, y: 1 + zIndex * 6, width: 10, height: 5, rotation: 0 },
+    });
+    const entry = {
+      ...paintedEntry(),
+      elements: [
+        {
+          ...rectangle('drawn', 0),
+          strokeWidth: 0.3,
+          strokeColor: 'rgba(0, 0, 255, 0.5)',
+          strokeDash: 'dotted',
+          filled: true,
+          fillColor: 'rgba(255, 0, 0, 0.5)',
+        },
+        { ...rectangle('native', 1), strokeWidth: 0.5, filled: true, fillColor: 'rgba(255, 0, 0, 0.5)' },
+      ],
+    };
+    const { document, carry } = readStoredEntry(entry);
+    const [drawn, native] = document.elements as ShapeElement[];
+    // The drawing kept each colour's alpha; v5 printed the shape it drew itself opaque, and with no outline
+    // colour, no outline.
+    expect(drawn.fill).toEqual({ type: 'solid', color: '#ff000080' });
+    expect(drawn.stroke).toEqual({ paint: { type: 'solid', color: '#0000ff80' }, width: 300, dash: 'dotted' });
+    expect(native.fill).toEqual({ type: 'solid', color: '#ff0000' });
+    expect(native.stroke).toBeUndefined();
+    // The width the file held stays in the carry, written while the shape stays filled and the SDK's own.
+    expect(carry.elements.native.paint?.strokeWidth).toEqual({
+      value: { lacks: { drawn: false } },
+      exact: 0.5,
+    });
+  });
+
+  it('convert to the v5 file the writer before E3-11 wrote, the colours as stored', () => {
+    const entry = paintedEntry();
+    const { upgraded } = storedDocuments.decode(entry);
+    const file = upgraded as {
+      resources: { id: string; dataBase64: string }[];
+      extensions: Record<string, { elements: Record<string, { fallback: Record<string, unknown> }> }>;
+    };
+    const fallback = file.extensions['makersbrain.editor:state'].elements.badge.fallback;
+    expect(fallback).toMatchObject({ strokeWidth: 0.4, strokeColor: 'rgb(255, 0, 0)', fillColor: 'navy' });
+    expect(Object.keys(fallback)).toEqual(Object.keys(entry.elements[0]));
+    const drawing = atob(file.resources.find((resource) => resource.id === 'thermal-svg-badge')!.dataBase64);
+    expect(drawing).toContain('fill="navy" stroke="rgb(255, 0, 0)"');
   });
 });

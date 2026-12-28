@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { drawShape } from './draw-shape.js';
+import { openPanel } from './panels.js';
 
 /**
  * The inspector's sections are long Svelte templates whose tags close on the next line (`</label` then
@@ -35,3 +37,405 @@ for (const shape of ['Rectangle', 'Ellipse', 'Star'] as const) {
     expect(await strayText(page), `${shape} section`).toEqual([]);
   });
 }
+
+/**
+ * A v5 file as the build before story E3-11 saved it: rectangles A (`#cccccc`, 0.3 mm) and B (`silver`, 0.5 mm) are
+ * filled with an outline width but no outline colour, so v5 printed no outline on them.
+ */
+const olderPaints = new URL('../../packages/studio-editor/tests/fixtures/older-paints.mbs.json', import.meta.url);
+
+const bareShapes = new URL('../../packages/studio-editor/tests/fixtures/bare-shapes.mbs.json', import.meta.url);
+const outlineWidths = new URL('../../packages/studio-editor/tests/fixtures/outline-widths.mbs.json', import.meta.url);
+const triangleHits = new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url);
+const shapePlacement = new URL('../../packages/studio-editor/tests/fixtures/shape-placement.mbs.json', import.meta.url);
+async function openFile(page: Page, buffer: Buffer, name: string) {
+  await page
+    .locator('input[type=file][accept*=".mbs.json"]')
+    .setInputFiles({ name, mimeType: 'application/json', buffer });
+  await expect(page.locator('footer')).toContainText('Opened');
+}
+async function openOlderPaints(page: Page, fixture = olderPaints) {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(fixture), 'older-paints.mbs.json');
+}
+async function selectLayer(page: Page, name: string) {
+  await openPanel(page, 'Layers');
+  await page.getByRole('tabpanel', { name: 'Layers' }).getByRole('button', { name, exact: true }).click();
+  await openPanel(page, 'Properties');
+}
+
+test('an older file’s filled shape without an outline still prints once unticked, and gets its fill back', async ({
+  page,
+}) => {
+  await openOlderPaints(page);
+  await selectLayer(page, 'A');
+  const filled = page.getByRole('checkbox', { name: 'Filled' });
+  await expect(filled).toBeChecked();
+  // The outline the file held never printed, so the shape has none.
+  await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0');
+  await filled.uncheck();
+  // The preview prints the label, the unfilled shape without an outline as nothing, where the module refused it.
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+  const raster = page.locator('canvas[aria-label="Exact thermal SDK preview"]');
+  const inked = () =>
+    raster.evaluate((node) => {
+      const canvas = node as HTMLCanvasElement;
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      for (let index = 0; index < data.length; index += 4) if (data[index + 3] > 0 && data[index] < 128) return true;
+      return false;
+    });
+  await expect.poll(inked, { timeout: 20000 }).toBe(true);
+  await expect(page.locator('.error[title]')).toHaveCount(0);
+  // Ticked again, it is filled with its own colour, not the tool's.
+  await filled.check();
+  await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
+});
+
+test('a copy of an unticked shape gets its fill back, and another document opened does not', async ({ page }) => {
+  await openOlderPaints(page);
+  await selectLayer(page, 'A');
+  const filled = page.getByRole('checkbox', { name: 'Filled' });
+  await filled.uncheck();
+  // Unticked, the field shows the colour ticking gives back.
+  await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).first().click();
+  // The copy is selected: ticked, it is filled with the colour the original lost.
+  await expect(filled).not.toBeChecked();
+  await filled.check();
+  await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
+  // The same file with A saved unfilled: the fill the first document's A lost stays with that document.
+  const text = (await readFile(olderPaints, 'utf8'))
+    .replace(
+      '"strokeWidth": 300,\n      "fill": true,\n      "fillColor": "#cccccc"\n',
+      '"strokeWidth": 300,\n      "fill": false\n',
+    )
+    .replace('"fillColor": "#cccccc"\n          }', '"fillColor": "#000000"\n          }');
+  expect(text).toContain('"fill": false\n    },\n    {\n      "id": "filled-named"');
+  await expect(page.locator('.elements button')).toHaveCount(8);
+  await openFile(page, Buffer.from(text), 'older-paints.mbs.json');
+  await expect(page.locator('.elements button')).toHaveCount(7);
+  await selectLayer(page, 'A');
+  await expect(filled).not.toBeChecked();
+  await filled.check();
+  await expect(page.getByLabel('Fill color')).toHaveValue('#000000');
+});
+
+test('the canvas draws a shape as it prints, no outline where it has none and no fill inside an unfilled one', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(bareShapes), 'bare-shapes.mbs.json');
+  await page.mouse.move(1, 1);
+  const shapes = [
+    'bare-rectangle',
+    'bare-ellipse',
+    'bare-triangle',
+    'bare-polygon',
+    'bare-line',
+    'outlined-triangle',
+    'outlined-rectangle',
+    'outlined-ellipse',
+    'outlined-line',
+  ];
+  const boxes = new Map<string, { x: number; y: number; width: number; height: number }>();
+  for (const id of shapes) {
+    const box = (await page.locator(`.elements button[data-id="${id}"]`).boundingBox())!;
+    // A line's element is 1px high: take the band its outline would cover.
+    boxes.set(id, { x: box.x - 2, y: box.y - 4, width: box.width + 4, height: box.height + 8 });
+  }
+  const centre = (box: { x: number; y: number; width: number; height: number }) => ({
+    x: box.x + box.width / 2 - 3,
+    y: box.y + (box.height * 2) / 3 - 3,
+    width: 6,
+    height: 6,
+  });
+  // The bottom of a triangle's box, where its outline's base lies, as it prints.
+  const triangle = (await page.locator('.elements button[data-id="outlined-triangle"]').boundingBox())!;
+  const base = { x: triangle.x + triangle.width / 2 - 3, y: triangle.y + triangle.height - 3, width: 6, height: 2 };
+  const drawn = new Map<string, Buffer>();
+  for (const id of shapes) {
+    drawn.set(id, await page.screenshot({ clip: boxes.get(id)! }));
+    drawn.set(`${id} centre`, await page.screenshot({ clip: centre(boxes.get(id)!) }));
+  }
+  drawn.set('base', await page.screenshot({ clip: base }));
+  // A line is drawn in its outline's colour.
+  await expect(page.locator('.elements button[data-id="outlined-line"] span')).toHaveCSS(
+    'background-color',
+    'rgb(0, 0, 0)',
+  );
+  await page.addStyleTag({ content: '.elements { visibility: hidden !important; }' });
+  for (const id of shapes) {
+    const under = await page.screenshot({ clip: boxes.get(id)! });
+    // A shape without fill or outline draws nothing; an outlined one draws its outline.
+    if (id.startsWith('bare-')) expect(drawn.get(id)!.equals(under), id).toBe(true);
+    else expect(drawn.get(id)!.equals(under), id).toBe(false);
+    // Inside an unfilled shape the label shows through.
+    if (id !== 'outlined-line')
+      expect(drawn.get(`${id} centre`)!.equals(await page.screenshot({ clip: centre(boxes.get(id)!) })), id).toBe(true);
+  }
+  expect(drawn.get('base')!.equals(await page.screenshot({ clip: base }))).toBe(false);
+});
+
+type Clip = { x: number; y: number; width: number; height: number };
+/** The brightness of every pixel of a part of the page, row by row, and how many pixels a CSS pixel spans. */
+async function brightness(page: Page, clip: Clip): Promise<{ rows: number[][]; scale: number }> {
+  const png = await page.screenshot({ clip });
+  return page.evaluate(
+    async ({ data, width }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      const rows: number[][] = [];
+      for (let y = 0; y < image.height; y += 1) {
+        const row: number[] = [];
+        for (let x = 0; x < image.width; x += 1) {
+          const index = (y * image.width + x) * 4;
+          row.push(0.299 * pixels[index] + 0.587 * pixels[index + 1] + 0.114 * pixels[index + 2]);
+        }
+        rows.push(row);
+      }
+      return { rows, scale: image.width / width };
+    },
+    { data: png.toString('base64'), width: clip.width },
+  );
+}
+/** Opens a fixture in a window wide enough for it at 400%. */
+async function openWide(page: Page, fixture = outlineWidths) {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(fixture), fixture.pathname.split('/').pop()!);
+}
+async function zoomTo(page: Page, zoom: number) {
+  await page.getByLabel('Zoom level').fill(String(zoom));
+  await expect(page.getByLabel('Zoom level')).toHaveValue(String(zoom));
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(300);
+}
+const elementBox = async (page: Page, id: string) =>
+  (await page.locator(`.elements button[data-id="${id}"]`).boundingBox())!;
+
+test('the canvas draws an outline as wide as it prints, at any zoom', async ({ page }) => {
+  await openWide(page);
+  const outlines = {
+    'rectangle-0-5': 0.5,
+    'rectangle-1-0': 1,
+    'ellipse-0-5': 0.5,
+    'ellipse-1-0': 1,
+    'line-0-5': 0.5,
+    'line-1-0': 1,
+  };
+  for (const zoom of [1, 2]) {
+    await zoomTo(page, zoom);
+    // Across the left side of each 14 mm wide shape, five rows at its middle; down a line, five columns at its middle.
+    const clips = new Map<string, Clip>();
+    const drawn = new Map<string, number[][]>();
+    for (const id of Object.keys(outlines)) {
+      const box = await elementBox(page, id);
+      const middle = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+      const clip = id.startsWith('line')
+        ? { x: middle.x - 2, y: middle.y - 12 * zoom, width: 5, height: 24 * zoom }
+        : { x: Math.floor(box.x) - 4, y: middle.y - 2, width: 40, height: 5 };
+      clips.set(id, clip);
+      drawn.set(id, (await brightness(page, clip)).rows);
+    }
+    const hidden = await page.addStyleTag({ content: '.elements { visibility: hidden !important; }' });
+    for (const [id, want] of Object.entries(outlines)) {
+      const { rows, scale } = await brightness(page, clips.get(id)!);
+      // How much of the label the outline covers, from how much darker it makes it, over the rows or columns crossed.
+      let covered = 0;
+      rows.forEach((row, y) =>
+        row.forEach((under, x) => (covered += Math.max(0, (under - drawn.get(id)![y][x]) / Math.max(1, under)))),
+      );
+      const crossed = id.startsWith('line') ? rows[0].length : rows.length;
+      const pxPerMm = (await elementBox(page, id)).width / 14;
+      const width = covered / crossed / scale / pxPerMm;
+      expect(Math.abs(width - want), `${id} at ${zoom * 100}% draws ${width.toFixed(3)} mm`).toBeLessThan(0.05);
+    }
+    await hidden.evaluate((node) => node.remove());
+  }
+});
+
+test('the canvas draws a filled rectangle as wide as the thermal preview prints it', async ({ page }) => {
+  await openWide(page);
+  const mode = (name: string) => page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name });
+  // The pixels darker than mid-grey along the middle row of the 14 mm wide rectangle, whose element the preview
+  // hides.
+  const span = async (clip: Clip) => {
+    const { rows, scale } = await brightness(page, clip);
+    return { dark: rows[0].filter((value) => value < 128).length, scale };
+  };
+  for (const zoom of [1, 2]) {
+    await mode('SVG editor').click();
+    await zoomTo(page, zoom);
+    const box = await elementBox(page, 'filled-rectangle');
+    const clip = {
+      x: Math.floor(box.x) - 10,
+      y: Math.round(box.y + box.height / 2),
+      width: Math.ceil(box.width) + 20,
+      height: 1,
+    };
+    const canvas = await span(clip);
+    await mode('Thermal preview').click();
+    await expect.poll(async () => (await span(clip)).dark, { timeout: 20000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const thermal = await span(clip);
+    expect(
+      Math.abs(canvas.dark - thermal.dark),
+      `at ${zoom * 100}%: ${canvas.dark} and ${thermal.dark}`,
+    ).toBeLessThanOrEqual(Math.round(canvas.scale));
+  }
+});
+
+test('a click in a corner of a triangle’s box, outside the triangle, reaches the shape beneath', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(triangleHits), 'triangle-hits.mbs.json');
+  const selected = () =>
+    page
+      .locator('.elements button.selected')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')).join(','));
+  // The triangles' boxes are 30 x 20 mm, over a filled rectangle; the outline of tri-open is 0.6 mm wide. Each click
+  // selects something other than the one before.
+  const clicks: [string, number, number, string][] = [
+    ['tri-open', 0.06, 0.1, 'under'],
+    ['tri-filled', 0.5, 0.6, 'tri-filled'],
+    ['tri-filled', 0.06, 0.1, 'under'],
+    ['tri-open', 0.5, 0.995, 'tri-open'],
+    ['tri-filled', 0.94, 0.1, 'under'],
+    ['tri-open', 0.75, 0.5, 'tri-open'],
+  ];
+  for (const [id, x, y, want] of clicks) {
+    const box = await elementBox(page, id);
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+    await expect.poll(selected, `${id} at (${x}, ${y})`).toBe(want);
+  }
+  // Dragged by the triangle, its element, which the child clipped to the triangle takes the press for, moves.
+  const before = await elementBox(page, 'tri-filled');
+  await page.mouse.move(before.x + before.width * 0.5, before.y + before.height * 0.6);
+  await page.mouse.down();
+  for (let step = 1; step <= 5; step += 1)
+    await page.mouse.move(before.x + before.width * 0.5 + step * 8, before.y + before.height * 0.6);
+  await page.mouse.up();
+  await expect.poll(selected).toBe('tri-filled');
+  // Snapping may round the 40 px moved to a whole number of millimetres.
+  await expect.poll(async () => (await elementBox(page, 'tri-filled')).x - before.x).toBeGreaterThan(30);
+});
+
+test('the canvas puts the edges of a shape at a fractional position where the thermal preview prints them', async ({
+  page,
+}) => {
+  // Two filled rectangles on a 40 mm wide label, whose edges, in millimetres from its left, fall on the printer's dots
+  // but between the canvas's pixels.
+  await openWide(page, shapePlacement);
+  const placed = { 'placed-a': [4.625, 14.875], 'placed-b': [3.375, 14.75] };
+  const mode = (name: string) => page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name });
+  // The first and last pixels darker than mid-grey along a row, from its left end.
+  const edges = async (clip: Clip) => {
+    const { rows, scale } = await brightness(page, clip);
+    const dark = rows[0].flatMap((value, x) => (value < 128 ? [x] : []));
+    return { left: dark[0] ?? -1, right: dark[dark.length - 1] ?? -1, scale };
+  };
+  for (const zoom of [1, 2, 4]) {
+    await mode('SVG editor').click();
+    await zoomTo(page, zoom);
+    const clips = new Map<string, Clip>();
+    const canvas = new Map<string, { left: number; right: number; scale: number }>();
+    const media = (await page.locator('.media').first().boundingBox())!;
+    for (const id of Object.keys(placed)) {
+      const box = await elementBox(page, id);
+      const clip = {
+        x: Math.floor(box.x) - 10,
+        y: Math.round(box.y + box.height / 2),
+        width: Math.ceil(box.width) + 20,
+        height: 1,
+      };
+      clips.set(id, clip);
+      canvas.set(id, await edges(clip));
+    }
+    await mode('Thermal preview').click();
+    await expect.poll(async () => (await edges(clips.get('placed-a')!)).left, { timeout: 20000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    for (const [id, clip] of clips) {
+      const drawn = canvas.get(id)!;
+      const printed = await edges(clip);
+      const where = `${id} at ${zoom * 100}%: canvas ${drawn.left}..${drawn.right}, thermal ${printed.left}..${printed.right}`;
+      expect(Math.abs(drawn.left - printed.left), where).toBeLessThanOrEqual(Math.round(drawn.scale));
+      expect(Math.abs(drawn.right - printed.right), where).toBeLessThanOrEqual(Math.round(drawn.scale));
+      // The canvas draws the edges where the label puts them, within the half pixel its anti-aliasing blurs them by:
+      // a pixel is darker than mid-grey when the shape covers more than half of it.
+      const [left, right] = placed[id as keyof typeof placed].map(
+        (mm) => (media.x + (mm / 40) * media.width - clip.x) * drawn.scale,
+      );
+      expect(Math.abs(drawn.left - left), `${where}, label ${left.toFixed(2)}..`).toBeLessThan(0.6 * drawn.scale);
+      expect(Math.abs(drawn.right + 1 - right), `${where}, label ..${right.toFixed(2)}`).toBeLessThan(
+        0.6 * drawn.scale,
+      );
+    }
+  }
+});
+
+test('a click a couple of pixels off a thin line selects it, at any zoom', async ({ page }) => {
+  await openWide(page, shapePlacement);
+  const selected = () =>
+    page
+      .locator('.elements button.selected')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')).join(','));
+  // The line is 0.1 mm wide, under a pixel at 100%. Each click selects something other than the one before.
+  for (const zoom of [1, 4]) {
+    await zoomTo(page, zoom);
+    for (const offset of [-2, 2]) {
+      const line = await elementBox(page, 'thin-line');
+      await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2 + offset);
+      await expect.poll(selected, `${offset} px off the line at ${zoom * 100}%`).toBe('thin-line');
+      const other = await elementBox(page, 'placed-a');
+      await page.mouse.click(other.x + other.width / 2, other.y + other.height / 2);
+      await expect.poll(selected).toBe('placed-a');
+    }
+  }
+});
+
+test('a triangle shows its whole hover mark and focus ring', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(triangleHits), 'triangle-hits.mbs.json');
+  await page.mouse.move(1, 1);
+  const box = await elementBox(page, 'tri-open');
+  // How many pixels of a strip along the left part of the top edge of the triangle's box, outside the triangle,
+  // differ from how they were drawn before.
+  const changed = async (clip: Clip, before: number[][]) =>
+    (await brightness(page, clip)).rows.flat().filter((value, index) => Math.abs(value - before.flat()[index]) > 40)
+      .length;
+  const inside = { x: Math.round(box.x + 4), y: Math.round(box.y), width: Math.round(box.width * 0.3), height: 2 };
+  const outside = { ...inside, y: Math.round(box.y) - 12, height: 12 };
+  const before = { inside: (await brightness(page, inside)).rows, outside: (await brightness(page, outside)).rows };
+  // Hovered, the dashed mark runs along the edges of the box, the corners too.
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6);
+  await expect.poll(() => changed(inside, before.inside)).toBeGreaterThan(inside.width / 4);
+  await page.mouse.move(1, 1);
+  await expect.poll(() => changed(inside, before.inside)).toBe(0);
+  // Focused from the keyboard, the ring runs outside the box, the corners too.
+  await page.locator('.elements button[data-id="tri-open"]').focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('.elements button[data-id="tri-open"]')).toBeFocused();
+  await expect.poll(() => changed(outside, before.outside)).toBeGreaterThan(outside.width);
+});
+
+test('an older file’s filled shape gets an outline as wide as its file held when a stroke colour is chosen', async ({
+  page,
+}) => {
+  await openOlderPaints(page);
+  await selectLayer(page, 'B');
+  await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0');
+  await page.getByLabel('Stroke color').fill('#ff0000');
+  await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0.5');
+});

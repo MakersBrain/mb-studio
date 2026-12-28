@@ -52,8 +52,7 @@ describe('SVG export', () => {
         transform: transformFromMm({ x: 1, y: 2, width: 20, height: 10, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.3,
-        filled: false,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
       },
       {
         id: 'text',
@@ -91,8 +90,8 @@ describe('SVG export', () => {
         transform: transformFromMm({ x: 1, y: 1, width: 20, height: 20, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: true,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: { type: 'solid', color: '#000000' },
         commands: [
           { kind: 'M', values: [0, 0] },
           { kind: 'L', values: [1, 0] },
@@ -103,11 +102,11 @@ describe('SVG export', () => {
         generator: {
           kind: 'box3d',
           perspective: 'one-point',
-          vanishingX: 0.5,
-          vanishingY: 0.05,
-          depth: 1,
-          secondVanishingX: 1.5,
-          secondVanishingY: 0.5,
+          vanishing: [
+            { x: 500, y: 50 },
+            { x: 1500, y: 500 },
+          ],
+          depth: 1000,
           faceFills: ['#111111', '#222222'],
         },
       },
@@ -127,14 +126,13 @@ describe('SVG export', () => {
         transform: transformFromMm({ x: 1, y: 1, width: 10, height: 5, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: true,
-        fillGradient: {
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: {
           type: 'linear',
-          angle: 45,
+          angle: 45_000,
           stops: [
             { offset: 0, color: '#000000' },
-            { offset: 1, color: '#ffffff' },
+            { offset: 1000, color: '#ffffff' },
           ],
         },
       },
@@ -145,14 +143,12 @@ describe('SVG export', () => {
         transform: transformFromMm({ x: 12, y: 1, width: 10, height: 5, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: true,
-        fillGradient: {
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: {
           type: 'radial',
-          angle: 0,
           stops: [
-            { offset: 0, color: '#ff0000', opacity: 0.8 },
-            { offset: 1, color: '#0000ff' },
+            { offset: 0, color: '#ff0000cc' },
+            { offset: 1000, color: '#0000ff' },
           ],
         },
       },
@@ -175,9 +171,8 @@ describe('SVG export', () => {
         transform: transformFromMm({ x: 1, y: 1, width: 10, height: 5, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: true,
-        fillPattern: { type: 'grid', foreground: 'black', background: 'white', scale: 2 },
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: { type: 'pattern', pattern: 'grid', foreground: '#000000', background: '#ffffff', scale: 2000 },
       },
     ];
     const svg = new TextDecoder().decode(await exportSvg(document));
@@ -254,8 +249,7 @@ describe('SVG export', () => {
         transform: transformFromMm({ x: 2, y: 2, width: 20, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: false,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
         commands: [
           { kind: 'M', values: [0, 0.5] },
           { kind: 'C', values: [0.25, 0, 0.75, 1, 1, 0.5] },

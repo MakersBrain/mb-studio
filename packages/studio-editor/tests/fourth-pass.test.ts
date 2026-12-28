@@ -61,10 +61,8 @@ describe('authoritative sibling JSON Schema', () => {
         id: 'r',
         name: 'r',
         type: 'rectangle',
-        strokeWidth: 0,
-        filled: true,
-        fillColor: 'rgb(61, 59, 58)',
-        strokeColor: '#fff',
+        stroke: { paint: { type: 'solid', color: '#ffffff' }, width: 0 },
+        fill: { type: 'solid', color: '#3d3b3a' },
       },
     ];
     const v5 = toSdkDocument(doc, emptyCarry());
@@ -90,8 +88,7 @@ describe('authoritative sibling JSON Schema', () => {
       transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: false,
+      stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 200 },
     });
     doc.elements = [shape('a', 2), shape('b', 12)];
     doc = groupElements(['a', 'b']).apply(doc);
@@ -138,8 +135,7 @@ describe('zones, touch and recoverable jobs', () => {
       transform: transformFromMm({ x: 1, y: 2, width: 5, height: 5, rotation: 0 }),
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: false,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
       constraints: [{ kind: 'zone', value: 'a' }],
     } as LabelElement;
     doc.elements = [element];

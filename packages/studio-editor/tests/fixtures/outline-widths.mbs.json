@@ -1,0 +1,234 @@
+{
+  "version": 5,
+  "name": "Untitled label",
+  "media": {
+    "width": 60000,
+    "height": 30000,
+    "unit": "micrometre",
+    "dpi": 203,
+    "orientation": "landscape",
+    "printableBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 60000,
+      "height": 30000
+    },
+    "shape": "rectangle",
+    "continuous": false,
+    "zones": []
+  },
+  "coordinateSystem": {
+    "unit": "micrometre",
+    "origin": "top-left",
+    "rounding": "half-away-from-zero"
+  },
+  "elements": [
+    {
+      "id": "filled-rectangle",
+      "transform": {
+        "x": 2000,
+        "y": 2000,
+        "width": 14000,
+        "height": 6000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 0,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 0,
+      "fill": true,
+      "fillColor": "#000000"
+    },
+    {
+      "id": "rectangle-0-5",
+      "transform": {
+        "x": 2000,
+        "y": 11000,
+        "width": 14000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 1,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 500,
+      "fill": false
+    },
+    {
+      "id": "rectangle-1-0",
+      "transform": {
+        "x": 20000,
+        "y": 11000,
+        "width": 14000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 2,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 1000,
+      "fill": false
+    },
+    {
+      "id": "ellipse-0-5",
+      "transform": {
+        "x": 2000,
+        "y": 21000,
+        "width": 14000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 3,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "ellipse",
+      "strokeWidth": 500,
+      "fill": false
+    },
+    {
+      "id": "ellipse-1-0",
+      "transform": {
+        "x": 20000,
+        "y": 21000,
+        "width": 14000,
+        "height": 8000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 4,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "ellipse",
+      "strokeWidth": 1000,
+      "fill": false
+    },
+    {
+      "id": "line-0-5",
+      "transform": {
+        "x": 40000,
+        "y": 12000,
+        "width": 14000,
+        "height": 1000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 5,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "line",
+      "strokeWidth": 500
+    },
+    {
+      "id": "line-1-0",
+      "transform": {
+        "x": 40000,
+        "y": 22000,
+        "width": 14000,
+        "height": 1000,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 6,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "line",
+      "strokeWidth": 1000
+    }
+  ],
+  "resources": [],
+  "fields": [],
+  "extensions": {
+    "makersbrain.render:dither": {
+      "algorithm": "auto",
+      "threshold": 128
+    },
+    "makersbrain.editor:state": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-28T00:00:00Z",
+      "modifiedAt": "2026-12-28T00:00:00Z",
+      "mediaLayout": {
+        "safeArea": {
+          "x": 0,
+          "y": 0,
+          "width": 60,
+          "height": 30
+        },
+        "showCutLine": false
+      },
+      "fonts": [],
+      "resourceNames": {},
+      "elements": {
+        "filled-rectangle": {
+          "name": "filled-rectangle",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "rectangle-0-5": {
+          "name": "rectangle-0-5",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "rectangle-1-0": {
+          "name": "rectangle-1-0",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "ellipse-0-5": {
+          "name": "ellipse-0-5",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "ellipse-1-0": {
+          "name": "ellipse-1-0",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "line-0-5": {
+          "name": "line-0-5",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        },
+        "line-1-0": {
+          "name": "line-1-0",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        }
+      }
+    }
+  }
+}

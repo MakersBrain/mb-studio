@@ -18,8 +18,7 @@ const shape = (id: string, x: number): LabelElement => ({
   transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
-  strokeWidth: 0.2,
-  filled: false,
+  stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
 });
 
 describe('runes editor store', () => {
