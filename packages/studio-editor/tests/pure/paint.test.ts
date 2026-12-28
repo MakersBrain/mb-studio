@@ -2,7 +2,15 @@
 import { describe, expect, it } from 'vitest';
 import { cssColour, hexColour, opaqueHex, colourAlpha, sdkColour, svgPaint } from '../../src/core/colour.js';
 import { generatorFromEditor, generatorToEditor, strokeWidthFrom, strokeWith } from '../../src/core/paint.js';
-import { fromV4Painted, toV4Painted, v4PrintsAsSvg, type V4Painted } from '../../src/core/v5-paint.js';
+import {
+  fromV4Painted,
+  heldFill,
+  keepRemovedFill,
+  toV4Painted,
+  v4PrintsAsSvg,
+  type V4Painted,
+} from '../../src/core/v5-paint.js';
+import { copyCarryEntries, emptyCarry } from '../../src/core/v5-carry.js';
 import type { PathElement, ShapeElement } from '../../src/model/model.js';
 
 /**
@@ -268,6 +276,49 @@ describe('where a v4 shape prints', () => {
       false,
     );
     expect((element as ShapeElement).cornerRadius ?? 0).toBe(0);
+  });
+});
+
+describe('the fill ticking Filled gives back (story E3-11)', () => {
+  const rectangle = { ...base, type: 'rectangle' as const };
+  it('is the fill the box removed, which duplicate and paste copy with the entry', () => {
+    const carry = emptyCarry();
+    keepRemovedFill(carry, { ...rectangle, fill: solid('#cccccc') });
+    expect(heldFill(rectangle, carry.elements.a)).toEqual(solid('#cccccc'));
+    copyCarryEntries(carry, [['b', 'a']]);
+    expect(heldFill({ ...rectangle, id: 'b' }, carry.elements.b)).toEqual(solid('#cccccc'));
+    // Nothing removed, nothing kept.
+    keepRemovedFill(carry, { ...rectangle, id: 'c' });
+    expect(carry.elements.c).toBeUndefined();
+  });
+
+  it('is the colour or pattern an older file held for an unfilled shape, as the build before gave it back', () => {
+    const colour = fromV4Painted({ ...rectangle, strokeWidth: 0.3, filled: false, fillColor: 'navy' }, false);
+    expect(colour.element.fill).toBeUndefined();
+    expect(heldFill(colour.element, { paint: colour.forms })).toEqual(solid('#000080'));
+    const pattern = fromV4Painted(
+      {
+        ...rectangle,
+        strokeWidth: 0.3,
+        filled: false,
+        fillColor: '#123456',
+        fillPattern: { type: 'dots', foreground: 'black', background: 'white', scale: 2 },
+      },
+      false,
+    );
+    expect(heldFill(pattern.element, { paint: pattern.forms })).toEqual({
+      type: 'pattern',
+      pattern: 'dots',
+      foreground: '#000000',
+      background: '#ffffff',
+      scale: 2000,
+    });
+    // Black, which the writer writes for any unfilled shape, is no colour of its own: the tool's colour is used.
+    const black = fromV4Painted({ ...rectangle, strokeWidth: 0.3, filled: false, fillColor: '#000000' }, false);
+    expect(heldFill(black.element, { paint: black.forms })).toBeUndefined();
+    // A filled shape's colour is its fill's, not an unused one.
+    const filled = fromV4Painted({ ...rectangle, strokeWidth: 0.3, filled: true, fillColor: 'navy' }, false);
+    expect(heldFill({ ...filled.element, fill: undefined }, { paint: filled.forms })).toBeUndefined();
   });
 });
 

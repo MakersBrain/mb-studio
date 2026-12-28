@@ -3,18 +3,6 @@
   The inspector's shape and path fields: opacity, stroke, sides, fill, gradients, patterns, corner
   radius and path data.
 -->
-<script module lang="ts">
-  import { SvelteMap } from 'svelte/reactivity';
-  import type { Paint as RemovedFill } from '../../model/model.js';
-  /**
-   * The fill each shape lost when its Filled box was unticked, by element id, for the session (story E3-11). Ticking
-   * the box again gives it back, as a fill switched off and on comes back in Figma and Affinity, where the build before
-   * kept the colour in the element; a shape that lost none is filled with the tool's colour. The Fill color field
-   * shows it, so it is reactive.
-   */
-  const removedFills = new SvelteMap<string, RemovedFill>();
-</script>
-
 <script lang="ts">
   import type { EditorStore } from '../store.svelte.js';
   import { patchElement } from '../../core/commands.js';
@@ -31,7 +19,7 @@
   } from '../../model/units.js';
   import { BLACK, WHITE, cssColour, hexColour, opaqueHex } from '../../core/colour.js';
   import { paintColour, solidPaint, strokeWidthMm, strokeWith } from '../../core/paint.js';
-  import { heldStrokeWidth } from '../../core/v5-paint.js';
+  import { heldFill, heldStrokeWidth, keepRemovedFill } from '../../core/v5-paint.js';
   import { parseSvgPathData } from '../../formats/imports.js';
   import { millimetres, number } from './fields.js';
   type Painted = Extract<
@@ -94,13 +82,20 @@
       },
     });
   }
-  /** What ticking Filled fills `element` with: the fill it lost this session, else the tool's colour. */
-  const refill = (element: Painted): Paint => removedFills.get(element.id) ?? solidPaint(toolFill());
-  /** Ticks or unticks Filled, keeping the fill it removes for the session (`removedFills`). */
+  /**
+   * What ticking Filled fills `element` with: the fill the box removed this session, or the one its older file held
+   * unused (`heldFill`), as a fill switched off and on comes back in Figma and Affinity, else the tool's colour.
+   */
+  const refill = (element: Painted): Paint =>
+    heldFill(element, editor.carry.elements[element.id]) ?? solidPaint(toolFill());
+  /**
+   * Ticks or unticks Filled. The fill it removes is kept in the element's carry entry (`keepRemovedFill`), which
+   * duplicate and paste copy and opening another document drops, and which no file holds.
+   */
   function setFilled(element: Painted, filled: boolean) {
     if (filled) patch(element.id, { fill: refill(element) });
     else {
-      if (element.fill) removedFills.set(element.id, element.fill);
+      keepRemovedFill(editor.carry, element);
       patch(element.id, { fill: undefined });
     }
   }

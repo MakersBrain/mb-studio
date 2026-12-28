@@ -24,7 +24,7 @@
  *   corpus tool. The adapter's calls into the Studio module, whose JSON only the module reads, write with
  *   `moduleCarry()` (see there).
  */
-import type { Id, LabelDocument, ResourceOrigin, Transform } from '../model/model.js';
+import type { Id, LabelDocument, Paint, ResourceOrigin, Transform } from '../model/model.js';
 import type { TransformMm } from '../model/units.js';
 
 /**
@@ -88,6 +88,12 @@ export interface V5ElementCarry {
    * the model names by its SHA-256 (`core/v5-resources.ts`).
    */
   face?: ExactForm<string, Id>;
+  /**
+   * The fill the inspector's Filled box removed from the shape this session (story E3-11), which ticking the box gives
+   * back (`heldFill`, `core/v5-paint.ts`). Not from the file and never written: it is kept here because an entry
+   * follows its element as the inspector needs, copied by duplicate and paste, dropped when another document opens.
+   */
+  removedFill?: Paint;
 }
 
 /**

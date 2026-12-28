@@ -44,14 +44,16 @@ for (const shape of ['Rectangle', 'Ellipse', 'Star'] as const) {
  */
 const olderPaints = new URL('../../packages/studio-editor/tests/fixtures/older-paints.mbs.json', import.meta.url);
 
-async function openOlderPaints(page: Page) {
-  const fixture = await readFile(olderPaints);
-  await page.goto('/');
-  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+async function openFile(page: Page, buffer: Buffer, name: string) {
   await page
     .locator('input[type=file][accept*=".mbs.json"]')
-    .setInputFiles({ name: 'older-paints.mbs.json', mimeType: 'application/json', buffer: fixture });
+    .setInputFiles({ name, mimeType: 'application/json', buffer });
   await expect(page.locator('footer')).toContainText('Opened');
+}
+async function openOlderPaints(page: Page, fixture = olderPaints) {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(fixture), 'older-paints.mbs.json');
 }
 async function selectLayer(page: Page, name: string) {
   await openPanel(page, 'Layers');
@@ -84,6 +86,35 @@ test('an older file’s filled shape without an outline still prints once untick
   // Ticked again, it is filled with its own colour, not the tool's.
   await filled.check();
   await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
+});
+
+test('a copy of an unticked shape gets its fill back, and another document opened does not', async ({ page }) => {
+  await openOlderPaints(page);
+  await selectLayer(page, 'A');
+  const filled = page.getByRole('checkbox', { name: 'Filled' });
+  await filled.uncheck();
+  // Unticked, the field shows the colour ticking gives back.
+  await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).first().click();
+  // The copy is selected: ticked, it is filled with the colour the original lost.
+  await expect(filled).not.toBeChecked();
+  await filled.check();
+  await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
+  // The same file with A saved unfilled: the fill the first document's A lost stays with that document.
+  const text = (await readFile(olderPaints, 'utf8'))
+    .replace(
+      '"strokeWidth": 300,\n      "fill": true,\n      "fillColor": "#cccccc"\n',
+      '"strokeWidth": 300,\n      "fill": false\n',
+    )
+    .replace('"fillColor": "#cccccc"\n          }', '"fillColor": "#000000"\n          }');
+  expect(text).toContain('"fill": false\n    },\n    {\n      "id": "filled-named"');
+  await expect(page.locator('.elements button')).toHaveCount(8);
+  await openFile(page, Buffer.from(text), 'older-paints.mbs.json');
+  await expect(page.locator('.elements button')).toHaveCount(7);
+  await selectLayer(page, 'A');
+  await expect(filled).not.toBeChecked();
+  await filled.check();
+  await expect(page.getByLabel('Fill color')).toHaveValue('#000000');
 });
 
 test('an older file’s filled shape gets an outline as wide as its file held when a stroke colour is chosen', async ({

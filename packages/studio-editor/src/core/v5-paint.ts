@@ -45,7 +45,7 @@ import type {
 } from '../model/model.js';
 import { fromThousandths, toMicrometres, toThousandths } from '../model/units.js';
 import { BLACK, TRANSPARENT, colourHex, cssColour, hexColour, sdkColour, svgPaint } from './colour.js';
-import { exactValue, type ExactForm, type V5ElementCarry } from './v5-carry.js';
+import { exactValue, type ExactForm, type V5Carry, type V5ElementCarry } from './v5-carry.js';
 import { generatorFromEditor, generatorToEditor, type EditorGenerator } from './paint.js';
 
 /** The paint fields of a shape or path as the editor held them before story E3-11: millimetres and CSS colours. */
@@ -531,6 +531,42 @@ export function heldStrokeWidth(element: Painted, entry: V5ElementCarry | undefi
   if (element.stroke) return undefined;
   const exact = entry?.paint?.strokeWidth?.exact;
   return finite(exact) && exact > 0 ? Math.min(MAX_UM, toMicrometres(exact)) : undefined;
+}
+
+const lacks = (value: unknown) => typeof value === 'object' && value !== null && 'lacks' in value;
+/**
+ * The fill ticking Filled gives a shape without one (story E3-11): the fill the Filled box removed this session
+ * (`removedFill`), else the colour, gradient or pattern an older file held for the unfilled shape, read as it prints
+ * once filled, as the build before filled the shape with it. Undefined when there is neither, for the tool's colour.
+ */
+export function heldFill(element: Painted, entry: V5ElementCarry | undefined): Paint | undefined {
+  if (entry?.removedFill) return structuredClone(entry.removedFill);
+  const forms = entry?.paint;
+  const unused = (key: 'fillColor' | 'fillGradient' | 'fillPattern') =>
+    forms?.[key] && lacks(forms[key].value) ? forms[key] : undefined;
+  const colour = unused('fillColor');
+  const gradient = unused('fillGradient');
+  const pattern = unused('fillPattern');
+  if (!colour && !gradient && !pattern) return undefined;
+  const filled = {
+    type: element.type,
+    filled: true,
+    fillColor: colour ? (colour.exact as string | undefined) : BLACK,
+    fillGradient: gradient?.exact as FillGradient | undefined,
+    fillPattern: pattern?.exact as FillPattern | undefined,
+  };
+  const drawn = v4PrintsAsSvg({
+    ...filled,
+    strokeWidth: element.stroke ? fromThousandths(element.stroke.width) : 0,
+    strokeDash: element.stroke?.dash,
+    strokeCap: element.stroke?.cap,
+    cornerRadius: element.type === 'rectangle' ? fromThousandths((element as ShapeElement).cornerRadius ?? 0) : 0,
+  });
+  return readFill(filled as unknown as V4Painted, drawn);
+}
+/** Keeps the fill the Filled box removes from `element` for the session, for `heldFill` (story E3-11). */
+export function keepRemovedFill(carry: V5Carry, element: Painted): void {
+  if (element.fill) (carry.elements[element.id] ??= {}).removedFill = structuredClone(element.fill);
 }
 
 /** Whether `key` is a v4 paint field (the stroke's and the fill's). */

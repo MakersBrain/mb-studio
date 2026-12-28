@@ -8,7 +8,7 @@ import { emptyCarry, moduleCarry, type V5Carry } from '../../src/core/v5-carry.j
 import { patchElement } from '../../src/core/commands.js';
 import { booleanElements } from '../../src/core/geometry/boolean-operations.js';
 import { solidPaint, strokeWith } from '../../src/core/paint.js';
-import { heldStrokeWidth } from '../../src/core/v5-paint.js';
+import { heldFill, heldStrokeWidth, keepRemovedFill } from '../../src/core/v5-paint.js';
 import { defaultDocument, type LabelDocument, type LabelElement, type ShapeElement } from '../../src/model/model.js';
 import { transformFromMm } from '../../src/model/units.js';
 
@@ -87,6 +87,16 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
     expect(shape(reopened, id).fill).toBeUndefined();
     expect(shape(reopened, id).stroke).toBeUndefined();
     expect(routes(reopened, reopenedCarry)).toEqual(page(without(document, id), carry));
+  });
+
+  it('keeps the fill Filled removed beside the document, and writes it in no file', () => {
+    const { document, carry } = open();
+    const unticked = patchElement('filled-plain', { fill: undefined } as Partial<LabelElement>).apply(document);
+    const saved = serializeDocument(unticked, carry);
+    keepRemovedFill(carry, shape(document, 'filled-plain'));
+    expect(heldFill(shape(unticked, 'filled-plain'), carry.elements['filled-plain'])).toEqual(solidPaint('#cccccc'));
+    expect(serializeDocument(unticked, carry)).toBe(saved);
+    expect(saved).not.toContain('removedFill');
   });
 
   it.each(filled.slice(0, 2))('draws %s with rounded corners without an outline, on both routes', (id) => {
