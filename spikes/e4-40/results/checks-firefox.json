@@ -1,0 +1,546 @@
+{
+ "browser": "firefox",
+ "version": "148.0.2",
+ "date": "2026-12-28T16:45:11.893Z",
+ "results": [
+  {
+   "proxy": "textarea",
+   "check": "proxy in use",
+   "pass": true,
+   "synthetic": false,
+   "inUse": "textarea"
+  },
+  {
+   "proxy": "textarea",
+   "check": "type",
+   "pass": true,
+   "synthetic": false,
+   "tail": "r. Hello"
+  },
+  {
+   "proxy": "textarea",
+   "check": "bounds within one line of the caret after typing",
+   "pass": true,
+   "synthetic": false,
+   "ok": true,
+   "caret": {
+    "x": 823.6875000096387,
+    "y": 562.0535494163075,
+    "height": 55.029921260495996
+   },
+   "textarea": {
+    "x": 823.683349609375,
+    "y": 562.0499877929688,
+    "height": 55.0333251953125
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "Backspace",
+   "pass": true,
+   "synthetic": false,
+   "tail": "ur. Hell"
+  },
+  {
+   "proxy": "textarea",
+   "check": "ArrowLeft then Delete",
+   "pass": true,
+   "synthetic": false,
+   "tail": "our. Hel",
+   "sel": 664
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Backspace deletes the word",
+   "pass": true,
+   "synthetic": false,
+   "tail": "n your. "
+  },
+  {
+   "proxy": "textarea",
+   "check": "events seen (typing)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 285,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "H",
+     "isComposing": false
+    },
+    {
+     "t": 301,
+     "type": "keydown",
+     "key": "e",
+     "code": "KeyE",
+     "keyCode": 69,
+     "isComposing": false
+    },
+    {
+     "t": 301,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "e",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 302,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "e",
+     "isComposing": false
+    },
+    {
+     "t": 325,
+     "type": "keydown",
+     "key": "l",
+     "code": "KeyL",
+     "keyCode": 76,
+     "isComposing": false
+    },
+    {
+     "t": 325,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 325,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false
+    },
+    {
+     "t": 342,
+     "type": "keydown",
+     "key": "l",
+     "code": "KeyL",
+     "keyCode": 76,
+     "isComposing": false
+    },
+    {
+     "t": 342,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 343,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false
+    },
+    {
+     "t": 353,
+     "type": "keydown",
+     "key": "o",
+     "code": "KeyO",
+     "keyCode": 79,
+     "isComposing": false
+    },
+    {
+     "t": 354,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "o",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 354,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "o",
+     "isComposing": false
+    },
+    {
+     "t": 374,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 374,
+     "type": "beforeinput",
+     "inputType": "deleteContentBackward",
+     "data": null,
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 374,
+     "type": "input",
+     "inputType": "deleteContentBackward",
+     "data": null,
+     "isComposing": false
+    },
+    {
+     "t": 386,
+     "type": "keydown",
+     "key": "ArrowLeft",
+     "code": "ArrowLeft",
+     "keyCode": 37,
+     "isComposing": false
+    },
+    {
+     "t": 392,
+     "type": "keydown",
+     "key": "Delete",
+     "code": "Delete",
+     "keyCode": 46,
+     "isComposing": false
+    },
+    {
+     "t": 392,
+     "type": "beforeinput",
+     "inputType": "deleteContentForward",
+     "data": null,
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 392,
+     "type": "input",
+     "inputType": "deleteContentForward",
+     "data": null,
+     "isComposing": false
+    },
+    {
+     "t": 408,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 408,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 408,
+     "type": "beforeinput",
+     "inputType": "deleteWordBackward",
+     "data": null,
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 409,
+     "type": "input",
+     "inputType": "deleteWordBackward",
+     "data": null,
+     "isComposing": false
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "Enter starts a paragraph",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\". abc def\\nxy\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Z undoes the last burst",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Z three times returns to the start",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"known your. \""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Shift+Z redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"our. abc def\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Y redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "events seen (undo)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 182,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 182,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 182,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 197,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 197,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 197,
+     "type": "undo",
+     "kind": "enter"
+    },
+    {
+     "t": 205,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 206,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 206,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 216,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 216,
+     "type": "keydown",
+     "key": "Shift",
+     "code": "ShiftLeft",
+     "keyCode": 16,
+     "isComposing": false
+    },
+    {
+     "t": 217,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 217,
+     "type": "redo",
+     "kind": "type"
+    },
+    {
+     "t": 249,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 250,
+     "type": "keydown",
+     "key": "y",
+     "code": "KeyY",
+     "keyCode": 89,
+     "isComposing": false
+    },
+    {
+     "t": 250,
+     "type": "redo",
+     "kind": "enter"
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "dead key, then the composed letter (Playwright insertText)",
+   "pass": true,
+   "synthetic": true,
+   "tail": "r. é",
+   "deadKey": "Playwright refuses the key: keyboard.press: Unknown key: \"Dead\"",
+   "events": [
+    {
+     "t": 85,
+     "type": "compositionstart",
+     "data": ""
+    },
+    {
+     "t": 85,
+     "type": "compositionupdate",
+     "data": "é"
+    },
+    {
+     "t": 85,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "é",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 86,
+     "type": "compositionend",
+     "data": "é"
+    },
+    {
+     "t": 91,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "é",
+     "isComposing": false
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "scripted composition is drawn underlined, then commits",
+   "pass": true,
+   "synthetic": true,
+   "tail": ". 日本",
+   "underlines": 1
+  },
+  {
+   "proxy": "textarea",
+   "check": "textarea within one line of the caret",
+   "pass": true,
+   "synthetic": false,
+   "ok": true,
+   "caret": {
+    "x": 771.2332677255513,
+    "y": 562.0535494163075,
+    "height": 55.029921260495996
+   },
+   "textarea": {
+    "x": 771.2333374023438,
+    "y": 562.0499877929688,
+    "height": 55.0333251953125
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "one undo removes the scripted composition",
+   "pass": true,
+   "synthetic": true,
+   "tail": "your. "
+  },
+  {
+   "proxy": "textarea",
+   "check": "shrink-to-fit search: at most 11 layouts a keystroke, and the text fits",
+   "pass": true,
+   "synthetic": false,
+   "scaleBefore": 0.7879999876022339,
+   "scaleAfter": 0.7590000033378601,
+   "maxLayouts": 11
+  },
+  {
+   "proxy": "textarea",
+   "check": "shrink-to-fit fallback: one layout a keystroke, a search when typing pauses",
+   "pass": true,
+   "synthetic": false,
+   "scaleWhileTyping": 0.7879999876022339,
+   "scaleAfterPause": 0.7590000033378601,
+   "overflowWhileTyping": true,
+   "search": {
+    "t": 897,
+    "type": "shrink-search",
+    "ms": 36,
+    "scale": 0.7590000033378601,
+    "layouts": 11
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "a click at a glyph edge puts the caret at that cluster boundary",
+   "pass": true,
+   "synthetic": false,
+   "clicks": 16,
+   "misses": []
+  },
+  {
+   "proxy": "textarea",
+   "check": "a double click selects the word",
+   "pass": true,
+   "synthetic": false,
+   "word": "thermal"
+  },
+  {
+   "proxy": "textarea",
+   "check": "ArrowDown moves to the next engine line at the same x",
+   "pass": true,
+   "synthetic": false,
+   "from": {
+    "x": 24.647022637945458,
+    "y": 229.7574864202356,
+    "height": 37.039370079179996
+   },
+   "to": {
+    "x": 29.853100393912793,
+    "y": 266.79685649941564,
+    "height": 37.039370079179996
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "Shift+ArrowRight extends by clusters",
+   "pass": true,
+   "synthetic": false,
+   "sel": [
+    281,
+    283
+   ]
+  }
+ ]
+}

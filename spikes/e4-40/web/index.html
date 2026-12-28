@@ -1,0 +1,187 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>E4-40 text input harness</title>
+    <style>
+      body {
+        margin: 0;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+        color: #111;
+        background: #f4f4f2;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        align-items: center;
+        padding: 8px 12px;
+        background: #fff;
+        border-bottom: 1px solid #ccc;
+      }
+      header label {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+      }
+      #status {
+        font-weight: 600;
+      }
+      #paper {
+        position: relative;
+        margin: 16px 12px;
+        min-height: 200px;
+      }
+      /* The frame: the engine's drawing, the selection under it, the caret over it. */
+      .stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        background: #fff;
+        outline: 1px solid #bbb;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: text;
+        /* Chromium paints its own caret in an EditContext's element, at the start of the element. */
+        caret-color: transparent;
+      }
+      .ec-host {
+        position: absolute;
+        inset: 0;
+        outline: none;
+        caret-color: transparent;
+        z-index: 1;
+      }
+      .stage:focus,
+      .stage:focus-within {
+        outline: 2px solid #1a5fd0;
+      }
+      .stage svg {
+        position: absolute;
+        left: 0;
+        top: 0;
+        overflow: visible;
+        pointer-events: none;
+      }
+      .stage svg text {
+        white-space: pre;
+      }
+      .sel {
+        fill: #b4d0ff;
+      }
+      .caret {
+        fill: #000;
+        animation: blink 1.06s steps(1) infinite;
+      }
+      .caret.moved {
+        animation: none;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .caret {
+          animation: none;
+        }
+      }
+      .composition {
+        stroke: #000;
+        stroke-width: 1.5;
+      }
+      /* The hidden textarea proxy: kept under the caret, invisible, still focusable and read by screen readers. */
+      .proxy-textarea {
+        position: absolute;
+        opacity: 0;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        resize: none;
+        overflow: hidden;
+        white-space: pre;
+        background: transparent;
+        color: transparent;
+        caret-color: transparent;
+        font-size: 16px;
+        line-height: 1;
+        width: 2px;
+        z-index: 2;
+      }
+      /* Visually hidden, still in the accessibility tree (the EditContext mirror variant). */
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: pre-wrap;
+      }
+      #baseline {
+        position: absolute;
+        left: 0;
+        border: 1px dashed #999;
+        padding: 4px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: #fff;
+      }
+      #log {
+        font:
+          12px/1.3 ui-monospace,
+          monospace;
+        white-space: pre;
+        overflow: auto;
+        max-height: 40vh;
+        margin: 0 12px 12px;
+        padding: 6px;
+        background: #fff;
+        border: 1px solid #ccc;
+      }
+      #report {
+        width: calc(100% - 24px);
+        margin: 0 12px 12px;
+        height: 30vh;
+        font:
+          12px ui-monospace,
+          monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <label
+        >Frame
+        <select id="frame"></select
+      ></label>
+      <label
+        >Proxy
+        <select id="proxy">
+          <option value="auto">auto (EditContext where present)</option>
+          <option value="editcontext">EditContext</option>
+          <option value="textarea">hidden textarea</option>
+        </select></label
+      >
+      <label
+        >Shrink while typing
+        <select id="fit">
+          <option value="search">search on every keystroke</option>
+          <option value="fallback">keep the scale, search on pause</option>
+        </select></label
+      >
+      <label><input type="checkbox" id="autocorrect" checked /> autocorrect on</label>
+      <label><input type="checkbox" id="showlog" /> event log</label>
+      <button id="reportBtn" type="button">Report</button>
+      <span id="status"></span>
+    </header>
+    <div id="paper"></div>
+    <pre id="log" hidden></pre>
+    <textarea id="report" hidden readonly aria-label="Report"></textarea>
+    <script type="module" src="/web/editor.js"></script>
+  </body>
+</html>

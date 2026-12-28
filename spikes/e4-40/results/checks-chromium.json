@@ -1,0 +1,2802 @@
+{
+ "browser": "chromium",
+ "version": "156.0.8078.47",
+ "date": "2026-12-28T16:46:46.177Z",
+ "results": [
+  {
+   "proxy": "editcontext",
+   "check": "proxy in use",
+   "pass": true,
+   "synthetic": false,
+   "inUse": "editcontext"
+  },
+  {
+   "proxy": "editcontext",
+   "check": "type",
+   "pass": true,
+   "synthetic": false,
+   "tail": "r. Hello"
+  },
+  {
+   "proxy": "editcontext",
+   "check": "bounds within one line of the caret after typing",
+   "pass": true,
+   "synthetic": false,
+   "ok": true,
+   "caret": {
+    "x": 823.6875000096387,
+    "y": 560.0472933127919,
+    "height": 55.029921260495996
+   },
+   "selectionBounds": {
+    "x": 823.6875000096387,
+    "y": 560.0472933127919,
+    "width": 1,
+    "height": 55.029921260495996,
+    "top": 560.0472933127919,
+    "right": 824.6875000096387,
+    "bottom": 615.0772145732878,
+    "left": 823.6875000096387
+   },
+   "controlBounds": {
+    "x": 12,
+    "y": 79.59375,
+    "width": 831.484375,
+    "height": 1133.84375,
+    "top": 79.59375,
+    "right": 843.484375,
+    "bottom": 1213.4375,
+    "left": 12
+   }
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Backspace",
+   "pass": true,
+   "synthetic": false,
+   "tail": "ur. Hell"
+  },
+  {
+   "proxy": "editcontext",
+   "check": "ArrowLeft then Delete",
+   "pass": true,
+   "synthetic": false,
+   "tail": "our. Hel",
+   "sel": 664
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Ctrl+Backspace deletes the word",
+   "pass": true,
+   "synthetic": false,
+   "tail": "n your. "
+  },
+  {
+   "proxy": "editcontext",
+   "check": "events seen (typing)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 111.1,
+     "type": "textupdate",
+     "range": [
+      661,
+      661
+     ],
+     "text": "H",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 116.6,
+     "type": "keydown",
+     "key": "e",
+     "code": "KeyE",
+     "keyCode": 69,
+     "isComposing": false
+    },
+    {
+     "t": 116.7,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "e"
+    },
+    {
+     "t": 116.7,
+     "type": "textupdate",
+     "range": [
+      662,
+      662
+     ],
+     "text": "e",
+     "sel": [
+      663,
+      663
+     ]
+    },
+    {
+     "t": 120,
+     "type": "keydown",
+     "key": "l",
+     "code": "KeyL",
+     "keyCode": 76,
+     "isComposing": false
+    },
+    {
+     "t": 120.1,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "l"
+    },
+    {
+     "t": 120.2,
+     "type": "textupdate",
+     "range": [
+      663,
+      663
+     ],
+     "text": "l",
+     "sel": [
+      664,
+      664
+     ]
+    },
+    {
+     "t": 123.3,
+     "type": "keydown",
+     "key": "l",
+     "code": "KeyL",
+     "keyCode": 76,
+     "isComposing": false
+    },
+    {
+     "t": 123.4,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "l"
+    },
+    {
+     "t": 123.4,
+     "type": "textupdate",
+     "range": [
+      664,
+      664
+     ],
+     "text": "l",
+     "sel": [
+      665,
+      665
+     ]
+    },
+    {
+     "t": 127.1,
+     "type": "keydown",
+     "key": "o",
+     "code": "KeyO",
+     "keyCode": 79,
+     "isComposing": false
+    },
+    {
+     "t": 127.2,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "o"
+    },
+    {
+     "t": 127.2,
+     "type": "textupdate",
+     "range": [
+      665,
+      665
+     ],
+     "text": "o",
+     "sel": [
+      666,
+      666
+     ]
+    },
+    {
+     "t": 136.1,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 136.2,
+     "type": "beforeinput",
+     "inputType": "deleteContentBackward",
+     "data": null
+    },
+    {
+     "t": 136.3,
+     "type": "textupdate",
+     "range": [
+      665,
+      666
+     ],
+     "text": "",
+     "sel": [
+      665,
+      665
+     ]
+    },
+    {
+     "t": 141.3,
+     "type": "keydown",
+     "key": "ArrowLeft",
+     "code": "ArrowLeft",
+     "keyCode": 37,
+     "isComposing": false
+    },
+    {
+     "t": 142.5,
+     "type": "keydown",
+     "key": "Delete",
+     "code": "Delete",
+     "keyCode": 46,
+     "isComposing": false
+    },
+    {
+     "t": 142.5,
+     "type": "beforeinput",
+     "inputType": "deleteContentForward",
+     "data": null
+    },
+    {
+     "t": 142.6,
+     "type": "textupdate",
+     "range": [
+      664,
+      665
+     ],
+     "text": "",
+     "sel": [
+      664,
+      664
+     ]
+    },
+    {
+     "t": 146.9,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 147.5,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 147.5,
+     "type": "beforeinput",
+     "inputType": "deleteWordBackward",
+     "data": null
+    },
+    {
+     "t": 147.5,
+     "type": "textupdate",
+     "range": [
+      661,
+      664
+     ],
+     "text": "",
+     "sel": [
+      661,
+      661
+     ]
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Enter starts a paragraph",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\". abc def\\nxy\""
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Ctrl+Z undoes the last burst",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Ctrl+Z three times returns to the start",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"known your. \""
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Ctrl+Shift+Z redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"our. abc def\""
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Ctrl+Y redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "editcontext",
+   "check": "events seen (undo)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 119.9,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 120.2,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 120.3,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 124.3,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 124.5,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 124.5,
+     "type": "undo",
+     "kind": "enter"
+    },
+    {
+     "t": 127.1,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 127.3,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 127.3,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 130.9,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 131.1,
+     "type": "keydown",
+     "key": "Shift",
+     "code": "ShiftLeft",
+     "keyCode": 16,
+     "isComposing": false
+    },
+    {
+     "t": 131.3,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 131.4,
+     "type": "redo",
+     "kind": "type"
+    },
+    {
+     "t": 135,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 135.2,
+     "type": "keydown",
+     "key": "y",
+     "code": "KeyY",
+     "keyCode": 89,
+     "isComposing": false
+    },
+    {
+     "t": 135.2,
+     "type": "redo",
+     "kind": "enter"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext",
+   "check": "dead key as a composition (Linux, macOS)",
+   "pass": true,
+   "synthetic": true,
+   "tail": "r. é",
+   "duringComposition": {
+    "start": 661,
+    "end": 662
+   },
+   "underlines": 1,
+   "events": [
+    {
+     "t": 83,
+     "type": "keydown",
+     "key": "Dead",
+     "code": "Quote",
+     "keyCode": 222,
+     "isComposing": false
+    },
+    {
+     "t": 84,
+     "type": "compositionstart",
+     "data": "´"
+    },
+    {
+     "t": 84.2,
+     "type": "textupdate",
+     "range": [
+      661,
+      661
+     ],
+     "text": "´",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 88.6,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 88.8,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      662
+     ]
+    },
+    {
+     "t": 93,
+     "type": "textupdate",
+     "range": [
+      661,
+      662
+     ],
+     "text": "é",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 94.8,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 94.8,
+     "type": "compositionend",
+     "data": "é"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext",
+   "check": "dead key as a key without text (Windows)",
+   "pass": true,
+   "synthetic": true,
+   "tail": ". éé",
+   "events": [
+    {
+     "t": 88.8,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      662
+     ]
+    },
+    {
+     "t": 93,
+     "type": "textupdate",
+     "range": [
+      661,
+      662
+     ],
+     "text": "é",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 94.8,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 94.8,
+     "type": "compositionend",
+     "data": "é"
+    },
+    {
+     "t": 98.6,
+     "type": "keydown",
+     "key": "Dead",
+     "code": "Quote",
+     "keyCode": 222,
+     "isComposing": false
+    },
+    {
+     "t": 99.5,
+     "type": "keydown",
+     "key": "é",
+     "code": "KeyE",
+     "keyCode": 69,
+     "isComposing": false
+    },
+    {
+     "t": 99.6,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "é"
+    },
+    {
+     "t": 99.7,
+     "type": "textupdate",
+     "range": [
+      662,
+      662
+     ],
+     "text": "é",
+     "sel": [
+      663,
+      663
+     ]
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext",
+   "check": "composition is drawn underlined while composing",
+   "pass": true,
+   "synthetic": true,
+   "composition": {
+    "start": 661,
+    "end": 664
+   },
+   "underlines": 1
+  },
+  {
+   "proxy": "editcontext",
+   "check": "bounds within one line of the caret while composing",
+   "pass": true,
+   "synthetic": true,
+   "ok": true,
+   "caret": {
+    "x": 794.8213582770125,
+    "y": 560.0472933127919,
+    "height": 55.029921260495996
+   },
+   "selectionBounds": {
+    "x": 794.8213582770125,
+    "y": 560.0472933127919,
+    "width": 1,
+    "height": 55.029921260495996,
+    "top": 560.0472933127919,
+    "right": 795.8213582770125,
+    "bottom": 615.0772145732878,
+    "left": 794.8213582770125
+   },
+   "controlBounds": {
+    "x": 12,
+    "y": 79.59375,
+    "width": 831.484375,
+    "height": 1133.84375,
+    "top": 79.59375,
+    "right": 843.484375,
+    "bottom": 1213.4375,
+    "left": 12
+   }
+  },
+  {
+   "proxy": "editcontext",
+   "check": "composition commits the chosen text",
+   "pass": true,
+   "synthetic": true,
+   "tail": ". 日本"
+  },
+  {
+   "proxy": "editcontext",
+   "check": "one undo removes the committed composition",
+   "pass": true,
+   "synthetic": true,
+   "tail": "your. "
+  },
+  {
+   "proxy": "editcontext",
+   "check": "events seen (composition)",
+   "pass": true,
+   "synthetic": true,
+   "events": [
+    {
+     "t": 82,
+     "type": "compositionstart",
+     "data": "に"
+    },
+    {
+     "t": 82.1,
+     "type": "textupdate",
+     "range": [
+      661,
+      661
+     ],
+     "text": "に",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 85.6,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 85.7,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      662
+     ]
+    },
+    {
+     "t": 101.3,
+     "type": "textupdate",
+     "range": [
+      661,
+      662
+     ],
+     "text": "にほ",
+     "sel": [
+      663,
+      663
+     ]
+    },
+    {
+     "t": 103.4,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 103.5,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      663
+     ]
+    },
+    {
+     "t": 105.6,
+     "type": "textupdate",
+     "range": [
+      661,
+      663
+     ],
+     "text": "にほん",
+     "sel": [
+      664,
+      664
+     ]
+    },
+    {
+     "t": 107.6,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 107.6,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      664
+     ]
+    },
+    {
+     "t": 111.2,
+     "type": "textupdate",
+     "range": [
+      661,
+      664
+     ],
+     "text": "日本",
+     "sel": [
+      663,
+      663
+     ]
+    },
+    {
+     "t": 112.8,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 112.9,
+     "type": "compositionend",
+     "data": "日本"
+    },
+    {
+     "t": 116.2,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 116.6,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 116.7,
+     "type": "undo",
+     "kind": "composition"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Latin words composed as Gboard does commit once each",
+   "pass": true,
+   "synthetic": true,
+   "tail": "r. hello world"
+  },
+  {
+   "proxy": "editcontext",
+   "check": "a replacement range rewrites the typed word (autocorrect)",
+   "pass": true,
+   "synthetic": true,
+   "tail": " world the",
+   "how": "replacement range sent",
+   "events": [
+    {
+     "t": 159.6,
+     "type": "keydown",
+     "key": "h",
+     "code": "KeyH",
+     "keyCode": 72,
+     "isComposing": false
+    },
+    {
+     "t": 159.6,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "h"
+    },
+    {
+     "t": 159.7,
+     "type": "textupdate",
+     "range": [
+      675,
+      675
+     ],
+     "text": "h",
+     "sel": [
+      676,
+      676
+     ]
+    },
+    {
+     "t": 163.1,
+     "type": "compositionstart",
+     "data": "the"
+    },
+    {
+     "t": 163.1,
+     "type": "textupdate",
+     "range": [
+      673,
+      676
+     ],
+     "text": "the",
+     "sel": [
+      676,
+      676
+     ]
+    },
+    {
+     "t": 164,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 164.1,
+     "type": "characterboundsupdate",
+     "range": [
+      673,
+      676
+     ]
+    },
+    {
+     "t": 165,
+     "type": "textupdate",
+     "range": [
+      673,
+      676
+     ],
+     "text": "the",
+     "sel": [
+      676,
+      676
+     ]
+    },
+    {
+     "t": 165.9,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 165.9,
+     "type": "compositionend",
+     "data": "the"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext",
+   "check": "text inserted over a selected word replaces it",
+   "pass": true,
+   "synthetic": true,
+   "tail": "ld the world"
+  },
+  {
+   "proxy": "editcontext",
+   "check": "shrink-to-fit search: at most 11 layouts a keystroke, and the text fits",
+   "pass": true,
+   "synthetic": false,
+   "scaleBefore": 0.7879999876022339,
+   "scaleAfter": 0.7590000033378601,
+   "maxLayouts": 11
+  },
+  {
+   "proxy": "editcontext",
+   "check": "shrink-to-fit fallback: one layout a keystroke, a search when typing pauses",
+   "pass": true,
+   "synthetic": false,
+   "scaleWhileTyping": 0.7879999876022339,
+   "scaleAfterPause": 0.7590000033378601,
+   "overflowWhileTyping": true,
+   "search": {
+    "t": 664,
+    "type": "shrink-search",
+    "ms": 5.1,
+    "scale": 0.7590000033378601,
+    "layouts": 11
+   }
+  },
+  {
+   "proxy": "editcontext",
+   "check": "a click at a glyph edge puts the caret at that cluster boundary",
+   "pass": true,
+   "synthetic": false,
+   "clicks": 16,
+   "misses": []
+  },
+  {
+   "proxy": "editcontext",
+   "check": "a double click selects the word",
+   "pass": true,
+   "synthetic": false,
+   "word": "thermal"
+  },
+  {
+   "proxy": "editcontext",
+   "check": "ArrowDown moves to the next engine line at the same x",
+   "pass": true,
+   "synthetic": false,
+   "from": {
+    "x": 24.647022637945458,
+    "y": 227.75123031671998,
+    "height": 37.039370079179996
+   },
+   "to": {
+    "x": 29.853100393912793,
+    "y": 264.7906003959,
+    "height": 37.039370079179996
+   }
+  },
+  {
+   "proxy": "editcontext",
+   "check": "Shift+ArrowRight extends by clusters",
+   "pass": true,
+   "synthetic": false,
+   "sel": [
+    281,
+    283
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "proxy in use",
+   "pass": true,
+   "synthetic": false,
+   "inUse": "editcontext"
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "type",
+   "pass": true,
+   "synthetic": false,
+   "tail": "r. Hello"
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "bounds within one line of the caret after typing",
+   "pass": true,
+   "synthetic": false,
+   "ok": true,
+   "caret": {
+    "x": 823.6875000096387,
+    "y": 560.0472933127919,
+    "height": 55.029921260495996
+   },
+   "selectionBounds": {
+    "x": 823.6875000096387,
+    "y": 560.0472933127919,
+    "width": 1,
+    "height": 55.029921260495996,
+    "top": 560.0472933127919,
+    "right": 824.6875000096387,
+    "bottom": 615.0772145732878,
+    "left": 823.6875000096387
+   },
+   "controlBounds": {
+    "x": 12,
+    "y": 79.59375,
+    "width": 831.484375,
+    "height": 1133.84375,
+    "top": 79.59375,
+    "right": 843.484375,
+    "bottom": 1213.4375,
+    "left": 12
+   }
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Backspace",
+   "pass": true,
+   "synthetic": false,
+   "tail": "ur. Hell"
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "ArrowLeft then Delete",
+   "pass": true,
+   "synthetic": false,
+   "tail": "our. Hel",
+   "sel": 664
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Ctrl+Backspace deletes the word",
+   "pass": true,
+   "synthetic": false,
+   "tail": "n your. "
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "the DOM selection in the hidden copy follows the story",
+   "pass": true,
+   "synthetic": false,
+   "dom": {
+    "inMirror": true,
+    "anchor": 663,
+    "focus": 662,
+    "mirror": 663
+   },
+   "sel": [
+    662,
+    663
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "events seen (typing)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 125.9,
+     "type": "textupdate",
+     "range": [
+      665,
+      666
+     ],
+     "text": "",
+     "sel": [
+      665,
+      665
+     ]
+    },
+    {
+     "t": 130.7,
+     "type": "keydown",
+     "key": "ArrowLeft",
+     "code": "ArrowLeft",
+     "keyCode": 37,
+     "isComposing": false
+    },
+    {
+     "t": 131.5,
+     "type": "keydown",
+     "key": "Delete",
+     "code": "Delete",
+     "keyCode": 46,
+     "isComposing": false
+    },
+    {
+     "t": 131.5,
+     "type": "beforeinput",
+     "inputType": "deleteContentForward",
+     "data": null
+    },
+    {
+     "t": 131.6,
+     "type": "textupdate",
+     "range": [
+      664,
+      665
+     ],
+     "text": "",
+     "sel": [
+      664,
+      664
+     ]
+    },
+    {
+     "t": 137.3,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 137.7,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 137.8,
+     "type": "beforeinput",
+     "inputType": "deleteWordBackward",
+     "data": null
+    },
+    {
+     "t": 137.9,
+     "type": "textupdate",
+     "range": [
+      661,
+      664
+     ],
+     "text": "",
+     "sel": [
+      661,
+      661
+     ]
+    },
+    {
+     "t": 142.2,
+     "type": "keydown",
+     "key": "a",
+     "code": "KeyA",
+     "keyCode": 65,
+     "isComposing": false
+    },
+    {
+     "t": 142.2,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "a"
+    },
+    {
+     "t": 142.3,
+     "type": "textupdate",
+     "range": [
+      661,
+      661
+     ],
+     "text": "a",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 144.9,
+     "type": "keydown",
+     "key": "b",
+     "code": "KeyB",
+     "keyCode": 66,
+     "isComposing": false
+    },
+    {
+     "t": 144.9,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "b"
+    },
+    {
+     "t": 145,
+     "type": "textupdate",
+     "range": [
+      662,
+      662
+     ],
+     "text": "b",
+     "sel": [
+      663,
+      663
+     ]
+    },
+    {
+     "t": 147.5,
+     "type": "keydown",
+     "key": "Shift",
+     "code": "ShiftLeft",
+     "keyCode": 16,
+     "isComposing": false
+    },
+    {
+     "t": 147.7,
+     "type": "keydown",
+     "key": "ArrowLeft",
+     "code": "ArrowLeft",
+     "keyCode": 37,
+     "isComposing": false
+    },
+    {
+     "t": 153.9,
+     "type": "keydown",
+     "key": "ArrowRight",
+     "code": "ArrowRight",
+     "keyCode": 39,
+     "isComposing": false
+    },
+    {
+     "t": 156,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 156.1,
+     "type": "beforeinput",
+     "inputType": "deleteContentBackward",
+     "data": null
+    },
+    {
+     "t": 156.1,
+     "type": "textupdate",
+     "range": [
+      662,
+      663
+     ],
+     "text": "",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 159.1,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 159.1,
+     "type": "beforeinput",
+     "inputType": "deleteContentBackward",
+     "data": null
+    },
+    {
+     "t": 159.1,
+     "type": "textupdate",
+     "range": [
+      661,
+      662
+     ],
+     "text": "",
+     "sel": [
+      661,
+      661
+     ]
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Enter starts a paragraph",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\". abc def\\nxy\""
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Ctrl+Z undoes the last burst",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Ctrl+Z three times returns to the start",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"known your. \""
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Ctrl+Shift+Z redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"our. abc def\""
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Ctrl+Y redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "events seen (undo)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 131,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 131.4,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 131.6,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 137.6,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 138,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 138.1,
+     "type": "undo",
+     "kind": "enter"
+    },
+    {
+     "t": 141.8,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 142.1,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 142.2,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 147.3,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 147.5,
+     "type": "keydown",
+     "key": "Shift",
+     "code": "ShiftLeft",
+     "keyCode": 16,
+     "isComposing": false
+    },
+    {
+     "t": 147.8,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 148,
+     "type": "redo",
+     "kind": "type"
+    },
+    {
+     "t": 153.1,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 153.4,
+     "type": "keydown",
+     "key": "y",
+     "code": "KeyY",
+     "keyCode": 89,
+     "isComposing": false
+    },
+    {
+     "t": 153.4,
+     "type": "redo",
+     "kind": "enter"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "dead key as a composition (Linux, macOS)",
+   "pass": true,
+   "synthetic": true,
+   "tail": "r. é",
+   "duringComposition": {
+    "start": 661,
+    "end": 662
+   },
+   "underlines": 1,
+   "events": [
+    {
+     "t": 91.2,
+     "type": "keydown",
+     "key": "Dead",
+     "code": "Quote",
+     "keyCode": 222,
+     "isComposing": false
+    },
+    {
+     "t": 92.4,
+     "type": "compositionstart",
+     "data": "´"
+    },
+    {
+     "t": 92.6,
+     "type": "textupdate",
+     "range": [
+      661,
+      661
+     ],
+     "text": "´",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 98.9,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 99,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      662
+     ]
+    },
+    {
+     "t": 102.5,
+     "type": "textupdate",
+     "range": [
+      661,
+      662
+     ],
+     "text": "é",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 105.3,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 105.4,
+     "type": "compositionend",
+     "data": "é"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "dead key as a key without text (Windows)",
+   "pass": true,
+   "synthetic": true,
+   "tail": ". éé",
+   "events": [
+    {
+     "t": 99,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      662
+     ]
+    },
+    {
+     "t": 102.5,
+     "type": "textupdate",
+     "range": [
+      661,
+      662
+     ],
+     "text": "é",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 105.3,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 105.4,
+     "type": "compositionend",
+     "data": "é"
+    },
+    {
+     "t": 110.9,
+     "type": "keydown",
+     "key": "Dead",
+     "code": "Quote",
+     "keyCode": 222,
+     "isComposing": false
+    },
+    {
+     "t": 111.8,
+     "type": "keydown",
+     "key": "é",
+     "code": "KeyE",
+     "keyCode": 69,
+     "isComposing": false
+    },
+    {
+     "t": 111.9,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "é"
+    },
+    {
+     "t": 112,
+     "type": "textupdate",
+     "range": [
+      662,
+      662
+     ],
+     "text": "é",
+     "sel": [
+      663,
+      663
+     ]
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "composition is drawn underlined while composing",
+   "pass": true,
+   "synthetic": true,
+   "composition": {
+    "start": 661,
+    "end": 664
+   },
+   "underlines": 1
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "bounds within one line of the caret while composing",
+   "pass": true,
+   "synthetic": true,
+   "ok": true,
+   "caret": {
+    "x": 794.8213582770125,
+    "y": 560.0472933127919,
+    "height": 55.029921260495996
+   },
+   "selectionBounds": {
+    "x": 794.8213582770125,
+    "y": 560.0472933127919,
+    "width": 1,
+    "height": 55.029921260495996,
+    "top": 560.0472933127919,
+    "right": 795.8213582770125,
+    "bottom": 615.0772145732878,
+    "left": 794.8213582770125
+   },
+   "controlBounds": {
+    "x": 12,
+    "y": 79.59375,
+    "width": 831.484375,
+    "height": 1133.84375,
+    "top": 79.59375,
+    "right": 843.484375,
+    "bottom": 1213.4375,
+    "left": 12
+   }
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "composition commits the chosen text",
+   "pass": true,
+   "synthetic": true,
+   "tail": ". 日本"
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "one undo removes the committed composition",
+   "pass": true,
+   "synthetic": true,
+   "tail": "your. "
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "events seen (composition)",
+   "pass": true,
+   "synthetic": true,
+   "events": [
+    {
+     "t": 116.5,
+     "type": "compositionstart",
+     "data": "に"
+    },
+    {
+     "t": 116.9,
+     "type": "textupdate",
+     "range": [
+      661,
+      661
+     ],
+     "text": "に",
+     "sel": [
+      662,
+      662
+     ]
+    },
+    {
+     "t": 140.8,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 141.1,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      662
+     ]
+    },
+    {
+     "t": 146.7,
+     "type": "textupdate",
+     "range": [
+      661,
+      662
+     ],
+     "text": "にほ",
+     "sel": [
+      663,
+      663
+     ]
+    },
+    {
+     "t": 160,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 160.1,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      663
+     ]
+    },
+    {
+     "t": 167.4,
+     "type": "textupdate",
+     "range": [
+      661,
+      663
+     ],
+     "text": "にほん",
+     "sel": [
+      664,
+      664
+     ]
+    },
+    {
+     "t": 173.8,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 174,
+     "type": "characterboundsupdate",
+     "range": [
+      661,
+      664
+     ]
+    },
+    {
+     "t": 187.2,
+     "type": "textupdate",
+     "range": [
+      661,
+      664
+     ],
+     "text": "日本",
+     "sel": [
+      663,
+      663
+     ]
+    },
+    {
+     "t": 194.9,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 195.1,
+     "type": "compositionend",
+     "data": "日本"
+    },
+    {
+     "t": 211.8,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 217.5,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 217.8,
+     "type": "undo",
+     "kind": "composition"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Latin words composed as Gboard does commit once each",
+   "pass": true,
+   "synthetic": true,
+   "tail": "r. hello world"
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "a replacement range rewrites the typed word (autocorrect)",
+   "pass": true,
+   "synthetic": true,
+   "tail": " world the",
+   "how": "replacement range sent",
+   "events": [
+    {
+     "t": 469,
+     "type": "keydown",
+     "key": "h",
+     "code": "KeyH",
+     "keyCode": 72,
+     "isComposing": false
+    },
+    {
+     "t": 469.1,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "h"
+    },
+    {
+     "t": 469.3,
+     "type": "textupdate",
+     "range": [
+      675,
+      675
+     ],
+     "text": "h",
+     "sel": [
+      676,
+      676
+     ]
+    },
+    {
+     "t": 477.7,
+     "type": "compositionstart",
+     "data": "the"
+    },
+    {
+     "t": 477.8,
+     "type": "textupdate",
+     "range": [
+      673,
+      676
+     ],
+     "text": "the",
+     "sel": [
+      676,
+      676
+     ]
+    },
+    {
+     "t": 481.2,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 481.3,
+     "type": "characterboundsupdate",
+     "range": [
+      673,
+      676
+     ]
+    },
+    {
+     "t": 483.2,
+     "type": "textupdate",
+     "range": [
+      673,
+      676
+     ],
+     "text": "the",
+     "sel": [
+      676,
+      676
+     ]
+    },
+    {
+     "t": 485.6,
+     "type": "textformatupdate",
+     "formats": []
+    },
+    {
+     "t": 485.6,
+     "type": "compositionend",
+     "data": "the"
+    }
+   ]
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "text inserted over a selected word replaces it",
+   "pass": true,
+   "synthetic": true,
+   "tail": "ld the world"
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "shrink-to-fit search: at most 11 layouts a keystroke, and the text fits",
+   "pass": true,
+   "synthetic": false,
+   "scaleBefore": 0.7879999876022339,
+   "scaleAfter": 0.7590000033378601,
+   "maxLayouts": 11
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "shrink-to-fit fallback: one layout a keystroke, a search when typing pauses",
+   "pass": true,
+   "synthetic": false,
+   "scaleWhileTyping": 0.7879999876022339,
+   "scaleAfterPause": 0.7590000033378601,
+   "overflowWhileTyping": true,
+   "search": {
+    "t": 693.9,
+    "type": "shrink-search",
+    "ms": 6.1,
+    "scale": 0.7590000033378601,
+    "layouts": 11
+   }
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "a click at a glyph edge puts the caret at that cluster boundary",
+   "pass": true,
+   "synthetic": false,
+   "clicks": 16,
+   "misses": []
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "a double click selects the word",
+   "pass": true,
+   "synthetic": false,
+   "word": "thermal"
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "ArrowDown moves to the next engine line at the same x",
+   "pass": true,
+   "synthetic": false,
+   "from": {
+    "x": 24.647022637945458,
+    "y": 227.75123031671998,
+    "height": 37.039370079179996
+   },
+   "to": {
+    "x": 29.853100393912793,
+    "y": 264.7906003959,
+    "height": 37.039370079179996
+   }
+  },
+  {
+   "proxy": "editcontext-a11y",
+   "check": "Shift+ArrowRight extends by clusters",
+   "pass": true,
+   "synthetic": false,
+   "sel": [
+    281,
+    283
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "proxy in use",
+   "pass": true,
+   "synthetic": false,
+   "inUse": "textarea"
+  },
+  {
+   "proxy": "textarea",
+   "check": "type",
+   "pass": true,
+   "synthetic": false,
+   "tail": "r. Hello"
+  },
+  {
+   "proxy": "textarea",
+   "check": "bounds within one line of the caret after typing",
+   "pass": true,
+   "synthetic": false,
+   "ok": true,
+   "caret": {
+    "x": 823.6875000096387,
+    "y": 534.4535433127919,
+    "height": 55.029921260495996
+   },
+   "textarea": {
+    "x": 823.6875,
+    "y": 534.453125,
+    "height": 55.015625
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "Backspace",
+   "pass": true,
+   "synthetic": false,
+   "tail": "ur. Hell"
+  },
+  {
+   "proxy": "textarea",
+   "check": "ArrowLeft then Delete",
+   "pass": true,
+   "synthetic": false,
+   "tail": "our. Hel",
+   "sel": 664
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Backspace deletes the word",
+   "pass": true,
+   "synthetic": false,
+   "tail": "n your. "
+  },
+  {
+   "proxy": "textarea",
+   "check": "events seen (typing)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 93.4,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "H",
+     "isComposing": false
+    },
+    {
+     "t": 100.4,
+     "type": "keydown",
+     "key": "e",
+     "code": "KeyE",
+     "keyCode": 69,
+     "isComposing": false
+    },
+    {
+     "t": 100.4,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "e",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 100.8,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "e",
+     "isComposing": false
+    },
+    {
+     "t": 104.9,
+     "type": "keydown",
+     "key": "l",
+     "code": "KeyL",
+     "keyCode": 76,
+     "isComposing": false
+    },
+    {
+     "t": 105,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 105.3,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false
+    },
+    {
+     "t": 108.6,
+     "type": "keydown",
+     "key": "l",
+     "code": "KeyL",
+     "keyCode": 76,
+     "isComposing": false
+    },
+    {
+     "t": 108.6,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 108.8,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "l",
+     "isComposing": false
+    },
+    {
+     "t": 112.8,
+     "type": "keydown",
+     "key": "o",
+     "code": "KeyO",
+     "keyCode": 79,
+     "isComposing": false
+    },
+    {
+     "t": 112.8,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "o",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 113,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "o",
+     "isComposing": false
+    },
+    {
+     "t": 120.3,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 120.3,
+     "type": "beforeinput",
+     "inputType": "deleteContentBackward",
+     "data": null,
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 120.8,
+     "type": "input",
+     "inputType": "deleteContentBackward",
+     "data": null,
+     "isComposing": false
+    },
+    {
+     "t": 124.3,
+     "type": "keydown",
+     "key": "ArrowLeft",
+     "code": "ArrowLeft",
+     "keyCode": 37,
+     "isComposing": false
+    },
+    {
+     "t": 125.2,
+     "type": "keydown",
+     "key": "Delete",
+     "code": "Delete",
+     "keyCode": 46,
+     "isComposing": false
+    },
+    {
+     "t": 125.2,
+     "type": "beforeinput",
+     "inputType": "deleteContentForward",
+     "data": null,
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 125.5,
+     "type": "input",
+     "inputType": "deleteContentForward",
+     "data": null,
+     "isComposing": false
+    },
+    {
+     "t": 129.2,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 129.9,
+     "type": "keydown",
+     "key": "Backspace",
+     "code": "Backspace",
+     "keyCode": 8,
+     "isComposing": false
+    },
+    {
+     "t": 129.9,
+     "type": "beforeinput",
+     "inputType": "deleteWordBackward",
+     "data": null,
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 130.5,
+     "type": "input",
+     "inputType": "deleteWordBackward",
+     "data": null,
+     "isComposing": false
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "Enter starts a paragraph",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\". abc def\\nxy\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Z undoes the last burst",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Z three times returns to the start",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"known your. \""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Shift+Z redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"our. abc def\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "Ctrl+Y redoes",
+   "pass": true,
+   "synthetic": false,
+   "tail": "\"ur. abc def\\n\""
+  },
+  {
+   "proxy": "textarea",
+   "check": "events seen (undo)",
+   "pass": true,
+   "synthetic": false,
+   "events": [
+    {
+     "t": 134.6,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 134.9,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 135,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 141.5,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 141.7,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 141.7,
+     "type": "undo",
+     "kind": "enter"
+    },
+    {
+     "t": 144.8,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 145,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 145,
+     "type": "undo",
+     "kind": "type"
+    },
+    {
+     "t": 148.6,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 148.7,
+     "type": "keydown",
+     "key": "Shift",
+     "code": "ShiftLeft",
+     "keyCode": 16,
+     "isComposing": false
+    },
+    {
+     "t": 148.9,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 149,
+     "type": "redo",
+     "kind": "type"
+    },
+    {
+     "t": 153,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 153.2,
+     "type": "keydown",
+     "key": "y",
+     "code": "KeyY",
+     "keyCode": 89,
+     "isComposing": false
+    },
+    {
+     "t": 153.2,
+     "type": "redo",
+     "kind": "enter"
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "dead key as a composition (Linux, macOS)",
+   "pass": true,
+   "synthetic": true,
+   "tail": "r. é",
+   "duringComposition": {
+    "start": 661,
+    "end": 662
+   },
+   "underlines": 1,
+   "events": [
+    {
+     "t": 93.4,
+     "type": "keydown",
+     "key": "Dead",
+     "code": "Quote",
+     "keyCode": 222,
+     "isComposing": false
+    },
+    {
+     "t": 94.6,
+     "type": "compositionstart",
+     "data": ""
+    },
+    {
+     "t": 94.7,
+     "type": "compositionupdate",
+     "data": "´"
+    },
+    {
+     "t": 94.8,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "´",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 95.3,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "´",
+     "isComposing": true
+    },
+    {
+     "t": 104.4,
+     "type": "compositionupdate",
+     "data": "é"
+    },
+    {
+     "t": 104.4,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "é",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 104.6,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "é",
+     "isComposing": true
+    },
+    {
+     "t": 106.6,
+     "type": "compositionend",
+     "data": "é"
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "dead key as a key without text (Windows)",
+   "pass": true,
+   "synthetic": true,
+   "tail": ". éé",
+   "events": [
+    {
+     "t": 104.4,
+     "type": "compositionupdate",
+     "data": "é"
+    },
+    {
+     "t": 104.4,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "é",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 104.6,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "é",
+     "isComposing": true
+    },
+    {
+     "t": 106.6,
+     "type": "compositionend",
+     "data": "é"
+    },
+    {
+     "t": 110.9,
+     "type": "keydown",
+     "key": "Dead",
+     "code": "Quote",
+     "keyCode": 222,
+     "isComposing": false
+    },
+    {
+     "t": 111.6,
+     "type": "keydown",
+     "key": "é",
+     "code": "KeyE",
+     "keyCode": 69,
+     "isComposing": false
+    },
+    {
+     "t": 111.6,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "é",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 112,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "é",
+     "isComposing": false
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "composition is drawn underlined while composing",
+   "pass": true,
+   "synthetic": true,
+   "composition": {
+    "start": 663,
+    "end": 664
+   },
+   "underlines": 1
+  },
+  {
+   "proxy": "textarea",
+   "check": "bounds within one line of the caret while composing",
+   "pass": true,
+   "synthetic": true,
+   "ok": true,
+   "caret": {
+    "x": 794.8213582770125,
+    "y": 534.4535433127919,
+    "height": 55.029921260495996
+   },
+   "textarea": {
+    "x": 794.8125,
+    "y": 534.453125,
+    "height": 55.015625
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "composition commits the chosen text",
+   "pass": true,
+   "synthetic": true,
+   "tail": ". 日本"
+  },
+  {
+   "proxy": "textarea",
+   "check": "one undo removes the committed composition",
+   "pass": true,
+   "synthetic": true,
+   "tail": "your. "
+  },
+  {
+   "proxy": "textarea",
+   "check": "events seen (composition)",
+   "pass": true,
+   "synthetic": true,
+   "events": [
+    {
+     "t": 90.2,
+     "type": "compositionstart",
+     "data": ""
+    },
+    {
+     "t": 90.3,
+     "type": "compositionupdate",
+     "data": "に"
+    },
+    {
+     "t": 90.3,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "に",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 93.5,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "に",
+     "isComposing": true
+    },
+    {
+     "t": 101.6,
+     "type": "compositionupdate",
+     "data": "にほ"
+    },
+    {
+     "t": 101.7,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "にほ",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 102.7,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "にほ",
+     "isComposing": true
+    },
+    {
+     "t": 108.2,
+     "type": "compositionupdate",
+     "data": "にほん"
+    },
+    {
+     "t": 108.2,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "にほん",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 108.7,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "にほん",
+     "isComposing": true
+    },
+    {
+     "t": 117.2,
+     "type": "compositionupdate",
+     "data": "日本"
+    },
+    {
+     "t": 117.2,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "日本",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 118.2,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "日本",
+     "isComposing": true
+    },
+    {
+     "t": 119.8,
+     "type": "compositionend",
+     "data": "日本"
+    },
+    {
+     "t": 122.4,
+     "type": "keydown",
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "isComposing": false
+    },
+    {
+     "t": 122.9,
+     "type": "keydown",
+     "key": "z",
+     "code": "KeyZ",
+     "keyCode": 90,
+     "isComposing": false
+    },
+    {
+     "t": 122.9,
+     "type": "undo",
+     "kind": "composition"
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "Latin words composed as Gboard does commit once each",
+   "pass": true,
+   "synthetic": true,
+   "tail": "r. hello world"
+  },
+  {
+   "proxy": "textarea",
+   "check": "a replacement range rewrites the typed word (autocorrect)",
+   "pass": true,
+   "synthetic": true,
+   "tail": " world the",
+   "how": "replacement range sent",
+   "events": [
+    {
+     "t": 179.3,
+     "type": "beforeinput",
+     "inputType": "insertText",
+     "data": "h",
+     "isComposing": false,
+     "cancelable": true
+    },
+    {
+     "t": 179.7,
+     "type": "input",
+     "inputType": "insertText",
+     "data": "h",
+     "isComposing": false
+    },
+    {
+     "t": 184,
+     "type": "compositionstart",
+     "data": "teh"
+    },
+    {
+     "t": 184,
+     "type": "compositionupdate",
+     "data": "the"
+    },
+    {
+     "t": 184.1,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "the",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 184.3,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "the",
+     "isComposing": true
+    },
+    {
+     "t": 187.7,
+     "type": "compositionupdate",
+     "data": "the"
+    },
+    {
+     "t": 187.7,
+     "type": "beforeinput",
+     "inputType": "insertCompositionText",
+     "data": "the",
+     "isComposing": true,
+     "cancelable": false
+    },
+    {
+     "t": 187.7,
+     "type": "input",
+     "inputType": "insertCompositionText",
+     "data": "the",
+     "isComposing": true
+    },
+    {
+     "t": 187.7,
+     "type": "compositionend",
+     "data": "the"
+    }
+   ]
+  },
+  {
+   "proxy": "textarea",
+   "check": "text inserted over a selected word replaces it",
+   "pass": true,
+   "synthetic": true,
+   "tail": "ld the world"
+  },
+  {
+   "proxy": "textarea",
+   "check": "shrink-to-fit search: at most 11 layouts a keystroke, and the text fits",
+   "pass": true,
+   "synthetic": false,
+   "scaleBefore": 0.7879999876022339,
+   "scaleAfter": 0.7590000033378601,
+   "maxLayouts": 11
+  },
+  {
+   "proxy": "textarea",
+   "check": "shrink-to-fit fallback: one layout a keystroke, a search when typing pauses",
+   "pass": true,
+   "synthetic": false,
+   "scaleWhileTyping": 0.7879999876022339,
+   "scaleAfterPause": 0.7590000033378601,
+   "overflowWhileTyping": true,
+   "search": {
+    "t": 722.4,
+    "type": "shrink-search",
+    "ms": 6,
+    "scale": 0.7590000033378601,
+    "layouts": 11
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "a click at a glyph edge puts the caret at that cluster boundary",
+   "pass": true,
+   "synthetic": false,
+   "clicks": 16,
+   "misses": []
+  },
+  {
+   "proxy": "textarea",
+   "check": "a double click selects the word",
+   "pass": true,
+   "synthetic": false,
+   "word": "thermal"
+  },
+  {
+   "proxy": "textarea",
+   "check": "ArrowDown moves to the next engine line at the same x",
+   "pass": true,
+   "synthetic": false,
+   "from": {
+    "x": 24.647022637945458,
+    "y": 202.15748031671998,
+    "height": 37.039370079179996
+   },
+   "to": {
+    "x": 29.853100393912793,
+    "y": 239.1968503959,
+    "height": 37.039370079179996
+   }
+  },
+  {
+   "proxy": "textarea",
+   "check": "Shift+ArrowRight extends by clusters",
+   "pass": true,
+   "synthetic": false,
+   "sel": [
+    281,
+    283
+   ]
+  }
+ ]
+}

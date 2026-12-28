@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Loads one spike wasm build through its raw C ABI, and draws laid-out frames as SVG text whose
 // every character sits at the engine's glyph position.
+// E4-40: the fonts come from the editor's assets, and `layoutEdit` returns the editor's view of
+// one frame (line boxes and clusters in UTF-16 offsets) after S2's lines and glyphs.
 
 export const PX_PER_MM = 3.7795275591; // CANVAS_PX_PER_MM in the editor
 export const FONT_URLS = ['/fonts/dejavu-sans-400.ttf', '/fonts/dejavu-sans-700.ttf'];
 export const FAMILY = 'S2 DejaVu Sans';
+export const CLUSTER = { rtl: 1, space: 2, word: 4, softBreak: 8, ligatureContinuation: 16 };
 
 export async function fontBytes() {
   return Promise.all(FONT_URLS.map(async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer())));
@@ -49,6 +52,39 @@ export class WasmEngine {
     const out = new Float32Array(this.x.memory.buffer, this.x.s2_out_ptr(), n);
     return parse(out);
   }
+  /** E4-40: lays out one frame and returns S2's result with `editLines`, `clusters` and `layouts`. */
+  layoutEdit(frame) {
+    const json = this.encoder.encode(JSON.stringify(frame));
+    const p = this.x.s2_alloc(json.length);
+    new Uint8Array(this.x.memory.buffer, p, json.length).set(json);
+    const n = this.x.e40_layout(p, json.length);
+    this.x.s2_free(p, json.length);
+    if (n < 0) throw new Error('layout failed');
+    const out = new Float32Array(this.x.memory.buffer, this.x.s2_out_ptr(), n);
+    return parseEdit(out);
+  }
+}
+
+/** S2's block for one frame, then E4-40's: `[edit lines, clusters, layouts]`, 8 numbers a line, 6 a cluster. */
+export function parseEdit(out) {
+  let i = 0;
+  const nl0 = out[i], ng = out[i + 1];
+  const frame = { height: out[i + 2], scale: out[i + 3], lines: [], glyphs: [] };
+  i += 4;
+  for (let l = 0; l < nl0; l++, i += 8)
+    frame.lines.push({ start: out[i], end: out[i + 1], x: out[i + 2], baseline: out[i + 3], width: out[i + 4], height: out[i + 5], first: out[i + 6], count: out[i + 7] });
+  for (let g = 0; g < ng; g++, i += 7)
+    frame.glyphs.push({ id: out[i], x: out[i + 1], y: out[i + 2], run: out[i + 3], cluster: out[i + 4], font: out[i + 5], size: out[i + 6] });
+  const nl = out[i], nc = out[i + 1];
+  frame.layouts = out[i + 2];
+  i += 3;
+  frame.editLines = [];
+  for (let l = 0; l < nl; l++, i += 8)
+    frame.editLines.push({ start: out[i], end: out[i + 1], top: out[i + 2], height: out[i + 3], baseline: out[i + 4], x: out[i + 5], width: out[i + 6], paragraph: out[i + 7] });
+  frame.clusters = [];
+  for (let c = 0; c < nc; c++, i += 6)
+    frame.clusters.push({ start: out[i], end: out[i + 1], line: out[i + 2], x: out[i + 3], advance: out[i + 4], flags: out[i + 5] });
+  return frame;
 }
 
 export function parse(out) {
