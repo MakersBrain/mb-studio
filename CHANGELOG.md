@@ -6,6 +6,35 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Shapes and paths hold v6's paints** (story E3-11): a `fill` paint and a
+  `stroke`, colours as `#RRGGBB` or `#RRGGBBAA`, as a file prints them. A
+  filled rectangle, ellipse or triangle with no outline colour of its own
+  no longer shows on the canvas or in an SVG export the outline it never
+  printed, and one given an outline now prints it: a shape inserted with
+  Fill on, or a shape whose Filled box is ticked, prints the black outline
+  the canvas shows. Choosing a fill colour fills the shape, as in
+  Illustrator, and so does ticking Gradient or Pattern; unticking them
+  leaves a solid fill in the colour the Fill color field showed. Colour
+  fields show a named or `rgb()` colour of an older file in its colour,
+  where they showed black. Corner radii are held in micrometres and inner
+  radii, roundness and randomness in permille, so a typed value keeps at
+  most three decimals. SVG exports write colours as hex with an opacity
+  attribute for their alpha. In the model, a breaking change: `ShapeElement`
+  and `PathElement` replace `strokeWidth`, `strokeColor`, `strokeDash`,
+  `strokeCap`, `strokeJoin`, `filled`, `fillColor`, `fillGradient` and
+  `fillPattern` with `fill?: Paint` and `stroke?: Stroke`
+  (`ShapePaintFields`), a star counts its `points`, `cornerRadius` is in
+  micrometres, `innerRadius`, `rounded` and `randomAmount` in permille, and
+  `PathElement.generator` is v6's `PathGenerator`, in thousandths; the root
+  exports `ColorRef`, `Paint`, `Stroke`, `PathGenerator` and
+  `ShapePaintFields`, and marks `FillGradient`, `FillPattern` and
+  `GradientStop` deprecated. The `/core` exports gain the paint helpers of
+  `core/paint.ts`, the colour readers of `core/colour.ts` (`cssColour`,
+  `hexColour`, `svgPaint`, `colourHex`, `opaqueHex`, `colourAlpha`, with
+  `BLACK`, `WHITE` and `TRANSPARENT`) and `shapeOutline`, which
+  `shapeVertices` and `shapePathData` now take; in the `/engine` exports,
+  `printsAsSvg` and `thermalSvgResource` take the v4 form the v5 writer
+  derives. The v5 files and the thermal input do not change.
 - **Positions and sizes are held in micrometres, rotations in
   millidegrees and opacity in permille** (story E3-10), as v5 and v6 files
   store them. The position and size fields show what they showed after

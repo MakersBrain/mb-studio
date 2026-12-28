@@ -3060,3 +3060,48 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   text far larger than its page, about 3 m or more, gives
   `render.too_large`, and the preview shows that error, where it crashed the
   Studio module.
+- 2026-12-28 — E3-11 is done: shapes and paths hold v6's paints, `fill`
+  and `stroke` (`ShapePaintFields`), with colours as `#RRGGBB` or
+  `#RRGGBBAA`, stroke widths and corner radii in micrometres, a star's
+  `points`, inner radii, roundness, randomness and pattern scales in
+  permille, and path generators in v6's thousandths
+  (`generatorFromEditor`, `core/paint.ts`), each command rounding once. A
+  v5 file's paint is read as it printed, as the converter reads it
+  (`tools/convert-v5/src/paints.rs`, mb-studio-sdk): through `sdkColour`
+  for a shape the SDK printed, through svgtypes' reading for one the editor
+  drew (`cssColour` and `svgPaint`, `core/colour.ts`), so a named or `rgb()`
+  colour becomes hex, an unreadable fill black, an unreadable stroke none
+  (a line's transparent), and a filled native shape without an outline
+  colour has no stroke. Each v4 value the model would not write back goes to
+  the carry (`paint`, by v4 field, `core/v5-paint.ts`), so the file saves as
+  it was read while that value is not edited; an edited colour saves as
+  hex. The writer derives the v4 form from the model (`toV4Painted`), from
+  which the editor state, the thermal fallback, its drawing and the SDK's
+  shape fields are written as before, and `readStoredEntry` has a sixth
+  step that reads a stored entry's paints the same way, adding to each
+  element's carry entry. `check:v5-corpus` stays byte for byte, the
+  `colours` and `shapes-drawn` files included. The printer module's input
+  (`moduleCarry`) now differs from the corpus check's in paint it prints
+  the same (a hex colour, a black fill written out, no width for an outline
+  without a colour), which `tests/pure/v5-corpus.test.ts` checks with the
+  module's raster of every corpus file. Unlike the converter, the model
+  keeps dash, cap and join as held, every gradient stop and face fill, and
+  absent polygon fields absent. A run of the inspector's paint fields and
+  of each insert against the build before saved the same v5 files, except
+  a value rounded to the micrometre or permille, the v4 `fillColor` of a
+  pattern (now its foreground) or of an unfilled shape (now black), and the
+  outline below. For users: a filled rectangle, ellipse or triangle with no
+  outline colour no longer shows on the canvas or in an SVG export the
+  outline it never printed, and a filled one with an outline prints it, so
+  a shape inserted with Fill on, or whose Filled box is ticked, now prints
+  the black outline the canvas shows; choosing a fill colour fills the
+  shape, as do Gradient and Pattern; Filled ticked again takes the tool's
+  fill colour, not the one the shape had; colour fields show an old file's
+  named or `rgb()` colours; SVG exports write hex with an opacity for
+  alpha. Left open: a swatch reference draws black until the model has
+  swatches; the inspector edits only solid strokes, and E3-21 meets the
+  projection's limits (mb-studio-sdk `project.rs`: no gradient stroke, a
+  dashed one drawn, alpha dropped from a native shape's colours) when
+  previews go through `renderPage`; `PathElement.sourceText` stays for
+  E3-12 and E3-15; the Pattern scale field keeps its "(mm)" label for a
+  scale in permille of the default size.
