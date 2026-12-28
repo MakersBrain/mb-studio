@@ -31,9 +31,11 @@ test('a label opened after another is drawn at its own size from its first frame
       requestAnimationFrame(frame);
     });
   });
-  await page
-    .locator('input[type=file][accept*=".mbs.json"]')
-    .setInputFiles({ name: 'triangle-hits.mbs.json', mimeType: 'application/json', buffer: await readFile(triangleHits) });
+  await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
+    name: 'triangle-hits.mbs.json',
+    mimeType: 'application/json',
+    buffer: await readFile(triangleHits),
+  });
   await expect(page.locator('footer')).toContainText('Opened');
   await expect(page.getByTitle('Label media')).toContainText('80 × 40 mm');
   const ratios = await page.evaluate(() => (window as unknown as { pageRatios: Promise<number[]> }).pageRatios);
