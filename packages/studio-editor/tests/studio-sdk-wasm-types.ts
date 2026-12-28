@@ -5,7 +5,9 @@
  * the real module to `createPrinterSdk`. This file has no runtime part: `npm run check` fails here when the real web
  * module stops fitting the interface. Its `renderMonoPage` returns the module's `MonoPage`, field for field, so a
  * change to it fails here, and its `renderPage` the module's `RgbaPage`, which is the engine contract's `RgbaImage`. The PDF module (`@makersbrain/studio-sdk/pdf/web`, story E2-38) is checked against
- * `PdfSdkWasm` the same way, its `PdfPage` and `LaPosteStamp` with it. tests/printer-sdk-wasm-types.ts checks the
+ * `PdfSdkWasm` the same way, its `PdfPage` and `LaPosteStamp` with it, and its v6 imports' `ImportedContent` and
+ * `ImportedStamp` (story E3-05), which fit the contract's `ImportedContent` and `LaPosteStamp`. The `MonoPage` of
+ * `renderMonoPageV6` (story E3-05) is the one `renderMonoPage` returns. tests/printer-sdk-wasm-types.ts checks the
  * printer module.
  *
  * The package does not list the SDK. This file (types) and batch-pdf.test.ts, text-runs.test.ts,
@@ -14,8 +16,8 @@
  */
 import type * as pdfWeb from '@makersbrain/studio-sdk/pdf/web';
 import type * as web from '@makersbrain/studio-sdk/web';
-import type { EngineError, RgbaImage } from '../src/engine/engine.js';
-import type { PdfSdkWasm, StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import type { EngineError, ImportedContent, LaPosteStamp, RgbaImage } from '../src/engine/engine.js';
+import type { PdfSdkWasm, SdkMonoPage, StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import type { STUDIO_ERROR_CODES } from '../src/engine/studio-errors.js';
 
 /** The real module, as `import * as wasm from '@makersbrain/studio-sdk/web'` gives it, assigned to the interface. */
@@ -25,6 +27,12 @@ export const renderedPage = (page: web.RgbaPage): RgbaImage => page;
 export const contractPage = (page: RgbaImage): web.RgbaPage => page;
 /** The real PDF module, as `import * as pdf from '@makersbrain/studio-sdk/pdf/web'` gives it. */
 export const realPdfModule = (module: typeof pdfWeb): PdfSdkWasm => module;
+/** A page of `renderMonoPageV6` is the adapter's `SdkMonoPage`, field for field (story E3-05). */
+export const monoPageV6 = (page: ReturnType<typeof web.renderMonoPageV6>): SdkMonoPage => page;
+export const sdkMonoPage = (page: SdkMonoPage): ReturnType<typeof web.renderMonoPageV6> => page;
+/** The v6 imports (story E3-05) return the contract's types, each a narrower form (a PNG resource, an image element). */
+export const importedContent = (content: pdfWeb.ImportedContent): ImportedContent => content;
+export const importedStamp = (stamp: pdfWeb.ImportedStamp): LaPosteStamp => stamp;
 /** The Studio module no longer holds the PDF import: it is the PDF module's alone. */
 export const noPdfImport: Extract<keyof typeof web, keyof PdfSdkWasm> extends never ? true : never = true;
 /** What the module throws (story E2-36) is an `EngineError`. */

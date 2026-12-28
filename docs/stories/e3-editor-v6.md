@@ -2930,6 +2930,44 @@ so that importing a PDF cannot close the tab on a phone.
 - **Depends on:** E3-05.
 - **English copy:** none; `pdf.too_large` keeps its copy.
 
+### E3-52 Put a line where it prints
+
+As a user, I want a line to sit on the canvas where it prints, on every
+print route, so that a line does not move when I print it.
+
+- **Repository:** mb-studio; mb-studio-sdk for the converter.
+- **Serves:** A, B; labels change only for lines whose box has a height.
+- **Why:** a line's box can have a height (older files, the agent API, a
+  typed height, v5 files). E3-11's review measured a line in a 12 by 12 mm
+  box with a 0.3 mm outline. It prints the box's diagonal when the SDK
+  draws it natively (484 dots), a horizontal line at mid-height when it is
+  drawn (336 dots), and the canvas shows it near the top of the box. Lines
+  from the line tool have a 0.5 mm box, so there the three differ by less
+  than 0.5 mm.
+- **Tasks:**
+  1. The editor reads a native line whose box has a height as the line it
+     prints: a box of no height along that diagonal, its length the
+     diagonal's and its rotation the diagonal's angle, about the same
+     centre. The carry keeps the file's own box, so an unedited file saves
+     and prints byte for byte (E3-07's carry).
+  2. The writer writes such a line natively. The drawn route then draws the
+     same line, since the box has no height.
+  3. The canvas draws a line at the middle of its real box, rather than as
+     a 1 px element at the top, so a rotated line turns about the right
+     centre. It keeps the click strip E3-11 gave it.
+  4. `tools/convert-v5` converts these lines the same way, so E3-23's switch
+     keeps them where they print.
+- **Acceptance criteria:**
+  - The 12 by 12 mm line prints the same dots on the module route and the
+    carried route after any edit, and an unedited file keeps its bytes.
+  - At 200% the canvas shows each corpus line within one screen pixel of
+    its thermal preview.
+  - The converter's records for these lines match the editor's.
+- **Test level:** unit, contract, browser.
+- **Size:** M.
+- **Depends on:** E3-11.
+- **English copy:** none.
+
 ## Summary
 
 | Story | Title | Repository | Size | Depends on |
@@ -2985,18 +3023,19 @@ so that importing a PDF cannot close the tab on a phone.
 | E3-49 | Release the switch (owner) | mb-studio, mb-infra | S | E3-23, E3-24, E3-28 to E3-30, E3-31's tool |
 | E3-50 | Release 1.0 (owner) | mb-studio, mb-studio-sdk | S | all |
 | E3-51 | Bound what a PDF inflates | mb-studio-sdk, mb-studio | M | E3-05 |
+| E3-52 | Put a line where it prints | mb-studio, mb-studio-sdk | M | E3-11 |
 
 | Size | Stories | Count |
 | --- | --- | --- |
 | S | E3-08, E3-24, E3-27, E3-32, E3-42, E3-44, E3-45, E3-49, E3-50 | 9 |
-| M | E3-06, E3-07, E3-13, E3-15, E3-16, E3-18, E3-19, E3-20, E3-25, E3-26, E3-29, E3-30, E3-31, E3-34, E3-36, E3-39, E3-41, E3-43, E3-46, E3-47, E3-48, E3-51 | 22 |
+| M | E3-06, E3-07, E3-13, E3-15, E3-16, E3-18, E3-19, E3-20, E3-25, E3-26, E3-29, E3-30, E3-31, E3-34, E3-36, E3-39, E3-41, E3-43, E3-46, E3-47, E3-48, E3-51, E3-52 | 23 |
 | L | E3-01, E3-02, E3-03, E3-04, E3-05, E3-09, E3-10, E3-11, E3-12, E3-14, E3-17, E3-21, E3-22, E3-23, E3-28, E3-33, E3-35, E3-37, E3-38, E3-40 | 20 |
 
-That is 51 stories, about 71 to 113 developer days, counted as in E0 to E2
+That is 52 stories, about 72 to 115 developer days, counted as in E0 to E2
 (S as one day, M as one to two, L as two to three). Four are owner stories
-(E3-31's run, E3-32, E3-49, E3-50); E3-31's tool is agent work. Eight
+(E3-31's run, E3-32, E3-49, E3-50); E3-31's tool is agent work. Nine
 stories change mb-studio-sdk and need an issue and a PR there too (E3-01 to
-E3-06, E3-46 and E3-51; E3-01, E3-02 and E3-03 change only the SDK), E3-23 and
+E3-06, E3-46, E3-51 and E3-52; E3-01, E3-02 and E3-03 change only the SDK), E3-23 and
 E3-47 change its docs, and E3-32 changes mb-infra. The longest chain is
 E3-07, E3-09, E3-10, E3-11, E3-12, E3-14, E3-15, E3-21, E3-22, E3-23,
 E3-25, E3-26, E3-33, E3-34, E3-35, E3-36, E3-47 and E3-50 (1 S, 7 M and

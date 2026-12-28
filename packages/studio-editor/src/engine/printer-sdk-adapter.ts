@@ -12,7 +12,8 @@
  * media, status and execution on the page, its `plan` in the engine worker), and the print. A print renders each
  * document to a page with the first and plans the pages with the second, in the host that holds both
  * (`createPrintPlanner`, the engine worker), so the pages never cross; the page sends the job's documents in parts
- * (`createPrintMethods`). `createPrinterSdk` puts them together over two modules in one host.
+ * (`createPrintMethods`). A v6 print (story E3-05) goes the same way, its pages drawn by `renderMonoPageV6`
+ * (`createV6PrintPlanner`, `createV6PrintMethods`). `createPrinterSdk` puts them together over two modules in one host.
  *
  * PDF and La Poste imports run in a third module, the Studio SDK's PDF module (`@makersbrain/studio-sdk/pdf`, story
  * E2-38), which holds the PDF reader that the Studio module no longer does. The Studio methods load it through
@@ -40,6 +41,10 @@ import {
   type DocumentFields,
   type Engine,
   type EngineCall,
+  type ImportedContent,
+  type JobOptions,
+  type LaPosteStamp,
+  type PrintSource,
   type ResolveOptions,
   type RgbaImage,
   type ValidateOptions,
@@ -57,7 +62,7 @@ import {
 import { printerCall } from './printer-calls.js';
 import { fromSdkDocument, toSdkDocument, toThermalDocument, ownTexts } from './sdk-document.js';
 import { withStudioErrors } from './studio-errors.js';
-import { createV6Methods } from './v6-methods.js';
+import { createV6Methods, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
 import {
   adaptSdkProtocolPlan,
@@ -124,6 +129,16 @@ export interface StudioSdkWasm {
   materializeZoneBatchV6: (document: Uint8Array, requestJson: string) => string;
   fields: (document: Uint8Array) => string;
   resolveRecord: (document: Uint8Array, recordJson: string, optionsJson: string) => string;
+  /**
+   * The v6 functions of story E3-05 (`v6-methods.ts`), which take their document as those of E3-04 do:
+   * `exportDocument` returns the file's bytes, `planSheetV6` JSON text of a `SheetPlan`, and `renderMonoPageV6` the
+   * page `renderPage` draws as the `MonoPage` the printer module plans; and story E3-06's `projectForPrint`, which C2
+   * deletes, JSON text of `ProjectedDocument[]`.
+   */
+  exportDocument: (document: Uint8Array, requestJson: string) => Uint8Array;
+  planSheetV6: (requestJson: string) => string;
+  renderMonoPageV6: (document: Uint8Array, page: string, optionsJson: string) => SdkMonoPage;
+  projectForPrint: (document: Uint8Array, profile: string, requestJson: string) => string;
 }
 
 /**
@@ -134,6 +149,12 @@ export interface StudioSdkWasm {
 export interface PdfSdkWasm {
   normalizePdf: (bytes: Uint8Array, dpi: number, firstPageOnly: boolean) => SdkPdfPage[];
   extractLaPostePdf: (code: string, bytes: Uint8Array, dpi: number) => SdkLaPosteStamp[];
+  /**
+   * The v6 imports of story E3-05 (`v6-methods.ts`): the PDF's bytes and the JSON text of `PdfImportOptions` or
+   * `LaPosteImportOptions`. Each image is a grey PNG, with its bytes and its resource keyed by SHA-256.
+   */
+  importPdf: (bytes: Uint8Array, optionsJson: string) => ImportedContent;
+  importLaPoste: (bytes: Uint8Array, optionsJson: string) => LaPosteStamp[];
 }
 
 /**
@@ -363,6 +384,41 @@ export interface StudioValidator {
     options?: ResolveOptions,
     call?: EngineCall,
   ) => Promise<DataRecord>;
+  /**
+   * The v6 `Engine` methods of story E3-05 on the same bridge, named as the `Engine` names them except where a name is
+   * taken: `exportDocument` (`Engine.export`, the module's name, since `export` is a keyword) and `planSheetV6` (the v5
+   * `planSheet`). `exportDocument` fills records as `materialize` does. The imports run in the PDF module. No call
+   * site uses them before E3-21. `Engine.planPrint` is `planPrintV6` (`V6PrintMethods`), which the page sends in parts.
+   */
+  exportDocument: Engine['export'];
+  planSheetV6: Engine['planSheet'];
+  importPdf: Engine['importPdf'];
+  importLaPoste: Engine['importLaPoste'];
+  /** Story E3-06's `Engine.projectForPrint`, which C2 deletes. It fills records as `materialize` does. */
+  projectForPrint: Engine['projectForPrint'];
+}
+/**
+ * The worker half of a v6 print (story E3-05), as `PrintPlanner` is of a v5 one: the parts of a job, each a
+ * `PrintSource` of at most `PRINT_PART_DOCUMENTS` documents or records, drawn by `v6PrintPages` and kept until the last
+ * part plans them on the printer module, with the job's `JobOptions`. `start` is the number of pages kept before the
+ * part. Each method rejects only with an `EngineError`: the Studio module's, the printer module's (its own codes, as
+ * `Engine.planPrint` gives them) and the host's. Each takes a last `EngineCall`, which stays on the page.
+ */
+export interface V6PrintPlanner {
+  renderPrintPartV6(job: number, start: number, part: PrintSource, call?: EngineCall): Promise<number>;
+  planPrintPartV6(
+    job: number,
+    start: number,
+    part: PrintSource,
+    model: string,
+    options: JobOptions,
+    call?: EngineCall,
+  ): Promise<ProtocolPlan>;
+  dropPrintV6(job: number): Promise<void>;
+}
+/** `Engine.planPrint` on the page (story E3-05), until E3-21 gives the editor an `Engine`. */
+export interface V6PrintMethods {
+  planPrintV6: Engine['planPrint'];
 }
 /**
  * The members of `BrowserSdk` that the Studio module alone serves, with the page render of a print and the v6
@@ -404,10 +460,15 @@ export function createPrinterSdk(
   studio: StudioSdkWasm,
   printers: PrinterSdkWasm,
   options: PrinterSdkOptions = {},
-): BrowserSdk & StudioValidator {
+): BrowserSdk & StudioValidator & V6PrintMethods {
   const documents = createStudioMethods(studio, options);
   const printer = createPrinterMethods(printers);
-  return { ...documents, ...printer, ...createPrintMethods(createPrintPlanner(documents, printer)) };
+  return {
+    ...documents,
+    ...printer,
+    ...createPrintMethods(createPrintPlanner(documents, printer)),
+    ...createV6PrintMethods(createV6PrintPlanner(studio, () => printers)),
+  };
 }
 
 /**
@@ -486,6 +547,99 @@ export function createPrintMethods(planner: PrintPlanner): PrintMethods {
     planPrint,
     plan: (document, printer, options) => planPrint({ documents: [document] }, printer, { ...options, batch: false }),
     planBatch: (documents, printer, options) => planPrint({ documents }, printer, { ...options, batch: true }),
+  };
+}
+
+/** What `run` returns, or the `EngineError` or trap it threw, and `engine.unknown` for anything else. */
+async function engineResult<T>(run: () => T | Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (isTrap(error) || isEngineError(error)) throw error;
+    throw unknownError();
+  }
+}
+
+/**
+ * The worker half of a v6 print (story E3-05), as `createPrintPlanner` is of a v5 one (story E2-45a): each part's pages
+ * drawn by the Studio module (`v6PrintPages`) and kept here until the last part plans them all in one call of the
+ * printer module's `plan`, on `model`, with `options` (`jobRequest`). `printers` gives the printer module, once it is
+ * there (in the engine worker, once it is warm). A later part must start where the job's kept pages end, or it fails
+ * with `engine.unknown` and drops them. The pages are dropped once planned, whether the plan succeeds or not, and
+ * when the page gives the job up (`dropPrintV6`); a part whose render fails keeps the pages before it, so that the
+ * page may send it again (a `resource.missing` retry). Its jobs are its own: a v5 print keeps its pages apart.
+ */
+export function createV6PrintPlanner(
+  studio: Pick<StudioSdkWasm, 'renderMonoPageV6'>,
+  printers: () => Pick<PrinterSdkWasm, 'plan'> | PromiseLike<Pick<PrinterSdkWasm, 'plan'>>,
+): V6PrintPlanner {
+  const kept = new Map<number, SdkMonoPage[]>();
+  const started = (call: EngineCall | undefined) => {
+    if (call?.signal?.aborted) throw cancelledError();
+  };
+  const render = (job: number, start: number, part: PrintSource) => {
+    const before = start === 0 ? [] : kept.get(job);
+    if (before?.length !== start) {
+      kept.delete(job);
+      throw unknownError();
+    }
+    return [...before, ...v6PrintPages(studio, part)];
+  };
+  return {
+    async renderPrintPartV6(job, start, part, call) {
+      started(call);
+      const pages = render(job, start, part);
+      kept.set(job, pages);
+      return pages.length;
+    },
+    async planPrintPartV6(job, start, part, model, options, call) {
+      started(call);
+      const pages = render(job, start, part);
+      kept.delete(job);
+      return engineResult(async () => protocolPlan((await printers()).plan(model, pages, jobRequest(options))));
+    },
+    async dropPrintV6(job) {
+      kept.delete(job);
+    },
+  };
+}
+
+/**
+ * `Engine.planPrint` on the page (story E3-05), as `createPrintMethods` makes the v5 print: the source goes to
+ * `planner` in parts of `PRINT_PART_DOCUMENTS` (`printParts`), each one call, so that between two of them the print
+ * stops once `call.signal` has fired and a call made meanwhile, a preview's, runs before the next part; the last part
+ * also plans, in one call of the printer module that runs to its end once started, and a cancelled call's plan is
+ * dropped. A job that fails or is cancelled at any part drops the pages kept for it (`dropPrintV6`). It rejects only
+ * with an `EngineError` (`engine.cancelled` for a cancelled job, `engine.unknown` for a source that is no
+ * `PrintSource`), or a trap in one host.
+ */
+export function createV6PrintMethods(planner: V6PrintPlanner): V6PrintMethods {
+  let jobs = 0;
+  const started = (call: EngineCall | undefined) => {
+    if (call?.signal?.aborted) throw cancelledError();
+  };
+  return {
+    async planPrintV6(source, model, options, call) {
+      started(call);
+      const job = ++jobs;
+      let start = 0;
+      try {
+        // A source that is no `PrintSource` fails here, as `engine.unknown`.
+        const parts = printParts(source, PRINT_PART_DOCUMENTS);
+        const last = parts.pop()!;
+        for (const part of parts) {
+          started(call);
+          start = await planner.renderPrintPartV6(job, start, part, call);
+        }
+        started(call);
+        return await planner.planPrintPartV6(job, start, last, model, options, call);
+      } catch (error) {
+        // Whichever part failed or was cancelled, the last one included: the pages kept for the job go.
+        planner.dropPrintV6(job).catch(() => undefined);
+        if (isTrap(error) || isEngineError(error)) throw error;
+        throw unknownError();
+      }
+    },
   };
 }
 
@@ -601,8 +755,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       // The module's own wire error, as `validateV6` throws it.
       module.retainResources(JSON.stringify(keep));
     },
-    // The module's own wire errors, as `validateV6` throws them.
-    ...createV6Methods(module),
+    // The module's own wire errors, as `validateV6` throws them; the imports' from the PDF module as `loadPdf` gives
+    // it.
+    ...createV6Methods(module, loadPdf && (async () => loadPdf())),
     async render(document, _options, call) {
       throwIfCancelled(call);
       onCall?.('render');

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serialize } from 'node:v8';
 import { crc32, deflateSync } from 'node:zlib';
@@ -31,6 +31,7 @@ import { executeHeldBatch } from '../src/output/print/batch.js';
 import { createResourceSender, createResourceStore } from '../src/engine/resource-store.js';
 import { fromSdkDocument } from '../src/engine/sdk-document.js';
 import { createWorkerSdk, serveEngine, type EngineWorkerEndpoint, type PageSdk } from '../src/engine/worker-sdk.js';
+import type { StudioDocument } from '../src/model/generated.js';
 import { defaultDocument, type LabelDocument, type ResourceFile } from '../src/model/model.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
@@ -73,6 +74,17 @@ const label = (): FileDocument => {
     resources: document.resources.map((item) => ({ ...item, dataBase64: texts.get(item.sha256)! })),
   };
 };
+/** A converted golden of the Studio SDK's v5 corpus, from the checkout its Node build is linked from (story E3-05). */
+const sdkGolden = (name: string): StudioDocument =>
+  JSON.parse(
+    readFileSync(
+      join(
+        dirname(realpathSync(createRequire(import.meta.url).resolve('@makersbrain/studio-sdk/node'))),
+        `../../../../tools/convert-v5/fixtures/expected/${name}.mbs.json`,
+      ),
+      'utf8',
+    ),
+  ) as StudioDocument;
 /** `document` with its artwork's resource under the hash `sha256`, and the elements that show it naming that hash. */
 function rehash(document: FileDocument, sha256: string) {
   const before = document.resources[0].sha256;
@@ -147,6 +159,12 @@ function counting<E extends HostEndpoint>(port: MessagePort, sizes: number[], ed
   } as unknown as E;
 }
 
+/** The v6 imports of a PDF module stub, which these tests never call (story E3-05). */
+const pdfStubs: Pick<PdfSdkWasm, 'importPdf' | 'importLaPoste'> = {
+  importPdf: () => ({ pages: [], resources: [] }),
+  importLaPoste: () => [],
+};
+
 /**
  * The page's SDK and the worker's, counted; `module` is the Studio module the worker loads, and `pdf` the PDF module
  * it loads on the first import (E2-38).
@@ -154,7 +172,7 @@ function counting<E extends HostEndpoint>(port: MessagePort, sizes: number[], ed
 function connect(
   module: StudioSdkWasm = wasm,
   edit?: (message: unknown) => unknown,
-  pdf: PdfSdkWasm = { normalizePdf: () => [], extractLaPostePdf: () => [] },
+  pdf: PdfSdkWasm = { ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] },
 ) {
   const traffic: Traffic = { sent: [], received: [] };
   const { port1, port2 } = new MessageChannel();
@@ -599,7 +617,7 @@ describe('resources sent to the engine worker once', () => {
   }, 120_000);
 
   it('sends a La Poste PDF once for its inspection and every slot', async () => {
-    const module = spied<PdfSdkWasm>({ normalizePdf: () => [], extractLaPostePdf: () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const pdf = new Uint8Array(200_000).map((_, index) => index % 251);
     await sdk.inspectLaPoste(pdf, 'L24A');
@@ -661,7 +679,7 @@ describe('resources sent again', () => {
   });
 
   it('shares the bytes a La Poste call was made with, whatever the caller changes later', async () => {
-    const module = spied<PdfSdkWasm>({ normalizePdf: () => [], extractLaPostePdf: () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const original = new Uint8Array(200_000).map((_, index) => index % 251);
     const pdf = original.slice();
@@ -677,7 +695,7 @@ describe('resources sent again', () => {
   });
 
   it('copies the bytes of a one-off PDF import instead of keeping them in the store', async () => {
-    const module = spied<PdfSdkWasm>({ normalizePdf: () => [], extractLaPostePdf: () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: () => [], extractLaPostePdf: () => [] });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const pdf = new Uint8Array(200_000).map((_, index) => index % 251);
     for (let call = 0; call < 2; call++) await sdk.importFirstPdfPage(pdf, 203).catch(() => undefined);
@@ -1321,6 +1339,42 @@ describe('retaining only the open documents resources (E2-47)', () => {
     // Once the print has ended, the artwork goes with the next list.
     await vi.waitFor(() => expect(module.retainResources.mock.calls.at(-1)).toEqual(['[]']), { timeout: 2_000 });
     // 20 labels rendered and planned, and every printer's plan of one: about 3 s here, more on a loaded runner.
+  }, 20_000);
+
+  it('keeps the documents of a v6 print rendered in parts while another document opens between two parts (E3-05)', async () => {
+    const module = spied();
+    const { sdk: worker } = connect(module);
+    const retainer = createResourceRetainer({ retain: (keep) => worker.retainResources(keep), interval: 10 });
+    cleanups.push(() => retainer.dispose());
+    const sdk = retainer.wrap(worker);
+    const open = { session: 1, document: label() as unknown };
+    retainer.open(() => open);
+    // A converted golden with three images, which the printer module plans on this Brother printer.
+    const golden = sdkGolden('images');
+    const hashes = (golden.resources ?? []).map(({ sha256 }) => sha256).sort();
+    expect(hashes).toHaveLength(3);
+    // Two parts: another document replaces the open one while the first draws, so its list goes before the second.
+    const render = module.renderMonoPageV6.getMockImplementation()!;
+    let replaced = false;
+    module.renderMonoPageV6.mockImplementation((...args: unknown[]) => {
+      if (!replaced) {
+        replaced = true;
+        open.session = 2;
+        open.document = defaultDocument();
+        retainer.changed();
+      }
+      return render(...args);
+    });
+    const documents = Array.from({ length: PRINT_PART_DOCUMENTS + 4 }, () => structuredClone(golden));
+    await sdk.planPrintV6({ documents }, 'ql-1100', { copies: 1, batch: true });
+    expect(replaced).toBe(true);
+    expect(module.renderMonoPageV6).toHaveBeenCalledTimes(documents.length);
+    // The list sent between the parts kept the golden's images: the second part put nothing.
+    const listed = module.retainResources.mock.calls.map(([keep]) => (JSON.parse(keep as string) as string[]).sort());
+    expect(listed.at(-1)).toEqual(hashes);
+    expect(module.putResource).toHaveBeenCalledTimes(hashes.length);
+    // Once the print has ended, the images go with the next list.
+    await vi.waitFor(() => expect(module.retainResources.mock.calls.at(-1)).toEqual(['[]']), { timeout: 2_000 });
   }, 20_000);
 
   it('keeps the labels of a print batch until its last job', async () => {

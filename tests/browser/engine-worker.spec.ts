@@ -568,6 +568,113 @@ test("the worker's renderPage gives each converted golden its thermal record's r
   expect(result.compared).toBe((documents.length + records.length * 2) * (withholdModule ? 1 : 2));
 });
 
+// Story E3-05: the v6 exports, imports and print in the browser, against mb-studio-sdk's fixtures at the pin, as
+// packages/studio-editor/tests/engine-v6-outputs.test.ts runs them in Node: each runs in the worker, the page calls no
+// module function of them, and each gives the bytes the module gives natively.
+test("the worker's export, planSheet, imports and planPrint of a v6 document give the module's own results", async ({
+  page,
+}) => {
+  const sdkFile = async (path: string) => readFile(new URL(`../../../mb-studio-sdk/${path}`, import.meta.url));
+  const sdkJson = async <T>(path: string) => JSON.parse((await sdkFile(path)).toString('utf8')) as T;
+  type Json = Record<string, unknown>;
+  const outputs = await sdkJson<{
+    documents: { template: Json };
+    calls: { export: string; args: Json[]; sha256: string }[];
+  }>('fixtures/engine-outputs.json');
+  const pdfCases = await sdkJson<{
+    cases: {
+      call: string;
+      pdf: string;
+      code?: string;
+      dpi: number;
+      rasters: { slot?: number; pixelsSha256: string }[];
+    }[];
+  }>('fixtures/pdf-import/records.json');
+  const laPoste = pdfCases.cases.find((test) => test.call === 'extractLaPostePdf' && test.code === 'L24A')!;
+  const pdf = [...(await sdkFile(`fixtures/pdf-import/${laPoste.pdf}`))];
+  // Each call's arguments, the documents read from their files.
+  const calls = await Promise.all(
+    outputs.calls.map(async (call) => ({
+      ...call,
+      args: await Promise.all(
+        call.args.map((arg) =>
+          arg.$document ? outputs.documents.template : arg.$file ? sdkJson<Json>(String(arg.$file)) : arg.$json,
+        ),
+      ),
+    })),
+  );
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const result = await page.evaluate(
+    async ({ base, studioGlue, printerGlue, calls, template, pdf, dpi }) => {
+      const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
+      const engine = await import(`${base}packages/studio-editor/dist/engine/index.js`);
+      type Sdk = import('../../packages/studio-editor/src/engine/index.js').StudioValidator &
+        import('../../packages/studio-editor/src/engine/index.js').V6PrintMethods;
+      const sdk = (await loadPrinterSdk()) as unknown as Sdk;
+      const [studio, printers] = await Promise.all([import(studioGlue), import(printerGlue)]);
+      await Promise.all([studio.default(), printers.default()]);
+      const inline = engine.createPrinterSdk(studio, printers) as Sdk;
+      const perf = window.__mbPerf!;
+      perf.reset();
+      const sha256 = async (bytes: Uint8Array) =>
+        [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+          .map((byte) => byte.toString(16).padStart(2, '0'))
+          .join('');
+      const digests = [];
+      for (const call of calls) {
+        const bytes =
+          call.export === 'exportDocument'
+            ? await sdk.exportDocument(call.args[0] as never, call.args[1] as never)
+            : new TextEncoder().encode(JSON.stringify(await sdk.planSheetV6(call.args[0] as never)));
+        digests.push((await sha256(bytes)) === call.sha256);
+      }
+      // The stamps' PNGs decode to the grey pixels the fixture records.
+      const stamps = await sdk.importLaPoste(new Uint8Array(pdf), { format: 'L24A', dpi });
+      const pixels = [];
+      for (const stamp of stamps) {
+        const bitmap = await createImageBitmap(new Blob([stamp.image.bytes], { type: 'image/png' }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        pixels.push({ slot: stamp.slot, sha256: await sha256(rgba.filter((_, offset) => offset % 4 === 0)) });
+      }
+      // A batch of the template's three records, rendered and planned in the worker as in one host.
+      const options = { copies: 1, streaming: false, lzo: false, batch: true };
+      const source = { template, records: { indices: [0, 1, 2] } };
+      const plan = await sdk.planPrintV6(source as never, 'ql-1100', options);
+      const same =
+        JSON.stringify(plan) === JSON.stringify(await inline.planPrintV6(source as never, 'ql-1100', options));
+      const unsupported = await sdk
+        .exportDocument(template as never, { format: 'svg', profile: 'thermal' })
+        .catch((error: unknown) => error);
+      return {
+        digests,
+        pixels,
+        same,
+        actions: plan.actions.length,
+        unsupported,
+        worker: [...new Set(perf.worker)],
+        page: [...new Set(perf.page)],
+      };
+    },
+    { base: `/@fs${root}`, ...GLUE, calls, template: outputs.documents.template, pdf, dpi: laPoste.dpi },
+  );
+  expect(result.digests).toEqual(calls.map(() => true));
+  expect(result.pixels).toEqual(laPoste.rasters.map((raster) => ({ slot: raster.slot, sha256: raster.pixelsSha256 })));
+  expect(result.same).toBe(true);
+  expect(result.actions).toBeGreaterThan(0);
+  expect(result.unsupported).toEqual({
+    version: 1,
+    code: 'export.unsupported',
+    message: 'This export format is not available yet.',
+  });
+  const v6Functions = ['exportDocument', 'planSheetV6', 'importLaPoste', 'renderMonoPageV6', 'plan'];
+  expect(result.worker).toEqual(expect.arrayContaining(v6Functions));
+  expect(result.page.filter((name) => v6Functions.includes(name))).toEqual([]);
+});
+
 test('the equivalence fixture renders to the same bytes through the worker as on the page', async ({ page }) => {
   const fixture = JSON.parse(
     await readFile(new URL('../../../mb-studio-sdk/fixtures/wasm/equivalence.json', import.meta.url), 'utf8'),
