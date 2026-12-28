@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { addElement, createEditorStore, defaultDocument, type LabelDocument } from '../src/index.js';
+import { createEditorStore, defaultDocument, updateDocument, type LabelDocument } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
-import { transformFromMm } from '../src/model/units.js';
 import { pageHeight, type PreviewSource } from '../src/ui/canvas/preview-source.js';
 
 /** A continuous roll 50 mm wide stored with the length `height`, whose length fits its content. */
@@ -31,18 +30,7 @@ describe('the page height of the canvas', () => {
     const preview = prepared(editor.document, 52.5);
     expect(pageHeight(editor, preview, source)).toBe(52.5);
     // An edit made while the next preview waits for its debounce keeps the last one.
-    editor.execute(
-      addElement({
-        id: 'mark',
-        name: 'Mark',
-        type: 'rectangle',
-        transform: transformFromMm({ x: 2, y: 50, width: 5, height: 5, rotation: 0 }),
-        strokeWidth: 0.3,
-        filled: false,
-        visible: true,
-        locked: false,
-      }),
-    );
+    editor.execute(updateDocument({ title: 'Edited while the preview waits' }));
     expect(editor.document).not.toBe(source.document);
     expect(pageHeight(editor, preview, source)).toBe(52.5);
   });
