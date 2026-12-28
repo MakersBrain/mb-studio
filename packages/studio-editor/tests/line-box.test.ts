@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import {
@@ -444,6 +448,67 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
   it('declares its drawing at its own size once its outline is wider than a 96 dpi pixel', () => {
     expect([0, 30, 100, 264, 265, 300, 600].map(drawingScale)).toEqual([1, 9, 8, 8, 1, 1, 1]);
   });
+});
+
+/**
+ * Files the editor before E3-52 (main at 3d2f412) saved with a dashed or round-capped drawn line in a box of no height,
+ * 2 µm or, for `w200-h1-dashed`, 1 µm high, its drawing that size: 0.03, 0.1, 0.2 and 0.3 mm wide. Each with what that
+ * editor's module printed, the SHA-256 of the page's pixels to 16 hexadecimal digits and the dots of each inked row: the
+ * thinner four nothing, the SDK's 96 dpi raster of so thin a box losing the outline, and the 0.3 mm line row 64. Last,
+ * the dots of each row each prints once moved a millimetre right, by today's rules.
+ */
+const here = dirname(fileURLToPath(import.meta.url));
+const FLAT_LINES = [
+  ['w30-h2-dashed', 30, 'ff6698a6e831ffcf', {}, { 64: 63 }],
+  ['w100-h2-dashed', 100, 'ff6698a6e831ffcf', {}, { 64: 62 }],
+  ['w100-h2-round', 100, 'ff6698a6e831ffcf', {}, { 64: 96 }],
+  ['w200-h1-dashed', 200, 'ff6698a6e831ffcf', {}, { 63: 65, 64: 62 }],
+  ['w300-h2-dashed', 300, 'c2cf4d20301b9cbe', { 64: 31 }, { 63: 65, 64: 61 }],
+] as const;
+
+describe('a drawn line of no height that another writer saved (story E3-52)', () => {
+  const dots = (bytes: string) =>
+    [...Buffer.from(bytes, 'hex')].reduce((sum, byte) => sum + byte.toString(2).replaceAll('0', '').length, 0);
+  const rowDots = (rows: Map<number, string>) =>
+    Object.fromEntries([...rows].map(([row, bytes]) => [row, dots(bytes)]));
+
+  it.each(FLAT_LINES)(
+    'keeps its box, its drawing, its bytes and its print while unedited, %s, and prints its outline once moved',
+    async (name, width, printed, rows, edits) => {
+      const text = readFileSync(resolve(here, `fixtures/flat-drawn-lines/${name}.mbs.json`), 'utf8');
+      const file = JSON.parse(text) as { elements: unknown[]; resources: unknown[] };
+      const carry = emptyCarry();
+      const document = parseDocument(text, carry);
+      const box = { x: 2000, y: 7999, width: 12000, height: name.includes('-h1-') ? 1 : 2, rotation: 0 };
+      expect(line(document).transform).toEqual(box);
+      // The writer would draw it in a box as tall as its outline, so the document keeps the file's box.
+      expect(document.lineBoxes?.line.box).toEqual(box);
+      expect(await serializeDocument(document, carry)).toBe(text);
+      // Every thermal route prints what that editor printed: the module receives the file's drawing in the file's box.
+      const thermal = toThermalDocument(document, carry);
+      expect(thermal.elements).toEqual(file.elements);
+      expect(thermal.resources).toEqual(file.resources);
+      routes(document, carry);
+      const { pixels } = studioNode.renderMonoPage(JSON.stringify(thermal));
+      expect(createHash('sha256').update(pixels).digest('hex').slice(0, 16)).toBe(printed);
+      expect(rowDots(inkedRows(document, carry))).toEqual(rows);
+      // Renamed, it is as it was.
+      const renamed = patchElement('line', { name: 'Rule' }).apply(document);
+      expect(await serializeDocument(renamed, carry)).toContain(`"resource": "thermal-svg-line"`);
+      expect(rowDots(inkedRows(renamed, carry))).toEqual(rows);
+      // Moved a millimetre right, an edit, its drawing goes in a box as tall as its outline, and prints whole rows.
+      const edited = patchElement('line', moved(box, { x: 3000 })).apply(document);
+      const saved = await serializeDocument(edited, carry);
+      expect(drawnParts(saved).drawing.transform).toMatchObject({ x: 3000, height: width + (box.height % 2) });
+      routes(edited, carry);
+      expect(rowDots(inkedRows(edited, carry))).toEqual(edits);
+      // Reopened, it saves the same bytes, with no entry.
+      const again = emptyCarry();
+      const reopened = parseDocument(saved, again);
+      expect(reopened.lineBoxes).toBeUndefined();
+      expect(await serializeDocument(reopened, again)).toBe(saved);
+    },
+  );
 });
 
 describe('resizing a line (story E3-52)', () => {

@@ -89,3 +89,16 @@ export function drawingScale(strokeWidth: Micrometres): number {
   if (stroke <= 0 || stroke * 96 > 25_400) return 1;
   return Math.max(8, Math.floor(25_400 / (96 * stroke)) + 1);
 }
+
+/**
+ * The drawing the v5 writer makes of a drawn line it writes in the box `transform`: in a box as tall as its stroke
+ * (`drawingLineBox`), declared `drawingScale` times that box's size, when the box has no height and the stroke is
+ * taller; otherwise undefined, and the drawing goes in `transform` at its own size, as before story E3-52.
+ */
+export function lineDrawing(
+  transform: Transform,
+  strokeWidth: Micrometres,
+): { box: Transform; scale: number } | undefined {
+  const box = drawingLineBox(transform, strokeWidth);
+  return box.height === transform.height ? undefined : { box, scale: drawingScale(strokeWidth) };
+}

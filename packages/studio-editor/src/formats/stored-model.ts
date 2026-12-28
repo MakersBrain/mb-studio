@@ -252,9 +252,10 @@ function texts(
 /**
  * Step 8, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
  * line it printed, in a box of no height about the same centre (`readLine`, `core/v5-line.ts`). `boxes` gets the box
- * the writer of the time wrote for each line whose box had a height, drawn or not, in micrometres and millidegrees as
- * step 5 gave it, so the writer writes it as it was stored while the line is unedited. `stored` is the element as
- * step 4 left it, to tell whether the writer drew it; step 7 keeps the elements in their order.
+ * the writer of the time wrote for each line whose box had a height, drawn or not, and for each drawn line whose box
+ * had none that today's writer would draw in a box as tall as its stroke, in micrometres and millidegrees as step 5
+ * gave it, so the writer writes it and its drawing as they were stored while the line is unedited. `stored` is the element as step 4 left it, to tell whether the writer drew it;
+ * step 7 keeps the elements in their order.
  */
 function lines(stored: unknown, element: unknown, boxes: Record<string, LineBox>): unknown {
   if (!isElement(stored) || stored.type !== 'line') return element;

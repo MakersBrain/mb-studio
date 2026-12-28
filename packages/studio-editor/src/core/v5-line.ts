@@ -16,13 +16,15 @@
  * changes, the writer writes it with a box of no height through the middle of the box the model holds (`flatLineBox`),
  * drawn lines included: a line the SDK draws then prints the segment the canvas shows, and a drawn line prints where
  * it did. The drawing of a drawn line is cut to its element's box, so that box is as tall as the stroke, about the same
- * centre (`drawingLineBox`), while the editor state's line has no height; the reader reads such a line back as it was
- * written (`drawnLineBox`).
+ * centre, and the drawing declares a size at which the SDK draws a thin outline whole (`lineDrawing`), while the editor
+ * state's line has no height; the reader reads such a line back as it was written (`drawnLineBox`). A drawn line of no
+ * height that another writer saved in another box, such as its own box of no height with the drawing at that size,
+ * gets an entry too, and keeps that box and drawing while unedited.
  */
 import type { Id, LabelDocument, LabelElement, LineBox, ShapeElement, Transform } from '../model/model.js';
 import type { Micrometres } from '../model/units.js';
 import { exactValue } from './v5-carry.js';
-import { diagonalLine, flatLineBox, hasNoHeight } from './geometry/line-geometry.js';
+import { diagonalLine, flatLineBox, hasNoHeight, lineDrawing } from './geometry/line-geometry.js';
 
 /**
  * The line as its box's entry compares it: what its print depends on, its kind, box, outline (paint, width, dash, cap
@@ -34,17 +36,41 @@ function compared(element: LabelElement): LineBox['line'] {
   return { type, transform, ...(stroke ? { stroke } : {}), ...(opacity === undefined ? {} : { opacity }) };
 }
 
+const sameBox = (a: Transform, b: Transform): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.rotation === b.rotation;
+
 /**
- * A line as the model holds it, read from a v5 file whose box for it is `element.transform`: a line the SDK printed
- * itself (`drawn` false) as the diagonal of its box, in a box of no height; a drawn line as it is. When the line's box
- * in the file is not the one the writer would write for the model's line, `boxes` gets the file's box under its id.
- * Any other element is returned as it is. `element` is the line as the reader gives it to the model, so the entry
- * compares the line the model holds.
+ * The box the v5 writer writes the drawing of a drawn line in when the line has no entry: the box of no height through
+ * the middle of the model's box (`flatLineBox`), made as tall as its stroke (`lineDrawing`).
  */
-export function readLine<T extends LabelElement>(element: T, drawn: boolean, boxes: Record<Id, LineBox>): T {
-  if (element.type !== 'line' || hasNoHeight(element.transform)) return element;
+function drawnBox(line: ShapeElement): Transform {
+  const box = flatLineBox(line.transform);
+  return lineDrawing(box, line.stroke?.width ?? 0)?.box ?? box;
+}
+
+/**
+ * A line as the model holds it, read from a v5 file whose box for it is `file`: a line the SDK printed itself (`drawn`
+ * false) as the diagonal of its box, in a box of no height; a drawn line as it is. `element` is the line as the reader
+ * gives it to the model, in the file's box but for a drawn line the editor state holds with no height
+ * (`drawnLineBox`), so the entry compares the line the model holds. When the line's box in the file is not the one the
+ * writer would write for the model's line, `boxes` gets the file's box under its id: a box with a height, and the box
+ * of a drawn line of no height that is not the box as tall as its stroke that the writer would draw it in, such as a
+ * box of no height another writer drew it in. Any other element is returned as it is.
+ */
+export function readLine<T extends LabelElement>(
+  element: T,
+  drawn: boolean,
+  boxes: Record<Id, LineBox>,
+  file: Transform = element.transform,
+): T {
+  if (element.type !== 'line') return element;
+  const entry = (line: LabelElement): LineBox => ({ line: structuredClone(compared(line)), box: structuredClone(file) });
+  if (hasNoHeight(element.transform)) {
+    if (drawn && !sameBox(drawnBox(element as ShapeElement), file)) boxes[element.id] = entry(element);
+    return element;
+  }
   const line = drawn ? element : { ...element, transform: diagonalLine(element.transform) };
-  boxes[element.id] = { line: structuredClone(compared(line)), box: structuredClone(element.transform) };
+  boxes[element.id] = entry(line);
   return line;
 }
 
@@ -61,14 +87,30 @@ export function drawnLineBox(box: Transform, stateHeight: Micrometres): Transfor
   return hasNoHeight({ height: stateHeight }) ? flatLineBox(box) : box;
 }
 
+/** Whether the v5 writer writes `line` in its file's box, `entry` being its entry: while the line is as it was read. */
+const keepsFileBox = (line: LabelElement, entry: LineBox | undefined): boolean =>
+  exactValue(entry && { value: entry.line, exact: true }, compared(line), false);
+
 /**
  * The box the v5 writer writes `line` in, `entry` being the line's entry in `LabelDocument.lineBoxes`: the file's while
  * the line is as it was read, otherwise the model's box with no height, whose middle the line crosses. A drawn line's
- * drawing is placed in that box made as tall as its stroke (`drawingLineBox`).
+ * drawing is placed in that box, or in the box as tall as its stroke (`lineDrawing`) when the line is not in its file's
+ * box (`linesInFileBoxes`).
  */
 export function writtenLineBox(line: LabelElement, entry: LineBox | undefined): Transform {
-  return exactValue(entry && { value: entry.line, exact: entry.box }, compared(line), flatLineBox(line.transform));
+  return keepsFileBox(line, entry) ? structuredClone(entry!.box) : flatLineBox(line.transform);
 }
+
+/**
+ * The ids of the lines of `document` that the v5 writer writes in their file's box (`writtenLineBox`): a drawn one
+ * among them keeps its drawing as the file had it, in that box at its own size.
+ */
+export const linesInFileBoxes = (document: LabelDocument): Set<Id> =>
+  new Set(
+    document.elements
+      .filter((element) => element.type === 'line' && keepsFileBox(element, document.lineBoxes?.[element.id]))
+      .map((element) => element.id),
+  );
 
 /** `document` with each line in the box the v5 writer writes it in (`writtenLineBox`). */
 export function writtenLines(document: LabelDocument): LabelDocument {
