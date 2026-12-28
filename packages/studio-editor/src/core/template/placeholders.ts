@@ -19,8 +19,8 @@ export function documentFields(document: LabelDocument): string[] {
     document.elements.flatMap((element) =>
       element.type === 'text'
         ? [element.text]
-        : element.type === 'barcode' || element.type === 'qr'
-          ? [element.value]
+        : element.type === 'barcode' || element.type === 'qr-code'
+          ? [element.data]
           : [],
     ),
   );

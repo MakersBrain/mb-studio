@@ -62,7 +62,7 @@ function plainEditor() {
 }
 
 type Init = Partial<Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'code'>> & {
-  target?: { tagName: string; isContentEditable?: boolean };
+  target?: { tagName: string; isContentEditable?: boolean; closest?(selector: string): object | null };
 };
 /** A key press as the window handler sees it; `defaultPrevented` records whether the shortcut claimed it. */
 function press(handler: (event: KeyboardEvent) => void, key: string, init: Init = {}) {
@@ -160,6 +160,27 @@ describe('editor keys: guards', () => {
       expect(editor.tool).toBeUndefined();
       expect(toggleShortcuts).not.toHaveBeenCalled();
     }
+  });
+
+  it('leaves keys pressed in a modal dialog to the dialog, such as the import notice over the selection', () => {
+    const { editor, keys, toggleShortcuts, a } = setup();
+    editor.select([a.id]);
+    const inDialog = {
+      tagName: 'BUTTON',
+      closest: (selector: string) => (selector === '[aria-modal="true"]' ? { role: 'dialog' } : null),
+    };
+    for (const key of ['Delete', 'Backspace', 'ArrowLeft', 'r', '?', ']', 'Escape'])
+      expect(press(keys, key, { target: inDialog }).defaultPrevented, key).toBe(false);
+    for (const key of ['z', 'a', 'c', 'v', 'd'])
+      expect(press(keys, key, { ctrlKey: true, target: inDialog }).defaultPrevented, `Ctrl+${key}`).toBe(false);
+    expect(editor.executed).toEqual(['Add rectangle', 'Add ellipse']);
+    expect(editor.selection).toEqual(new Set([a.id]));
+    expect(editor.undo).not.toHaveBeenCalled();
+    expect(editor.tool).toBeUndefined();
+    expect(toggleShortcuts).not.toHaveBeenCalled();
+    // Outside the dialog the same key acts.
+    expect(press(keys, 'Delete', { target: { tagName: 'BUTTON', closest: () => null } }).defaultPrevented).toBe(true);
+    expect(editor.document.elements).toHaveLength(1);
   });
 
   it('acts on keys from buttons and other elements that are not form fields', () => {

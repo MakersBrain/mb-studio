@@ -43,7 +43,7 @@
         />
       {:else if element.type === 'image' || element.type === 'svg'}
         <ImageSection {editor} {element} />
-      {:else if element.type === 'barcode' || element.type === 'qr'}
+      {:else if element.type === 'barcode' || element.type === 'qr-code'}
         <CodeSection {editor} {element} />
       {:else if element.type === 'line' || element.type === 'rectangle' || element.type === 'ellipse' || element.type === 'triangle' || element.type === 'polygon' || element.type === 'star' || element.type === 'path'}
         <ShapeSection {editor} {element} bind:pathStatus />

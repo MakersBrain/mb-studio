@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultDocument, type LabelElement } from '../src/model/model.js';
 import { exportSvg } from '../src/formats/svg-export.js';
+import { importedSvgElementFromSvg } from '../src/formats/imports.js';
 import { machineReadableWarnings } from '../src/core/codes/machine-readable.js';
 
 describe('SVG export', () => {
@@ -10,9 +11,9 @@ describe('SVG export', () => {
         id: 'b',
         name: 'Barcode',
         type: 'barcode',
-        value: 'bad',
+        data: 'bad',
         symbology: 'ean13',
-        showText: false,
+        humanReadable: false,
         transform: { x: 0, y: 0, width: 10, height: 4, rotation: 0 },
         visible: true,
         locked: false,
@@ -28,8 +29,8 @@ describe('SVG export', () => {
       machineReadableWarnings({
         id: 'q',
         name: 'QR',
-        type: 'qr',
-        value: 'ok',
+        type: 'qr-code',
+        data: 'ok',
         errorCorrection: 'M',
         quietZone: 1,
         transform: { x: 0, y: 0, width: 8, height: 8, rotation: 0 },
@@ -289,8 +290,8 @@ describe('SVG export', () => {
       {
         id: 'q',
         name: 'QR',
-        type: 'qr',
-        value: 'hello',
+        type: 'qr-code',
+        data: 'hello',
         errorCorrection: 'H',
         quietZone: 2,
         transform: { x: 1, y: 1, width: 20, height: 20, rotation: 0 },
@@ -305,12 +306,18 @@ describe('SVG export', () => {
     expect(svg).not.toContain('data:image');
   });
 
-  it.each(['code128', 'ean13', 'upca', 'code39'] as const)('exports %s as vector bars', (symbology) => {
+  // The SVG keeps the v4 name `upca`, which earlier exports hold, and reads it back as the model's `upc-a`.
+  it.each([
+    ['code128', 'code128'],
+    ['ean13', 'ean13'],
+    ['upc-a', 'upca'],
+    ['code39', 'code39'],
+  ] as const)('exports %s as vector bars named %s, which import back', (symbology, exported) => {
     const document = defaultDocument();
     const value =
       symbology === 'ean13'
         ? '590123412345'
-        : symbology === 'upca'
+        : symbology === 'upc-a'
           ? '03600029145'
           : symbology === 'code39'
             ? 'ABC-123'
@@ -320,18 +327,19 @@ describe('SVG export', () => {
         id: 'b',
         name: 'Barcode',
         type: 'barcode',
-        value,
+        data: value,
         symbology,
-        showText: true,
+        humanReadable: true,
         transform: { x: 1, y: 1, width: 30, height: 10, rotation: 0 },
         visible: true,
         locked: false,
       },
     ];
     const svg = new TextDecoder().decode(exportSvg(document));
-    expect(svg).toContain(`data-mb-symbology="${symbology}"`);
+    expect(svg).toContain(`data-mb-symbology="${exported}"`);
     expect(svg).toContain('<path d="M');
     expect(svg).toContain('<text');
+    expect(importedSvgElementFromSvg(svg)).toEqual({ type: 'barcode', data: value, symbology, humanReadable: true });
   });
 
   it('rejects invalid EAN and UPC values and keeps template metadata', () => {
@@ -341,18 +349,18 @@ describe('SVG export', () => {
         id: 'b',
         name: 'Barcode',
         type: 'barcode',
-        value: '1234567890123',
+        data: '1234567890123',
         symbology: 'ean13',
-        showText: false,
+        humanReadable: false,
         transform: { x: 1, y: 1, width: 30, height: 10, rotation: 0 },
         visible: true,
         locked: false,
       },
     ];
     expect(() => exportSvg(document)).toThrow('check digit');
-    (document.elements[0] as Extract<LabelElement, { type: 'barcode' }>).value = '5901234123457';
+    (document.elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '5901234123457';
     const source = structuredClone(document);
-    (source.elements[0] as Extract<LabelElement, { type: 'barcode' }>).value = '{{ean}}';
+    (source.elements[0] as Extract<LabelElement, { type: 'barcode' }>).data = '{{ean}}';
     const svg = new TextDecoder().decode(exportSvg(document, { templateSource: source }));
     expect(svg).toContain('data-mb-template="{{ean}}"');
   });

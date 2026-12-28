@@ -301,12 +301,12 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
         return {
           ...base,
           type: 'barcode',
-          data: element.value,
-          symbology: element.symbology === 'upca' ? 'upc-a' : element.symbology,
-          humanReadable: element.showText,
+          data: element.data,
+          symbology: element.symbology,
+          humanReadable: element.humanReadable,
           ...optional('color', sdkColour(element.color)),
         };
-      case 'qr':
+      case 'qr-code':
         if (thermal && element.fitToBox && base.visible) {
           const { width, height } = base.transform;
           const dots = Math.round((Math.min(width, height) * document.media.dpi) / 25400);
@@ -324,7 +324,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
         return {
           ...base,
           type: 'qr-code',
-          data: element.value,
+          data: element.data,
           errorCorrection: element.errorCorrection,
           ...(element.quietZone !== undefined ? { quietZone: element.quietZone } : {}),
           ...optional('color', sdkColour(element.color)),
@@ -528,16 +528,16 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument 
       return {
         ...base,
         type: 'barcode',
-        value: String(raw.data ?? ''),
-        symbology: raw.symbology === 'upc-a' ? 'upca' : raw.symbology,
-        showText: raw.humanReadable === true,
+        data: String(raw.data ?? ''),
+        symbology: raw.symbology,
+        humanReadable: raw.humanReadable === true,
         ...optional('color', fromSdkColour(raw.color)),
       };
     if (type === 'qr-code' || type === 'qr')
       return {
         ...base,
-        type: 'qr',
-        value: String(raw.data ?? ''),
+        type: 'qr-code',
+        data: String(raw.data ?? ''),
         errorCorrection: raw.errorCorrection,
         ...(saved.fitToBox ? { fitToBox: true } : {}),
         ...(typeof raw.quietZone === 'number' ? { quietZone: raw.quietZone } : {}),

@@ -929,10 +929,10 @@ function materializedDocument(value: unknown, template: LabelDocument, zoned = f
   const document = fromSdkDocument(canonical);
   // The SDK keeps quietZone, but fitToBox lives in the stripped editor metadata.
   // Zone batches append the record and zone to each copy's original element ID.
-  const fitted = new Set(template.elements.filter((e) => e.type === 'qr' && e.fitToBox).map((e) => e.id));
+  const fitted = new Set(template.elements.filter((e) => e.type === 'qr-code' && e.fitToBox).map((e) => e.id));
   if (fitted.size) {
     for (const element of document.elements) {
-      if (element.type !== 'qr') continue;
+      if (element.type !== 'qr-code') continue;
       const id = zoned ? element.id.replace(/:record:\d+:zone:.*$/, '') : element.id;
       if (fitted.has(id)) element.fitToBox = true;
     }

@@ -1264,8 +1264,12 @@ large designs open fast and untrusted packages are refused safely.
      - P13 is checked on the raw text of `document.json` and `meta.json`,
        before `JSON.parse`: a `\u` escape of a lone surrogate and a number
        outside the range P13 allows are refused, and nesting deeper than a
-       fixed bound is refused as `malformed`, where the spike reader threw
-       a `RangeError` instead of a package error.
+       fixed bound (127) gives the reference reader's result,
+       `package.document_invalid` in `document.json` and the
+       `package.meta_ignored` notice in `meta.json`, where the spike reader
+       threw a `RangeError` instead of a package error. Amended on
+       2026-12-28, when E3-17 found that the reference reader does not
+       refuse that nesting as `malformed`.
      - Memory stays bounded by what is in use: a resource's bytes leave the
        reader's cache once they are checked and handed on, and the check
        for duplicate names keys each name as a Latin-1 string or a hash,
@@ -1277,6 +1281,13 @@ large designs open fast and untrusted packages are refused safely.
      mutated packages from the generator of S7's review (3,315 cases, a
      few seconds), and fails on any difference of code or `details` but
      the 97 known divergences S7 lists, until the SDK settles them.
+     Amended on 2026-12-28: the pinned SDK has no test over a folder, so
+     the reference reader's results are committed with the packages'
+     SHA-256 (`packages/studio-editor/tests/fixtures/package-reference.json`)
+     and every run compares with them, in Node and in the browsers;
+     `scripts/package-reference.sh` makes them again on each pin, from a
+     crate of its own that includes the reference reader, until the SDK
+     adds that test (`tests/package_folder.rs`, proposed with E3-17).
   9. S7's four follow-ups belong to the SDK, not to E3: a nesting-depth
      rule for P13, the oracle refusing "invalid distance too far back" as
      `malformed`, whether `putResource` may skip its second SHA-256
@@ -1352,12 +1363,24 @@ Studio saves designs of any size up to X3 without base64.
      `Zip` writes packages P9 refuses and its `zipSync` needs every entry
      in memory (S7, "Options rejected"); fflate stays for the Excel reader
      only.
+  4. Enable the `--package` flag of E3-31's tool, `tools/convert-drive`,
+     which until this story refuses with a message naming E3-18: with it,
+     a file the converter refuses as `document.too_large` is written as a
+     package with this writer, which the tool runs in Node (Node has
+     `CompressionStream`), and the Drive file is renamed to `.mbs` with the
+     package's media type, keeping its id (E3-31, task 1; question 5). This
+     also needs an option of mb-studio-sdk's `tools/convert-v5` that emits
+     a document over 16 MiB instead of refusing it. If the window (E3-49)
+     comes first, such files stay recorded as "needs a package".
 - **Acceptance criteria:**
   - Packages written from `fixtures/v6/valid/label-thermal.json` and
     `leaflet-a5.json` pass the writer rules (a TypeScript port of
     `check_writer_rules`) and the eager reader of E3-17 with no notice, and
     the reference reader accepts them with no notice (run once in the PR
-    with mb-studio-sdk's test over a folder, recorded there).
+    with mb-studio-sdk's test over a folder, recorded there). Until
+    mb-studio-sdk has that test (`tests/package_folder.rs`, proposed with
+    E3-17), the reference crate of `scripts/package-reference.sh` reads the
+    folder: E3-17 found no such test at the pin.
   - Writing then reading a document gives the same canonical
     `document.json` and the same resource bytes; a package opened, changed
     in its title and saved reads back with every resource unchanged.
@@ -2678,9 +2701,10 @@ files are converted, so that no v5 reader is left beside the renderer (D6).
      the records keep their names.
   3. The public part of the Drive conversion record goes into this PR:
      counts and outcomes, the SDK commit and the `--converted-at` time,
-     never file ids, names, folders or owners (E3-31, task 4). The full
-     list stays private with the owner. `docs/v6-schema/README.md` says the
-     runbook is done.
+     never file ids, names, folders or owners (E3-31, task 4): the
+     `record.public.json` of every update run of `tools/convert-drive`.
+     The full list stays private with the owner. `docs/v6-schema/README.md`
+     says the runbook is done.
   4. mb-studio, in the PR that re-pins mb-studio-sdk: `check:v6-corpus`
      (E3-21) reads the goldens and thermal records from
      `tools/convert-v5/fixtures/expected/` of the pinned commit; it reads
@@ -2689,6 +2713,11 @@ files are converted, so that no v5 reader is left beside the renderer (D6).
      inputs (`tools/convert-v5/fixtures/v5/`), which go with the
      converter; it reads the v6 corpus through `planPrint` instead, as
      task 2 does in the SDK, and the plan records keep their names.
+  5. mb-studio, in the same PR: delete `tools/convert-drive` (E3-31,
+     question 5) and its `convert:drive` and `test:convert-drive` scripts
+     in `package.json`, with the `test:convert-drive` entry of the `test`
+     script. The tool names `convert-v5` throughout, so the
+     `rg "convert-v5"` check below would otherwise find it.
 - **Acceptance criteria:** both repositories' CI passes; the E2-02 plan
   records and the corpus thermal records are unchanged; after the re-pin
   `rg "convert-v5"` finds nothing in mb-studio outside the docs that

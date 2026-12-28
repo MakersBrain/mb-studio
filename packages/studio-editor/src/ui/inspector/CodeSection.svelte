@@ -7,25 +7,25 @@
   import { machineReadableWarnings } from '../../core/codes/machine-readable.js';
   import { sdkColour } from '../../core/colour.js';
   import { defaultInk, number } from './fields.js';
-  let { editor, element }: { editor: EditorStore; element: Extract<LabelElement, { type: 'barcode' | 'qr' }> } =
+  let { editor, element }: { editor: EditorStore; element: Extract<LabelElement, { type: 'barcode' | 'qr-code' }> } =
     $props();
   const patch = (id: string, value: Record<string, unknown>) => editor.execute(patchElement(id, value));
 </script>
 
 {#if element.type === 'barcode'}<label
-    >Data<input value={element.value} onchange={(e) => patch(element.id, { value: e.currentTarget.value })} /></label
+    >Data<input value={element.data} onchange={(e) => patch(element.id, { data: e.currentTarget.value })} /></label
   ><label
     >Symbology<select
       value={element.symbology}
       onchange={(e) => patch(element.id, { symbology: e.currentTarget.value })}
-      ><option value="code128">Code 128</option><option value="ean13">EAN-13</option><option value="upca">UPC-A</option
+      ><option value="code128">Code 128</option><option value="ean13">EAN-13</option><option value="upc-a">UPC-A</option
       ><option value="code39">Code 39</option></select
     ></label
   ><label class="check"
     ><input
       type="checkbox"
-      checked={element.showText}
-      onchange={(e) => patch(element.id, { showText: e.currentTarget.checked })}
+      checked={element.humanReadable}
+      onchange={(e) => patch(element.id, { humanReadable: e.currentTarget.checked })}
     /> Human-readable text</label
   ><label
     >Bar color<input
@@ -35,8 +35,8 @@
     /></label
   >
   {#each machineReadableWarnings(element) as warning}<p class="mb-notice warn" role="status">{warning}</p>{/each}
-{:else if element.type === 'qr'}<label
-    >Data<textarea value={element.value} onchange={(e) => patch(element.id, { value: e.currentTarget.value })}
+{:else if element.type === 'qr-code'}<label
+    >Data<textarea value={element.data} onchange={(e) => patch(element.id, { data: e.currentTarget.value })}
     ></textarea></label
   ><label
     >Module color<input

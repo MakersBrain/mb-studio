@@ -28,7 +28,7 @@ export const insertTypes = [
   'path',
   'line',
   'barcode',
-  'qr',
+  'qr-code',
 ] as const;
 export type InsertType = (typeof insertTypes)[number];
 /** Letter keys that arm a drawing tool from the keyboard. */
@@ -51,7 +51,7 @@ export const insertLabels: Record<InsertType, string> = {
   nodes: 'Nodes',
   line: 'Line',
   barcode: 'Barcode',
-  qr: 'QR',
+  'qr-code': 'QR',
 };
 /** Geometry tools arm the canvas by default; click-drag creates their geometry. */
 export const drawOnlyTypes: InsertType[] = [
@@ -233,8 +233,9 @@ export function insertElement(
       verticalAlign: 'top',
       overflow: 'word-wrap',
     };
-  else if (type === 'barcode') element = { ...base, type, value: '123456789', symbology: 'code128', showText: true };
-  else if (type === 'qr') element = { ...base, type, value: 'https://makersbrain.com', errorCorrection: 'M' };
+  else if (type === 'barcode')
+    element = { ...base, type, data: '123456789', symbology: 'code128', humanReadable: true };
+  else if (type === 'qr-code') element = { ...base, type, data: 'https://makersbrain.com', errorCorrection: 'M' };
   else if (type === 'polygon')
     element = {
       ...base,

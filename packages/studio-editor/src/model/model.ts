@@ -235,15 +235,18 @@ export interface PathElement extends ElementBase {
 }
 export interface BarcodeElement extends ElementBase {
   type: 'barcode';
-  value: string;
-  symbology: 'code128' | 'ean13' | 'upca' | 'code39';
-  showText: boolean;
+  /** May contain {{field}} expressions. */
+  data: string;
+  symbology: 'code128' | 'ean13' | 'upc-a' | 'code39';
+  /** Prints the encoded text under the bars. */
+  humanReadable: boolean;
   /** Bar colour; absent means black. A light colour may not scan. */
   color?: string;
 }
 export interface QrElement extends ElementBase {
-  type: 'qr';
-  value: string;
+  type: 'qr-code';
+  /** May contain {{field}} expressions. */
+  data: string;
   errorCorrection: 'L' | 'M' | 'Q' | 'H';
   /** Module colour; absent means black. A light colour may not scan. */
   color?: string;

@@ -2654,6 +2654,135 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   roll forward and do not revert: a build without it shows an empty
   library and its canvas throws on a recovered v5 autosave, though nothing
   stored is lost. Nothing changes for users.
+- 2026-12-27 — E3-31's tool is done: `tools/convert-drive/`
+  (`npm run convert:drive`, [README](../tools/convert-drive/README.md))
+  makes the runbook's steps 1 to 4, 6 and 7 for the team's Drive files with
+  an access token read from `CONVERT_DRIVE_TOKEN` or a prompt that does not
+  echo, never an argument. It is a dry run unless `--update` is given, has
+  no Drive call that creates or deletes a file, and converts only after the
+  converter given with `--converter` writes the goldens of its corpus at the
+  Studio SDK pin. Before each update it compares `headRevisionId` and
+  `sha256Checksum` with the download (not `version`, S7), keeps the head
+  revision forever, writes its list, uploads to the same id and reads the
+  file back, so a run killed between Drive's commit and its reply can still
+  be rolled back; `rollback` puts the v5 bytes back from the run's backup
+  folder or the kept revision. The token leaves the environment before any
+  child process starts. Each run writes, in a folder outside the repository
+  (it refuses one inside), a private list with ids, names, folders and
+  owners, and a public record of counts and outcomes only, which E3-46
+  commits for every update run. A `document.too_large` refusal is recorded
+  as "needs a package"; `--package` refuses until E3-18's writer exists.
+  `npm test` runs it against a mock Drive and a stand-in converter
+  (`npm run test:convert-drive`; with `CONVERT_V5` set, also the real
+  converter). The runbook's step 6 now needs no add-on version (F10) and
+  checks `headRevisionId` and `sha256Checksum`; step 8 names the two
+  records. E3-46 gains a task to delete the tool and its scripts, and E3-18
+  one to enable `--package`. Left open: the dry run on the team's files
+  (task 2), the owner's window after E3-49 (task 3), the package flag with
+  E3-18, and deleting the tool with the converter in E3-46. Nothing changes
+  for users.
+- 2026-12-27 — E3-02 is done (MakersBrain/mb-studio-sdk#15): the v6
+  projection draws as SVG resources every element the editor draws as SVG
+  (`printsAsSvg`, `thermalSvgResource` and `thermalQrResource` ported). In
+  the print form it draws fitted QR codes with a matrix identical to npm
+  `qrcode`'s, checked on 242 fixture cases and about 20,000 more in review.
+  All seven goldens with editor drawings print their `editor` raster, so
+  every raster record of the corpus now passes through the projection.
+  `render.qr_too_small` (with `details.dots` and `details.field`) and
+  `StudioError::from_projection` are added; `engine-errors.json` lists 49
+  codes. Thermal output and the existing fixtures are unchanged. Nothing
+  changes for users. Open: no export runs the projection yet (E3-04 moves
+  the `projectPage` fixture case onto its export and drops the `projection`
+  harness feature); when mb-studio re-pins past this, it adds
+  `render.qr_too_small` to `STUDIO_ERROR_CODES` (index 10), accepts
+  `details.dots` in `isEngineError` and `EngineErrorDetails`, and
+  substitutes `{dots}` from `details.dots` when showing the message; and
+  the native v5 QR encoder (the `qrcode` crate, used for codes not fitted to
+  dots) picks other masks than npm for most corpus data and sometimes a
+  larger version, so those codes print other modules than the canvas shows
+  (left for E4, because changing it changes thermal output).
+- 2026-12-27 — E5-25: the import notice of U6. A content adapter declares
+  its copy as `ContentAdapterInfo.notice` (`ImportNoticeCopy`: a summary, a
+  `placeSummary` where placing reads differently, such as an image's "Placed
+  on this page as an image.", what stays editable, what changes, what is
+  left out, whether the file can be placed, and the list each of its notice
+  codes goes in, "Is left out" for a code it does not list).
+  `formats/import-notice.ts`, exported from `/formats`, reads a file through
+  the registry for Home or for the editor (`readImport`), decides with task
+  3's rule whether the notice shows (`showsImportNotice`: a file opened as a
+  new design, except a Studio file that returns no notice; the editor's
+  choice "How to bring it in" for a file whose adapter's fidelity is above
+  `placed` and that opens and places it; any read with notices or below its
+  adapter's fidelity; an image or font placed whole goes in at once), counts
+  each code once (`countImportNotices`) and gives the decision
+  (`importDecision`). In the editor an open read that fails leaves Place
+  alone, and a cancelled call still rejects. `placedWhole` tells a read that
+  arrives `placed` from an adapter that reads more, whose notice says
+  "Placed on this page as one graphic" and hides the copy's lines, from one
+  placed editable (a QR code an SVG holds); E5-16's left-out line for an SVG
+  placed whole ("Scripts and links to other files are never loaded") needs a
+  field of its own. The Assets panel's PDF page (question 3, E5-21) calls
+  `registry.import` and `showsImportNotice` itself, without `readImport`,
+  which reads the `pdf` adapter's `place: false` as open only.
+  `ImportNotice.svelte`, exported from the root, is the dialog, on `Modal`,
+  which gains an optional footer, `describedBy` and a `data-autofocus`
+  control. Before E3 the editor holds v5 designs and the page has no
+  `Engine`, so no entry point of the PWA calls the registry yet: the browser
+  test runs Studio Home and the editor in the test host
+  `?test-host=import-notice` with an adapter written for the test, and
+  E5-08, E5-12, E5-15 and E5-26 route the real entry points through
+  `readImport` and the dialog, with each format's copy. E5-07's
+  `WorkerAdapterInfo` does not declare `notice`, so E5-27 adds it there for
+  the PowerPoint adapter; `workerAdapter` already hands every declared
+  member to the page-side adapter. No visual baseline was added. Found: the
+  editor's shortcuts acted on keys pressed in any dialog, so Delete on a
+  dialog's button removed the selection behind it; `createEditorKeys` now
+  leaves keys pressed in a modal dialog to it, the one change users see.
+- 2026-12-28 — E3-17: the `.mbs` reader is in
+  `packages/studio-editor/src/engine/package/`, exported from `/engine`
+  (`openPackage` in eager and lazy mode, the range sources, `PackageError`
+  with the contract's codes and messages, `checkDeflateFloor`), and the
+  engine worker, which alone may import it in `apps/pwa` (a lint rule),
+  checks the browser floor when it starts. Over the fixtures of the Studio
+  SDK pin it gives the results of `VALID` and `INVALID` in Vitest and
+  Chromium, with Firefox and WebKit left to CI's engines job, and the seven
+  built cases through a TypeScript port of the SDK's writer. A port of S7's
+  generator builds the 3,315 differential packages byte for byte, and every
+  run compares the reader, in every mode, with the reference reader's
+  results committed with the packages' SHA-256
+  (`tests/fixtures/package-reference.json`): only S7's 97 divergences differ
+  in Chromium, and 8 more in Node. The pinned SDK has no test over a folder,
+  so `scripts/package-reference.sh` makes that file again on each pin from a
+  crate that includes the reference reader; the SDK's own
+  `tests/package_folder.rs`, proposed with this story, is to replace it, for
+  E3-18's reference run too. Long names are keyed by SHA-256 (1,004 names
+  built to share one FNV-1a hash took 55 s), no read but the tail's and the
+  central directory's exceeds 8 MiB, data no merged read holds comes in
+  pieces of 1 MiB, and a lazy open of 20 pages and 50 MB reads no image.
+  The first page takes 102 ms at 4x in Chromium with `putResource` (opt-in
+  `PACKAGE_PERF=1`), and memory after the long-name files grows by 0.1 and
+  0.6 MB. Nesting past P13's bound gives the reference's `document_invalid`
+  (`meta_ignored` in `meta.json`), not `malformed`; E3-17's task 7 is
+  amended. E3-19 and E3-04 wire the sinks, E3-23 the open and its message,
+  E3-28 the Drive source. Nothing changes for users.
+- 2026-12-28 — E3-08 is done: code elements have the v6 names in the
+  model. A QR code is a `qr-code` element, barcodes and QR codes keep
+  their content in `data`, UPC-A is `upc-a` and a barcode's text is
+  `humanReadable`, so `sdk-document.ts` copies these fields; the QR insert
+  tool, its icon and the layer icon take the element's name. The v5 files
+  and thermal inputs are unchanged (`check:v5-corpus`). An entry a build
+  before E3-07 stored still holds the v4 names: `readStoredModel`
+  (`formats/stored-model.ts`, internal) reads it into today's model before
+  the v5 writer converts it, from frozen types of the stored form, and the
+  convergence stories that rename or move a field the writer reads map it
+  there too, or convert such entries with a frozen copy of the writer.
+  Exported SVGs keep `data-mb="qr"` and `data-mb-symbology="upca"`, which
+  earlier exports hold and the import reads, and a QR code's layer row
+  keeps its title `qr`. Left as they were: `humanReadable` stays a required
+  boolean until E3-15 makes the types the generated ones, where it is
+  optional; the v5 reader still accepts a QR code typed `qr`, as it always
+  has; and the corpus checklist keeps `qr`, the type its recorded entries
+  hold. Nothing changes for users.
 - 2026-12-28 — E3-09 is done: the model has no `zIndex` or `groupId`, a
   group lists its children in `children`, and the element list is the
   paint order, bottom first; `indexDocument` derives each element's place

@@ -124,15 +124,15 @@ it('carries a QR quiet zone only when it is set', () => {
     locked: false,
   };
   editor.elements = [
-    { ...base, id: 'q1', type: 'qr', value: 'x', errorCorrection: 'M' } as never,
-    { ...base, id: 'q2', type: 'qr', value: 'y', errorCorrection: 'L', quietZone: 1 } as never,
+    { ...base, id: 'q1', type: 'qr-code', data: 'x', errorCorrection: 'M' } as never,
+    { ...base, id: 'q2', type: 'qr-code', data: 'y', errorCorrection: 'L', quietZone: 1 } as never,
   ];
   const sdk = toSdkDocument(editor, emptyCarry()) as unknown as { elements: Record<string, unknown>[] };
   expect(sdk.elements[0]).not.toHaveProperty('quietZone');
   expect(sdk.elements[1]).toMatchObject({ type: 'qr-code', quietZone: 1 });
   const back = fromSdkDocument(sdk as unknown as SdkDocument);
   expect(back.elements[0]).not.toHaveProperty('quietZone');
-  expect(back.elements[1]).toMatchObject({ type: 'qr', quietZone: 1 });
+  expect(back.elements[1]).toMatchObject({ type: 'qr-code', quietZone: 1 });
 });
 
 it('restores child visibility and locks independently of their parent group', () => {

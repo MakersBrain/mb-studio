@@ -21,7 +21,7 @@
     setLocked,
     setVisibility,
   } from '../../core/commands.js';
-  import { layerIcon, layerLabel, type LayerLabel } from '../../core/layers.js';
+  import { layerIcon, layerLabel, layerTypeTitle, type LayerLabel } from '../../core/layers.js';
   import Icon from './Icon.svelte';
   /** `title` is the panel heading; pass undefined when the host already names the panel. */
   let { editor, title = 'Layers' }: { editor: EditorStore; title?: string } = $props();
@@ -208,7 +208,7 @@
               toggle(element.id);
             }}>{collapsed.has(element.id) ? '▸' : '▾'}</button
           >{:else}<span class="fold" aria-hidden="true"></span>{/if}
-        <span class="type" title={element.type}><Icon name={layerIcon(element)} /></span>
+        <span class="type" title={layerTypeTitle(element)}><Icon name={layerIcon(element)} /></span>
         {#if renaming === element.id}
           <input
             class="rename"

@@ -6,6 +6,7 @@ import { ContinuousMediaError, continuousSettings, isResolvedLabelDocument } fro
 import { emptyCarry, type V5Carry } from '../core/v5-carry.js';
 import { readStoredEntry } from './stored-paint-order.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
+import { readStoredModel } from './stored-model.js';
 
 interface FileSystemFileHandle {
   getFile(): Promise<File>;
@@ -107,16 +108,16 @@ export async function sha256(data: ArrayBuffer) {
 /**
  * How the browser stores documents in `documents` and `autosaves` (story E3-07, `persistence/database.ts`): the v5
  * file's JSON value, as Save writes it, read back with its carry. A value in the old form, the in-memory model of
- * version 4 that the editor stored until E3-07, is converted when it is read: the frozen mapping of
- * `stored-paint-order.ts` gives it today's paint order and groups (E3-09), and today's writer writes it with the carry
- * that mapping fills. A story that changes the model again maps the old fields there, frozen, and never reads such an
- * entry with today's types; `checkStoredEntries` (tools/convert-v5-corpus/check.ts) checks the conversion.
+ * version 4 that the editor stored until E3-07, is converted when it is read: `readStoredModel` (stored-model.ts)
+ * maps the fields E3-08 renamed, the frozen mapping of `stored-paint-order.ts` gives it today's paint order and
+ * groups (E3-09), and today's writer writes it with the carry that mapping fills. `checkStoredEntries`
+ * (tools/convert-v5-corpus/check.ts) checks the conversion.
  */
 export const storedDocuments: StoredDocumentCodec = {
   encode: (document, carry) => toSdkDocument(document, carry),
   decode(value) {
     const legacy = !!value && typeof value === 'object' && (value as { version?: unknown }).version === 4;
-    const entry = legacy ? readStoredEntry(value) : undefined;
+    const entry = legacy ? readStoredEntry(readStoredModel(value as object)) : undefined;
     const stored = entry ? toSdkDocument(entry.document, entry.carry) : value;
     const carry = emptyCarry();
     return { document: fromSdkDocument(stored, carry), carry, ...(legacy ? { upgraded: stored } : {}) };

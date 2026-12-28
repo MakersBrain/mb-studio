@@ -210,9 +210,9 @@
             ></span
           >
         {:else if element.type === 'barcode'}<span class="placeholder" style:color={element.color}
-            >▥ {merged(element.value)}</span
+            >▥ {merged(element.data)}</span
           >
-        {:else if element.type === 'qr'}<span class="placeholder" style:color={element.color}>▦</span>
+        {:else if element.type === 'qr-code'}<span class="placeholder" style:color={element.color}>▦</span>
         {:else if element.type === 'rectangle'}<span class="shape-preview rectangle-preview"></span>
         {:else if element.type === 'ellipse'}<span class="shape-preview ellipse-preview"></span>
         {:else if element.type === 'triangle' || element.type === 'polygon' || element.type === 'star'}

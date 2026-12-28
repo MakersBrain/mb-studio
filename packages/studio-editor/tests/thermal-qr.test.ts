@@ -10,8 +10,8 @@ function label(settings: Partial<QrElement> = {}) {
     {
       id: 'q',
       name: 'QR',
-      type: 'qr',
-      value: '007',
+      type: 'qr-code',
+      data: '007',
       errorCorrection: 'M',
       transform: { x: 1, y: 1, width: 15, height: 12.5, rotation: 0 },
       visible: true,
@@ -31,11 +31,11 @@ describe('QR print size', () => {
   });
 
   it('keeps the editable QR field in a saved file and centers its square on the shorter side at output', () => {
-    const doc = label({ value: '{{qr}}', fitToBox: true, quietZone: 0 });
+    const doc = label({ data: '{{qr}}', fitToBox: true, quietZone: 0 });
     const saved = toSdkDocument(doc, emptyCarry());
     expect(saved.elements[0]).toMatchObject({ type: 'qr-code', data: '{{qr}}', quietZone: 0 });
     const restored = fromSdkDocument(saved);
-    expect(restored.elements[0]).toMatchObject({ type: 'qr', fitToBox: true, quietZone: 0 });
+    expect(restored.elements[0]).toMatchObject({ type: 'qr-code', fitToBox: true, quietZone: 0 });
     const output = toThermalDocument(restored, emptyCarry());
     expect(output.elements[0]).toMatchObject({
       type: 'svg',
@@ -46,7 +46,7 @@ describe('QR print size', () => {
     expect(svg).toContain('width="100" height="100"');
     expect(svg).toContain('M0 0');
     expect(restored.resources).toHaveLength(0);
-    expect(restored.elements[0]).toMatchObject({ type: 'qr', value: '{{qr}}' });
+    expect(restored.elements[0]).toMatchObject({ type: 'qr-code', data: '{{qr}}' });
   });
 
   it('keeps an explicit quiet zone and correction level through a save and prints them', () => {

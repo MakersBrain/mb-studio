@@ -1,0 +1,531 @@
+{
+  "browsers": [
+    {
+      "file": "mut-archive-comment-000-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-archive-comment-030-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-archive-comment-037-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-crc-mismatch-000-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-crc-mismatch-004-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-crc-mismatch-009-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-crc-mismatch-026-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-crc-mismatch-027-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-deflate-trailing-bytes-015-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-deflate-trailing-bytes-031-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-bom-006-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-bom-011-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-crc-mismatch-000-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-crc-mismatch-001-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-033-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-034-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-null-013-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-null-018-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-null-022-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-null-029-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-null-039-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-infinite-number-002-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-infinite-number-034-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-invalid-utf8-001-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-invalid-utf8-035-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-json-variants-000-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-json-variants-012-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-json-variants-015-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-json-variants-028-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-lone-surrogate-009-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-lone-surrogate-031-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-lone-surrogate-036-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-schema-invalid-023-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-schema-invalid-029-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-unsafe-integer-005-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-document-unsafe-integer-013-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-ignored-entries-not-inflated-010-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-ignored-entries-not-inflated-014-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-ignored-entries-not-inflated-024-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-ignored-entries-not-inflated-034-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-past-declared-size-018-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-past-declared-size-020-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-past-declared-size-025-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-short-of-declared-size-002-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-short-of-declared-size-003-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-short-of-declared-size-011-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-short-of-declared-size-021-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-short-of-declared-size-027-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-short-of-declared-size-030-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-inflates-short-of-declared-size-035-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-label-thermal-013-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-leaflet-a5-034-k0",
+      "reference": "package.crc_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-crc-013-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-crc-024-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-crc-025-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-crc-026-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-crc-030-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-not-parsed-001-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-not-parsed-005-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-not-parsed-016-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-not-parsed-017-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-not-parsed-027-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-not-parsed-031-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-missing-thumbnail-too-tall-004-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-missing-thumbnail-too-tall-009-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-missing-thumbnail-too-tall-014-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-missing-thumbnail-too-tall-019-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-odd-names-003-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-odd-names-019-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-odd-names-021-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-odd-names-031-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-ratio-at-limit-001-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-ratio-at-limit-021-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-ratio-at-limit-028-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resaved-with-deflate-000-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resaved-with-deflate-001-k0",
+      "reference": "package.crc_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resaved-with-deflate-020-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resaved-with-deflate-023-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-hash-027-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-hash-034-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-length-012-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-length-017-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-length-029-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-length-037-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-missing-006-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-missing-009-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-missing-018-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-resource-missing-021-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-thumbnail-at-limit-003-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-thumbnail-at-limit-025-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-thumbnail-zero-width-008-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-thumbnail-zero-width-017-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-thumbnail-zero-width-020-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-thumbnail-zero-width-039-k0",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-unknown-entries-012-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-unknown-entries-023-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    },
+    {
+      "file": "mut-unknown-entries-024-k5",
+      "reference": "package.size_mismatch",
+      "item": 1
+    }
+  ],
+  "node": [
+    {
+      "file": "mut-deflate-trailing-bytes-006-k5",
+      "reference": "package.malformed",
+      "item": 1
+    },
+    {
+      "file": "mut-deflate-trailing-bytes-011-k1",
+      "reference": "package.malformed",
+      "item": 1
+    },
+    {
+      "file": "mut-deflate-trailing-bytes-014-k5",
+      "reference": "package.malformed",
+      "item": 1
+    },
+    {
+      "file": "mut-deflate-trailing-bytes-017-k2",
+      "reference": "package.malformed",
+      "item": 1
+    },
+    {
+      "file": "mut-deflate-trailing-bytes-026-k5",
+      "reference": "package.malformed",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-003-k5",
+      "reference": "package.malformed",
+      "item": 1
+    },
+    {
+      "file": "mut-document-data-base64-015-k0",
+      "reference": "package.malformed",
+      "item": 1
+    },
+    {
+      "file": "mut-meta-and-thumbnail-ignored-021-k0",
+      "reference": "package.malformed",
+      "item": 1
+    }
+  ]
+}
