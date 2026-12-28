@@ -927,6 +927,11 @@ function materializedDocument(value: unknown, template: LabelDocument, zoned = f
     }
   }
   const document = fromSdkDocument(canonical);
+  // In the engine worker the module leaves empty the data it read from its store, which the page writes back (story
+  // E2-35): such a resource has the size of the template's resource of the same hash.
+  const sizes = new Map(template.resources.map(({ sha256, byteLength }) => [sha256, byteLength]));
+  for (const resource of document.resources)
+    if (!resource.dataBase64 && sizes.has(resource.sha256)) resource.byteLength = sizes.get(resource.sha256)!;
   // The SDK keeps quietZone, but fitToBox lives in the stripped editor metadata.
   // Zone batches append the record and zone to each copy's original element ID.
   const fitted = new Set(template.elements.filter((e) => e.type === 'qr-code' && e.fitToBox).map((e) => e.id));
@@ -980,8 +985,8 @@ async function grayPng(page: NormalizedPage) {
   );
   return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
 }
-/** A document resource holding PNG bytes, base64 encoded, with their SHA-256. */
-export async function pngResource(png: Uint8Array, id: string, name: string): Promise<Resource> {
+/** A document resource holding PNG bytes, base64 encoded, keyed by their SHA-256. */
+export async function pngResource(png: Uint8Array, name: string): Promise<Resource> {
   const input = png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer;
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', input))]
     .map((value) => value.toString(16).padStart(2, '0'))
@@ -989,7 +994,7 @@ export async function pngResource(png: Uint8Array, id: string, name: string): Pr
   let binary = '';
   for (let offset = 0; offset < png.length; offset += 0x8000)
     binary += String.fromCharCode(...png.subarray(offset, offset + 0x8000));
-  return { id, name, mimeType: 'image/png', sha256: digest, data: btoa(binary) };
+  return { sha256: digest, name, mediaType: 'image/png', byteLength: png.length, dataBase64: btoa(binary) };
 }
 /** A one-image document the size of the image, by default a La Poste stamp (63.5 x 33.9 mm at 203 dpi). */
 export async function imageDocument(
@@ -1001,14 +1006,14 @@ export async function imageDocument(
   document.title = title;
   const bounds = { x: 0, y: 0, width, height };
   Object.assign(document.media, { width, height, dpi, printableBounds: bounds, safeArea: bounds });
-  const id = uuid();
-  document.resources = [await pngResource(png, id, `${title}.png`)];
+  const resource = await pngResource(png, `${title}.png`);
+  document.resources = [resource];
   document.elements = [
     {
       id: uuid(),
       name: title,
       type: 'image',
-      resourceId: id,
+      resource: resource.sha256,
       fit: 'stretch',
       transform: { ...bounds, rotation: 0 },
       visible: true,

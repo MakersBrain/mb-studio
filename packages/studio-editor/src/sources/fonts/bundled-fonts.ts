@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import bundledFonts from '../../../assets/fonts/bundled-fonts.json';
-import { addFont } from '../../core/commands.js';
 import { importFont } from '../../formats/imports.js';
-import type { FontResource, LabelDocument, Resource, ResourceOrigin, TextElement, TextRun } from '../../model/model.js';
+import type { Font, FontFile, LabelDocument, ResourceOrigin, TextElement, TextRun } from '../../model/model.js';
 import type { EditorPort } from '../../core/editor-port.js';
+import { fontByHash, fontOf, resourceOf } from '../../core/resources.js';
+import { embedFontFile } from './fonts.js';
 
 export type BundledFont = (typeof bundledFonts)[number];
 export { bundledFonts };
@@ -56,21 +57,15 @@ export function bundledFace(family: string, weight = 400): BundledFont | undefin
 }
 
 /** Embeds a shipped face into the document, so a label prints in it without a catalogue or a network. */
-export async function embedBundledFont(
-  editor: EditorPort,
-  item: BundledFont,
-  origin?: ResourceOrigin,
-): Promise<FontResource> {
-  const existing = editor.document.fonts.find((font) => font.sha256 === item.sha256);
+export async function embedBundledFont(editor: EditorPort, item: BundledFont, origin?: ResourceOrigin): Promise<Font> {
+  const existing = fontByHash(editor.document, item.sha256);
   if (existing) return existing;
   const loaded = await loadBundledFont(item);
-  const named = origin ? { ...loaded, origin } : loaded;
-  editor.execute(addFont(named));
-  return named;
+  return embedFontFile(editor, origin ? { ...loaded, origin } : loaded);
 }
 
 /** Fetches and verifies a shipped face; works offline once the app is cached. */
-export async function loadBundledFont(item: BundledFont): Promise<FontResource> {
+export async function loadBundledFont(item: BundledFont): Promise<FontFile> {
   const response = await fetch(bundledFontUrl(item.file));
   if (!response.ok) throw new Error(`${bundledFontName(item)} is unavailable (${response.status}).`);
   const data = new Uint8Array(await response.arrayBuffer());
@@ -114,19 +109,27 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
       if (missing(style.fontFamily, style.fontWeight)) ids.add(element.id);
     }
   if (!ids.size && !runKeys.size) return rows;
-  const fonts = new Map<string, Resource>();
+  /** Each bundled face loaded, with the font every row names it by. */
+  const loaded = new Map<string, { file: FontFile; font: Font }>();
   const prepared: LabelDocument[] = [];
   for (const doc of rows) {
     const resources = [...doc.resources];
+    const fonts = [...doc.fonts];
     /** The bundled face nearest to a family and weight, embedded once per row. */
     const bind = async (family: string, fontWeight: number) => {
       const weight = fontWeight >= 600 ? 700 : 400;
       const face = bundledFace(family, weight) ?? bundledFace('DejaVu Sans', weight)!;
-      let font = [...doc.fonts, ...resources].find((resource) => resource.sha256 === face.sha256);
+      let font = fontByHash({ fonts }, face.sha256);
       if (!font) {
-        font = fonts.get(face.file) ?? (await loadBundledFont(face));
-        fonts.set(face.file, font);
-        resources.push(font);
+        let entry = loaded.get(face.file);
+        if (!entry) {
+          const file = await loadBundledFont(face);
+          entry = { file, font: fontOf(file) };
+          loaded.set(face.file, entry);
+        }
+        if (!resources.some((resource) => resource.sha256 === entry.file.sha256))
+          resources.push(resourceOf(entry.file));
+        fonts.push((font = entry.font));
       }
       return { fontResourceId: font.id, fontFamily: face.family, fontWeight: face.weight };
     };
@@ -157,7 +160,7 @@ export async function withThermalFallback(rows: LabelDocument[], template = rows
       text = { ...text, ...(await bind(style.fontFamily, style.fontWeight)) };
       elements.push({ ...text, fontSize: Math.min(text.fontSize, text.transform.height) });
     }
-    prepared.push({ ...doc, resources, elements });
+    prepared.push({ ...doc, resources, fonts, elements });
   }
   return prepared;
 }

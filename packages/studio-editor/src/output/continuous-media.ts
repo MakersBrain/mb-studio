@@ -81,8 +81,8 @@ export function documentLayoutFingerprint(document: LabelDocument): string {
     id: document.id,
     media: document.media,
     elements: document.elements,
-    resources: document.resources.map(({ id, sha256 }) => ({ id, sha256 })),
-    fonts: document.fonts.map(({ id, sha256 }) => ({ id, sha256 })),
+    resources: document.resources.map(({ sha256 }) => sha256),
+    fonts: document.fonts.map(({ id, source }) => ({ id, source })),
   });
 }
 

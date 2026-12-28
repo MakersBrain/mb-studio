@@ -42,7 +42,7 @@ export function layerLabel(element: LabelElement, document: LabelDocument): Laye
       return withMeta(excerpt(element.data));
     case 'image':
     case 'svg':
-      return withMeta(document.resources.find((item) => item.id === element.resourceId)?.name);
+      return withMeta(document.resources.find((item) => item.sha256 === element.resource)?.name);
     case 'group':
       return withMeta(`${element.children.length} ${element.children.length === 1 ? 'item' : 'items'}`);
     default:

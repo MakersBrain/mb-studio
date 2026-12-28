@@ -14,6 +14,33 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   import could fail there until the app had used it online again. The
   files the app starts with, which the service worker stores when it
   installs, were not affected.
+- **Resources are keyed by their SHA-256, and fonts name their source**
+  (story E3-13, W6 and W7). In the model, `Resource` loses `id`, `mimeType`
+  and `data` and has `sha256`, `name`, `mediaType`, `byteLength`, `origin`
+  and `dataBase64`; the same bytes inserted twice are one resource with the
+  first insert's name and origin. Images and SVGs name theirs by hash in
+  `resource` instead of `resourceId`. `LabelDocument.fonts` is `Font[]`: an
+  id, a family, weight and style, and a `source` that is
+  `{ resource: <sha256> }` or `{ builtin: 'bitmap-8x8' }`; `BITMAP_FONT`,
+  new in the root exports, is the built-in 8x8 face. `FontFile` is a
+  font's file, a resource with its face, and `FontResource` remains as its
+  deprecated alias. `addFont(font, resource)` takes the font and its
+  resource, `pngResource(png, name)` takes the name, and
+  `embedBundledFont` returns a `Font`. `readStoredAsset`, new in the root
+  exports, reads an entry of the browser's `assets` store in either form;
+  the library rewrites the old ones in the new form. `emptyLayoutCarry`,
+  new in the root exports, is the carry to write an `emptyLayout` with: the
+  resource ids its layout names, without origins. The `/core` exports
+  gain `fontHash`, `resourceByHash`, `fontFile`, `fontFiles`, `fontById`,
+  `fontByHash`, `fontOf`, `resourceOf`, `base64ByteLength` and
+  `shownResources`. In the `/engine` exports,
+  `encodeEditorMetadata(document, resources, written, carry)` takes the
+  file's resources by id and what the v5 writer gives for the editor
+  state's fonts and the faces text names. The v5 files, the thermal input
+  and the browser's stored entries do not change: the v5 resource ids, which
+  v6 drops, go to the carry (`V5Carry.resources`), and a font of the editor
+  state that is unchanged is written as the file wrote it. Nothing changes
+  for users.
 - **The element list is the paint order** (story E3-09, decision W2). The
   model no longer has `zIndex` or `groupId` on `ElementBase`: an element's
   place in `LabelDocument.elements`, bottom first, is its paint order, and a

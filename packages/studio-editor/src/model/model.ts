@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Font as StudioFont } from './generated.js';
+
 export type Id = string;
 export type Millimetres = number;
 export type Orientation = 'portrait' | 'landscape';
@@ -67,20 +69,53 @@ export interface ResourceOrigin {
   key: string;
   source: string;
 }
+/**
+ * A resource as v6 keeps it (decision W6, story E3-13): keyed by the SHA-256 of its bytes, with no other id. The same
+ * bytes inserted twice are one entry, with the name and origin of the first insert; each element keeps its own name.
+ * Images and SVGs name a resource by its `sha256`, and a font by its `source`. The bytes stay in the document, in
+ * base64 as a flat file holds them, until E3-19 and E3-20 move them to the blob store.
+ */
 export interface Resource {
-  id: Id;
-  name: string;
-  mimeType: string;
   sha256: string;
-  data: string;
+  name: string;
+  mediaType: string;
+  /** The length of the bytes, decoded. */
+  byteLength: number;
   /** Absent for files imported from disk and for documents saved before asset sources existed. */
   origin?: ResourceOrigin;
+  dataBase64: string;
 }
-export interface FontResource extends Resource {
+/**
+ * A face text prints in, as v6 keeps it (decision W7, story E3-13): `source` names the resource that holds its bytes,
+ * or the SDK's built-in 8x8 bitmap face, which needs none. Text names a font by its `id` (`fontResourceId`).
+ */
+export type Font = StudioFont;
+/**
+ * A font file as an import, an asset source or the browser's assets store hands it over: the resource that holds its
+ * bytes and the face they are. Embedding it adds the resource and a `Font` whose `source` names it (`addFont`).
+ */
+export interface FontFile extends Resource {
   family: string;
   weight: number;
   style: 'normal' | 'italic';
 }
+/**
+ * @deprecated A font file, as `FontFile`; the document's fonts are `Font` since story E3-13. The root entry keeps the
+ * name until the v6 major release (E3-26).
+ */
+export type FontResource = FontFile;
+/**
+ * The font of the SDK's built-in 8x8 bitmap face, with the id the converter gives it (W7). v5 text without an embedded
+ * face prints in it. Until E3-12 gives text the v6 story that names its font, text without a `fontResourceId` stands
+ * for it, so no text names it and no document lists it.
+ */
+export const BITMAP_FONT: Readonly<Font> = Object.freeze({
+  id: 'bitmap-8x8',
+  family: 'Built-in 8x8',
+  weight: 400,
+  style: 'normal',
+  source: Object.freeze({ builtin: 'bitmap-8x8' }),
+});
 export interface Constraint {
   kind: 'inside-media' | 'aspect' | 'min-size' | 'zone';
   value?: number | string;
@@ -125,6 +160,7 @@ export interface TextRun {
   text: string;
   fontFamily?: string;
   fontWeight?: number;
+  /** The `id` of the document font the run prints in (`LabelDocument.fonts`). */
   fontResourceId?: Id;
   fontSize?: number;
   color?: string;
@@ -138,7 +174,10 @@ export interface TextElement extends ElementBase {
   fontFamily: string;
   fontSize: number;
   fontWeight: number;
-  /** Canonical embedded-font resource retained even when the editor cannot identify its family. */
+  /**
+   * The `id` of the document font the text prints in (`LabelDocument.fonts`), retained even when the editor cannot
+   * identify its family.
+   */
   fontResourceId?: Id;
   horizontalAlign: 'left' | 'center' | 'right';
   verticalAlign: 'top' | 'middle' | 'bottom';
@@ -161,7 +200,8 @@ export interface TextElement extends ElementBase {
 }
 export interface ImageElement extends ElementBase {
   type: 'image';
-  resourceId: Id;
+  /** The SHA-256 of the document resource the image shows (v6 `resource`). */
+  resource: string;
   fit: 'contain' | 'cover' | 'stretch';
   crop?: Bounds;
   dither?: DitherSettings;
@@ -169,7 +209,8 @@ export interface ImageElement extends ElementBase {
 }
 export interface SvgElement extends ElementBase {
   type: 'svg';
-  resourceId: Id;
+  /** The SHA-256 of the document resource the element shows (v6 `resource`). */
+  resource: string;
 }
 export interface ShapeElement extends ElementBase {
   type: 'line' | 'rectangle' | 'ellipse' | 'triangle' | 'polygon' | 'star';
@@ -206,6 +247,7 @@ export interface PathElement extends ElementBase {
   strokeJoin?: 'miter' | 'round' | 'bevel';
   fillRule?: 'nonzero' | 'evenodd';
   sourceText?: string;
+  /** The `id` of the document font the outlined text was set in. */
   sourceFontResourceId?: Id;
   fillGradient?: FillGradient;
   fillPattern?: FillPattern;
@@ -293,8 +335,9 @@ export interface LabelDocument {
   coordinateSystem: { origin: 'top-left'; x: 'right'; y: 'down'; rounding: 'half-away-from-zero'; precision: number };
   /** Every element, groups and their children included, in paint order: the first is painted first, at the bottom. */
   elements: LabelElement[];
+  /** One entry per SHA-256: the images, SVGs and font files the document embeds. */
   resources: Resource[];
-  fonts: FontResource[];
+  fonts: Font[];
   template?: TemplateData;
   extensions?: Record<string, unknown>;
   createdAt: string;
