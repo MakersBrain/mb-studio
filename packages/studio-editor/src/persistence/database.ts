@@ -91,6 +91,11 @@ export class EditorDatabase {
   #collection: Promise<void> = Promise.resolve();
   #nextCollection?: Promise<void>;
   /**
+   * Set once the browser refuses to store a `Blob` in the blob store, as some private windows do: this instance then
+   * stores documents with their bytes, as before story E3-19.
+   */
+  #blobsRefused = false;
+  /**
    * `documents` reads and writes the stores `documents` and `autosaves`; a database for assets, preferences, records
    * or jobs alone needs none.
    */
@@ -336,7 +341,7 @@ export class EditorDatabase {
     const written = this.#writes
       .catch(() => {})
       .then(async () => {
-        const storable = await storableResources(document.resources);
+        const storable = this.#blobsRefused ? new Map() : await storableResources(document.resources);
         const data = new Map([...storable].map(([sha256, resource]) => [sha256, resource.dataBase64]));
         const detached = codec.detach(value, data);
         const entry = structuredClone(wrap(detached));
@@ -344,15 +349,32 @@ export class EditorDatabase {
         const transaction = db.transaction([store, 'blobs'], 'readwrite');
         const done = transactionComplete(transaction);
         const blobs = transaction.objectStore('blobs');
+        let refused = false;
         for (const sha256 of codec.detached(detached)) {
           const resource = storable.get(sha256)!;
           const present = blobs.getKey(sha256);
           present.onsuccess = () => {
-            if (present.result === undefined) blobs.put(resourceBlob(resource), sha256);
+            if (present.result !== undefined) return;
+            try {
+              blobs.put(resourceBlob(resource), sha256).onerror = () => (refused = true);
+            } catch {
+              refused = true;
+              transaction.abort();
+            }
           };
         }
         transaction.objectStore(store).put(entry, document.id);
-        await done;
+        try {
+          await done;
+        } catch (error) {
+          if (!refused) throw error;
+          // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
+          // later one with its bytes, as before E3-19.
+          if (!this.#blobsRefused)
+            console.warn('This browser refused to store resource bytes as blobs; storing them in each entry.');
+          this.#blobsRefused = true;
+          await this.put(store, document.id, wrap(value));
+        }
       });
     this.#writes = written;
     return written;

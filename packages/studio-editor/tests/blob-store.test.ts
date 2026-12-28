@@ -360,6 +360,42 @@ describe('the blob store (story E3-19)', () => {
     expect(detachedResources(stored.document)).toEqual([image.sha256]);
   });
 
+  it('stores the bytes in the entry, as before E3-19, where the browser refuses to store a Blob', async () => {
+    // Some private windows refuse Blob values: at once (a thrown DataCloneError) or when the request fails.
+    for (const refusal of ['throws', 'fails'] as const) {
+      globalThis.indexedDB = new IDBFactory();
+      const database = new EditorDatabase(storedDocuments);
+      const image = await resource(`${refusal}.png`, someBytes(17 + (refusal === 'fails' ? 1 : 0), 4096));
+      const document = design(`Refused ${refusal}`, [image]);
+      const put = IDBObjectStore.prototype.put;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<IDBObjectStore['put']>
+      ) {
+        if (!(args[0] instanceof Blob)) return put.apply(this, args);
+        if (refusal === 'throws') throw new DOMException('Blobs are not supported here.', 'DataCloneError');
+        // A request that fails: adding a key the store already holds.
+        put.call(this, 'taken', args[1]);
+        return this.add('again', args[1]);
+      });
+      try {
+        await database.autosave(document, emptyCarry());
+        await database.saveDocument({ ...document, title: 'Saved too' }, emptyCarry());
+        expect(warn, refusal).toHaveBeenCalledOnce();
+      } finally {
+        spy.mockRestore();
+        warn.mockRestore();
+      }
+      const stored = (await database.get<{ document: unknown }>('autosaves', document.id))!;
+      expect(detachedResources(stored.document), refusal).toEqual([]);
+      expect(stored.document, refusal).toEqual(toSdkDocument(document, emptyCarry()));
+      expect(detachedResources(await database.get('documents', document.id)), refusal).toEqual([]);
+      expect(await blobKeys(database), refusal).toEqual([]);
+      expect((await database.latestAutosave())?.document, refusal).toEqual(asRead(document).document);
+    }
+  });
+
   it('stores writes in the order they were made, even when the first checks new bytes', async () => {
     const database = new EditorDatabase(storedDocuments);
     const document = design('First', [await resource('big.png', someBytes(10, 1 << 20))]);
