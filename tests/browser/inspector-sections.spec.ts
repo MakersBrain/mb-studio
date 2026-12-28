@@ -134,6 +134,7 @@ test('the canvas draws a shape as it prints, no outline where it has none and no
     'outlined-triangle',
     'outlined-rectangle',
     'outlined-ellipse',
+    'outlined-line',
   ];
   const boxes = new Map<string, { x: number; y: number; width: number; height: number }>();
   for (const id of shapes) {
@@ -147,11 +148,26 @@ test('the canvas draws a shape as it prints, no outline where it has none and no
     width: 6,
     height: 6,
   });
+  // The bottom of a triangle's box, where its outline's base lies, as it prints.
+  const triangle = (await page.locator('.elements button[data-id="outlined-triangle"]').boundingBox())!;
+  const base = { x: triangle.x + triangle.width / 2 - 3, y: triangle.y + triangle.height - 3, width: 6, height: 2 };
   const drawn = new Map<string, Buffer>();
   for (const id of shapes) {
     drawn.set(id, await page.screenshot({ clip: boxes.get(id)! }));
     drawn.set(`${id} centre`, await page.screenshot({ clip: centre(boxes.get(id)!) }));
   }
+  drawn.set('base', await page.screenshot({ clip: base }));
+  // An outline shows at the width it prints, 0.5 mm, and a line in its outline's colour.
+  for (const id of ['outlined-rectangle', 'outlined-line']) {
+    const width = await page
+      .locator(`.elements button[data-id="${id}"]`)
+      .evaluate((element) => parseFloat((element as HTMLElement).style.getPropertyValue('--mb-stroke-width')));
+    expect(width, id).toBeCloseTo(0.5 * 3.7795275591, 3);
+  }
+  await expect(page.locator('.elements button[data-id="outlined-line"] span')).toHaveCSS(
+    'background-color',
+    'rgb(0, 0, 0)',
+  );
   await page.addStyleTag({ content: '.elements { visibility: hidden !important; }' });
   for (const id of shapes) {
     const under = await page.screenshot({ clip: boxes.get(id)! });
@@ -159,8 +175,10 @@ test('the canvas draws a shape as it prints, no outline where it has none and no
     if (id.startsWith('bare-')) expect(drawn.get(id)!.equals(under), id).toBe(true);
     else expect(drawn.get(id)!.equals(under), id).toBe(false);
     // Inside an unfilled shape the label shows through.
-    expect(drawn.get(`${id} centre`)!.equals(await page.screenshot({ clip: centre(boxes.get(id)!) })), id).toBe(true);
+    if (id !== 'outlined-line')
+      expect(drawn.get(`${id} centre`)!.equals(await page.screenshot({ clip: centre(boxes.get(id)!) })), id).toBe(true);
   }
+  expect(drawn.get('base')!.equals(await page.screenshot({ clip: base }))).toBe(false);
 });
 
 test('an older file’s filled shape gets an outline as wide as its file held when a stroke colour is chosen', async ({
