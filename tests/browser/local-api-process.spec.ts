@@ -183,6 +183,7 @@ test('real CLI process supports pairing, preflight, jobs, restart, and revocatio
       (
         await route.printBatch!({
           documents: [first, second],
+          carry: emptyCarry(),
           printer: ql,
           copies: 1,
           continuous: { cutMode: 'after-job', extraFeedBeforeMm: 0, extraFeedAfterMm: 0, chainCopies: true },
