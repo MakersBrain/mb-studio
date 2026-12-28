@@ -165,6 +165,18 @@ describe('continuous media resolution', () => {
       message: 'This label is empty, so it is as long as its margins.',
     });
     expect(resolveContinuousDocument(emptyLabel(1.25, 0.5), nothing).resolvedLengthMm).toBe(1.75);
+    // Rounded to the micrometre: 0.1 + 0.2 is 0.30000000000000004.
+    expect(resolveContinuousDocument(emptyLabel(0.1, 0.2), nothing).naturalLengthMm).toBe(0.3);
+    // Margins exactly as long as the minimum make the label as long as its margins.
+    const tied = resolveContinuousDocument(emptyLabel(), nothing, {
+      minimumLengthMm: 4,
+      maximumLengthMm: 100,
+      source: 'printer',
+    });
+    expect(tied.resolvedLengthMm).toBe(4);
+    expect(tied.warnings).toContainEqual(
+      expect.objectContaining({ message: 'This label is empty, so it is as long as its margins.' }),
+    );
     // Without margins it keeps the minimum, and says so.
     const bare = resolveContinuousDocument(emptyLabel(0, 0), nothing);
     expect(bare.naturalLengthMm).toBe(0);
@@ -174,6 +186,24 @@ describe('continuous media resolution', () => {
       severity: 'information',
       message: 'The empty continuous label uses its minimum length.',
     });
+  });
+
+  it('refuses an empty label whose margins are longer than the maximum, naming the margins', () => {
+    const short = emptyLabel();
+    short.media.continuousSettings!.preferredMaximumLengthMm = 3;
+    expect(() => resolveContinuousDocument(short, nothing)).toThrowError(
+      expect.objectContaining({
+        code: 'continuous.content_exceeds_maximum',
+        message: 'The margins require 4.000 mm, exceeding the 3.000 mm maximum.',
+      } satisfies Partial<ContinuousMediaError>),
+    );
+    expect(() => resolveContinuousDocument(emptyLabel(600, 600), nothing)).toThrowError(
+      'The margins require 1200.000 mm, exceeding the 1000.000 mm maximum.',
+    );
+    // A label with content still names its content.
+    expect(() => resolveContinuousDocument(short, measurement(2, 1))).toThrowError(
+      'Content requires 4.000 mm, exceeding the 3.000 mm maximum.',
+    );
   });
 
   it('makes an empty label as long as its margins on each printer, or its minimum where that is longer', async () => {

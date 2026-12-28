@@ -271,7 +271,7 @@ export function resolveContinuousDocument(
       if (naturalLength > effectiveMaximum) {
         throw new ContinuousMediaError(
           'continuous.content_exceeds_maximum',
-          `Content requires ${naturalLength.toFixed(3)} mm, exceeding the ${effectiveMaximum.toFixed(3)} mm maximum.`,
+          `${bounds ? 'Content requires' : 'The margins require'} ${naturalLength.toFixed(3)} mm, exceeding the ${effectiveMaximum.toFixed(3)} mm maximum.`,
         );
       }
       resolvedLength = roundMillimetres(Math.max(naturalLength, effectiveMinimum));
