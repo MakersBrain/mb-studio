@@ -1487,10 +1487,10 @@ bytes, so that large designs do not fill memory with base64 (plan 5.1).
   the recovered autosave, without the bytes of a blob the browser no
   longer has: "Some images or fonts of {title} could not be read from this
   browser. Replace or delete them before printing or exporting."; and the
-  error of a print or export of a design that still uses them: "Some
-  images or fonts of this design could not be read from this browser.
-  Replace or delete them first." The canvas shows such an image as the
-  existing "Missing asset".
+  error of a print, or a save to a file, of a design that still uses them:
+  "Some images or fonts of this design could not be read from this
+  browser. Replace or delete them first." The canvas shows such an image
+  as the existing "Missing asset".
 
 ### E3-21 Preview, export and print through the v6 engine
 

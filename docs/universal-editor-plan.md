@@ -3232,3 +3232,74 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   because `downgradeSdkDocument` turns a `strokeWidth` of 0 into 1 and can
   add text-run drawings; checking the size again after the v4 downgrade; and
   tasks 2 and 3.
+- 2026-12-28 — E3-20 is done: the open design holds no resource bytes. A
+  `Resource` in the model is the hash, name, media type, byte length and
+  origin; `ResourceFile` adds `dataBase64` where a file, an import or the
+  asset store hands bytes over. The page's index (`core/resource-data.ts`)
+  holds the bytes of each hash once, the first form put winning: canonical
+  base64 as a `Blob`, any other text exactly as the file gave it, so a save
+  writes `dataBase64` back byte for byte (`check:v5-corpus` passes). It
+  checks a hash's bytes at most once per page. Every reader asks it, and
+  awaits it: the canvas draws images from object URLs made when first drawn
+  and revoked when the index lets the hash go; the engine worker's resource
+  sender (E2-35) sends the index's `Blob` once; `exportSvg`,
+  `printImageSvg`, text outlines and fit, the Drive asset code, the Sheets
+  logo and thermal path, and direct, local-agent and cloud prints read
+  their bytes through it (`documentTexts`); Save, Export JSON and the
+  library fill `dataBase64` from it (`serializeDocument` is now async);
+  duplicate, templates, the asset chooser and PDF import put the bytes they
+  bring into it. The clipboard copies elements only and is unchanged. The
+  index keeps the hashes the resource retainer (E2-47) gives it, the
+  engine's list plus each open document's undo and redo history and the
+  documents being replaced, and those a write or the Sheets review pins;
+  the blob store's clean-up keeps the same hashes, so undo never brings
+  back an image whose bytes were deleted. Across tabs, each page holds a
+  shared Web Lock `makersbrain-studio:blob:<sha256>` for each hash its index
+  holds (`persistence/blob-leases.ts`); the clean-up runs under the
+  exclusive lock `makersbrain-studio:blobs` and keeps every hash an entry
+  names, this page holds, or any tab's lock holds or waits for; and reading
+  a design to open it holds `makersbrain-studio:blobs` shared until its
+  leases are granted, so no clean-up runs in between. Locks were chosen
+  over entries listing each tab's hashes or a grace period because the
+  browser releases them when a tab closes or crashes, and they need no
+  clock. Without Web Locks a clean-up keeps only what its own page holds. A
+  design whose blob is missing or fails its check now opens with that
+  resource left without bytes: the canvas shows "Missing asset", the status
+  says "Some images or fonts of {title} could not be read from this browser.
+  Replace or delete them before printing or exporting.", a print or a save
+  to a file that uses it fails with `ResourceDataMissingError` ("Some
+  images or fonts of this design could not be read from this browser.
+  Replace or delete them first."), the SVG, PNG and PDF exports leave such
+  an image out as they left out any image without bytes, and the library
+  and autosave keep naming the blob while the design uses it and leave it
+  out once it does not, as files do. Lists read no blob bytes
+  (Home, the Library, the asset chooser, the Sheets template picker), and
+  the Sheets review reads a library template with `getDocument` before it
+  renders or prints it when the index lacks its bytes. A browser that
+  refuses to store a `Blob` (Playwright's WebKit) keeps the bytes in the
+  index in memory and writes them into each entry, as before E3-19.
+  `EditorDatabase` takes `{ resources, locks }`, and `getDocument` and
+  `latestAutosave` return `missing`. Measured at 4x CPU throttling in
+  Chromium (`MB_STUDIO_PERF=1`): the autosave of 50 MB of images after the
+  first save takes 9.8 ms (median of 7); opening a stored 50 MB design takes
+  256 to 273 ms the first time in a page and 12 to 13 ms again, against 356
+  to 374 ms and 167 to 195 ms on main before this story, and the opened
+  document serialises to 2,975 characters instead of 66.7 million. Thermal
+  output is unchanged; the visual baselines were not run (they need
+  Docker) and should not change, since the canvas draws the same bytes from
+  object URLs instead of data URLs. The browser tests ran in Chromium only;
+  CI's engines job runs `blob-store.spec.ts`, with its two new tests (two
+  pages of one origin, and a missing blob), in Firefox and WebKit. For
+  users: large designs open faster and use far less memory, and a design
+  whose stored image or font is missing opens with a notice instead of not
+  opening. Open: a tab of E3-19's build holds no leases, so its clean-up can
+  delete a blob that a newer tab holds, which that tab writes again at its
+  next save; two files that hold the same bytes in different base64 forms
+  and are open in one page both save the first form, as E3-13 already wrote
+  them within one file; the asset chooser's template insertion and the
+  Sheets template picker say nothing when a template's blob is missing (its
+  print then fails with the error above); E3-23's flat and package writers
+  can take the index's blobs with `resourceBlobs`; the package writer still
+  reads the blob store (`blobStoreResources`); the Sheets dialog still does
+  not listen to `onBlocked`, and nothing opens the older tab's draft that a
+  blocked tab did not open.
