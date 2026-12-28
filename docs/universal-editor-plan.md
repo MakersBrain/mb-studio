@@ -2826,3 +2826,21 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   field show and edit the paint position, counted from 1 at the bottom, a
   duplicate appear just above its source, inside its group, and a paste go
   on top.
+- 2026-12-28 — The service worker waits for its cache writes: `fetchAndCache`
+  (`apps/pwa/public/sw.js`) still gives the page the response at once, and
+  passes the write of its copy to the fetch event's `waitUntil`, where it
+  ran unawaited, so the browser could stop the worker before the copy was
+  in the cache. The offline reload test in `editor.spec.ts` failed in CI
+  for the same reason, going offline while the copies of the dev server's
+  modules were still on their way: it, and the Drive library's offline
+  reload, now wait until the worker's cache holds every file it answered
+  the page with (`tests/browser/service-worker-cache.ts`), and
+  `apps/pwa/sw.test.mjs` checks the event lasts until the write ends. In
+  the release build the install step waits for its writes, so the files
+  the app starts with were not affected; the data readers, the label
+  fonts, the PDF module and pages loaded by navigation are cached on first
+  use, and one cut short was missing offline. Users see those files kept
+  offline more reliably. Left open: `scripts/test-pwa-release.mjs` still
+  goes offline right after the readers and the PDF import have loaded,
+  without waiting for the cache, and the app shows no "ready offline"
+  state: its footer says only whether the browser is online.

@@ -6,6 +6,14 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A file the app loads on first use stays available offline.** The
+  service worker now keeps running until its copy of such a file is in the
+  cache: the browser could stop it before, for instance during a long
+  download on a slow connection, such as the DuckDB reader's 36 MB module.
+  The file was then missing offline, so a data reader, a label font or PDF
+  import could fail there until the app had used it online again. The
+  files the app starts with, which the service worker stores when it
+  installs, were not affected.
 - **The element list is the paint order** (story E3-09, decision W2). The
   model no longer has `zIndex` or `groupId` on `ElementBase`: an element's
   place in `LabelDocument.elements`, bottom first, is its paint order, and a
