@@ -8,8 +8,9 @@ import { expect, test, type Page } from '@playwright/test';
  * autosave of the largest corpus file, `product-label.mbs.json`, stays under 100 ms, and Home's recent list shows
  * 50 stored documents in under 1 s. Each autosave writes the v5 file's value (`toSdkDocument`), and each listed
  * document is read back with `fromSdkDocument`. Story E3-19's: the autosave of a design with 50 MB of images stays
- * under 100 ms after the first save, which puts the images in the blob store. Not a required browser test: run it
- * with MB_STUDIO_PERF=1.
+ * under 100 ms after the first save, which puts the images in the blob store. Story E3-20's: the same autosave once
+ * the document holds no bytes and the page's index holds them, and, for the record, how long opening such a design
+ * takes and how large the opened document is. Not a required browser test: run it with MB_STUDIO_PERF=1.
  */
 test.skip(!process.env.MB_STUDIO_PERF, 'A measurement: run with MB_STUDIO_PERF=1.');
 test.skip(!!process.env.PLAYWRIGHT_BASE_URL, 'The measurement imports the editor modules Vite serves.');
@@ -106,19 +107,13 @@ test("Home's recent list shows 50 stored documents in under 1 s at 4x CPU thrott
   expect(result).toBeLessThan(1000);
 });
 
-test('an autosave of a design with 50 MB of images stays under 100 ms after the first save at 4x CPU throttling', async ({
-  page,
-}) => {
-  test.setTimeout(300_000);
-  await page.goto('/');
-  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-  // Five images of 10 MB of random bytes, held as base64 by the document as until E3-20, and the first autosave, which
-  // checks their bytes and puts them in the blob store; unthrottled, since the criterion starts after it.
-  const first = await page.evaluate(
-    async ({ base }) => {
-      const { storedDocuments } = await import(`${base}packages/studio-editor/src/formats/files.ts`);
-      const { EditorDatabase } = await import(`${base}packages/studio-editor/src/persistence/database.ts`);
-      const { emptyCarry } = await import(`${base}packages/studio-editor/src/core/v5-carry.ts`);
+/**
+ * Gives `page` the function `largeDesign(base, id)`, which makes a design `id` with five images of 10 MB of random
+ * bytes, each resource carrying its base64, as a file holds it.
+ */
+async function installLargeDesign(page: Page) {
+  await page.evaluate(() =>
+    Reflect.set(window, 'largeDesign', async (base: string, id: string) => {
       const { defaultDocument } = await import(`${base}packages/studio-editor/src/model/model.ts`);
       const resources = [];
       for (let index = 0; index < 5; index++) {
@@ -137,9 +132,9 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
           dataBase64: btoa(binary),
         });
       }
-      const document = {
+      return {
         ...defaultDocument(),
-        id: 'e3-19-perf',
+        id,
         title: '50 MB of images',
         resources,
         elements: resources.map((resource, index) => ({
@@ -153,12 +148,42 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
           fit: 'contain' as const,
         })),
       };
+    }),
+  );
+}
+/** What `installLargeDesign` gives the page. */
+type LargeDesignMaker = (
+  base: string,
+  id: string,
+) => Promise<{ resources: { sha256: string; dataBase64: string }[] } & Record<string, unknown>>;
+
+test('an autosave of a design with 50 MB of images stays under 100 ms after the first save at 4x CPU throttling', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await installLargeDesign(page);
+  // Five images of 10 MB of random bytes, whose base64 the page's index holds and the document does not, as the editor
+  // holds a design since E3-20, and the first autosave, which checks their bytes and puts them in the blob store;
+  // unthrottled, since the criterion starts after it.
+  const first = await page.evaluate(
+    async ({ base }) => {
+      const { storedDocuments } = await import(`${base}packages/studio-editor/src/formats/files.ts`);
+      const { EditorDatabase } = await import(`${base}packages/studio-editor/src/persistence/database.ts`);
+      const { emptyCarry } = await import(`${base}packages/studio-editor/src/core/v5-carry.ts`);
+      const { adoptDocument, resourceTexts } = await import(`${base}packages/studio-editor/src/core/resource-data.ts`);
+      const source = await (Reflect.get(window, 'largeDesign') as LargeDesignMaker)(base, 'e3-19-perf');
+      const texts = new Map(source.resources.map((resource) => [resource.sha256, resource.dataBase64]));
+      const document = adoptDocument(source);
+      if (JSON.stringify(document).length > 100_000) throw new Error('The document holds bytes.');
+      if ((await resourceTexts(document.resources)).size !== 5) throw new Error('The index lacks bytes.');
       const carry = emptyCarry();
       const database = new EditorDatabase(storedDocuments);
       const started = performance.now();
       await database.autosave(document, carry);
       const time = performance.now() - started;
-      Object.assign(window, { e319: { document, carry, database, storedDocuments } });
+      Object.assign(window, { e319: { document, carry, database, storedDocuments, texts } });
       return time;
     },
     { base: `/@fs${root}` },
@@ -175,9 +200,12 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
         collectBlobs(): Promise<void>;
         entries(store: string): Promise<unknown[]>;
       };
-      storedDocuments: { encode(document: unknown, carry: unknown): unknown };
+      storedDocuments: {
+        encode(document: unknown, carry: unknown, texts: (resource: { sha256: string }) => string): unknown;
+      };
+      texts: Map<string, string>;
     };
-    const { document, carry, database, storedDocuments } = Reflect.get(window, 'e319') as Perf;
+    const { document, carry, database, storedDocuments, texts } = Reflect.get(window, 'e319') as Perf;
     // Each autosave is of an edited document, as the autosaver sees it: an image moved.
     const edited = (run: number) => ({
       ...document,
@@ -200,7 +228,7 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
       const next = edited(run);
       const started = performance.now();
       await database.put('autosaves', 'e3-19-perf-inline', {
-        document: storedDocuments.encode(next, carry),
+        document: storedDocuments.encode(next, carry, (resource) => texts.get(resource.sha256)!),
         savedAt: new Date().toISOString(),
       });
       inline.push(performance.now() - started);
@@ -218,4 +246,63 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
       `; first save (1x) ${first.toFixed(0)} ms; inline base64 as before E3-19 (4x): ${inline.map((t) => t.toFixed(0)).join(', ')} ms`,
   );
   expect(result).toBeLessThan(100);
+});
+
+test('opening a design with 50 MB of images, for the record', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await installLargeDesign(page);
+  // The design is stored once; each run opens it in a new page, which checks the blobs' bytes against their hashes
+  // once (story E3-19), and then opens it again.
+  await page.evaluate(
+    async ({ base }) => {
+      const { storedDocuments } = await import(`${base}packages/studio-editor/src/formats/files.ts`);
+      const { EditorDatabase } = await import(`${base}packages/studio-editor/src/persistence/database.ts`);
+      const { emptyCarry } = await import(`${base}packages/studio-editor/src/core/v5-carry.ts`);
+      const document = await (Reflect.get(window, 'largeDesign') as LargeDesignMaker)(base, 'e3-20-perf-open');
+      await new EditorDatabase(storedDocuments).saveDocument(document, emptyCarry());
+    },
+    { base: `/@fs${root}` },
+  );
+  const first: number[] = [];
+  const again: number[] = [];
+  let size = 0;
+  for (let run = 0; run < 3; run++) {
+    await page.reload();
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
+    await page.evaluate(async (base) => {
+      await import(`${base}packages/studio-editor/src/formats/files.ts`);
+      await import(`${base}packages/studio-editor/src/persistence/database.ts`);
+    }, `/@fs${root}`);
+    await throttle(page);
+    const result = await page.evaluate(async (base) => {
+      const { storedDocuments } = await import(`${base}packages/studio-editor/src/formats/files.ts`);
+      const { EditorDatabase } = await import(`${base}packages/studio-editor/src/persistence/database.ts`);
+      const database = new EditorDatabase(storedDocuments);
+      let started = performance.now();
+      const opened = await database.getDocument('e3-20-perf-open');
+      const first = performance.now() - started;
+      started = performance.now();
+      await database.getDocument('e3-20-perf-open');
+      const again = performance.now() - started;
+      return { first, again, size: JSON.stringify(opened!.document).length };
+    }, `/@fs${root}`);
+    first.push(result.first);
+    again.push(result.again);
+    size = result.size;
+  }
+  await page.evaluate(async (base) => {
+    const { storedDocuments } = await import(`${base}packages/studio-editor/src/formats/files.ts`);
+    const { EditorDatabase } = await import(`${base}packages/studio-editor/src/persistence/database.ts`);
+    const database = new EditorDatabase(storedDocuments);
+    await database.removeDocument('e3-20-perf-open');
+    await database.collectBlobs();
+  }, `/@fs${root}`);
+  console.log(
+    `E3-20 opening 50 MB of images at 4x: first in a page ${first.map((t) => t.toFixed(0)).join(', ')} ms, ` +
+      `again ${again.map((t) => t.toFixed(0)).join(', ')} ms; the opened document serialises to ${size} characters`,
+  );
+  // The opened document holds no byte of the images.
+  expect(size).toBeLessThan(100_000);
 });
