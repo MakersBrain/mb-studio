@@ -27,9 +27,10 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   `StudioSdkWasm` lists the module's v6 functions. The worker sends the
   module each document's bytes cut at one byte over 16 MiB, keeps sending
   in the call the resources its store refused, and gives a call that
-  fills records today's date where it names none. `ResourceStore` gains
-  `putResource`, the package reader's sink into the worker's store, page
-  by page. With the Studio SDK pinned at its E3-04 merge,
+  fills records today's date where it names none. The worker's resource
+  store gains the package reader's sink, which puts a package's resources
+  into the module's store page by page. With the Studio SDK pinned at its
+  E3-04 merge,
   `STUDIO_ERROR_CODES` gains `render.qr_too_small`, `EngineErrorDetails`
   gains `dots`, and `engineErrorMessage` (new) shows the error's message
   with `{dots}` filled in, as a `StudioSdkError`'s message now does.
