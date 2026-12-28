@@ -7,7 +7,9 @@
 // URL parameters: frame (a name in data/frames.json), proxy (auto | editcontext | textarea), fit (search |
 // fallback, for shrink-to-fit frames), zoom (CSS px per frame px; default fits the window, at most 2), mirror=1
 // (EditContext with a visually hidden copy of the text and the DOM selection in it, for screen readers),
-// host=separate (EditContext on a layer over the drawing instead of the frame's element), autocorrect=0, log=1.
+// host=separate (EditContext on a layer over the drawing instead of the frame's element), copy=data (the hidden
+// copy is edited with replaceData instead of having its text replaced) or copy=late (the same, and its DOM selection
+// is set after the next frame has painted), autocorrect=0, log=1.
 // window.e40 is the driver's handle (run.mjs).
 import { WasmEngine, fontBytes, registerBrowserFonts, frameSvg, PX_PER_MM, FAMILY, CLUSTER } from './engine.js';
 
@@ -238,6 +240,7 @@ class Editor {
     this.undoStack = [];
     this.redoStack = [];
     this.lastKeydown = 0;
+    this.extra = 0; // ms spent for the current key in the proxy's other handlers (composition formats and bounds)
     this.samples = [];
     this.timing = false;
     this.scaleNow = undefined;
@@ -366,6 +369,7 @@ class Editor {
   /** An edit the proxy received: [a, b) becomes `s`, then the selection. */
   fromProxy(a, b, s, selStart, selEnd, how) {
     const start = now();
+    this.extra = 0;
     const before = snapshot(this.frame);
     const selBefore = [this.anchor, this.focus];
     replaceInFrame(this.frame, a, b, s);
@@ -381,7 +385,19 @@ class Editor {
     }
     this.markTyping();
     const t = this.refresh(true);
+    // The proxy's own follow-up (EditContext's hidden copy and its DOM selection) is part of the key's cost.
+    this.proxy.afterEdit(a, b, s);
     this.measure(start, t, how);
+  }
+  /** Runs one of the proxy's handlers that follow an edit (composition formats, character bounds) and counts its
+   * time in the current key's work. */
+  timed(fn) {
+    const t = now();
+    try {
+      return fn();
+    } finally {
+      this.extra += now() - t;
+    }
   }
   /** One history step per typing burst (E4-42): single-character inserts, or deletions, that follow each other at
    * the caret within a second merge into one step. */
@@ -607,8 +623,9 @@ class Editor {
 
   // --- timing ---
   measure(start, t, how) {
-    if (!this.timing) return;
     const keydown = this.lastKeydown;
+    this.lastKeydown = 0;
+    if (!this.timing) return;
     const sample = {
       how,
       dispatch: keydown ? start - keydown : NaN,
@@ -623,6 +640,12 @@ class Editor {
     const done = now();
     sample.work = done - start;
     afterPaint().then(({ raf, painted }) => {
+      // Handlers the proxy fired after the edit for the same key (textformatupdate, characterboundsupdate).
+      sample.extra = this.extra;
+      sample.work += this.extra;
+      // copy=late: the hidden copy's DOM selection, set after the paint, outside the key's cost.
+      sample.late = this.late ?? NaN;
+      this.late = undefined;
       sample.paint = painted - raf;
       sample.raw = keydown ? painted - keydown : NaN;
       sample.cost = (Number.isNaN(sample.dispatch) ? 0 : sample.dispatch) + sample.work + sample.paint;
@@ -675,10 +698,6 @@ class EditContextProxy {
         sel: [e.selectionStart, e.selectionEnd],
       });
       ed.fromProxy(e.updateRangeStart, e.updateRangeEnd, e.text, e.selectionStart, e.selectionEnd, 'type');
-      if (this.mirror) {
-        this.mirror.textContent = ed.text;
-        this.mirrorSelection();
-      }
     });
     ec.addEventListener('textformatupdate', (e) => {
       const formats = e.getTextFormats().map((f) => ({
@@ -688,20 +707,22 @@ class EditContextProxy {
         underlineThickness: f.underlineThickness,
       }));
       log('textformatupdate', { formats });
-      ed.compositionFormats(formats);
+      ed.timed(() => ed.compositionFormats(formats));
     });
-    ec.addEventListener('characterboundsupdate', (e) => {
-      const rects = [];
-      for (let i = e.rangeStart; i < e.rangeEnd; i++) {
-        const c = ed.geo.caret(i, 'down');
-        const x1 = ed.geo.caretX(i + 1, c.line);
-        const p = ed.toClient(Math.min(c.x, x1), c.top);
-        rects.push(new DOMRect(p.x, p.y, Math.abs(x1 - c.x) * ed.pxPerUm, c.height * ed.pxPerUm));
-      }
-      ec.updateCharacterBounds(e.rangeStart, rects);
-      ed.lastBounds.character = { rangeStart: e.rangeStart, rects: rects.map((r) => r.toJSON()) };
-      log('characterboundsupdate', { range: [e.rangeStart, e.rangeEnd] });
-    });
+    ec.addEventListener('characterboundsupdate', (e) =>
+      ed.timed(() => {
+        const rects = [];
+        for (let i = e.rangeStart; i < e.rangeEnd; i++) {
+          const c = ed.geo.caret(i, 'down');
+          const x1 = ed.geo.caretX(i + 1, c.line);
+          const p = ed.toClient(Math.min(c.x, x1), c.top);
+          rects.push(new DOMRect(p.x, p.y, Math.abs(x1 - c.x) * ed.pxPerUm, c.height * ed.pxPerUm));
+        }
+        ec.updateCharacterBounds(e.rangeStart, rects);
+        ed.lastBounds.character = { rangeStart: e.rangeStart, rects: rects.map((r) => r.toJSON()) };
+        log('characterboundsupdate', { range: [e.rangeStart, e.rangeEnd] });
+      }),
+    );
     ec.addEventListener('compositionstart', (e) => {
       log('compositionstart', { data: e.data });
       ed.beginComposition();
@@ -753,6 +774,25 @@ class EditContextProxy {
   syncSelection() {
     this.ec.updateSelection(this.ed.anchor, this.ed.focus);
     this.mirrorSelection();
+  }
+  /** After an edit the EditContext gave: the hidden copy (mirror=1) follows, by its text replaced or, with
+   * copy=data, by the edited range alone, and so does its DOM selection. */
+  afterEdit(a, b, s) {
+    if (!this.mirror) return;
+    const mode = params.get('copy');
+    const node = this.mirror.firstChild;
+    if ((mode === 'data' || mode === 'late') && node && node.length === this.ed.text.length - s.length + (b - a))
+      node.replaceData(a, b - a, s);
+    else this.mirror.textContent = this.ed.text;
+    // A DOM selection set right after the text changed forces a layout before the frame; after the paint it does
+    // not.
+    if (mode === 'late')
+      afterPaint().then(() => {
+        const t = now();
+        this.mirrorSelection();
+        this.ed.late = now() - t;
+      });
+    else this.mirrorSelection();
   }
   /** mirror=1: the DOM selection follows the story's inside the hidden copy, for screen readers that read it. */
   mirrorSelection() {
@@ -878,6 +918,8 @@ class TextareaProxy {
   focus() {
     this.ta.focus({ preventScroll: true });
   }
+  /** The textarea already holds the edit. */
+  afterEdit() {}
   sync() {
     if (this.ta.value !== this.ed.text) this.ta.value = this.ed.text;
     this.value = this.ed.text;
@@ -1003,6 +1045,7 @@ async function boot() {
       editor.select(offset, offset);
     },
     startTiming() {
+      editor.lastKeydown = 0;
       editor.samples = [];
       editor.timing = true;
     },
