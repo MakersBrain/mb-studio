@@ -199,7 +199,10 @@ test('the writer writes packages this browser and the reference rules read back,
   const result = await writeOnPage(page, fixtures);
   expect(result.floor).toBe(true);
   expect(result.written.map((item) => item.name)).toEqual(['label-thermal', 'leaflet-a5', 'many-elements']);
-  expect(result.written.map((item) => item.base64 !== '')).toEqual([true, true, false]);
+  // The runner reads the fixtures' packages again. The 10,000 elements' package is read again only where it is under
+  // 1 MB, which this browser's deflate decides: stored (16 MB) where it would make document.json more than 100 times
+  // smaller, as in Chromium and Firefox, and deflated where it would not, as in WebKit.
+  expect(result.written.map((item) => item.base64 !== '').slice(0, 2)).toEqual([true, true]);
   for (const item of result.written) {
     expect(item.outcome, item.name).toEqual({ accepted: true, notices: [] });
     expect(item.sameResources, item.name).toBe(true);
@@ -219,8 +222,10 @@ test('the writer writes packages this browser and the reference rules read back,
     type: 'deflate ratios',
     description: result.written.map((item) => `${item.name} ${item.ratio.toFixed(2)}`).join(', '),
   });
-  // The fixtures' text deflates within the ratio; the 10,000 elements would not, and are stored.
-  expect(result.written.map((item) => item.ratio > 100)).toEqual([false, false, true]);
+  // The fixtures' text deflates within the ratio in every browser. Whether the 10,000 elements' text would deflate past
+  // it is the browser's deflate (126.54 times in Chromium, under 100 in WebKit), so the loop above holds the writer to
+  // that browser's own result; tests/package-writer.test.ts holds the stored case in Node.
+  expect(result.written.map((item) => item.ratio > 100).slice(0, 2)).toEqual([false, false]);
   // Checked at open, every resource was copied as a slice of the opened file, never read again.
   expect(result.resaved).toEqual({
     readsDuringSave: 0,
