@@ -453,8 +453,9 @@
               onchange={(e) => {
                 const value = e.currentTarget.value;
                 const listed = library.find((doc) => doc.id === value);
-                if (listed) void loadLayout(() => storedLayout(listed));
-                else changeLayout(value === 'current' ? useCurrent() : defaultDocument());
+                // `run` shows a failure as the view's error.
+                if (listed) return loadLayout(() => storedLayout(listed));
+                changeLayout(value === 'current' ? useCurrent() : defaultDocument());
               }}
             >
               <option value="current">Current · {current.title}</option>
