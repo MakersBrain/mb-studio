@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { drawShape } from './draw-shape.js';
 import { expect, type Page } from '@playwright/test';
@@ -2880,6 +2881,101 @@ test('the font menu offers common families and embeds one from the catalogue whe
   await expect(page.locator('.font-status')).toContainText('Georgia is not embedded');
   await expect(font).toHaveValue('family:Georgia');
   await expect(page.locator('.element.text .text-body')).toHaveCSS('font-family', /Georgia.*serif/);
+});
+
+test('bold embeds the bundled bold face even where other text names it without a file', async ({ page }) => {
+  // Text A is set in an embedded Oswald Regular; text B names Oswald Bold, which the label has no file for, so the label
+  // holds a font of the built-in face for it (story E3-12). Bold on A must still embed the bundled bold face.
+  const regular = await readFile(new URL('../../packages/studio-editor/assets/fonts/oswald-400.ttf', import.meta.url));
+  const data = regular.toString('base64');
+  const sha256 = createHash('sha256').update(regular).digest('hex');
+  const text = (id: string, y: number, fontResource: string | null) => ({
+    id,
+    transform: { x: 2000, y, width: 70000, height: 10000, rotationMillidegrees: 0 },
+    zOrder: y === 2000 ? 0 : 1,
+    visible: true,
+    locked: false,
+    groupId: null,
+    constraints: null,
+    type: 'text',
+    text: id === 'a' ? 'Embedded regular' : 'Named bold',
+    fontResource,
+    fontSize: 5000,
+    horizontalAlign: 'left',
+    verticalAlign: 'top',
+    overflow: 'word-wrap',
+    lineHeightPermille: 1200,
+  });
+  const file = {
+    version: 5,
+    name: 'Bold beside a named face',
+    media: {
+      width: 80000,
+      height: 50000,
+      unit: 'micrometre',
+      dpi: 203,
+      orientation: 'landscape',
+      printableBounds: { x: 0, y: 0, width: 80000, height: 50000 },
+      shape: 'rectangle',
+      continuous: false,
+      zones: [],
+    },
+    coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
+    elements: [text('a', 2000, 'oswald-400'), text('b', 20000, null)],
+    resources: [{ id: 'oswald-400', mediaType: 'font/ttf', sha256, dataBase64: data }],
+    fields: [],
+    extensions: {
+      'makersbrain.editor:state': {
+        elements: {
+          a: { name: 'a', visible: true, locked: false, fontFamily: 'Oswald', fontWeight: 400 },
+          b: { name: 'b', visible: true, locked: false, fontFamily: 'Oswald', fontWeight: 700 },
+        },
+        fonts: [
+          {
+            id: 'oswald-400',
+            name: 'Oswald Regular.ttf',
+            mimeType: 'font/ttf',
+            sha256,
+            data,
+            family: 'Oswald',
+            weight: 400,
+            style: 'normal',
+          },
+        ],
+      },
+    },
+  };
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
+  await page.goto('/');
+  const input = page.locator('input[type=file][accept*=".mbs.json"]');
+  await expect(input).toBeAttached();
+  await input.setInputFiles({
+    name: 'bold.mbs.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await expect(page.locator('footer')).toContainText('Opened');
+  await page
+    .locator('.element.text')
+    .first()
+    .click({ position: { x: 10, y: 10 } });
+  const inspector = page.locator('#inspector');
+  const font = inspector.getByRole('combobox', { name: 'Font', exact: true });
+  await expect(font.locator('optgroup[label="In this label"] option')).toHaveText(['Oswald 400']);
+  await inspector.getByRole('button', { name: 'Bold' }).click();
+  await expect(page.locator('.font-status')).toContainText('Oswald Bold embedded');
+  await expect(font.locator('optgroup[label="In this label"] option')).toHaveText(['Oswald 400', 'Oswald 700']);
+  await expect(page.locator('.element.text').first().locator('.text-body')).toHaveCSS('font-weight', '700');
+  // Saved, the text prints in the embedded bold face, not the printer's default.
+  const download = page.waitForEvent('download');
+  await page.getByText('File', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
+  const state = saved.extensions['makersbrain.editor:state'];
+  const bold = state.fonts.find((item: { family: string; weight: number }) => item.weight === 700);
+  expect(bold).toMatchObject({ family: 'Oswald', weight: 700 });
+  expect(saved.elements.find((item: { id: string }) => item.id === 'a').fontResource).toBe(bold.id);
+  expect(saved.elements.find((item: { id: string }) => item.id === 'b').fontResource).toBe(bold.id);
 });
 
 test('calibrates physical 100% and restores the scale after reload', async ({ page }) => {

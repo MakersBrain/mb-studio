@@ -287,7 +287,11 @@
     }
     const lower = family.toLowerCase();
     const exact = editor.document.fonts.find(
-      (font) => font.family.toLowerCase() === lower && font.weight === weight && font.style === style,
+      (font) =>
+        font.family.toLowerCase() === lower &&
+        font.weight === weight &&
+        font.style === style &&
+        fontHash(font) !== undefined,
     );
     if (exact) {
       character(id, faceOf(exact));
