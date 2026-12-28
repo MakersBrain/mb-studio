@@ -137,6 +137,7 @@
   "editablePathFromSvg",
   "editorShortcuts",
   "effectiveElementZone",
+  "effectiveOpacity",
   "elementAncestry",
   "elementRootBounds",
   "elementRootOffset",

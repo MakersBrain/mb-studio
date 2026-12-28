@@ -17,6 +17,7 @@
   import type { LabelDocument, LabelElement } from '../../model/model.js';
   import {
     activePage,
+    effectiveOpacity,
     elementAncestry,
     isEffectivelyLocked,
     isEffectivelyVisible,
@@ -221,6 +222,7 @@
         data-id={element.id}
         data-group-id={parentGroup(displayDocument, element.id)?.id}
         style={styleFor(
+          displayDocument,
           element,
           elementRootOffset(displayDocument, element),
           movesWithDrag(element) ? dragPreviewDelta : undefined,
@@ -380,7 +382,7 @@
           fill={style.color === undefined ? 'black' : colourHex(style.color)}
           font-style={style.italic ? 'italic' : 'normal'}
           text-decoration={style.underline ? 'underline' : undefined}
-          opacity={fromPermille(pathOwner.opacity ?? 1000)}
+          opacity={fromPermille(effectiveOpacity(displayDocument, pathOwner))}
           ><textPath href={`#canvas-text-path-${path.id}`} startOffset={`${(pathOwner.path?.offset ?? 0) / 10}%`}
             >{merged(story.text)}</textPath
           ></text

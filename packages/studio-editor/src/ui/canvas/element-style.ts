@@ -11,6 +11,7 @@ import { colourHex } from '../../core/colour.js';
 import { paintColour, strokeWidthMm } from '../../core/paint.js';
 import {
   activePage,
+  effectiveOpacity,
   type LabelDocument,
   type LabelElement,
   type Paint,
@@ -29,9 +30,16 @@ type PathElement = Extract<LabelElement, { type: 'path' }>;
 
 /**
  * `rank` is the element's place in the paint order, its index in the document's list, below the canvas chrome.
- * `offset` and `preview` are in millimetres.
+ * `offset` and `preview` are in millimetres. Groups are not drawn, so the element's opacity is its own times its
+ * groups' (`effectiveOpacity`), as it prints (story E4-49).
  */
-export const styleFor = (element: LabelElement, offset: Point, preview: Point | undefined, rank: number) => {
+export const styleFor = (
+  document: LabelDocument,
+  element: LabelElement,
+  offset: Point,
+  preview: Point | undefined,
+  rank: number,
+) => {
   const delta = preview ?? { x: 0, y: 0 };
   const box = transformInMm(element.transform);
   const shape =
@@ -61,7 +69,7 @@ export const styleFor = (element: LabelElement, offset: Point, preview: Point | 
   const [x, y, shift] = shape
     ? [Math.floor(left), Math.floor(top), `translate(${left - Math.floor(left)}px,${top - Math.floor(top)}px) `]
     : [left, top, ''];
-  return `${visual}left:${x}px;top:${y}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:${shift}rotate(${box.rotation}deg);opacity:${fromPermille(element.opacity ?? 1000)};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
+  return `${visual}left:${x}px;top:${y}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:${shift}rotate(${box.rotation}deg);opacity:${fromPermille(effectiveOpacity(document, element))};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
 };
 /** The colour the canvas fills an element's SVG outline with, `none` when it is not filled. */
 export const fillColour = (element: PaintedElement): string =>

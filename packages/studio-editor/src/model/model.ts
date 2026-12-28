@@ -779,3 +779,17 @@ export function isEffectivelyVisible(document: LabelDocument, element: LabelElem
   }
   return value;
 }
+/** The enclosing groups whose opacities reach an element: v5 reads no group past the 32nd (`effective_opacity`). */
+const OPACITY_GROUP_DEPTH = 32;
+/**
+ * The opacity an element is drawn at, in whole permille: its own times each enclosing group's, nearest first, each
+ * product truncated to a whole permille, as v5 multiplies them (`effective_opacity` in mb-studio-render's
+ * `v5/render.rs`) and the engine's scene does (story E4-04, decision 9). A group is never drawn on its own: its opacity
+ * only multiplies into its elements'. Whether the element shows at all is `isEffectivelyVisible`'s answer.
+ */
+export function effectiveOpacity(document: LabelDocument, element: LabelElement): Permille {
+  const own = (item: LabelElement) => Math.max(0, Math.min(1000, item.opacity ?? 1000));
+  return parentsOf(indexDocument(document), element)
+    .slice(0, OPACITY_GROUP_DEPTH)
+    .reduce((opacity, group) => Math.floor((opacity * own(group)) / 1000), own(element));
+}

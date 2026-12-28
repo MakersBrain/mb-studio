@@ -38,6 +38,14 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   thermal input do not change, and a continuous label without roll
   settings of its own still prints with margins of 2 mm. For users:
   switching Show cut line is no longer an undo step.
+- **A translucent group looks translucent on the canvas** (story E4-49,
+  decision 9). Groups are not drawn, and each element showed its own
+  opacity only, where the thermal print multiplies it by its groups'. The
+  canvas, text set along a path, the data mapping preview, the SVG export
+  and the print shop's PNG now multiply too: an element at 50 % in a group
+  at 50 % shows at 25 %. As v5 does, each product is truncated to a whole
+  permille and no group past the 32nd counts. The root and `/model` exports
+  gain `effectiveOpacity`.
 - **Text frames show v6 stories** (story E3-12, decision W3). In the
   model, a breaking change: `TextElement` is v6's text frame, which names
   the story it shows in `story` and keeps `verticalAlign`, `overflow` and
