@@ -36,8 +36,8 @@ interface Window {
     /** The next time the engine worker starts calling this module function, the page kills that worker. */
     crashOn?: string;
     /**
-     * Makes the engine worker's module trap the next time it calls this function: it throws a `RuntimeError`. A PDF
-     * call traps in its own worker instead, which answers as a module that trapped there (story E3-51).
+     * Makes the engine worker's module trap the next time it calls this function: it throws a `RuntimeError`. Not a
+     * PDF function, whose calls run in workers of their own (story E3-51).
      */
     trapNext(name: string): void;
     /** The next call of this PDF function never reaches its worker, so it waits until it is cancelled (story E3-51). */

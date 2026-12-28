@@ -244,7 +244,7 @@ function countedWorker(worker: Worker, counters: NonNullable<Window['__mbPerf']>
   };
 }
 
-/** The engine worker started last, for `trapNext` (test mode only). */
+/** The engine worker started last, for `trapNext` and `holdNext` (test mode only). */
 let latestWorker: Worker | undefined;
 
 /**

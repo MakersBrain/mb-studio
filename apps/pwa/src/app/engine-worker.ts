@@ -73,10 +73,8 @@ async function loadPdf() {
 
 /**
  * Starts the worker of one PDF call. In test mode it posts `start` and `terminate` to the page as the importer starts
- * and terminates it, for tests/browser/engine-worker.spec.ts to read in `window.__mbPerf.pdfWorkers`; the call
- * `mb-test-trap` names gets the answer the worker gives where its instance traps as `trapNext` makes a module trap (an
- * `unreachable` trap, which the importer refuses as memory) instead of running, once; and the call `mb-test-hold` names
- * never reaches its worker, once, so that it waits until it is cancelled or past the time limit.
+ * and terminates it, for tests/browser/engine-worker.spec.ts to read in `window.__mbPerf.pdfWorkers`; and the call
+ * `mb-test-hold` names never reaches its worker, once, so that it waits until it is cancelled or past the time limit.
  */
 function startPdfWorker(): PdfWorker {
   const worker = new PdfCallWorker();
@@ -85,14 +83,8 @@ function startPdfWorker(): PdfWorker {
   return {
     postMessage(message: { call?: unknown } | null, transfer: Transferable[]) {
       const call = message?.call;
-      if (call !== undefined && call === holdOn) {
-        holdOn = undefined;
-      } else if (call !== undefined && call === trapOn) {
-        trapOn = undefined;
-        worker.dispatchEvent(new MessageEvent('message', { data: { kind: 'trap', memory: true } }));
-      } else {
-        worker.postMessage(message, transfer);
-      }
+      if (call !== undefined && call === holdOn) holdOn = undefined;
+      else worker.postMessage(message, transfer);
     },
     terminate() {
       self.postMessage({ type: 'mb-perf-pdf-worker', event: 'terminate' });
@@ -118,8 +110,9 @@ if (import.meta.env.MODE === 'test')
  * The module, with each function the worker calls posted to the page by name as the call starts (test mode only),
  * for tests/browser/engine-worker.spec.ts to read in `window.__mbPerf.worker`: which calls ran here, and in what order.
  * Each post also gives the characters of the call's text arguments, the JSON that enters WebAssembly (story E2-35).
- * Where `trap` is true, the function `trapOn` names throws the error a trap throws instead of running, once; the PDF
- * importer's calls trap in their own worker instead (`startPdfWorker`).
+ * Where `trap` is true, the function `trapOn` names throws the error a trap throws instead of running, once. The PDF
+ * importer's functions never do: each call runs in a worker of its own (story E3-51), where only a PDF that exhausts
+ * the module, such as one of the SDK's `fixtures/pdf-bombs`, makes it trap.
  */
 function reported<T extends object>(module: T, trap = true): T {
   const entries = Object.entries(module).map(([name, value]) => [
