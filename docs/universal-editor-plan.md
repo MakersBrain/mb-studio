@@ -3274,7 +3274,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   `tests/pure/paint-routes.test.ts` with rasters of a file the build before
   saved (`tests/fixtures/older-paints.mbs.json` and
   `older-colours.mbs.json`), unedited and after each paint edit; a re-run
-  of the review's comparison, 1,511 edit sequences on four files, prints
+  of the review's comparison, 1,510 edit sequences on four files, prints
   the same on both routes in each but the 33 of the two drawings with
   finer values, below. Outside the corpus, a drawing whose gradient offsets, stop
   opacities, pattern scale or polygon and star fractions are finer than
