@@ -62,6 +62,7 @@ describe('colours as svgtypes reads them', () => {
       'url("#id")',
       'url(" #id ")',
       'url(#a\t)',
+      'url(#a\tb)',
       "url('#a\tb')",
       "url('#a b')",
     ];

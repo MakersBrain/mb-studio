@@ -118,6 +118,8 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
     routes(edited, carry);
     const written = toSdkDocument(edited, moduleCarry()).elements.find((candidate) => candidate.id === id);
     expect(written).toMatchObject({ strokeWidth: width, strokeColor: '#ff0000', fill: true });
+    // With an outline of its own, the shape has no held width any more, though the carry keeps the file's.
+    expect(heldStrokeWidth(shape(edited, id), carry.elements[id])).toBeUndefined();
   });
 
   it('starts an outline from the given width when the file held none', () => {
@@ -146,17 +148,20 @@ describe('a line or an unfilled shape without an outline (story E3-11)', () => {
       { ...base, id: 'bare', name: 'Bare', type: 'rectangle' },
       { ...base, id: 'thin', name: 'Thin', type: 'ellipse', stroke: { paint: solidPaint('#000000'), width: 0 } },
       { ...base, id: 'line', name: 'Line', type: 'line', stroke: { paint: solidPaint('#000000'), width: 0 } },
+      // A line never fills, but its fill does not make v5 accept it.
+      { ...base, id: 'filled-line', name: 'Filled line', type: 'line', fill: solidPaint('#000000') },
     ] as LabelElement[];
     const blank = page({ ...document, elements: [] }, emptyCarry());
     expect(routes(document, emptyCarry())).toEqual(blank);
     const written = toSdkDocument(document, emptyCarry()).elements;
-    expect(written.map((element) => element.type)).toEqual(['svg', 'svg', 'svg']);
+    expect(written.map((element) => element.type)).toEqual(['svg', 'svg', 'svg', 'svg']);
     // Reopened, each prints what it printed: a stroke 0 wide without a colour is none, as the converter reads it.
     const carry = emptyCarry();
     const reopened = parseDocument(serializeDocument(document, emptyCarry()), carry);
     expect(reopened.elements.map((element) => [element.type, (element as ShapeElement).stroke])).toEqual([
       ['rectangle', undefined],
       ['ellipse', undefined],
+      ['line', { paint: solidPaint('#000000'), width: 0 }],
       ['line', { paint: solidPaint('#000000'), width: 0 }],
     ]);
   });
