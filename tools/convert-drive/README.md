@@ -98,11 +98,11 @@ extension), such a file is written as a `.mbs` package:
    in one request too. A later run no longer finds the file: it is not a
    `.json` file any more.
 
-The option is mb-studio-sdk's change for E3-18, which the converter at the
-current Studio SDK pin does not have: before it reads anything from Drive,
-the tool asks the converter's `--help` for the option and stops, saying so,
-when it is missing. Re-pin past that change and build the converter from the
-new pin to use `--package`.
+The option is mb-studio-sdk's change for E3-18, which the converter has
+since the pin of E3-04's mb-studio half. Before it reads anything from
+Drive, the tool asks the converter's `--help` for the option and stops,
+saying so, when it is missing, as in a converter built from an older commit:
+build the converter from the pin to use `--package`.
 
 ## What a run does
 
@@ -231,8 +231,10 @@ set), a file over 16 MiB written as a package that Studio's reader opens,
 uploaded and renamed in one request and rolled back with its name and type,
 a file refused again with the option, and a package Studio's reader refuses,
 which is never uploaded. With
-`CONVERT_V5` set to a converter built from the pin, one more test runs the
-real converter and its check over the corpus.
+`CONVERT_V5` set to a converter built from the pin, two more tests run the
+real converter: its check over the corpus and an update of corpus files,
+and `--package` over a corpus file with 21 MB of images added, which is
+written as a package, uploaded and renamed.
 
 ## Lifetime
 
