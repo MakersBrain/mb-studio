@@ -177,18 +177,21 @@ size) beside the element's name. Double-click a name or press F2 to rename it,
 use Raise and Lower or Alt+Arrow to reorder, and the More menu to bring to
 front, send to back, duplicate or delete.
 
-The layer list is the paint order, top first: an element paints over every
-element below it, and the label prints in the same order. The Layer field in
-the inspector's Transform section shows the selected element's position in
-that order, counted from 1 at the bottom; type another position to move it
-there. A number past either end moves it to the top or the bottom, and
-positions typed one after another undo in one step. A new element goes on top.
-A duplicate goes just above its source, and the duplicate of a group just
-above the topmost element of that group, with its own copies of the children.
-The duplicate of an element inside a group joins the same group. Grouping
-places the new group just above its topmost child; grouping, ungrouping and
-moving elements in or out of a group change no element's place in the paint
-order.
+Elements paint in a fixed order, and the label prints in the same order: an
+element paints over every element below it. Outside groups, the layer list
+shows that order, top first. A group's children are listed under it, but each
+keeps its own place in the paint order, so other elements can paint between
+two children of one group. The Layer field in the inspector's Transform
+section shows the selected element's position in the paint order, counted
+from 1 at the bottom; type another position to move it there. A number past
+either end moves it to the top or the bottom, and positions typed one after
+another undo in one step. A new element goes on top, and so do pasted
+elements. A duplicate goes just above its source, and the duplicate of a group
+just above the topmost element of that group, with its own copies of the
+children. The duplicate of an element inside a group joins the same group.
+Grouping places the new group just above its topmost child; grouping,
+ungrouping and moving elements in or out of a group change no element's place
+in the paint order.
 
 With elements selected, the arrow keys nudge by 0.1 mm (1 mm with Shift),
 Ctrl+Arrow resizes by the same steps, Ctrl+Alt+Arrow rotates a single element
