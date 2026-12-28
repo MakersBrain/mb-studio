@@ -652,6 +652,40 @@ describe('the database upgrade to version 2 (story E3-19)', () => {
     after.close();
   });
 
+  it('says while a tab of a build before E3-19 holds version 1 open, and goes on once it closes', async () => {
+    const older = await openRaw(1);
+    const seeded = older.transaction('preferences', 'readwrite');
+    seeded.objectStore('preferences').put({ theme: 'dark' }, 'editor');
+    await new Promise((done) => (seeded.oncomplete = done));
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onBlocked((blocked) => changes.push(blocked));
+    try {
+      const database = new EditorDatabase(storedDocuments);
+      const first = database.getPreferences();
+      const second = new EditorDatabase().listRecent();
+      let settled = false;
+      first.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      await vi.waitFor(() => expect(changes).toEqual([true]));
+      await new Promise((done) => setTimeout(done, 20));
+      expect(settled).toBe(false);
+      // A listener that comes now is told at once.
+      const late: boolean[] = [];
+      const stopLate = EditorDatabase.onBlocked((blocked) => late.push(blocked));
+      expect(late).toEqual([true]);
+      stopLate();
+      older.close();
+      expect(await first).toEqual({ theme: 'dark' });
+      expect(await second).toEqual([]);
+      expect(changes).toEqual([true, false]);
+      expect(late).toEqual([true]);
+    } finally {
+      stop();
+    }
+  });
+
   it('lets a newer build upgrade the database while this one has it open', async () => {
     const database = new EditorDatabase(storedDocuments);
     await database.getPreferences();

@@ -109,6 +109,32 @@ describe('PWA document session', () => {
     expect(f.database.autosave).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the edits made while the autosave was read, and autosaves them once armed (story E3-19)', async () => {
+    // The database may make the read wait, as while a tab of an older build holds it during an upgrade: the editor
+    // can be used meanwhile, and the autosave read afterwards must not replace what was done.
+    vi.useFakeTimers();
+    const f = fixture();
+    const restore = deferred<Awaited<ReturnType<typeof f.database.latestAutosave>>>();
+    f.database.latestAutosave.mockReturnValue(restore.promise);
+    const start = f.session.start();
+    f.editor.execute(updateDocument({ title: 'Work done while waiting' }));
+    flushSync();
+    const edited = f.editor.document;
+    restore.resolve({ document: f.recovered, carry: emptyCarry(), savedAt: '2026-01-01T00:00:00Z' });
+    await start;
+    flushSync();
+    expect(f.editor.document).toBe(edited);
+    expect(f.editor.document.title).toBe('Work done while waiting');
+    expect(f.database.saveRecent).not.toHaveBeenCalled();
+    expect(f.status).toHaveBeenCalledWith(
+      expect.stringMatching(/^Kept the changes made here; the autosave from .+ was not opened$/),
+    );
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(f.database.autosave).toHaveBeenCalledOnce();
+    expect(f.database.autosave).toHaveBeenCalledWith(edited, f.editor.carry);
+    expect(f.session.saveState).toBe('Saved');
+  });
+
   it('saves the captured document while edits arrive during preparation', async () => {
     const f = fixture();
     const snapshot = f.editor.document;

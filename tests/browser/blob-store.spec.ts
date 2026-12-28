@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { openPanel } from './panels.js';
 
@@ -10,11 +11,15 @@ import { openPanel } from './panels.js';
  * Story E3-19: the blob store. Version 2 of the browser's database adds the store `blobs`, which keeps each resource's
  * bytes once, by SHA-256, outside the stored documents. A browser profile with the version 1 database that every
  * build before E3-19 wrote upgrades with every store and entry kept, and its documents then open and are stored with
- * their bytes in the blob store; the same image inserted in two designs is one blob.
+ * their bytes in the blob store; a tab whose upgrade waits for a tab of an older build says so and keeps what is done
+ * in it meanwhile; the same image inserted in two designs is one blob. CI's engines job runs this spec in Firefox and
+ * WebKit too.
  */
 test.skip(!!process.env.PLAYWRIGHT_BASE_URL, 'The upgrade imports the editor modules Vite serves.');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+/** The status while the upgrade waits for other tabs (`UPDATE_BLOCKED`, apps/pwa/src/app/create-app.svelte.ts). */
+const UPDATE_BLOCKED = 'Close the other Studio tabs to finish updating. Your changes here are saved once they close.';
 type Stored = Record<string, unknown> & { id?: string };
 
 /** A corpus file of mb-studio-sdk at the pin, as `npm run check:v5-corpus` reads it. */
@@ -25,6 +30,31 @@ function corpus(name: string): Stored {
     encoding: 'utf8',
   });
   return JSON.parse(text) as Stored;
+}
+
+/** A PNG of `width` by `height` grey pixels of `shade`, made here, so that every engine gets the same bytes. */
+function png(width: number, height: number, shade: number) {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 0; // greyscale
+  const rows = Buffer.alloc((width + 1) * height, shade);
+  for (let row = 0; row < height; row++) rows[row * (width + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 /** Every entry of every store, as `[key, value]` pairs in key order, read with the raw API at the current version. */
@@ -146,7 +176,7 @@ test('a browser profile with a version 1 database upgrades with every store and 
   // blob store: the autosave of `text`, whose two fonts are one file.
   await page.evaluate(() => localStorage.setItem('mb-studio:view', 'home'));
   await page.goto('/');
-  await expect(page.locator('footer')).toContainText('Recovered autosave', { timeout: 20000 });
+  await expect(page.locator('footer')).toContainText('Recovered autosave', { timeout: 60000 });
   const recent = page.getByRole('region', { name: 'Recent' });
   await expect(recent.getByRole('button', { name: /^Images/ })).toBeVisible();
   await expect(recent.getByRole('button', { name: /^Text/ })).toBeVisible();
@@ -174,16 +204,81 @@ test('a browser profile with a version 1 database upgrades with every store and 
     expect(JSON.stringify(final.stores[store]), store).toBe(JSON.stringify(before.stores[store]));
 });
 
+test('a tab whose upgrade waits for a tab of an older build says so, and keeps what is done in it', async ({
+  context,
+  page: older,
+}) => {
+  test.slow();
+  // The older build's tab: it stored a draft and holds the version 1 database open, as builds before E3-19 do until
+  // the tab closes, since they do not close it on `versionchange`.
+  await older.route('**/e3-19-blank', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Older build</title>' }),
+  );
+  await older.goto('/e3-19-blank');
+  const draft = corpus('media-round.editor.json');
+  await older.evaluate(
+    async ({ draft, savedAt }) => {
+      const db = await new Promise<IDBDatabase>((done, fail) => {
+        const request = indexedDB.open('makersbrain-studio', 1);
+        request.onupgradeneeded = () => {
+          for (const name of ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'])
+            request.result.createObjectStore(name);
+        };
+        request.onsuccess = () => done(request.result);
+        request.onerror = () => fail(request.error);
+      });
+      const transaction = db.transaction('autosaves', 'readwrite');
+      transaction.objectStore('autosaves').put({ document: draft, savedAt }, draft.id);
+      await new Promise((done) => (transaction.oncomplete = done));
+      Reflect.set(window, 'held', db);
+    },
+    { draft, savedAt: new Date(Date.now() + 60_000).toISOString() },
+  );
+
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(UPDATE_BLOCKED, { timeout: 60000 });
+  const title = page.getByLabel('Document title', { exact: true });
+  await title.fill('Work done while waiting');
+  await title.press('Enter');
+  await openPanel(page, 'Assets');
+  await page
+    .locator('input[type=file][accept*="image"]')
+    .first()
+    .setInputFiles({ name: 'waiting.png', mimeType: 'image/png', buffer: png(20, 12, 90) });
+  await expect(page.locator('.element.image')).toHaveCount(1);
+  await expect(page.locator('footer')).toContainText(UPDATE_BLOCKED);
+
+  // The older tab closes: the upgrade goes on, and the draft it stored does not replace the work done here.
+  await older.close();
+  await expect(page.locator('footer')).toContainText(
+    /Kept the changes made here; the autosave from .+ was not opened/,
+    {
+      timeout: 60000,
+    },
+  );
+  await expect(title).toHaveValue('Work done while waiting');
+  await expect(page.locator('.element.image')).toHaveCount(1);
+  // The work is autosaved, with its image in the blob store, and the older tab's draft is still stored.
+  await expect
+    .poll(
+      async () =>
+        (await dump(page)).stores.autosaves
+          .map(([, value]) => (value as { document: { name?: string; title?: string } }).document)
+          .map((document) => document.name ?? document.title)
+          .sort(),
+      { timeout: 15000 },
+    )
+    .toEqual([draft.title, 'Work done while waiting'].sort());
+  const { version, stores } = await dump(page);
+  expect(version).toBe(2);
+  expect(stores.blobs).toHaveLength(1);
+});
+
 test('inserting the same image in two designs stores one blob', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-  const png = await page.evaluate(async () => {
-    const canvas = new OffscreenCanvas(24, 16);
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#000';
-    context.fillRect(4, 4, 12, 8);
-    return [...new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())];
-  });
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
+  const image = png(24, 16, 40);
   const library = async () => {
     await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
     await page.getByRole('button', { name: 'Library…' }).click();
@@ -196,7 +291,7 @@ test('inserting the same image in two designs stores one blob', async ({ page })
     await page
       .locator('input[type=file][accept*="image"]')
       .first()
-      .setInputFiles({ name: 'mark.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+      .setInputFiles({ name: 'mark.png', mimeType: 'image/png', buffer: image });
     await expect(page.locator('.element.image')).toHaveCount(1);
     await library();
     await page.getByRole('button', { name: 'Save to browser' }).click();

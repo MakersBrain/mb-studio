@@ -67,13 +67,25 @@ export interface StoredDocumentCodec {
    */
   attach(value: unknown, data: ReadonlyMap<string, string>): unknown;
 }
+/** The opens of the database that another tab's connection holds up, and who is told when that changes. */
+let blockedOpens = 0;
+const blockedListeners = new Set<(blocked: boolean) => void>();
+function changeBlocked(change: 1 | -1) {
+  const was = blockedOpens > 0;
+  blockedOpens += change;
+  if (blockedOpens > 0 !== was) for (const listener of blockedListeners) listener(blockedOpens > 0);
+}
 /** A document stored in the browser, as `listDocuments` and `getDocument` read it (story E3-07). */
 export type StoredDocument = CarriedDocument;
 /** The autosave `latestAutosave` reads, with the time it was saved. */
 export type StoredAutosave = CarriedDocument & { savedAt: string };
 export class EditorDatabase {
   #database?: Promise<IDBDatabase>;
-  /** The last document write, which the next one waits for, so that writes land in the order they were made. */
+  /**
+   * The last document write of this instance, which its next one waits for, so that its writes land in the order they
+   * were made. Writes of different instances, as the app's and its panels', are not ordered with each other beyond
+   * IndexedDB's own order of transactions; the app autosaves through one instance.
+   */
   #writes: Promise<unknown> = Promise.resolve();
   /** The last clean-up of the blob store, and the next one while it waits for it (`collectBlobs`). */
   #collection: Promise<void> = Promise.resolve();
@@ -83,15 +95,37 @@ export class EditorDatabase {
    * or jobs alone needs none.
    */
   constructor(readonly documents?: StoredDocumentCodec) {}
+  /**
+   * Calls `listener` with true while an upgrade of the database waits for another tab to close its connection, and
+   * with false once it goes on; at once with true if one waits now. A tab of a build before story E3-19 holds version
+   * 1 open until it closes: every call of every `EditorDatabase` of this page waits until then, and nothing is lost.
+   * Returns the function that stops the calls.
+   */
+  static onBlocked(listener: (blocked: boolean) => void): () => void {
+    blockedListeners.add(listener);
+    if (blockedOpens > 0) listener(true);
+    return () => blockedListeners.delete(listener);
+  }
   private open() {
     if (this.#database) return this.#database;
     const opened = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
+      let blocked = false;
+      const unblock = () => {
+        if (blocked) changeBlocked(-1);
+        blocked = false;
+      };
+      request.onblocked = () => {
+        if (!blocked) changeBlocked(1);
+        blocked = true;
+      };
       request.onupgradeneeded = () => {
+        unblock();
         for (const name of stores)
           if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
       };
       request.onsuccess = () => {
+        unblock();
         const db = request.result;
         // A newer build in another tab upgrades the database, or the browser closes it: let go of it, so that the
         // upgrade is not blocked, and open it again on the next call.
@@ -105,7 +139,10 @@ export class EditorDatabase {
         db.onclose = forget;
         resolve(db);
       };
-      request.onerror = () => reject(request.error);
+      request.onerror = () => {
+        unblock();
+        reject(request.error);
+      };
     });
     this.#database = opened;
     opened.catch(() => {
@@ -280,8 +317,8 @@ export class EditorDatabase {
    * Stores `wrap` of `document`'s value under its id in `store` (story E3-19): the value without the bytes of each
    * resource the blob store may keep (`storableResources`), and, in the same transaction, each of those blobs that the
    * store does not hold yet. A stored entry therefore never names a blob the store lacks (see `collectBlobs`), and an
-   * autosave after the first one writes only the blobs that are new. Writes wait for the one before, so that a write
-   * that checks a new resource's bytes never lands after a later one.
+   * autosave after the first one writes only the blobs that are new. Writes wait for the one before of this instance, so
+   * that a write that checks a new resource's bytes never lands after a later one.
    */
   #storeDocument(
     codec: StoredDocumentCodec,
