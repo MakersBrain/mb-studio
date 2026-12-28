@@ -2786,31 +2786,43 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
 - 2026-12-28 — E3-09 is done: the model has no `zIndex` or `groupId`, a
   group lists its children in `children`, and the element list is the
   paint order, bottom first; `indexDocument` derives each element's place
-  and parent (`paintIndex`, `parentGroup`). Reading v5 sorts the elements
-  stably on `zOrder`, ties in array order (`v5PaintOrder`), and keeps each
-  group's `children` as the file lists them; saving writes `zOrder` from
-  the position and `groupId` from the group that lists the element. The
-  thermal fallback keeps its v4 shape, with `zIndex` and `groupId` written
-  from the list in the key order the file held, which the carry keeps
-  (`fallbackKeys`), so a file's bytes change only where its `zOrder` had
-  gaps, repeats or an array order unlike the paint order: the elements,
-  their editor state and their generated drawings are reordered and
-  `zOrder` renumbered. The fixtures in
+  and parent (`paintIndex`, `parentGroup`, which read the cached index: a
+  caller that edits `elements` or `children` in place invalidates it).
+  Reading v5 sorts the elements stably on `zOrder`, ties in array order
+  (`v5PaintOrder`), and keeps each group's `children` as the file lists
+  them; saving writes `zOrder` from the position and `groupId` from the
+  group that lists the element. The thermal fallback keeps its v4 shape,
+  with `zIndex` and `groupId` written from the list in the key order the
+  file held, which the carry keeps (`fallbackKeys`), so a file's bytes
+  change only where its `zOrder` had gaps, repeats or an array order unlike
+  the paint order: the elements, their editor state and their generated
+  drawings are reordered and `zOrder` renumbered. The fixtures in
   `packages/studio-editor/tests/fixtures/paint-order/` hold an entry with
   all three and what the build before made of it: the file saves to that
-  form, prints the same raster, and the converter (run when MB_CONVERT_V5
-  names a built `convert-v5`; run locally at 16d268b) gives the same v6
-  document before and after. An entry stored before E3-07 converts through
-  a frozen mapping of its `zIndex`, `groupId` and `childIds` to today's
-  model (`formats/stored-paint-order.ts`), not a frozen writer, and is
-  written with today's writer: `check:v5-corpus` stays byte for byte, and
-  an entry with gaps converts with the same renumbering. That mapping moves
-  into E3-08's frozen reader of stored entries once both are merged.
+  form, prints the same raster, and the converter gives the same v6
+  document before and after, which CI's static job checks with
+  `convert-v5` built and cached at the Studio SDK pin (`MB_CONVERT_V5`;
+  elsewhere the check is skipped unless it is set). An entry stored before
+  E3-07 is read by one frozen reader, `readStoredEntry` in
+  `formats/stored-model.ts`, into today's model and a carry, and written
+  with today's writer: over frozen types it runs fixed steps on one carry,
+  the stored key order (E3-09), the paint order and `children` (E3-09),
+  then the code names (E3-08), and each step adds to an element's carry
+  entry and never replaces it. E3-13 adds its resource step there.
+  `check:v5-corpus` stays byte for byte, and since no corpus entry has its
+  `zIndex` out of order, `tests/paint-order.test.ts` converts one that has.
   Commands keep `children` in paint order: a new element goes on top,
   `reorderElement` moves the element in the list, a duplicate goes above
   its source with each copied tree in one block above the topmost element
   of its source and the copy of a grouped element in that group, a new
-  group goes above its topmost child, and `patchElement` refuses
-  `children`. Users see the Layer field show and edit the paint position,
-  counted from 1 at the bottom, and a duplicate appear just above its
-  source, inside its group; a paste now goes on top.
+  group goes above its topmost child, `patchElement` refuses `children`,
+  and a paste is one command (`addElements`), so one undo takes a pasted
+  group back whole. For E3-15: empty groups exist, from `createGroup` and
+  when a group's last child is deleted, and v6 asks `children` for
+  `minItems: 1`. For a later UI story, two behaviours differ from Figma,
+  Illustrator and Affinity: grouping leaves the children where they paint
+  instead of gathering them under the group, and Bring to front on a group
+  moves only the group element, not its children. Users see the Layer
+  field show and edit the paint position, counted from 1 at the bottom, a
+  duplicate appear just above its source, inside its group, and a paste go
+  on top.
