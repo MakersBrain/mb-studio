@@ -18,7 +18,8 @@
  * PDF and La Poste imports run in a third module, the Studio SDK's PDF module (`@makersbrain/studio-sdk/pdf`, story
  * E2-38), which holds the PDF reader that the Studio module no longer does. The Studio methods load it through
  * `PrinterSdkOptions.loadPdf` on their first PDF import, so a session that imports no PDF never fetches it; in the app
- * only the engine worker loads it (`serveEngine`).
+ * only the engine worker loads it (`serveEngine`), as the SDK's importer, which runs each call in a worker and an
+ * instance of its own (story E3-51), so its functions return promises (`PdfSdkWasm`).
  *
  * PDF imports, La Poste stamps and `render` draw through `createImageBitmap` and `OffscreenCanvas`, so they need a
  * browser or a worker.
@@ -151,19 +152,41 @@ export interface StudioSdkWasm {
 }
 
 /**
- * The functions of the Studio SDK's PDF module that the adapter calls, as `@makersbrain/studio-sdk/pdf/web` exports
- * them once its `init()` has run (story E2-38): the PDF import and La Poste stamps, whose rasters carry their grey
- * pixels as a `Uint8Array`. Function properties, as in `StudioSdkWasm` (tests/studio-sdk-wasm-types.ts).
+ * The options of one call of the PDF module's importer (`PdfCallOptions` of `@makersbrain/studio-sdk/pdf`, story
+ * E3-51): its `signal` cancels the call, which then rejects with the signal's reason, and terminates its worker.
+ */
+export interface PdfCallOptions {
+  signal?: AbortSignal;
+}
+
+/**
+ * The functions of the Studio SDK's PDF module that the adapter calls (story E2-38), as the importer of
+ * `@makersbrain/studio-sdk/pdf` gives them (`createPdfImporter`, story E3-51): the PDF import and La Poste stamps, whose
+ * rasters carry their grey pixels as a `Uint8Array`. Each call runs in a worker and an instance of its own and returns a
+ * promise: it rejects with the module's wire error, with `pdf.too_large` and `details.limit` `memory` for a PDF that
+ * needs more than the module's 512 MiB or `time` for one past the importer's time limit, with `pdf.invalid` for any other
+ * trap, with the signal's reason once cancelled, and with an `Error` where its worker could not start or stopped.
+ * Function properties, as in `StudioSdkWasm` (tests/studio-sdk-wasm-types.ts).
  */
 export interface PdfSdkWasm {
-  normalizePdf: (bytes: Uint8Array, dpi: number, firstPageOnly: boolean) => SdkPdfPage[];
-  extractLaPostePdf: (code: string, bytes: Uint8Array, dpi: number) => SdkLaPosteStamp[];
+  normalizePdf: (
+    bytes: Uint8Array,
+    dpi: number,
+    firstPageOnly: boolean,
+    options?: PdfCallOptions,
+  ) => Promise<SdkPdfPage[]>;
+  extractLaPostePdf: (
+    code: string,
+    bytes: Uint8Array,
+    dpi: number,
+    options?: PdfCallOptions,
+  ) => Promise<SdkLaPosteStamp[]>;
   /**
    * The v6 imports of story E3-05 (`v6-methods.ts`): the PDF's bytes and the JSON text of `PdfImportOptions` or
    * `LaPosteImportOptions`. Each image is a grey PNG, with its bytes and its resource keyed by SHA-256.
    */
-  importPdf: (bytes: Uint8Array, optionsJson: string) => ImportedContent;
-  importLaPoste: (bytes: Uint8Array, optionsJson: string) => LaPosteStamp[];
+  importPdf: (bytes: Uint8Array, optionsJson: string, options?: PdfCallOptions) => Promise<ImportedContent>;
+  importLaPoste: (bytes: Uint8Array, optionsJson: string, options?: PdfCallOptions) => Promise<LaPosteStamp[]>;
 }
 
 /**
@@ -256,9 +279,9 @@ export interface PrinterSdkOptions {
   /** Performance hook, called once as each render, measurement or record materialization starts. */
   onCall?: (call: PrinterSdkCall) => void;
   /**
-   * Loads the PDF module, initialised (story E2-38). The adapter calls it as each PDF or La Poste import starts, so it
-   * should load the module once and give the same instance again; a load that fails fails that import. Without it, a
-   * PDF import fails with "The PDF import module is not loaded."
+   * Loads the PDF module (story E2-38) and gives its importer (story E3-51). The adapter calls it as each PDF or La
+   * Poste import starts, so it should load the module once and give the same importer again; a load that fails fails
+   * that import. Without it, a PDF import fails with "The PDF import module is not loaded."
    */
   loadPdf?: () => PdfSdkWasm | Promise<PdfSdkWasm>;
 }
@@ -848,7 +871,7 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       );
     },
     async importFirstPdfPage(data, dpi) {
-      const [page] = (await pdfModule()).normalizePdf(data, dpi, true);
+      const [page] = await (await pdfModule()).normalizePdf(data, dpi, true);
       if (!page) throw new Error('PDF contains no page.');
       return {
         mimeType: 'image/png',
@@ -858,7 +881,7 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       };
     },
     async inspectLaPoste(data, format, options) {
-      const stamps = (await pdfModule()).extractLaPostePdf(format, data, options?.dpi ?? 203);
+      const stamps = await (await pdfModule()).extractLaPostePdf(format, data, options?.dpi ?? 203);
       return stamps
         .filter((stamp) => !options?.pages || options.pages.includes(stamp.page))
         .map((stamp) => {
@@ -878,9 +901,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     async laPosteSlotDocument(data, format, slot) {
       let stamp = recallStamp(slot.id);
       if (!stamp)
-        stamp = (await pdfModule())
-          .extractLaPostePdf(format, data, 203)
-          .find((item) => item.page === slot.sourcePage && item.slot === slot.slot);
+        stamp = (await (await pdfModule()).extractLaPostePdf(format, data, 203)).find(
+          (item) => item.page === slot.sourcePage && item.slot === slot.slot,
+        );
       if (!stamp) throw new Error('Selected La Poste slot is no longer available.');
       return imageDocument(await grayPng(stamp), `La Poste ${format} page ${stamp.page} slot ${stamp.slot}`);
     },

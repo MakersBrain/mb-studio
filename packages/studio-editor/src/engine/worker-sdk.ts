@@ -22,7 +22,8 @@
  * where `ready` carries no Studio module, the page has no inline host.
  *
  * PDF and La Poste imports run in the Studio SDK's PDF module (story E2-38), which only the worker loads, on the first
- * import (`EngineModules.loadPdf`): the page never fetches it, and neither does a worker before its first import.
+ * import (`EngineModules.loadPdf`): the page never fetches it, and neither does a worker before its first import. Each
+ * call runs in a worker nested in the engine worker, with an instance of its own (story E3-51).
  *
  * What crosses, besides the arguments and results the method table types:
  *
@@ -96,6 +97,7 @@ import {
   type HostClient,
   type HostDispatcher,
   type HostEndpoint,
+  type HostCallContext,
   type HostHandlers,
 } from './host.js';
 import { createInlineHost } from './inline-host.js';
@@ -364,8 +366,9 @@ export interface EngineModules {
   /** The compiled Studio module. */
   module?: WebAssembly.Module;
   /**
-   * Fetches, compiles and initialises the PDF module, and gives its functions. `serveEngine` calls it on the first
-   * import and keeps what it gives for the later ones; after a load that failed, the next import calls it again.
+   * Fetches and compiles the PDF module, and gives its importer, which runs each call in a worker of its own (story
+   * E3-51). `serveEngine` calls it on the first import and keeps what it gives for the later ones; after a load that
+   * failed, the next import calls it again.
    */
   loadPdf?: () => Promise<PdfSdkWasm>;
 }
@@ -590,8 +593,11 @@ async function startPrinters(
  * A call in which the module traps fails with `engine.crashed` (story E2-32), and so does every later call, without
  * touching the module: the page then replaces the worker. A trap in the warm-up fails the start with the trap's
  * error, as a module that could not load does, so the page does not replace that worker again and again. The PDF
- * module, loaded on the first import (`EngineModules.loadPdf`, story E2-38), is guarded the same way: a trap in it
- * stops the worker too, and the new worker loads the PDF module again on its first import.
+ * module, loaded on the first import (`EngineModules.loadPdf`, story E2-38), runs each call in a worker and an instance
+ * of its own (story E3-51), whose trap its importer answers as a wire error (`pdf.too_large` for memory, `pdf.invalid`
+ * otherwise): it never stops this worker, and the next import starts clean. Its functions are guarded all the same, so
+ * that an import after a trap of the Studio module fails with `engine.crashed` as every call does. A v6 import is given
+ * the host's signal, so a cancel terminates the call's worker.
  */
 export function serveEngine(
   load: () => EngineModules | Promise<EngineModules>,
@@ -665,7 +671,10 @@ export function serveEngine(
     };
     const handler =
       (method: DocumentMethod) =>
-      async ([args, stamps, resources]: [readonly unknown[], WireStamp[], WireResources]): Promise<unknown> => {
+      async (
+        [args, stamps, resources]: [readonly unknown[], WireStamp[], WireResources],
+        { signal }: HostCallContext,
+      ): Promise<unknown> => {
         if (guard.trapped) throw crashedError();
         let received: ReceivedCall;
         try {
@@ -682,7 +691,11 @@ export function serveEngine(
         try {
           restoreStamps(args, stamps);
           const call = methods[method] as (...input: unknown[]) => Promise<unknown>;
-          value = await call(...args);
+          // A v6 import passes the page's cancel on to the PDF module's importer, which terminates the call's worker
+          // (story E3-51). The page keeps the call's `SdkCall`, so its place among the arguments is free.
+          value = await (PDF_METHODS.has(method)
+            ? call(...args.slice(0, CALL_PARAMETERS[method as 'importPdf']), { signal })
+            : call(...args));
         } catch (error) {
           // The adapter may have wrapped the trap in an error of its own: the guard saw it first.
           guard.note(error);
