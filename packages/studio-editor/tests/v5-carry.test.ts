@@ -90,7 +90,7 @@ describe('the v5 carry', () => {
     document.resources = [{ sha256, name: 'photo.png', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' }];
     document.elements = [
       // A dashed rectangle prints as a drawing, so the editor state holds its thermal fallback.
-      { ...shape('box', 2), strokeDash: 'dashed', opacity: 123 },
+      { ...shape('box', 2), strokeDash: 'dashed', opacity: 123 } as LabelElement,
       {
         id: 'picture',
         name: 'Picture',
