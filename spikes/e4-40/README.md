@@ -64,8 +64,9 @@ nix develop --no-write-lock-file "$S/makersbrain" -c bash -c 'cd engine && cargo
 ```
 
 `E40_PROXIES` and `E40_FRAMES` choose the bench's proxies and frames
-(`E40_FRAMES=long` for the long story). Chromium is the `web` shell's (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, Chromium
-156), which has `EditContext`. The shell's Firefox and WebKit builds are
+(`E40_FRAMES=long` for the long story). Chromium is the `web` shell's
+(`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, Chromium 156), which has
+`EditContext`. The shell's Firefox and WebKit builds are
 Playwright 1.59's, older than mb-studio's Playwright 1.62.1, whose protocol
 they do not speak; give run.mjs a playwright-core 1.59 for them:
 `E40_PLAYWRIGHT_CORE=<store path of playwright-core-1.59.1> ./run.sh checks firefox webkit`
