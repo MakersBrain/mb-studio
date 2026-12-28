@@ -206,7 +206,13 @@ document as a `.mbs` package. Or make it smaller first, by replacing its
 largest images in today's Studio with smaller ones. Decided 2026-12-27 (E3
 question 5): E3's tool writes such a file as a package only when the owner
 asks for it, because that changes its type and extension; by default it
-stays recorded as not converted.
+stays recorded as not converted. The owner asks with the tool's `--package`
+(E3-18, [`tools/convert-drive`](../../tools/convert-drive/README.md)), which
+converts the file again with the converter's `--allow-over-flat-limit`,
+writes the document with Studio's package writer, and renames the Drive file
+to `.mbs` in the update, keeping its id. That converter option is
+mb-studio-sdk's change for E3-18: the tool refuses `--package` with a
+converter that does not have it.
 
 ### Before E3: the dry run
 

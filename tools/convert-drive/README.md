@@ -71,11 +71,36 @@ npm run convert:drive -- rollback --out ~/drive-conversion --from ~/drive-conver
 Runs can be repeated: a file already converted is found as v6 and left
 alone.
 
-`--package` is not available. Converting a file over 16 MiB to a `.mbs`
-package needs the package writer of story E3-18 and a converter option to
-emit such a document, which do not exist yet; the flag refuses with that
-reason. Without it, a file the converter refuses as `document.too_large` is
-recorded as "needs a package", the runbook's wording, and stays unchanged.
+Without `--package`, a file the converter refuses as `document.too_large`
+(over the 16 MiB of a flat `.mbs.json`) is recorded as "needs a package",
+the runbook's wording, and stays unchanged. With it (story E3-18; E3
+question 5: only when the owner asks, because it changes the file's type and
+extension), such a file is written as a `.mbs` package:
+
+1. The tool converts it again with the converter's
+   `--allow-over-flat-limit`, which writes the document instead of refusing
+   it when it is valid as a package holds it. A file the converter still
+   refuses has another fault: it is recorded as "not a valid v6 document"
+   with its codes.
+2. It writes the document as `converted/<drive file id>.mbs` with Studio's
+   own package writer (`write-package.ts`, run with vite-node in a child
+   process that does not get the token), which reads the package back with
+   Studio's reader and the Studio module's validation and keeps it only if
+   it opens with no notice. Otherwise the file is recorded as "package
+   refused" with the reader's code.
+3. With `--update`, step 6 uploads the package and renames the file in one
+   request (`uploadType=multipart`): `Label.mbs.json` or `Label.json`
+   becomes `Label.mbs`, with the media type
+   `application/vnd.makersbrain.studio+zip`, keeping its id, folder and
+   sharing. `rollback` puts the v5 content, the name and the media type back
+   in one request too. A later run no longer finds the file: it is not a
+   `.json` file any more.
+
+The option is mb-studio-sdk's change for E3-18, which the converter at the
+current Studio SDK pin does not have: before it reads anything from Drive,
+the tool asks the converter's `--help` for the option and stops, saying so,
+when it is missing. Re-pin past that change and build the converter from the
+new pin to use `--package`.
 
 ## What a run does
 
@@ -113,7 +138,8 @@ With `--update`, once every file is converted, for each converted file
    between Drive's commit and its reply still leaves a list that `rollback`
    reads.
 4. Uploads the converted bytes with `files.update` and `uploadType=media`,
-   which keeps the id, name, folder, sharing and properties.
+   which keeps the id, name, folder, sharing and properties; a package with
+   `uploadType=multipart`, which also sets its new name and media type.
 5. Downloads the file again and compares its SHA-256 with the converted
    file's, and records the SHA-256 it read back.
 
@@ -152,10 +178,10 @@ a run that stops leaves both whole.
 | File | Holds | Public? |
 | --- | --- | --- |
 | `list.private.json` | Every file with its id, name, type, folders, owners or shared drive, the metadata at its download, its outcome, the converter's message, its notices, the converted bytes' SHA-256, the revision kept forever and the metadata after the update | No: it stays with the owner |
-| `record.public.json` | Counts and outcomes only: the mode, the Studio SDK commit, the `--converted-at` time, the outcomes, the reasons and v6 error codes of the files not converted, files that need a package, the notice codes, and which of `headRevisionId` and `sha256Checksum` moved | Yes: E3-46 commits the record of every update run (runbook, step 8) |
+| `record.public.json` | Counts and outcomes only: the mode, the Studio SDK commit, the `--converted-at` time, the outcomes, the reasons and v6 error codes of the files not converted, files that need a package, files written as packages, the notice codes, and which of `headRevisionId` and `sha256Checksum` moved | Yes: E3-46 commits the record of every update run (runbook, step 8) |
 | `log.private.txt` | What the run printed, with file ids | No |
 | `backup/` | The downloaded v5 files (and those of another version), the backup of step 3 | No |
-| `converted/` | The converted documents and reports | No |
+| `converted/` | The converted documents and reports, and with `--package` the packages (`<drive file id>.mbs`) | No |
 
 The public record is built from the tool's own words, counts, the codes the
 converter writes and the two values above, never from a file's metadata or
@@ -165,7 +191,7 @@ content: no file id, name, folder, owner, email or drive id.
 | --- | --- |
 | `converted` | Converted; a dry run stops here |
 | `updated` | Updated in place and checked |
-| `not-converted` | Not converted, with a reason: `needs a package`, `not a valid v6 document`, `would print differently`, `not a v5 document`, `refused by the v5 SDK`, `not version 5`, `changed while downloading`, `converter failed` |
+| `not-converted` | Not converted, with a reason: `needs a package`, `not a valid v6 document`, `package refused`, `would print differently`, `not a v5 document`, `refused by the v5 SDK`, `not version 5`, `changed while downloading`, `converter failed` |
 | `already-v6` | Already a v6 file |
 | `not-studio` | Not a Studio file; left out |
 | `skipped` | Given with `--skip` |
@@ -196,7 +222,13 @@ a file whose `headRevisionId` or `sha256Checksum` moved and not of one whose
 revision, a run killed by `SIGKILL` between Drive's commit and its reply
 and then rolled back, a file that reads back wrong, the public record, the
 output folder check, and the token, which no child process (a stand-in
-`git` on `PATH` records its environment) receives. With
+`git` on `PATH` records its environment) receives. For `--package` they
+check the stop when the converter lacks `--allow-over-flat-limit` (the
+stand-in hides it from `--help` when `FAKE_CONVERT_V5_NO_PACKAGE_OPTION` is
+set), a file over 16 MiB written as a package that Studio's reader opens,
+uploaded and renamed in one request and rolled back with its name and type,
+a file refused again with the option, and a package Studio's reader refuses,
+which is never uploaded. With
 `CONVERT_V5` set to a converter built from the pin, one more test runs the
 real converter and its check over the corpus.
 
