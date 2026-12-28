@@ -19,6 +19,7 @@ import {
   type SheetDiagnostic,
   type StudioValidator,
 } from '@makersbrain/studio-editor/engine';
+import { resourceData } from '@makersbrain/studio-editor/core';
 
 let instance: Promise<BrowserSdk> | undefined;
 let inline: InlineHost | undefined;
@@ -29,6 +30,10 @@ let engine: (BrowserSdk & StudioValidator) | undefined;
  * `loadPrinterSdk` gives the SDK wrapped, so that a call made after a document was replaced posts the list first.
  */
 const retainer = createResourceRetainer({
+  // The page's index of resource bytes keeps what the documents, their history and the jobs use (story E3-20).
+  use(keep) {
+    resourceData.retain(keep);
+  },
   retain(keep) {
     const sdk = engine;
     if (!sdk) return undefined;

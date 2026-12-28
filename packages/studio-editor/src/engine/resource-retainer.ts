@@ -27,12 +27,23 @@
  *
  * A list that fails (the worker stopped, say) is sent again on the next change. Only hashes of 64 lower-case hex
  * digits are listed: the engine refuses a list with another, and stores nothing under one.
+ *
+ * Since story E3-20 the page's own index of resource bytes (`core/resource-data.ts`) keeps what the same list names,
+ * and more (`use`): the open documents' undo and redo history too, whose bytes the page alone holds, and every open
+ * document while one is being replaced. The engine, which a call puts bytes into again, needs neither. The browser's
+ * database keeps every blob that index holds from its clean-up (persistence/blob-leases.ts), so the engine's list and
+ * the clean-up's come from the same documents and jobs.
  */
 
 /** A document the editor has open: its session changes when another document replaces it. */
 export interface OpenDocument {
   readonly session: unknown;
   readonly document: unknown;
+  /**
+   * The hashes the document's undo and redo history uses (`EditorStore.historyHashes`), which the page's index keeps
+   * and the engine does not; read only to send `use` its list.
+   */
+  readonly history?: () => Iterable<string>;
 }
 
 /** What `createResourceRetainer` takes. */
@@ -43,6 +54,12 @@ export interface ResourceRetainerOptions {
    * tries again.
    */
   retain(keep: string[]): Promise<void> | undefined;
+  /**
+   * Gives the page's index of resource bytes the hashes in use (story E3-20): the engine's list, with the history of
+   * each open document and the documents being replaced. Called when that list changes, in the turns the engine's is
+   * sent, whether or not there is an engine yet.
+   */
+  use?(keep: string[]): void;
   /** The most often an edit inside an open document sends the list, in milliseconds. Default: 1,000. */
   interval?: number;
 }
@@ -110,7 +127,9 @@ export function holdResources(target: unknown, documents: unknown): () => void {
 }
 
 export function createResourceRetainer(options: ResourceRetainerOptions): ResourceRetainer {
-  const { retain, interval = 1_000 } = options;
+  const { retain, use, interval = 1_000 } = options;
+  /** The last list `use` was given. */
+  let used: Set<string> | undefined;
   const sources = new Set<() => OpenDocument | undefined>();
   const held = new Map<number, Set<string>>();
   let holds = 0;
@@ -145,10 +164,28 @@ export function createResourceRetainer(options: ResourceRetainerOptions): Resour
     for (const hashes of held.values()) for (const hash of hashes) keep.add(hash);
     return keep;
   };
+  /** The engine's list, with every open document's history and the documents being replaced. */
+  const useList = () => {
+    const keep = new Set<string>();
+    for (const source of sources) {
+      const open = source();
+      documentHashes(open?.document, keep);
+      for (const hash of open?.history?.() ?? []) if (SHA256.test(hash)) keep.add(hash);
+    }
+    for (const hashes of held.values()) for (const hash of hashes) keep.add(hash);
+    return keep;
+  };
   const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((hash) => b.has(hash));
   const send = (force: boolean) => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
+    if (use) {
+      const inUse = useList();
+      if (!used || !same(used, inUse)) {
+        used = inUse;
+        use([...inUse].sort());
+      }
+    }
     const keep = keepList();
     if (!force && sent && same(sent.keep, keep)) return;
     const pending = retain([...keep].sort());

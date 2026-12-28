@@ -15,7 +15,6 @@ import type { CharacterChange } from '../core/text/text-runs.js';
 import { clampZoom, type ViewportSize } from '../core/view.js';
 import { defaultToolDefaults, type InsertType, type ToolDefaults } from '../core/insert.js';
 import { copyCarryEntries, emptyCarry, type V5Carry } from '../core/v5-carry.js';
-import { keepChecks } from '../persistence/blob-store.js';
 
 /**
  * A text element being edited in place: its draft and selected characters, so the Inspector can
@@ -120,6 +119,13 @@ export class EditorStore implements EditorPort {
   redo(): void {
     this.#sync(this.#history.redo());
   }
+  /**
+   * The hashes the undo and redo history uses (`DocumentHistory.resourceHashes`), read without tracking: the page's
+   * index of resource bytes keeps them (story E3-20).
+   */
+  historyHashes(): Set<string> {
+    return this.#history.resourceHashes();
+  }
   /** Return the saved snapshot in the new session, keeping edits made during the save. */
   fork(id: Id, snapshot: LabelDocument): LabelDocument {
     const saved = this.#history.fork(id, snapshot);
@@ -132,8 +138,6 @@ export class EditorStore implements EditorPort {
     this.carry = carry;
     this.#documentSession += 1;
     const state = this.#history.replace(next);
-    // The history keeps a copy: it keeps the checks the browser's database made of the bytes (story E3-19).
-    keepChecks(next.resources, state.document.resources);
     this.#sync(state);
     this.selection.clear();
     this.view.zoomMode = 'fit';
