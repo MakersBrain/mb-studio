@@ -124,8 +124,10 @@ export function applyFontContent(editor: EditorPort, content: Extract<AssetConte
     return { applied: texts.length, family: regular.family };
   }
   const added = insertElement(editor, 'text', { size: { width: 40, height: 9 } });
-  editor.execute(patchElement(added.id, { name: content.family }));
-  editor.execute(setStoryText(added.id, content.family));
+  // The name and the text in one undo step, as before the text moved to the story (story E3-12).
+  const rename = patchElement(added.id, { name: content.family });
+  const retext = setStoryText(added.id, content.family);
+  editor.execute({ label: rename.label, apply: (document) => retext.apply(rename.apply(document)) });
   apply(added.id);
   return { applied: 0, family: regular.family, added: added.id };
 }

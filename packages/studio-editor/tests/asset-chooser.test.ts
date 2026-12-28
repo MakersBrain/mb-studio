@@ -250,6 +250,14 @@ describe('asset chooser insertion', () => {
     expect(editor.document.stories).toEqual([
       expect.objectContaining({ id: first.added, text: 'Lato', defaults: expect.objectContaining({ font: font.id }) }),
     ]);
+    // Four undo steps, as before E3-12: the embedded face, the text box, its name and text, and the font.
+    let steps = 0;
+    while (editor.canUndo) {
+      editor.undo();
+      steps += 1;
+    }
+    expect(steps).toBe(4);
+    while (editor.canRedo) editor.redo();
     editor.select([first.added!]);
     const again = applyFontContent(editor, { kind: 'font', family: 'Lato', resources: [face] });
     expect(again.applied).toBe(1);
