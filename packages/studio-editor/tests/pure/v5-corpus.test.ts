@@ -10,7 +10,7 @@ import {
   readCommittedCorpus,
   type CommittedCorpus,
 } from '../../../../tools/convert-v5-corpus/check.js';
-import { parseDocument, storedDocuments } from '../../src/formats/files.js';
+import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
 import type { StoredDocumentCodec } from '../../src/persistence/database.js';
 import { documentTexts, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
@@ -290,5 +290,30 @@ describe('a fit-content label with a line the SDK drew along its box’s diagona
     // Once the line is edited, the label is measured with the line the model holds: 0.125 mm longer.
     const { lineBoxes: _boxes, ...edited } = document;
     expect(await length(edited)).toBe(23.271);
+  });
+
+  it('writes the roll settings it was resolved with, on roll defaults, as one without a line does', async () => {
+    const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
+    /** The editor state's roll settings of the file saved for output, the label on roll defaults (story E3-14). */
+    const preparedSettings = async (withLines: boolean) => {
+      const file = JSON.parse(committed.files.get('media-continuous-fit.mbs.json')!) as {
+        elements: { id: string; type: string }[];
+        extensions: Record<string, Record<string, unknown>>;
+      };
+      delete file.extensions['makersbrain.editor:state'].continuousSettings;
+      if (!withLines) file.elements = file.elements.filter((element) => element.type !== 'line');
+      const carry = emptyCarry();
+      const document = parseDocument(`${JSON.stringify(file, null, 2)}\n`, carry);
+      expect(activePage(document).elements.some((element) => element.type === 'line')).toBe(withLines);
+      const prepared = await prepareDocumentForOutput(document, { measurer: sdk, materializer: sdk });
+      const saved = JSON.parse(await serializeDocument(prepared.document, carry)) as typeof file;
+      return saved.extensions['makersbrain.editor:state'].continuousSettings;
+    };
+    // The document the writer puts its lines in keeps the stamp of the resolved copy (`writtenLines`), so the label
+    // is written as resolved, with its settings, rather than as an unresolved one on roll defaults, which leaves them
+    // out.
+    const withLines = await preparedSettings(true);
+    expect(withLines).toBeDefined();
+    expect(withLines).toEqual(await preparedSettings(false));
   });
 });

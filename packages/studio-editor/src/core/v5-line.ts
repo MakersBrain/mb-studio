@@ -24,6 +24,7 @@
 import { activePage, withPageElements } from '../model/model.js';
 import type { Id, LabelDocument, LabelElement, LineBox, ShapeElement, Transform } from '../model/model.js';
 import type { Micrometres } from '../model/units.js';
+import { RESOLVED_LABEL_DOCUMENT, resolutionStamp } from './continuous.js';
 import { exactValue } from './v5-carry.js';
 import { diagonalLine, flatLineBox, hasNoHeight, lineDrawing } from './geometry/line-geometry.js';
 
@@ -120,7 +121,7 @@ export const linesInFileBoxes = (document: LabelDocument): Set<Id> =>
 export function writtenLines(document: LabelDocument): LabelDocument {
   const page = activePage(document);
   if (!page.elements.some((element) => element.type === 'line')) return document;
-  return withPageElements(
+  const written = withPageElements(
     document,
     page.elements.map((element) =>
       element.type === 'line'
@@ -128,4 +129,8 @@ export function writtenLines(document: LabelDocument): LabelDocument {
         : element,
     ),
   );
+  // A copy keeps the resolution stamp of a document resolved for output (`toV5Media`), which a spread drops.
+  const stamp = resolutionStamp(document);
+  if (stamp) Object.defineProperty(written, RESOLVED_LABEL_DOCUMENT, { value: stamp, enumerable: false });
+  return written;
 }
