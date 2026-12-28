@@ -3249,13 +3249,19 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   the carry (`paint`, by v4 field, `core/v5-paint.ts`), so the file saves as
   it was read while that value is not edited; an edited colour saves as
   hex. The v4 fields of a paint the shape lacks (an outline width without a
-  colour, a drawing's stroke `none`) are kept with where the shape stands,
-  filled or not and drawn or not (`lacks`), and written only while it stays
-  there, so both routes print what the canvas shows after any edit;
-  `heldStrokeWidth` gives the inspector the width the file held. A line or
-  unfilled shape whose outline rounds under a micrometre, which v5 refuses,
-  is drawn, a drawing of nothing, as `project.rs` hides it
-  (`v5RefusesOutline`). The writer derives the v4 form from the model
+  colour, a drawing's stroke `none`) are kept with whether the shape is
+  drawn (`lacks`), and each colour's text with where it was read
+  (`colourAt`: drawn, or the SDK's own and, for an outline, filled or not),
+  since `aliceblue`, `#cccccc80` or `transparent` print black on a shape
+  the SDK draws and as named in a drawing; each is written only while the
+  shape prints that way, the model's hex elsewhere, so both routes print
+  what the canvas shows after any edit; `heldStrokeWidth` gives the
+  inspector the width the file held. A line or unfilled shape whose outline
+  rounds under a micrometre, which v5 refuses, is drawn, a drawing of
+  nothing, as `project.rs` hides it (`v5RefusesOutline`), and such a shape
+  of a file is saved as a drawing even unedited (the build before refused
+  the label); a corner radius is drawn only from a micrometre, as the
+  writer rounds it. The writer derives the v4 form from the model
   (`toV4Painted`), from which the editor state, the thermal fallback, its
   drawing and the SDK's shape fields are written as before, and
   `readStoredEntry` has a sixth step that reads a stored entry's paints the
@@ -3266,8 +3272,11 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   width for an outline without a colour), which `tests/pure/v5-corpus.test.ts`
   checks with the module's raster of every corpus file, and
   `tests/pure/paint-routes.test.ts` with rasters of a file the build before
-  saved (`tests/fixtures/older-paints.mbs.json`), unedited and after each
-  paint edit. Outside the corpus, a drawing whose gradient offsets, stop
+  saved (`tests/fixtures/older-paints.mbs.json` and
+  `older-colours.mbs.json`), unedited and after each paint edit; a re-run
+  of the review's comparison, 1,511 edit sequences on four files, prints
+  the same on both routes in each but the 33 of the two drawings with
+  finer values, below. Outside the corpus, a drawing whose gradient offsets, stop
   opacities, pattern scale or polygon and star fractions are finer than
   v6's units prints them rounded on the module's route, as the converter
   rounds them (3 and 10 dots on the two such shapes of a review's test
@@ -3294,8 +3303,16 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   nothing, as a line or unfilled shape with a 0 outline does, where the
   preview, print and export refused the label; a stroke colour or dash
   chosen for it starts from the width its file held and prints as before;
-  ticking Filled again gives a shape back its own fill, kept for the
-  session by element id (`ShapeSection.svelte`), else the tool's colour;
+  ticking Filled again gives a shape back its own fill, kept in its carry
+  entry (`removedFill`, never written), which duplicate and paste copy and
+  opening another document drops, or an older unfilled shape the colour or
+  pattern its file held (`heldFill`), else the tool's colour; the canvas
+  draws only what prints: the element itself no longer outlines a
+  rectangle, ellipse or triangle nor fills a triangle or line with ink
+  (`ElementLayer.svelte`), rectangle, ellipse and line outlines show at
+  their width, where a millimetre was a pixel, a line in its outline's
+  colour, a triangle's outline spans its box, and drawn outlines show
+  their dashes (`strokeDashArray`); no visual baseline shows a shape;
   choosing a fill colour fills the shape, as do Gradient and Pattern;
   colour fields show an old file's named or `rgb()` colours; SVG exports
   write hex with an opacity for alpha. Left open: a swatch reference draws
@@ -3305,3 +3322,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   a native shape's colours) when previews go through `renderPage`;
   `PathElement.sourceText` stays for E3-12 and E3-15; the Pattern scale
   field keeps its "(mm)" label for a scale in permille of the default size.
+  Found when comparing the canvas with the preview, and left as they were:
+  the SDK's own ellipse prints almost none of its outline (4 dots for a
+  15 by 9 mm ellipse with a 0.6 mm outline, mb-studio-sdk), and a line
+  whose box has a height prints its box's diagonal when the SDK draws it,
+  a line at mid-height when drawn, and shows at the top of its box on the
+  canvas.

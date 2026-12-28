@@ -17,10 +17,24 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   with another shape, where the build before printed the outline its
   canvas showed; once unticked, with neither fill nor outline, it prints
   nothing, as a line or unfilled shape whose outline is 0 wide now does,
-  where the preview, print and export refused the label. A stroke setting
-  chosen for it starts from the outline width its file held. Ticking
-  Filled again gives a shape back the fill it had, where it took the
-  tool's colour. Choosing a fill colour fills the shape, as in
+  where the preview, print and export refused the label; a file holding
+  such a line or shape is saved with it as a drawing even when unedited. A
+  stroke setting chosen for it starts from the outline width its file
+  held. A colour of an older file that printed as black on a shape the SDK
+  drew (a colour with alpha, `transparent`, `currentColor`, `hsl()`, a name
+  the SDK does not know such as `aliceblue`) shows and stays black once the
+  shape is drawn (rounded corners, a dash, a gradient or a pattern), filled
+  or unfilled, where the build before printed what the colour names (none
+  for `transparent`). Ticking Filled again gives a shape back the fill it
+  had, which a duplicate or paste of it keeps, and an older file's
+  unfilled shape the colour or pattern its file held, where it took the
+  tool's colour. The canvas draws a shape as it prints: a rectangle,
+  ellipse or triangle without an outline shows none, an unfilled triangle
+  is no longer solid, outlines of rectangles, ellipses and lines show at
+  the width they print and a line in its outline's colour, where they
+  showed a hairline, a triangle's outline spans its box, and the dashed
+  outline of a triangle, polygon, star or path shows dashed. Choosing a
+  fill colour fills the shape, as in
   Illustrator, and so does ticking Gradient or Pattern; unticking them
   leaves a solid fill in the colour the Fill color field showed. Colour
   fields show a named or `rgb()` colour of an older file in its colour,
