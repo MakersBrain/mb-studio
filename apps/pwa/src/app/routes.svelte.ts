@@ -76,6 +76,8 @@ export function createRoutes(config: RoutesConfig) {
   /** The Home button that opened the chooser, which gets focus back when it closes. */
   let homeAssetsOpener: AssetKind = 'graphic';
   let recent = $state.raw<LabelDocument[]>([]);
+  /** Set once Recent is read: until then it is not known to be empty, as while the browser's storage is stalled. */
+  let recentListed = $state(false);
 
   /** Studio Home is the landing page; a reload returns to the editor when the user left it there. */
   function startsAtHome() {
@@ -101,7 +103,8 @@ export function createRoutes(config: RoutesConfig) {
       .then((documents) => {
         recent = documents.slice(0, 6).map(({ document }) => document);
       })
-      .catch(() => (recent = []));
+      .catch(() => (recent = []))
+      .finally(() => (recentListed = true));
   });
   /** The editor reads the start tab once on mount; later remounts keep the saved inspector page. */
   $effect(() => {
@@ -228,6 +231,10 @@ export function createRoutes(config: RoutesConfig) {
     /** Up to six designs saved in this browser, listed while Home shows. */
     get recent() {
       return recent;
+    },
+    /** Whether `recent` has been read since the page loaded: until then Home does not say that none are saved. */
+    get recentListed() {
+      return recentListed;
     },
     /** The Drive launch waiting to be opened or cancelled. */
     get launch() {
