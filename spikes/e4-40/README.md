@@ -120,7 +120,10 @@ checks. Serve the harness from `spikes/e4-40` on the workstation:
   nix develop --no-write-lock-file "$S/web" -c node server.mjs
   ```
 
-  and open `http://localhost:4197/web/index.html?frame=body` on the phone.
+  and open
+  `http://localhost:4197/web/index.html?frame=body&host=separate&mirror=1&copy=late`
+  on the phone: EditContext with its hidden copy, as the product would have
+  it, where Chrome has EditContext.
 - **On the LAN** (iPad, iPhone, or a phone without adb):
 
   ```sh
