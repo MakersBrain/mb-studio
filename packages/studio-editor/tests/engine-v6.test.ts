@@ -20,7 +20,7 @@ import {
   type PrinterSdkWasm,
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
-import { createResourceStore } from '../src/engine/resource-store.js';
+import { createResourceSender, createResourceStore } from '../src/engine/resource-store.js';
 import { hostToday } from '../src/engine/v6-methods.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import type { StudioDocument } from '../src/model/generated.js';
@@ -386,28 +386,44 @@ describe('the v6 methods in the worker (E3-04)', () => {
     expect(JSON.parse(new TextDecoder().decode(renderPage.mock.calls[1][0]))).toEqual(sent);
   });
 
-  it('puts again a resource the module lost, and calls again', async () => {
-    const putResource = vi.fn((hash: string, type: string, bytes: Uint8Array) =>
-      studioNode.putResource(hash, type, bytes),
-    );
-    const sdk = connect({ ...studio, putResource });
-    const test = engineV6.pages.find(({ name }) => name === 'resources')!;
-    const document = sdkJson<StudioDocument>(test.document);
-    const expected = Object.fromEntries(
-      Object.keys(test.raster)
-        .sort()
-        .map((key) => [key, test.raster[key]]),
-    );
-    const render = async () => rasterOf(await sdk.renderPage(copy(document), test.page, options));
-    expect(await render()).toEqual(expected);
-    const first = putResource.mock.calls.length;
-    expect(first).toBe(new Set(document.resources!.map(({ sha256: hash }) => hash)).size);
-    // The module's store drops them behind the worker's back: the module answers resource.missing for the bytes of
-    // the document, which the worker reads (`sha256Named`), and the page puts them again.
-    studioNode.retainResources('[]');
-    expect(await render()).toEqual(expected);
-    expect(putResource.mock.calls.length).toBe(2 * first);
-  });
+  // `images` and `image-crop-small` crop their images: since mb-studio-sdk's fix for E3-04 (#18) the module reads a
+  // cropped image's empty data as left out, so it answers resource.missing for it too, not render.resource.
+  it.each(['resources', 'images', 'image-crop-small'])(
+    'puts again the resources of %s when the module lost them, calls again, and does so each time',
+    async (name) => {
+      const putResource = vi.fn((hash: string, type: string, bytes: Uint8Array) =>
+        studioNode.putResource(hash, type, bytes),
+      );
+      const sdk = connect({ ...studio, putResource });
+      const test = engineV6.pages.find((page) => page.name === name)!;
+      const document = sdkJson<StudioDocument>(test.document);
+      const expected = Object.fromEntries(
+        Object.keys(test.raster)
+          .sort()
+          .map((key) => [key, test.raster[key]]),
+      );
+      const render = async () =>
+        rasterOf(await sdk.renderPage(copy(document), test.page, test.options as typeof options));
+      studioNode.retainResources('[]');
+      expect(await render()).toEqual(expected);
+      const first = putResource.mock.calls.length;
+      expect(first).toBe(new Set(document.resources!.map(({ sha256: hash }) => hash)).size);
+      expect(first).toBeGreaterThan(0);
+      // Once in the store, a call puts nothing.
+      expect(await render()).toEqual(expected);
+      expect(putResource.mock.calls.length).toBe(first);
+      // The module's store drops them behind the worker's back: the module answers resource.missing for the bytes of
+      // the document, which the worker reads (`sha256Named`), and the page puts them again; the next call puts
+      // nothing, and a second loss is put back as the first was.
+      for (const round of [2, 3]) {
+        studioNode.retainResources('[]');
+        expect(await render()).toEqual(expected);
+        expect(putResource.mock.calls.length).toBe(round * first);
+        expect(await render()).toEqual(expected);
+        expect(putResource.mock.calls.length).toBe(round * first);
+      }
+    },
+  );
 
   it('rejects with an EngineError only, the module’s or the host’s', async () => {
     const template = sdkJson<StudioDocument>('tools/convert-v5/fixtures/expected/template.mbs.json');
@@ -452,27 +468,101 @@ describe('the v6 methods in the worker (E3-04)', () => {
       expect(await failure(pending)).toMatchObject({ version: 1, code: 'engine.cancelled' });
   });
 
-  it('cuts a document over 16 MiB before the module reads it', async () => {
+  it('cuts a document over 16 MiB before the module reads it, in each method and host', async () => {
     const template = sdkJson<StudioDocument>('tools/convert-v5/fixtures/expected/template.mbs.json');
-    const renderPage = vi.fn((document: Uint8Array, page: string, json: string) =>
-      studioNode.renderPage(document, page, json),
-    );
-    const sdk = connect({ ...studio, renderPage });
-    const large = { ...template, extensions: { 'org.example': { text: 'x'.repeat(MAX_DOCUMENT_BYTES) } } };
-    const error = await failure(sdk.renderPage(large, 'page-1', { dpi: 203, profile: 'thermal' }));
-    expect(error).toMatchObject({ version: 1, code: 'request.too_large' });
-    expect(renderPage.mock.calls[0][0].byteLength).toBe(MAX_DOCUMENT_BYTES + 1);
+    const zoned = engineV6.documents['zoned-template'];
+    const big = <T extends StudioDocument>(document: T): T => ({
+      ...document,
+      extensions: { 'org.example': { text: 'x'.repeat(MAX_DOCUMENT_BYTES) } },
+    });
+    const exports = [
+      'renderPage',
+      'measure',
+      'materialize',
+      'planZoneBatchV6',
+      'materializeZoneBatchV6',
+      'fields',
+      'resolveRecord',
+    ] as const;
+    const spies = Object.fromEntries(
+      exports.map((name) => [
+        name,
+        vi.fn((...args: unknown[]) => (studio[name] as (...a: unknown[]) => unknown)(...args)),
+      ]),
+    ) as unknown as Record<(typeof exports)[number], ReturnType<typeof vi.fn>>;
+    const module = { ...studio, ...spies } as StudioSdkWasm;
+    const sdk = connect(module);
+    const host = createInlineHost(module);
+    const calls: [(typeof exports)[number], string, () => unknown][] = [
+      ['renderPage', 'worker', () => sdk.renderPage(big(template), 'page-1', { dpi: 203, profile: 'thermal' })],
+      ['measure', 'worker', () => sdk.measureV6(big(template), { profile: 'thermal' })],
+      ['materialize', 'worker', () => sdk.materialize(big(template), { records: { indices: [0] } })],
+      ['planZoneBatchV6', 'worker', () => sdk.planZoneBatchV6(big(copy(zoned)), { recordCount: 1, zones: ['z1'] })],
+      [
+        'materializeZoneBatchV6',
+        'worker',
+        () => sdk.materializeZoneBatchV6(big(copy(zoned)), { records: { indices: [0] }, zones: ['z1'] }),
+      ],
+      ['fields', 'worker', () => sdk.fields(big(template))],
+      ['resolveRecord', 'worker', () => sdk.resolveRecord(big(template), { name: 'a' })],
+      ['fields', 'inline', () => host.fields(big(template))],
+      ['resolveRecord', 'inline', () => host.resolveRecord(big(template), { name: 'a' })],
+    ];
+    for (const [name, where, call] of calls) {
+      spies[name].mockClear();
+      const error = await failure(Promise.resolve().then(call));
+      expect(error, `${name}, ${where}`).toMatchObject({ version: 1, code: 'request.too_large' });
+      expect(spies[name], `${name}, ${where}`).toHaveBeenCalledOnce();
+      expect((spies[name].mock.calls[0][0] as Uint8Array).byteLength, `${name}, ${where}`).toBe(MAX_DOCUMENT_BYTES + 1);
+    }
   });
 
-  it('passes today’s date in the host’s time zone where a call that fills records names none', async () => {
-    const materialize = vi.fn((document: Uint8Array, json: string) => studioNode.materialize(document, json));
-    const sdk = connect({ ...studio, materialize });
+  it('passes the host’s language and today’s date in its time zone where a call that fills records names neither', async () => {
     const template = sdkJson<StudioDocument>('tools/convert-v5/fixtures/expected/template.mbs.json');
-    await sdk.materialize(template, { records: { indices: [0] } });
-    await sdk.materialize(template, { records: { indices: [0] }, currentDate: '2026-01-02', locale: 'fr' });
-    expect(materialize.mock.calls.map(([, json]) => JSON.parse(json) as Json)).toEqual([
-      { records: { indices: [0] }, currentDate: hostToday() },
-      { records: { indices: [0] }, currentDate: '2026-01-02', locale: 'fr' },
+    const zoned = engineV6.documents['zoned-template'];
+    const spies = {
+      renderPage: vi.fn((document: Uint8Array, page: string, json: string) =>
+        studioNode.renderPage(document, page, json),
+      ),
+      measure: vi.fn((document: Uint8Array, json: string) => studioNode.measure(document, json)),
+      materialize: vi.fn((document: Uint8Array, json: string) => studioNode.materialize(document, json)),
+      planZoneBatchV6: vi.fn((document: Uint8Array, json: string) => studioNode.planZoneBatchV6(document, json)),
+      materializeZoneBatchV6: vi.fn((document: Uint8Array, json: string) =>
+        studioNode.materializeZoneBatchV6(document, json),
+      ),
+    };
+    const sdk = connect({ ...studio, ...spies });
+    // The request each of the three methods that fill records sends, with what the caller adds.
+    const dated = {
+      renderPage: (extra: Json) =>
+        sdk.renderPage(template, 'page-1', { dpi: 203, profile: 'thermal', record: 0, ...extra }),
+      materialize: (extra: Json) => sdk.materialize(template, { records: { indices: [0] }, ...extra }),
+      materializeZoneBatchV6: (extra: Json) =>
+        sdk.materializeZoneBatchV6(copy(zoned), { records: { indices: [0] }, zones: ['z1'], ...extra }),
+    };
+    const sent = (name: keyof typeof spies) => JSON.parse(spies[name].mock.calls.at(-1)!.at(-1) as string) as Json;
+    try {
+      for (const [name, call] of Object.entries(dated) as [keyof typeof dated, (extra: Json) => Promise<unknown>][]) {
+        vi.stubGlobal('navigator', { language: 'de-CH' });
+        await call({});
+        expect(sent(name), name).toMatchObject({ locale: 'de-CH', currentDate: hostToday() });
+        vi.stubGlobal('navigator', undefined);
+        await call({});
+        expect(sent(name), name).toMatchObject({ locale: 'en', currentDate: hostToday() });
+        vi.stubGlobal('navigator', { language: 'de-CH' });
+        await call({ locale: 'fr', currentDate: '2026-01-02' });
+        expect(sent(name), name).toMatchObject({ locale: 'fr', currentDate: '2026-01-02' });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(sent('materialize')).toEqual({ records: { indices: [0] }, locale: 'fr', currentDate: '2026-01-02' });
+    // The two that fill none are sent as the caller gives them.
+    await sdk.measureV6(template, { profile: 'thermal' });
+    await sdk.planZoneBatchV6(copy(zoned), { recordCount: 1, zones: ['z1'] });
+    expect([sent('measure'), sent('planZoneBatchV6')]).toEqual([
+      { profile: 'thermal' },
+      { recordCount: 1, zones: ['z1'] },
     ]);
     expect(hostToday(new Date(2026, 0, 2, 23, 59))).toBe('2026-01-02');
   });
@@ -501,6 +591,20 @@ describe("the package reader puts each page's resources into the worker's store 
           .sort(),
       );
     }
+  });
+
+  it('skips a later put of the bytes a package put, as it skips one of the bytes the module holds', async () => {
+    const putResource = vi.fn();
+    const store = createResourceStore({ putResource });
+    const bytes = new Uint8Array(2_000).map((_, index) => (index * 7 + 1) % 256);
+    const resource = { sha256: sha256(bytes), mediaType: 'image/png' };
+    store.putResource(resource, bytes);
+    expect(putResource).toHaveBeenCalledOnce();
+    const args = [{ version: 6, resources: [{ ...resource, dataBase64: Buffer.from(bytes).toString('base64') }] }];
+    const { resources } = createResourceSender().share(args, new Map());
+    expect(resources.puts).toHaveLength(1);
+    await store.receive(args, resources);
+    expect(putResource).toHaveBeenCalledOnce();
   });
 
   it("renders a package's page from the store once its page is loaded", async () => {
