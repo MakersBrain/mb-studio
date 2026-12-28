@@ -2,6 +2,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   isEngineError,
+  type DataRecord,
+  type DocumentFields,
   type Engine,
   type EngineArgs,
   type EngineCall,
@@ -20,6 +22,7 @@ import {
   type InlineMethod,
   type IsStructuredClone,
   type JobOptions,
+  type MaterializedRecord,
   type PageMedia,
   type PageToWorker,
   type PrinterClient,
@@ -29,8 +32,11 @@ import {
   type PrintSource,
   type RasterSettings,
   type RecordSelection,
+  type ResolveOptions,
+  type RgbaImage,
   type TextFrameRequest,
   type ValidateOptions,
+  type WorkerInlineMethod,
   type WorkerMethod,
   type WorkerToPage,
 } from '../src/engine/engine.js';
@@ -51,6 +57,8 @@ describe('isEngineError', () => {
     expect(
       isEngineError({ ...error, details: { item: 0, page: 2, action: 17, field: '/pages/2/elements/3/children/1' } }),
     ).toBe(true);
+    // The dots a fitted QR code needs (`render.qr_too_small`, story E3-02).
+    expect(isEngineError({ ...error, details: { dots: 29, field: '/pages/0/elements/0' } })).toBe(true);
     expect(isEngineError({ ...error, details: {} })).toBe(true);
     expect(isEngineError(Object.assign(Object.create(null) as object, error))).toBe(true);
   });
@@ -170,11 +178,15 @@ describe('worker message envelope types', () => {
       [model: string, pages: PrinterPage[], options: JobOptions, call?: EngineCall]
     >();
     expectTypeOf<PrinterPage['media']>().toEqualTypeOf<PageMedia>();
-    expectTypeOf<PageMedia>().toEqualTypeOf<{ width: number; height: number; continuous: boolean }>();
+    // The printer module's `MonoPage.media` and the Studio module's `RgbaPage.media` (story E3-04).
+    expectTypeOf<PageMedia>().toEqualTypeOf<{ widthUm: number; heightUm: number; continuous: boolean }>();
+    // A rendered page keeps its media, so it is the `rgba` form of a printer page as it is.
+    expectTypeOf<RgbaImage>().toMatchTypeOf<PrinterPage>();
+    expectTypeOf<RgbaImage['media']>().toEqualTypeOf<PageMedia>();
   });
 
   it('routes the synchronous calls inline and every other method to the worker', () => {
-    expectTypeOf<InlineMethod>().toEqualTypeOf<'evaluate' | 'measureText'>();
+    expectTypeOf<InlineMethod>().toEqualTypeOf<'evaluate' | 'measureText' | 'fields' | 'resolveRecord'>();
     expectTypeOf<WorkerMethod>().toEqualTypeOf<
       | 'putResource'
       | 'retainResources'
@@ -196,6 +208,26 @@ describe('worker message envelope types', () => {
     expectTypeOf<ReturnType<Engine['evaluate']>>().toEqualTypeOf<string>();
     expectTypeOf<ReturnType<Engine['measureText']>>().not.toMatchTypeOf<Promise<unknown>>();
     expectTypeOf<Parameters<Engine['measureText']>>().toEqualTypeOf<[request: TextFrameRequest]>();
+    // E3-22's synchronous template calls (story E3-04), which the worker also answers.
+    expectTypeOf<HostOf<'fields'>>().toEqualTypeOf<'inline'>();
+    expectTypeOf<HostOf<'resolveRecord'>>().toEqualTypeOf<'inline'>();
+    expectTypeOf<ReturnType<Engine['fields']>>().toEqualTypeOf<DocumentFields>();
+    expectTypeOf<Parameters<Engine['resolveRecord']>>().toEqualTypeOf<
+      [document: StudioDocument, record: DataRecord, options?: ResolveOptions]
+    >();
+    expectTypeOf<ReturnType<Engine['resolveRecord']>>().toEqualTypeOf<DataRecord>();
+    expectTypeOf<WorkerInlineMethod>().toEqualTypeOf<'fields' | 'resolveRecord'>();
+    expectTypeOf<Extract<EngineRequest, { method: 'fields' }>['args']>().toEqualTypeOf<[document: StudioDocument]>();
+    expectTypeOf<Extract<EngineResult, { method: 'resolveRecord' }>['value']>().toEqualTypeOf<DataRecord>();
+  });
+
+  it('materializes each record with its copies, and renders a page with its media (E3-04)', () => {
+    expectTypeOf<Extract<EngineResult, { method: 'materialize' }>['value']>().toEqualTypeOf<MaterializedRecord[]>();
+    expectTypeOf<MaterializedRecord>().toEqualTypeOf<{ document: StudioDocument; copies?: number | 'invalid' }>();
+    expectTypeOf<Extract<EngineResult, { method: 'renderPage' }>['value']>().toEqualTypeOf<RgbaImage>();
+    expectTypeOf<IsStructuredClone<RgbaImage>>().toEqualTypeOf<true>();
+    expectTypeOf<IsStructuredClone<MaterializedRecord[]>>().toEqualTypeOf<true>();
+    expectTypeOf<IsStructuredClone<DocumentFields>>().toEqualTypeOf<true>();
   });
 
   it('sends each worker method its arguments without the page-side call options', () => {
@@ -240,16 +272,24 @@ describe('worker message envelope at run time', () => {
     for (const message of messages) expect(structuredClone(message)).toEqual(message);
 
     const pixels = new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]);
+    const media = { widthUm: 250, heightUm: 125, continuous: false };
     const result: EngineMessage = {
       type: 'result',
       id: 3,
       method: 'renderPage',
-      value: { width: 2, height: 1, dpi: 203, pixels },
+      value: { kind: 'rgba', width: 2, height: 1, dpi: 203, pixels, media },
     };
     const received = structuredClone(result, { transfer: [pixels.buffer] });
     expect(received).toEqual({
       ...result,
-      value: { width: 2, height: 1, dpi: 203, pixels: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]) },
+      value: {
+        kind: 'rgba',
+        width: 2,
+        height: 1,
+        dpi: 203,
+        pixels: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]),
+        media,
+      },
     });
     expect(pixels.byteLength).toBe(0);
   });

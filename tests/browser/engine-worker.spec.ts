@@ -390,6 +390,174 @@ test.describe('west of UTC', () => {
   });
 });
 
+// Story E3-04: the v6 methods in the browser, against mb-studio-sdk's fixtures at the pin, as
+// packages/studio-editor/tests/engine-v6.test.ts runs them in Node.
+test("the worker's renderPage gives each converted golden its thermal record's raster, and fields and resolveRecord what the TypeScript gives", async ({
+  page,
+  withholdModule,
+}) => {
+  const sdkFile = async <T>(path: string) =>
+    JSON.parse(await readFile(new URL(`../../../mb-studio-sdk/${path}`, import.meta.url), 'utf8')) as T;
+  type Json = Record<string, unknown>;
+  const engineV6 = await sdkFile<{ pages: { document: string; page: string; options: Json; raster: Json }[] }>(
+    'fixtures/engine-v6.json',
+  );
+  const templates = await sdkFile<{
+    documents: { name: string; validate?: false; v6: Json; typescript: Json }[];
+    materialize: { document: string; record: Record<string, unknown>; locale: string; currentDate: string }[];
+  }>('fixtures/template/v6-documents.json');
+  const fileForm = async (value: Json) => (typeof value.$file === 'string' ? sdkFile<Json>(value.$file) : value);
+  const goldens = await Promise.all(
+    engineV6.pages.map(async (test) => ({ ...test, document: await sdkFile<Json>(test.document) })),
+  );
+  // Each v4 form with the names E3-08 gave QR codes and code data, as today's editor reads it.
+  const editorForm = (document: Json) => ({
+    ...document,
+    elements: (document.elements as Json[]).map((element) => {
+      const { value, ...rest } = element;
+      const type = element.type === 'qr' ? 'qr-code' : element.type;
+      return value === undefined ? { ...rest, type } : { ...rest, type, data: value };
+    }),
+  });
+  const documents = await Promise.all(
+    templates.documents
+      .filter((entry) => entry.validate !== false)
+      .map(async (entry) => ({
+        name: entry.name,
+        v6: await fileForm(entry.v6),
+        editor: editorForm(await fileForm(entry.typescript)),
+      })),
+  );
+  const records = templates.materialize
+    .filter((test) => documents.some(({ name }) => name === test.document))
+    .map((test) => ({
+      ...test,
+      record: Object.fromEntries(
+        Object.entries(test.record).map(([key, value]) => [
+          key,
+          typeof value === 'string' ? value : String((value as Json).$string).repeat(Number((value as Json).$times)),
+        ]),
+      ),
+    }));
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const result = await page.evaluate(
+    async ({ base, goldens, documents, records }) => {
+      const url = performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => new URL(name).pathname === '/src/app/printer-sdk.ts')!;
+      const { inlineHost, loadPrinterSdk } = (await import(
+        url
+      )) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
+      const core = await import(`${base}packages/studio-editor/dist/core/index.js`);
+      type Engine = import('../../packages/studio-editor/src/engine/index.js').StudioValidator;
+      const sdk = (await loadPrinterSdk()) as unknown as Engine;
+      const host = inlineHost();
+      // The raster as the thermal records describe it, its keys in byte order; `other` counts the pixels that are
+      // neither opaque black nor opaque white.
+      const rasterOf = async ({ kind, width, height, pixels, media }: Awaited<ReturnType<Engine['renderPage']>>) => {
+        const stride = Math.ceil(width / 8);
+        const packed = new Uint8Array(stride * height);
+        let black = 0;
+        let other = 0;
+        for (let index = 0; index < width * height; index++) {
+          const [red, green, blue, alpha] = pixels.subarray(index * 4, index * 4 + 4);
+          if (alpha !== 255 || red !== green || green !== blue || (red !== 0 && red !== 255)) other++;
+          if (red !== 0) continue;
+          packed[Math.floor(index / width) * stride + Math.floor((index % width) / 8)] |= 0x80 >> ((index % width) % 8);
+          black++;
+        }
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', packed));
+        const sha256 = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+        return { kind, media: Boolean(media), other, raster: { black, height, sha256, width } };
+      };
+      const rasters = [];
+      for (const test of goldens)
+        rasters.push(await rasterOf(await sdk.renderPage(test.document as never, test.page, test.options as never)));
+      // The code of the engine's error for each failure of the TypeScript evaluator (tests/inline-host.test.ts).
+      const codes: Record<string, string> = {
+        'unclosed expression': 'template.unclosed',
+        'unknown field': 'template.unknown_field',
+        'unknown transform': 'template.unknown_transform',
+        'template limit exceeded': 'template.too_large',
+        'invalid numeric/date value': 'template.invalid_value',
+      };
+      // Objects compared with their keys sorted: the module returns a record's fields in byte order.
+      const sorted = (value: unknown) =>
+        JSON.stringify(value, (_, item: unknown) =>
+          item && typeof item === 'object' && !Array.isArray(item)
+            ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
+            : item,
+        );
+      const typescript = (run: () => unknown) => {
+        try {
+          return sorted(run());
+        } catch (error) {
+          return codes[(error as Error).message.split(':')[0]];
+        }
+      };
+      const engine = async (run: () => unknown) => {
+        try {
+          return sorted(await run());
+        } catch (error) {
+          return (error as { code?: string }).code;
+        }
+      };
+      const differ: string[] = [];
+      let compared = 0;
+      const compare = async (what: string, expected: string | undefined, run: (inline: boolean) => unknown) => {
+        for (const inline of host ? [true, false] : [false]) {
+          compared++;
+          if ((await engine(() => run(inline))) !== expected) differ.push(`${what}, ${inline ? 'inline' : 'worker'}`);
+        }
+      };
+      for (const { name, v6, editor } of documents) {
+        const inputs = core.documentInputs(editor);
+        const fields = typescript(() => ({
+          placeholders: core.documentFields(editor),
+          inputs: inputs.fields,
+          derived: inputs.derived.map(({ name: column, expression }: Json) => ({ name: column, expression })),
+        }));
+        await compare(`fields of ${name}`, fields, (inline) =>
+          inline ? host!.fields(v6 as never) : sdk.fields(v6 as never),
+        );
+      }
+      for (const test of records) {
+        const { v6, editor } = documents.find(({ name }) => name === test.document)!;
+        for (const lenient of [false, true]) {
+          const options = { locale: test.locale, currentDate: test.currentDate, lenient };
+          await compare(
+            `resolveRecord of ${test.document} ${JSON.stringify(test.record).slice(0, 40)}, lenient ${lenient}`,
+            typescript(() => core.resolveRecord(editor.template, test.record, options)),
+            (inline) =>
+              inline
+                ? host!.resolveRecord(v6 as never, test.record, options)
+                : sdk.resolveRecord(v6 as never, test.record, options),
+          );
+        }
+      }
+      return { rasters, differ, compared, inline: Boolean(host) };
+    },
+    { base: `/@fs${root}`, goldens, documents, records },
+  );
+  expect(result.rasters).toEqual(
+    engineV6.pages.map((test) => ({
+      kind: 'rgba',
+      media: true,
+      other: 0,
+      raster: Object.fromEntries(
+        Object.keys(test.raster)
+          .sort()
+          .map((key) => [key, test.raster[key]]),
+      ),
+    })),
+  );
+  expect(result.inline).toBe(!withholdModule);
+  expect(result.differ).toEqual([]);
+  expect(result.compared).toBe((documents.length + records.length * 2) * (withholdModule ? 1 : 2));
+});
+
 test('the equivalence fixture renders to the same bytes through the worker as on the page', async ({ page }) => {
   const fixture = JSON.parse(
     await readFile(new URL('../../../mb-studio-sdk/fixtures/wasm/equivalence.json', import.meta.url), 'utf8'),

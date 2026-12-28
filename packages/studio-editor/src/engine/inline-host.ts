@@ -5,16 +5,20 @@
  * in `ready`; the page only instantiates it (`startWorkerSdk`), and never compiles it: where `ready` carries no module,
  * the page has no inline host. The host loads the module, because this package depends on neither SDK (E0-16).
  *
- * The inline host evaluates templates (`evaluate`, story E2-39), synchronously, in the module's `evaluate`. The editor
- * keeps the TypeScript evaluator (`core/template/evaluate.ts`) until E3 switches to the engine's and deletes it. Its
+ * The inline host evaluates templates (`evaluate`, story E2-39), synchronously, in the module's `evaluate`, and lists a
+ * v6 document's fields and resolves a record's derived columns (`fields` and `resolveRecord`, story E3-04, for E3-22).
+ * The editor keeps the TypeScript evaluator (`core/template/evaluate.ts`) until E3 switches to the engine's and deletes
+ * it. Its
  * resource store, keyed by SHA-256, holds the fonts its calls read (`putResource` takes the media type), and so stays
  * empty until `measureText` arrives in E4. `retainResources` (story E2-47) keeps in it, and in the module's own store,
  * only the hashes the editor lists, as the engine worker does in its own.
  */
 import type { EvaluationContext } from '../core/template/context.js';
-import { isEngineError } from './engine.js';
+import type { StudioDocument } from '../model/generated.js';
+import { isEngineError, type DataRecord, type DocumentFields, type ResolveOptions } from './engine.js';
 import { isTrap, unknownError } from './host.js';
 import { parseBuildInfo, type SdkBuildInfo, type StudioSdkWasm } from './printer-sdk-adapter.js';
+import { v6Fields, v6ResolveRecord } from './v6-methods.js';
 
 /** A resource the inline host holds: its bytes and media type. */
 export interface InlineResource {
@@ -35,6 +39,19 @@ export interface InlineHost {
    * again.
    */
   evaluate(source: string, context: EvaluationContext): string;
+  /**
+   * `Engine.fields` (story E3-04): the fields a v6 document's expressions read and its derived columns, as the
+   * TypeScript `documentFields` and `documentInputs` give them, synchronously. It throws an `EngineError` (the module's,
+   * or `engine.unknown`), and rethrows a trap as `evaluate` does.
+   */
+  fields(document: StudioDocument): DocumentFields;
+  /**
+   * `Engine.resolveRecord` (story E3-04): `record` with the document's derived columns computed in order, as the
+   * TypeScript `resolveRecord` computes them, synchronously; without `options.lenient`, the `template.*` error of the
+   * first column that does not evaluate. `currentDate` absent is `1970-01-01`, as for `evaluate`: the caller passes
+   * today's date. Its errors are those of `fields`.
+   */
+  resolveRecord(document: StudioDocument, record: DataRecord, options?: ResolveOptions): DataRecord;
   /**
    * `Engine.retainResources` in this host (story E2-47): keeps in `resources` and in the module's store only the hashes
    * in `keep`. It throws the module's `EngineError`, `request.invalid_json` for a list that is not one of SHA-256s,
@@ -77,7 +94,7 @@ export function evaluationContextJson(context: EvaluationContext): string {
 
 /** Makes the inline host of an initialised instance of the Studio module, and makes the calls it makes as it starts. */
 export function createInlineHost(
-  studio: Pick<StudioSdkWasm, 'buildInfo' | 'evaluate' | 'retainResources'>,
+  studio: Pick<StudioSdkWasm, 'buildInfo' | 'evaluate' | 'retainResources' | 'fields' | 'resolveRecord'>,
 ): InlineHost {
   const buildInfo = parseBuildInfo(studio.buildInfo());
   if (typeof studio.evaluate !== 'function')
@@ -112,5 +129,12 @@ export function createInlineHost(
     const kept = new Set(keep);
     for (const sha256 of [...resources.keys()]) if (!kept.has(sha256)) resources.delete(sha256);
   };
-  return { buildInfo, resources, evaluate, retainResources };
+  return {
+    buildInfo,
+    resources,
+    evaluate,
+    fields: (document) => v6Fields(studio, document),
+    resolveRecord: (document, record, options) => v6ResolveRecord(studio, document, record, options),
+    retainResources,
+  };
 }

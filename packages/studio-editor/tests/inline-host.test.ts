@@ -7,6 +7,7 @@ import { evaluateTemplate } from '../src/core/template/evaluate.js';
 import { isEngineError } from '../src/engine/engine.js';
 import { createInlineHost, evaluationContextJson, type InlineResource } from '../src/engine/inline-host.js';
 import type { StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import type { StudioDocument } from '../src/model/generated.js';
 
 /**
  * The inline host's `evaluate` (story E2-39) on the Studio module's Node build, which the PWA's workspace dependency
@@ -67,6 +68,10 @@ const module = () => ({
   buildInfo: vi.fn(() => studioNode.buildInfo()),
   evaluate: vi.fn((source: string, contextJson: string) => studioNode.evaluate(source, contextJson)),
   retainResources: vi.fn((keepJson: string) => studioNode.retainResources(keepJson)),
+  fields: vi.fn((document: Uint8Array) => studioNode.fields(document)),
+  resolveRecord: vi.fn((document: Uint8Array, recordJson: string, optionsJson: string) =>
+    studioNode.resolveRecord(document, recordJson, optionsJson),
+  ),
 });
 
 describe('the inline host evaluates templates as the TypeScript evaluator does', () => {
@@ -162,6 +167,43 @@ describe('createInlineHost', () => {
     expect(outcome(() => started.evaluate('{{nobody}}', { record: {} }))).toEqual({
       error: expect.objectContaining({ code: 'engine.unknown' }) as unknown,
     });
+  });
+
+  it("lists a v6 document's fields and resolves its derived columns, with the module's errors (E3-04)", () => {
+    const studio = module();
+    const started = createInlineHost(studio);
+    const document = {
+      format: 'makersbrain.studio',
+      version: 6,
+      id: 'doc',
+      title: 'Label',
+      createdAt: '2026-12-27T12:00:00Z',
+      modifiedAt: '2026-12-27T12:00:00Z',
+      pages: [{ id: 'page-1', size: { width: 50_000, height: 30_000 }, elements: [] }],
+      outputs: [{ id: 'thermal', name: 'Thermal', kind: 'thermal', colour: { space: 'mono' }, dpi: 203 }],
+      data: { fields: [{ key: 'name' }], derived: [{ name: 'shout', expression: '{{name|upper}} {{@date}}' }] },
+    } as unknown as StudioDocument;
+    expect(started.fields(document)).toEqual({ placeholders: [], inputs: [], derived: [] });
+    expect(started.resolveRecord(document, { name: 'ada' }, { currentDate: '2026-12-27' })).toEqual({
+      name: 'ada',
+      shout: 'ADA 2026-12-27',
+    });
+    // Without a date the module takes 1970-01-01, as `evaluate` does: the caller passes today's.
+    expect(started.resolveRecord(document, { name: 'ada' })).toEqual({ name: 'ada', shout: 'ADA 1970-01-01' });
+    expect(studio.resolveRecord.mock.calls.at(-1)?.slice(1)).toEqual(['{"name":"ada"}', '{}']);
+    expect(outcome(() => JSON.stringify(started.resolveRecord(document, {})))).toEqual({
+      error: expect.objectContaining({ version: 1, code: 'template.unknown_field' }) as unknown,
+    });
+    studio.fields.mockImplementation(() => {
+      throw 'not an engine error';
+    });
+    expect(outcome(() => JSON.stringify(started.fields(document)))).toEqual({
+      error: expect.objectContaining({ code: 'engine.unknown' }) as unknown,
+    });
+    studio.resolveRecord.mockImplementation(() => {
+      throw new WebAssembly.RuntimeError('unreachable');
+    });
+    expect(() => started.resolveRecord(document, {})).toThrow(WebAssembly.RuntimeError);
   });
 
   it("retains in the module's store and its own only the hashes listed, and keeps all on a refusal (E2-47)", () => {

@@ -424,6 +424,15 @@ export interface ResourceStore {
    * forget. Byte arguments stay: the module never held them.
    */
   retain(keep: ReadonlySet<string>): string[];
+  /**
+   * Puts the bytes of a resource the worker read itself into the module's store, under its `sha256`: a package's, page
+   * by page, as the package reader's `sinks.putResource` (story E3-04, task 6), which this has the form of, so the
+   * worker passes it as it is. A call's document then names the resource without its data, and the module reads it
+   * from its store. The module's refusal is thrown as it is (`resource.hash_mismatch`, `resource.too_large`, and
+   * `resource.store_full` past the store's ceiling), and so is a trap. The bytes are the module's to keep: the call may
+   * detach them.
+   */
+  putResource(resource: { readonly sha256: string; readonly mediaType: string }, bytes: Uint8Array): void;
 }
 
 /** The module's refusal of a put past its store's ceiling (story E2-47). */
@@ -586,6 +595,11 @@ export function createResourceStore(module: ResourceModule, budget = RESOURCE_ST
       }
       full.clear();
       return dropped;
+    },
+    putResource({ sha256, mediaType }, bytes) {
+      module.putResource(sha256, mediaType, bytes);
+      // Bytes the page puts again under this hash are these: the worker hashes them and skips the put (story E2-46).
+      hashes.add(sha256);
     },
   };
 }

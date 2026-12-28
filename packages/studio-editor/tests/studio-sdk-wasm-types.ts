@@ -4,7 +4,7 @@
  * depend on `@makersbrain/studio-sdk` (story E2-18, as E0-16 keeps the printer SDK out). The PWA, which does, passes
  * the real module to `createPrinterSdk`. This file has no runtime part: `npm run check` fails here when the real web
  * module stops fitting the interface. Its `renderMonoPage` returns the module's `MonoPage`, field for field, so a
- * change to it fails here. The PDF module (`@makersbrain/studio-sdk/pdf/web`, story E2-38) is checked against
+ * change to it fails here, and its `renderPage` the module's `RgbaPage`, which is the engine contract's `RgbaImage`. The PDF module (`@makersbrain/studio-sdk/pdf/web`, story E2-38) is checked against
  * `PdfSdkWasm` the same way, its `PdfPage` and `LaPosteStamp` with it. tests/printer-sdk-wasm-types.ts checks the
  * printer module.
  *
@@ -14,12 +14,15 @@
  */
 import type * as pdfWeb from '@makersbrain/studio-sdk/pdf/web';
 import type * as web from '@makersbrain/studio-sdk/web';
-import type { EngineError } from '../src/engine/engine.js';
+import type { EngineError, RgbaImage } from '../src/engine/engine.js';
 import type { PdfSdkWasm, StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import type { STUDIO_ERROR_CODES } from '../src/engine/studio-errors.js';
 
 /** The real module, as `import * as wasm from '@makersbrain/studio-sdk/web'` gives it, assigned to the interface. */
 export const realModule = (module: typeof web): StudioSdkWasm => module;
+/** The page `renderPage` returns (story E3-04) is the contract's `RgbaImage`, field for field. */
+export const renderedPage = (page: web.RgbaPage): RgbaImage => page;
+export const contractPage = (page: RgbaImage): web.RgbaPage => page;
 /** The real PDF module, as `import * as pdf from '@makersbrain/studio-sdk/pdf/web'` gives it. */
 export const realPdfModule = (module: typeof pdfWeb): PdfSdkWasm => module;
 /** The Studio module no longer holds the PDF import: it is the PDF module's alone. */

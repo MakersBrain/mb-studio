@@ -28,7 +28,7 @@
  *
  * The seams for the stories that come later: `validate` is `Engine.validate` with `container: 'package'` (E3-23 wires
  * the worker's Studio module); `sinks.putBlob` is E3-19's blob store and `sinks.putResource` the engine's store, page
- * by page (E3-04, task 6); a Drive range source is a `PackageSource` (E3-28).
+ * by page (E3-04, task 6: the worker's `ResourceStore.putResource`); a Drive range source is a `PackageSource` (E3-28).
  */
 import type { StudioDocument } from '../../model/generated.js';
 import type { ValidationResult } from '../engine.js';
@@ -146,7 +146,8 @@ export interface PackageSinks {
   /**
    * The engine's resource store (E2-35's `putResource`), page by page (E3-04, task 6): the resources of each page
    * the caller loads (`loadPage`, `firstPage`), never the whole package, since X3 allows 500 MB and the store stops at
-   * 256 MiB (E2-47).
+   * 256 MiB (E2-47). In the engine worker it is the worker's `ResourceStore.putResource` (`resource-store.ts`), which
+   * puts the bytes into the Studio module's store, so that the v6 methods read them there by their hash.
    */
   putResource?(resource: PackageResource, bytes: Uint8Array): void | Promise<void>;
 }

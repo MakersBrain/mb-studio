@@ -6,7 +6,7 @@ import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as pdfNode from '@makersbrain/studio-sdk/pdf/node';
 import { afterAll, describe, expect, it } from 'vitest';
-import { crashedError, isEngineError, type EngineError } from '../src/engine/engine.js';
+import { crashedError, engineErrorMessage, isEngineError, type EngineError } from '../src/engine/engine.js';
 import { cancelledError, unknownError } from '../src/engine/host.js';
 import { DocumentMaterializationError, structuredMaterializationError } from '../src/engine/materialization.js';
 import {
@@ -78,7 +78,8 @@ function readForms(value: unknown): unknown {
   if ('$json' in value) return JSON.stringify(readForms(value.$json));
   if ('$bytes' in value) return Uint8Array.from(Buffer.from(String(value.$bytes), 'hex'));
   if ('$zeros' in value) return new Uint8Array(Number(value.$zeros));
-  if ('$utf8' in value) return new TextEncoder().encode(String(value.$utf8));
+  // The text may be a form itself: `{"$utf8": {"$json": document}}` is a v6 document's bytes (story E3-04).
+  if ('$utf8' in value) return new TextEncoder().encode(String(readForms(value.$utf8)));
   if ('$pdf' in value) return studio.renderPdf(JSON.stringify(readForms(value.$pdf)));
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, readForms(item)]));
 }
@@ -141,12 +142,30 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
       const error = thrown(() => module[test.export](...(readForms(test.args) as unknown[])));
       expect(error, test.name).toBeInstanceOf(StudioSdkError);
       const studioError = error as StudioSdkError;
-      // What the call sites show: `error instanceof Error ? error.message : String(error)`, and `String(error)`.
-      expect(studioError.message, test.name).toBe(test.error.message);
-      expect(String(studioError), test.name).toBe(test.error.message);
+      // What the call sites show: `error instanceof Error ? error.message : String(error)`, and `String(error)`: the
+      // code's message, with the dots of `render.qr_too_small` in it (story E3-02).
+      expect(studioError.message, test.name).toBe(engineErrorMessage(test.error));
+      expect(String(studioError), test.name).toBe(engineErrorMessage(test.error));
       expect(studioError.code, test.name).toBe(test.error.code);
       expect(studioError.toEngineError(), test.name).toEqual(test.error);
     }
+  });
+
+  it('shows the dots a fitted QR code needs in its message (E3-02)', () => {
+    const cases = shipped.filter((test) => test.error.code === 'render.qr_too_small');
+    expect(cases.length).toBeGreaterThan(0);
+    for (const test of cases) {
+      const { dots } = test.error.details!;
+      expect(dots, test.name).toEqual(expect.any(Number));
+      const shown = `This QR code needs at least ${dots} printer dots. Enlarge it or shorten its data.`;
+      expect(engineErrorMessage(test.error), test.name).toBe(shown);
+      expect(String(studioError(test.error)), test.name).toBe(shown);
+    }
+    // Another code, or the code without the detail, shows its message as it is.
+    const plain = { version: 1, code: 'render.qr_too_small', message: messages.get('render.qr_too_small')! } as const;
+    expect(engineErrorMessage(plain)).toBe(plain.message);
+    expect(isEngineError({ ...plain, details: { dots: -1 } })).toBe(false);
+    expect(isEngineError({ ...plain, details: { dots: 1.5 } })).toBe(false);
   });
 
   it('keeps the messages the editor had for the codes of a materialization', () => {
