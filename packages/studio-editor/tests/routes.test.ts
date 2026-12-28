@@ -137,9 +137,12 @@ describe('createRoutes', () => {
       const { routes, storage, database, documents } = fixture();
       expect(routes.home).toBe(true);
       expect(storage.getItem(viewKey)).toBe('home');
+      // Until the list is read, Home does not say that none are saved.
+      expect(routes.recentListed).toBe(false);
       await settle();
       expect(database.listDocuments).toHaveBeenCalledTimes(1);
       expect(routes.recent).toEqual(documents.slice(0, 6));
+      expect(routes.recentListed).toBe(true);
       expect(routes).toMatchObject({ browsing: false, dataStarted: false, reviewing: '', homeAssets: false });
       expect(routes.workingCopy).toBeUndefined();
     });

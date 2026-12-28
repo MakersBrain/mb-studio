@@ -70,19 +70,31 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   prints as before; a drawing whose gradient offsets, pattern scale or
   polygon fractions are finer than permille prints them rounded in the
   preview, print and export, a few dots apart, as a converted file will.
-- **A label opened after another is drawn at its own size at once**,
-  unless it is a continuous label. For a moment after a file opened, the
-  page took the height of the label shown before, until the debounced
-  preview caught up. Only a continuous label's length now comes from the
-  preview, so a continuous label opened after another still shows the
-  previous height for about 150 ms.
+- **A label opened after another is drawn at its own size at once.** For
+  a moment after a file opened, the page, the fit zoom and the rulers took
+  the height of the label shown before, until the debounced preview caught
+  up. A continuous label now has the length it was stored with until its
+  own preview measures it.
 - **A save in a browser that refuses to store Blobs hangs far less
   often.** Each of a page's databases (the autosave and every Library
   panel) tried a Blob once, and WebKit at times never ended a second try
   after refusing one, which held up every later read and write of the
   blob store, the Library's list too, until the page was reloaded. The
-  page now tries a Blob once, except when two of its databases write at
-  the same moment before the first refusal.
+  page now tries a Blob once, even when two of its databases write at the
+  same moment before the browser has answered.
+- **The editor says when the browser's storage stops responding.** A
+  transaction that WebKit never ends, as above, which at times is a page's
+  first try of a Blob, holds up every later save and read of its stores
+  until the page is reloaded, and nothing in the page can end it or go
+  around it. After 15 seconds the status bar, the Library and Home's Recent
+  now ask to export the design to keep the latest changes, then to reload
+  the page, and the browser asks before the tab closes or reloads meanwhile.
+  Nothing is retried, so the waiting saves land in their order if the
+  transaction ends after all, and neither the Library nor Recent shows an
+  empty list it could not read. New in the package:
+  `EditorDatabase.onStalled`, `storageStalledNotice` and the `stallMs`
+  option of `EditorDatabase`, where a value a timer cannot wait, such as
+  `Infinity`, sets no limit.
 
 - **The editor holds resources as metadata, and their bytes once per page,
   by hash** (story E3-20). Breaking changes to the package's API: `Resource`

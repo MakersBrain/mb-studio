@@ -3695,6 +3695,29 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   3 GiB. PR 133 fixed two bugs found merging E3-20 into E3-11: a label
   opened after another took the height of the one before for a moment, and
   a save in Playwright's WebKit at times hung.
+- 2026-12-28 — PR 135 fixed three bugs left after PR 133. A continuous label
+  opened after another has its own length from its first frame, where it
+  took the one before's for about 150 ms: the canvas takes a preview's
+  length only from a preview made for the document open in its own editor
+  (`preview-source.ts`), and the stored length until then. Two databases of
+  a page that write at the same moment, before the browser has refused a
+  Blob, try one between them (`database.ts`). A transaction the browser
+  never ends, as WebKit at times leaves one that tries a Blob, even a page's
+  first, and which nothing in the page can end or go around (only a reload
+  frees it), is told after 15 seconds: the status bar, the Library and
+  Home's Recent ask to export the design, then to reload the page, the
+  browser asks before the tab closes, and the Library and Recent no longer
+  say that no design is saved while they cannot read the list. Nothing is
+  retried, so the waiting saves land in their order if it ends after all.
+  New in the package: `EditorDatabase.onStalled`, `storageStalledNotice` and
+  the `stallMs` option of `EditorDatabase` (15 seconds; a value a timer
+  cannot wait, such as `Infinity`, sets no limit). Left open: an empty
+  fit-content roll shows "Cut at 0.10 mm", the generic minimum length when
+  no printer is selected, which the export and the Media dialog share, so
+  changing it waits for an owner decision; the other tabs of a stalled
+  WebKit session wait too, and those whose opens wait on the blob clean-up's
+  Web Lock are not told; and a later message overwrites the status bar's
+  notice, which shows again only when the stall ends and another starts.
 - 2026-12-28 — The E4 stories are written
   ([stories/e4-scene-backends.md](stories/e4-scene-backends.md)): 49 stories,
   9 S, 27 M and 13 L, about 62 to 102 days, checked against mb-studio ac891d1,

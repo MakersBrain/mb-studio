@@ -33,6 +33,7 @@
     type LabelDocument,
     type StockGroup,
   } from '@makersbrain/studio-editor';
+  import { EditorDatabase, storageStalledNotice } from '@makersbrain/studio-editor/persistence';
 
   interface Props {
     brand: Snippet;
@@ -43,6 +44,8 @@
     /** The design open in the editor, offered first so Home never strands work in progress. */
     current?: { title: string; elements: number };
     recent: LabelDocument[];
+    /** Whether `recent` has been read; until then Home does not say that none are saved. True by default. */
+    recentListed?: boolean;
     dataReady: boolean;
     onCreate: (design: NewDesign) => void;
     onResume: () => void;
@@ -65,6 +68,7 @@
     labelDefaults,
     current,
     recent,
+    recentListed = true,
     dataReady,
     onCreate,
     onResume,
@@ -96,6 +100,9 @@
   let heading: HTMLHeadingElement | undefined = $state();
   /** Home replaces the editor, so focus starts on its heading instead of falling to the page. */
   onMount(() => heading?.focus());
+  /** Set while the browser's storage does not respond (`EditorDatabase.onStalled`), which may hold up Recent. */
+  let stalled = $state(false);
+  onMount(() => EditorDatabase.onStalled((value) => (stalled = value)));
   let stock: StockGroup[] = $state.raw([]);
   let stockChoice = $state('');
   /** The printer whose stock set the size; cleared when the size is edited by hand. */
@@ -342,6 +349,7 @@
     </div>
     <section class="recent" aria-labelledby="home-recent">
       <h2 id="home-recent">Recent</h2>
+      {#if stalled}<p class="hint">{storageStalledNotice}</p>{/if}
       {#if recent.length}
         <ul>
           {#each recent as document (document.id)}
@@ -354,7 +362,7 @@
             </li>
           {/each}
         </ul>
-      {:else}
+      {:else if recentListed}
         <p class="hint">Designs you save in this browser appear here.</p>
       {/if}
     </section>

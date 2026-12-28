@@ -305,6 +305,7 @@
   "sourceKindLabels",
   "stockKey",
   "stockSize",
+  "storageStalledNotice",
   "storedDocuments",
   "structuredMaterializationError",
   "studioFileName",

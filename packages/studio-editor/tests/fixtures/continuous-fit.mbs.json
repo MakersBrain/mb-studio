@@ -1,0 +1,87 @@
+{
+  "version": 5,
+  "name": "Fit-content roll",
+  "media": {
+    "width": 50000,
+    "height": 44667,
+    "unit": "micrometre",
+    "dpi": 203,
+    "orientation": "landscape",
+    "printableBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 50000,
+      "height": 44667
+    },
+    "shape": "rectangle",
+    "continuous": true,
+    "zones": []
+  },
+  "coordinateSystem": {
+    "unit": "micrometre",
+    "origin": "top-left",
+    "rounding": "half-away-from-zero"
+  },
+  "elements": [
+    {
+      "id": "roll-mark",
+      "transform": {
+        "x": 1400,
+        "y": 40000,
+        "width": 5400,
+        "height": 2700,
+        "rotationMillidegrees": 0
+      },
+      "zOrder": 0,
+      "visible": true,
+      "locked": false,
+      "groupId": null,
+      "constraints": null,
+      "type": "rectangle",
+      "strokeWidth": 300,
+      "fill": false
+    }
+  ],
+  "resources": [],
+  "fields": [],
+  "extensions": {
+    "makersbrain.render:dither": {
+      "algorithm": "auto",
+      "threshold": 128
+    },
+    "makersbrain.editor:state": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "createdAt": "2026-12-28T00:00:00Z",
+      "modifiedAt": "2026-12-28T00:00:00Z",
+      "continuousSettings": {
+        "version": 1,
+        "lengthMode": "fit-content",
+        "fixedLengthMm": 30,
+        "leadingMarginMm": 2,
+        "trailingMarginMm": 2,
+        "batchLengthMode": "per-record"
+      },
+      "mediaLayout": {
+        "safeArea": {
+          "x": 0,
+          "y": 0,
+          "width": 50,
+          "height": 30
+        },
+        "showCutLine": false
+      },
+      "fonts": [],
+      "resourceNames": {},
+      "elements": {
+        "roll-mark": {
+          "name": "roll-mark",
+          "visible": true,
+          "locked": false,
+          "paint": {
+            "fillColor": "#000000"
+          }
+        }
+      }
+    }
+  }
+}
