@@ -132,7 +132,7 @@ describe('batch and preferences', () => {
         horizontalAlign: 'left',
         verticalAlign: 'top',
         overflow: 'clip',
-        transform: { x: 0, y: 0, width: 10, height: 5, rotation: 0 },
+        transform: { x: 0, y: 0, width: 10_000, height: 5_000, rotation: 0 },
         visible: true,
         locked: false,
       },

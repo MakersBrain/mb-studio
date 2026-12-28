@@ -154,7 +154,7 @@ it('round-trips an isolated code once and keeps the full SVG when it includes ot
   const document = defaultDocument();
   const base = {
     name: 'Code',
-    transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+    transform: { x: 0, y: 0, width: 20_000, height: 20_000, rotation: 0 },
     visible: true,
     locked: false,
   };
