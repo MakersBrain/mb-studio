@@ -3348,3 +3348,13 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   only `export` needs the records grouped by their copies. E6a:
   `OutputTarget` carries a `profile` and `planPrint` takes none yet, so E6a
   needs one, `JobOptions.profile` for example.
+- 2026-12-28 — E3-52, "Put a line where it prints", is added to the E3
+  stories after E3-11's review. A line whose box has a height prints its
+  box's diagonal natively, a horizontal line at mid-height when drawn, and
+  shows near the top of its box on the canvas. The story reads such a line
+  as the diagonal it prints, keeps the file's own box in the carry so
+  unedited files keep their bytes, and converts it the same way. It depends
+  on E3-11. The review also found that the SDK's native ellipse prints
+  almost none of its outline (`crates/mb-studio-render/src/v5/render.rs`
+  `ellipse()`, and the print agent's copy in mb-printer-core); whether to
+  fix it now waits for the owner.
