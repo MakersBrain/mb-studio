@@ -59,15 +59,18 @@ async function printCard(page: Page, points: [number, number][]) {
           id: 'text',
           name: 'Text',
           type: 'text',
-          text: 'MMMM MMMM MMMM',
-          fontFamily: 'Print Test Oswald',
-          fontSize: 8,
-          fontWeight: 700,
-          horizontalAlign: 'left',
+          story: 'text',
           verticalAlign: 'top',
           overflow: 'word-wrap',
-          color: '#0040ff',
           transform: { x: 10_000, y: 10_000, width: 30_000, height: 30_000, rotation: 0 },
+        },
+      ];
+      // The frame's text, in the embedded face (story E3-12).
+      document.stories = [
+        {
+          id: 'text',
+          defaults: { font: 'print-test-oswald', size: 8_000, color: '#0040ff', align: 'left' },
+          text: 'MMMM MMMM MMMM',
         },
       ];
       const image = await exportPrintPng(document);
