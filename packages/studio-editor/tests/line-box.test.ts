@@ -451,7 +451,7 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
   );
 
   it('declares its drawing at its own size once its outline is wider than a 96 dpi pixel', () => {
-    expect([0, 30, 100, 264, 265, 300, 600].map(drawingScale)).toEqual([1, 9, 8, 8, 1, 1, 1]);
+    expect([0, 30, 33, 34, 100, 264, 265, 300, 600].map(drawingScale)).toEqual([1, 9, 9, 8, 8, 8, 1, 1, 1]);
   });
 });
 
