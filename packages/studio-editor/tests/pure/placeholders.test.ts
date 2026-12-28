@@ -34,7 +34,12 @@ describe('placeholderFields', () => {
       { name: 'formatted', expression: '{{full | upper}}' },
       { name: 'unused', expression: '{{sensitive}}' },
     ];
-    document.template = { fields: ['ticket', 'first', 'last', 'sensitive'], records: [], currentRecord: 0, derived };
+    document.data = {
+      fields: [{ key: 'ticket' }, { key: 'first' }, { key: 'last' }, { key: 'sensitive' }],
+      records: [],
+      previewRecord: 0,
+      derived,
+    };
     expect(documentInputs(document)).toEqual({ fields: ['ticket', 'first', 'last'], derived: derived.slice(0, 2) });
   });
 });

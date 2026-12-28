@@ -27,8 +27,8 @@ describe('text outlines', () => {
   it('converts embedded glyphs into normalized editable paths', () => {
     const path = outlineTextElement(text, story, font);
     expect(path.type).toBe('path');
-    expect(path.sourceText).toBe('ABC');
-    expect(path.sourceFontResourceId).toBe('font');
+    // The text and the font it was outlined from, as v6 writes them (story E3-15).
+    expect(path.outlinedText).toEqual({ text: 'ABC', font: 'font' });
     expect(path.commands.length).toBeGreaterThan(3);
     expect(path.commands.flatMap((command) => command.values).every((value) => value >= 0 && value <= 1)).toBe(true);
   });

@@ -31,7 +31,7 @@ export function documentFields(document: LabelDocument): string[] {
 export function documentInputs(document: LabelDocument): { fields: string[]; derived: DerivedField[] } {
   const required = new Set(documentFields(document));
   // Fold dependencies in reverse because formulas can refer to earlier formulas.
-  const derived = [...(document.template?.derived ?? [])]
+  const derived = [...(document.data?.derived ?? [])]
     .reverse()
     .filter((field) => {
       if (!required.delete(field.name)) return false;

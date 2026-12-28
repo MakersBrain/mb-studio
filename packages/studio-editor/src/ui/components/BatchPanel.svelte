@@ -51,7 +51,7 @@
   }: Props = $props();
   let copies = $state(1);
   const quantities = $derived(
-    quantityField === undefined ? undefined : reviewQuantities(document.template?.records ?? [], quantityField),
+    quantityField === undefined ? undefined : reviewQuantities(document.data?.records ?? [], quantityField),
   );
   let prepared = $state.raw<BatchPage[]>([]);
   const pendingReview = $derived(!!quantities && (!prepared.length || !!quantities.error));
@@ -71,7 +71,7 @@
   let lengthGeneration = 0;
   const zones = $derived(zone === 'all' ? pageZones(document) : pageZones(document).filter((item) => item.id === zone));
   const planKey = $derived(
-    `${document.id}:${document.modifiedAt}:${quantities?.counts.join(',') ?? document.template?.records.length ?? 0}:${zones.map((item) => item.id).join(',')}`,
+    `${document.id}:${document.modifiedAt}:${quantities?.counts.join(',') ?? document.data?.records.length ?? 0}:${zones.map((item) => item.id).join(',')}`,
   );
   const requiredFeedPerLabel = $derived(
     (printer?.continuousMedia?.requiredFeedBeforeMm ?? 0) + (printer?.continuousMedia?.requiredFeedAfterMm ?? 0),
@@ -88,7 +88,7 @@
   $effect(() => {
     const source = { document, zones, printer, quantities };
     const run =
-      !!source.document.template?.records.length &&
+      !!source.document.data?.records.length &&
       !source.quantities?.error &&
       (!!source.quantities || pageShape(source.document) === 'continuous');
     untrack(() => {
@@ -107,14 +107,14 @@
   });
   async function refreshPlan(key: string) {
     const version = ++planVersion;
-    if (!zones.length || !document.template?.records.length || quantities?.error) {
+    if (!zones.length || !document.data?.records.length || quantities?.error) {
       placements = [];
       return;
     }
     try {
       const sample = quantities?.counts.flatMap((count, row) => Array<number>(count).fill(row)).slice(0, 8);
       const plan = await materializer.planZoneBatch(document, {
-        recordCount: sample?.length ?? document.template.records.length,
+        recordCount: sample?.length ?? document.data.records.length,
         zoneIds: zones.map((item) => item.id),
       });
       if (version === planVersion && key === planKey)
@@ -267,9 +267,9 @@
 </script>
 
 <Panel {title}>
-  {#if quantities && document.template && quantityField !== undefined}
+  {#if quantities && document.data && quantityField !== undefined}
     <QuantityReview
-      template={document.template}
+      template={document.data}
       field={quantityField}
       {quantities}
       pages={prepared}
@@ -280,7 +280,7 @@
     {#if calculating}<p role="status">Preparing labels…</p>{/if}
     {#if printer && route}<p>{printer.displayName} · {route.label}</p>{/if}
   {:else}
-    <p>{document.template?.records.length ?? 0} records</p>
+    <p>{document.data?.records.length ?? 0} records</p>
   {/if}
   {#if !quantities || pageZones(document).length}
     <label
@@ -294,9 +294,7 @@
           .slice(0, 8)
           .map((item) => `#${item.record + 1}→page ${item.page + 1}/${item.zone}`)
           .join(' · ')}
-      </p>{:else if !quantities && document.template?.records.length}<p>
-        Add a media zone to define batch placement.
-      </p>{/if}
+      </p>{:else if !quantities && document.data?.records.length}<p>Add a media zone to define batch placement.</p>{/if}
   {/if}
   {#if !quantities}<label
       >Copies per record<input type="number" min="1" max="100" bind:value={copies} disabled={busy} /></label
@@ -316,7 +314,7 @@
         ></label
       >{/if}<button
       onclick={calculate}
-      disabled={busy || calculating || !!quantities?.error || !document.template?.records.length}
+      disabled={busy || calculating || !!quantities?.error || !document.data?.records.length}
       >{calculating ? 'Calculating…' : 'Calculate roll lengths'}</button
     >{#if lengthRows.length}<div class="mb-table-wrap">
         <table>
@@ -351,7 +349,7 @@
       continuousPrinterUnsupported ||
       !route ||
       !printer ||
-      !document.template?.records.length}
+      !document.data?.records.length}
     title={continuousPrinterUnsupported ? 'The selected printer is not qualified for continuous media.' : undefined}
     >Print batch</button
   >{#if busy && controller}<button onclick={() => controller?.abort()}>Stop batch</button>{/if}

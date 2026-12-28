@@ -7,9 +7,19 @@ import { defaultDocument } from '../../src/model/model.js';
  * page and the output profile.
  */
 export function storedDefault(now = new Date().toISOString()) {
-  const { pages: _pages, outputs: _outputs, defaultOutput: _defaultOutput, ...rest } = defaultDocument(now);
+  const {
+    format: _format,
+    version: _version,
+    pages: _pages,
+    outputs: _outputs,
+    defaultOutput: _defaultOutput,
+    ...rest
+  } = defaultDocument(now);
   return {
     ...rest,
+    // Version 4 and its coordinate system, as `defaultDocument` made them before story E3-15.
+    version: 4 as const,
+    coordinateSystem: { origin: 'top-left', x: 'right', y: 'down', rounding: 'half-away-from-zero', precision: 1000 },
     media: {
       width: 50,
       height: 30,

@@ -133,7 +133,7 @@ export async function preparePreviews(
     signal.throwIfAborted();
     try {
       const resolved = resolve
-        ? resolve(template.template, record, { now, locale: globalThis.navigator?.language })
+        ? resolve(template.data, record, { now, locale: globalThis.navigator?.language })
         : record;
       rows.push(await sdk.materializeRecord(template, resolved));
     } catch {

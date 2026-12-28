@@ -16,6 +16,7 @@ import { readResourceReference, readResources, resourceHashes, type V5Resource }
 import { fromV4Painted, v4PrintsAsSvg, type V4Painted } from '../core/v5-paint.js';
 import { readTexts, v4Faces, type V4Text } from '../core/v5-text.js';
 import { rasterHintOf, readV5Media, type V5MediaLayout } from '../core/v5-media.js';
+import { toV6Model } from '../core/v5-model.js';
 import type {
   ContinuousMediaSettingsV1,
   DitherSettings,
@@ -358,8 +359,20 @@ function pageAndProfile(
 }
 
 /**
+ * Step 9, story E3-15: the document as v6 holds it, as `fromSdkDocument` ends (`toV6Model`, `core/v5-model.ts`): the
+ * template as `data`, the constraints as v6's, an outlined path's `outlinedText`, an image's crop in permille, the
+ * extensions v6 allows, the title and names cut to 256 characters, a text path that names no path left out, the groups
+ * without children taken out and the ids v6 does not allow replaced, the carry keeping each as stored. The stored
+ * template is the model's of the time, its derived columns apart, as the reader gives it.
+ */
+function v6Model(document: object, carry: V5Carry): LabelDocument {
+  return toV6Model(document, carry);
+}
+
+/**
  * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
- * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
+ * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored, but for the
+ * fields v6 has no place for, which the last step leaves out.
  */
 export function readStoredEntry(value: object): {
   document: LabelDocument;
@@ -385,7 +398,7 @@ export function readStoredEntry(value: object): {
   delete document.elements;
   const placed = pageAndProfile(stored, text.elements, carry);
   return {
-    document: { ...document, ...placed } as unknown as LabelDocument,
+    document: v6Model({ ...document, ...placed }, carry),
     carry,
     data,
   };

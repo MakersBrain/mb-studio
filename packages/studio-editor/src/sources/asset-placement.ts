@@ -95,7 +95,7 @@ export function createAssetPlacement(options: {
   }
   async function use(item: CatalogueAsset, at?: Point) {
     if (!item.dataBase64) return;
-    const origin = { key: assetKey('browser', '', 'catalogue/' + item.id), source: 'browser' };
+    const origin = { key: assetKey('browser', '', 'catalogue/' + item.id), source: 'browser' as const };
     const data = await verifiedBytes(item);
     const font = item.kind === 'font' ? fontMimeType(data, item.name, item.mediaType) : undefined;
     if (font) {
@@ -198,7 +198,7 @@ export function createAssetPlacement(options: {
       }
       const imported = {
         ...(await loadBundledFont(item)),
-        origin: { key: assetKey('browser', '', 'bundled/' + item.id), source: 'browser' },
+        origin: { key: assetKey('browser', '', 'bundled/' + item.id), source: 'browser' as const },
       };
       embedFontFile(options.editor, imported);
       await saveResource(imported);

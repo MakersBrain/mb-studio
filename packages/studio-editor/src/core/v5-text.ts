@@ -188,7 +188,7 @@ const v4Colour = (colour: ColorRef | undefined): string | undefined =>
 /** The line height as v4 held it: the 1.2 new text gets as none, as the editor wrote new text. */
 const v4LineHeight = (permille: number | undefined): number | undefined =>
   permille === undefined || permille === 1200 ? undefined : permille / 1000;
-const v4Path = (path: TextPath | undefined): Pick<V4Text, 'textPathId' | 'textPathOffset'> =>
+export const v4Path = (path: TextPath | undefined): Pick<V4Text, 'textPathId' | 'textPathOffset'> =>
   path ? { textPathId: path.element, textPathOffset: path.offset === undefined ? undefined : path.offset / 10 } : {};
 
 /** A v6 run's style as v4 held it, without an exact form. */

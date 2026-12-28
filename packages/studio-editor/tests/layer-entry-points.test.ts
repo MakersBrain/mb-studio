@@ -74,6 +74,13 @@ const INTERNAL = [
   // The text of story E3-12 in the v4 form the writer derives and the readers read: internal to them, deleted with
   // the carry in E3-25.
   'core/v5-text.ts',
+  // Story E3-15: the constraints and the template in the v4 form the writer derives and the readers read, and the
+  // step that gives the model of a v5 file, internal to them and deleted with the carry in E3-25; and the SHA-256 that
+  // step and the thermal drawings take.
+  'core/v5-constraints.ts',
+  'core/v5-data.ts',
+  'core/v5-model.ts',
+  'core/sha256.ts',
 ];
 type Exports = Record<string, unknown>;
 

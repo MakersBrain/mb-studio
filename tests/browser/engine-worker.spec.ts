@@ -523,7 +523,9 @@ test("the worker's renderPage gives each converted golden its thermal record's r
         }
       };
       // The recorded model holds text as v4 did: a frame and its story since story E3-12, as the v5 reader reads it.
+      // Its template is v6's data since story E3-15.
       const { readTexts } = await import(`${base}packages/studio-editor/dist/core/v5-text.js`);
+      const { storedData } = await import(`${base}packages/studio-editor/dist/core/v5-data.js`);
       for (const document of documents) {
         const editor = document.editor as Json & { elements: Json[]; fonts?: Json[] };
         const v4 = editor.elements.map((element) =>
@@ -541,9 +543,16 @@ test("the worker's renderPage gives each converted golden its thermal record's r
         );
         const read = readTexts(v4, editor.fonts ?? [], { fonts: editor.fonts ?? [] }, undefined);
         // Its elements are the first page's since story E3-14, which the fields and records do not size.
-        const { elements: _elements, media: _media, ...rest } = editor;
+        const { elements: _elements, media: _media, template, ...rest } = editor;
         const pages = [{ id: 'page-1', size: { width: 50_000, height: 30_000 }, elements: read.elements }];
-        document.editor = { ...rest, pages, stories: read.stories, fonts: read.fonts } as typeof document.editor;
+        const data = template === undefined ? undefined : storedData(template);
+        document.editor = {
+          ...rest,
+          pages,
+          stories: read.stories,
+          fonts: read.fonts,
+          ...(data && { data }),
+        } as typeof document.editor;
       }
       for (const { name, v6, editor } of documents) {
         const inputs = core.documentInputs(editor);
@@ -562,7 +571,7 @@ test("the worker's renderPage gives each converted golden its thermal record's r
           const options = { locale: test.locale, currentDate: test.currentDate, lenient };
           await compare(
             `resolveRecord of ${test.document} ${JSON.stringify(test.record).slice(0, 40)}, lenient ${lenient}`,
-            typescript(() => core.resolveRecord(editor.template, test.record, options)),
+            typescript(() => core.resolveRecord(editor.data, test.record, options)),
             (inline) =>
               inline
                 ? host!.resolveRecord(v6 as never, test.record, options)
@@ -1517,10 +1526,10 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
 
       // A label with one field, and 300 records.
       const label = defaultDocument();
-      label.template = {
-        fields: ['name'],
+      label.data = {
+        fields: [{ key: 'name' }],
         records: Array.from({ length: 300 }, (_, index) => ({ name: `Item ${index + 1}` })),
-        currentRecord: 0,
+        previewRecord: 0,
       };
       label.pages[0].elements = [
         {
@@ -1675,7 +1684,10 @@ test('each resource goes to the worker and its module once: a later call of the 
 
       // A batch of 1,000 records, materialized one by one as `materializeBatchPages` does, then exported in the
       // groups `exportBatchPdf` makes: here the first hundred labels, since rendering a thousand takes minutes.
-      const layout = { ...label, template: { fields: Object.keys(record(0)), records: [], currentRecord: 0 } };
+      const layout = {
+        ...label,
+        data: { fields: Object.keys(record(0)).map((key) => ({ key })), records: [], previewRecord: 0 },
+      };
       const pages = [];
       for (let index = 0; index < 1_000; index++)
         pages.push({ document: await sdk.materializeRecord(layout, record(index), options), copies: 1 });

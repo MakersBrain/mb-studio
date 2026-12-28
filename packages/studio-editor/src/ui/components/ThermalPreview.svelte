@@ -48,11 +48,7 @@
   });
   async function draw(target: LabelDocument, signal: AbortSignal) {
     try {
-      const preview = await sdk.render(
-        target,
-        { exactThermal: true, record: target.template?.currentRecord },
-        { signal },
-      );
+      const preview = await sdk.render(target, { exactThermal: true, record: target.data?.previewRecord }, { signal });
       if (signal.aborted) return;
       await tick();
       const full = source ?? globalThis.document.createElement('canvas');

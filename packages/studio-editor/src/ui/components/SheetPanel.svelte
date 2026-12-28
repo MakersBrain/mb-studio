@@ -78,7 +78,7 @@
   let requestVersion = 0;
   let plannedFingerprint = $state('');
 
-  const itemCount = $derived(mode === 'copies' ? copies : (document.template?.records.length ?? 0));
+  const itemCount = $derived(mode === 'copies' ? copies : (document.data?.records.length ?? 0));
   const fingerprint = $derived(
     [
       layoutId,
@@ -167,7 +167,7 @@
       mode === 'copies'
         ? materializeSheetJob(document, { mode, copies })
         : await Promise.all(
-            resolvedRecords(document.template).map((record) => materializer.materializeRecord(document, record)),
+            resolvedRecords(document.data).map((record) => materializer.materializeRecord(document, record)),
           );
     const documents = await Promise.all(
       sources.map(async (source) => (await prepareDocumentForOutput(source, { materializer, measurer })).document),
@@ -228,13 +228,13 @@
       >Content
       <select bind:value={mode}>
         <option value="copies">Current label copies</option>
-        <option value="records" disabled={!document.template?.records.length}>CSV records</option>
+        <option value="records" disabled={!document.data?.records.length}>CSV records</option>
       </select>
     </label>
     {#if mode === 'copies'}
       <label>Copies<input type="number" min="1" max="1000" step="1" bind:value={copies} /></label>
     {:else}
-      <p>{document.template?.records.length ?? 0} records in displayed order</p>
+      <p>{document.data?.records.length ?? 0} records in displayed order</p>
     {/if}
     <label
       >Label sheet

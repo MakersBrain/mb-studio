@@ -394,7 +394,7 @@ describe('continuous settings serialization', () => {
 
   it('resolves from the current record while preserving template authoring data for JSON', async () => {
     const source = continuous();
-    source.template = { fields: ['name'], records: [{ name: 'short' }, { name: 'long' }], currentRecord: 1 };
+    source.data = { fields: [{ key: 'name' }], records: [{ name: 'short' }, { name: 'long' }], previewRecord: 1 };
     withElements(source, [
       {
         id: 'text',
@@ -434,7 +434,7 @@ describe('continuous settings serialization', () => {
     );
     expect(measuredText).toBe('long');
     expect(prepared.document.stories[0]).toMatchObject({ text: '{{name}}' });
-    expect(prepared.document.template?.records).toHaveLength(2);
+    expect(prepared.document.data?.records).toHaveLength(2);
     expect(pageSizeMm(prepared.document).height).toBe(28);
     await expect(serializeDocument(prepared.document, emptyCarry())).resolves.toBeTypeOf('string');
   });
@@ -470,7 +470,7 @@ describe('cancelled output preparation (E2-30)', () => {
 
   it('passes the signal to the materialization and rejects with an AbortError', async () => {
     const source = continuous();
-    source.template = { fields: [], records: [{ name: 'a' }], currentRecord: 0, derived: [] } as never;
+    source.data = { fields: [], records: [{ name: 'a' }], previewRecord: 0, derived: [] } as never;
     const controller = new AbortController();
     const signals: (AbortSignal | undefined)[] = [];
     const preparing = prepareDocumentForOutput(

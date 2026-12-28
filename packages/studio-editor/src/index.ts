@@ -113,9 +113,12 @@ export { default as SheetPanel } from './ui/components/SheetPanel.svelte';
 export {
   allFieldNames,
   currentResolvedRecord,
+  fieldKeys,
+  fieldLabel,
   resolveRecord,
   resolvedRecords,
   validateDerivedField,
+  withFieldKeys,
 } from './core/template/derived.js';
 export {
   FONT_GROUPS,

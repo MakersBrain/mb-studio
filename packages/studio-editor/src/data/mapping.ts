@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { pageSizeMm, activePage, uuid, type LabelDocument, type TemplateData } from '../model/model.js';
+import { pageSizeMm, activePage, uuid, type LabelData, type LabelDocument } from '../model/model.js';
 import { toMicrometres, transformFromMm } from '../model/units.js';
 import { FontTable } from '../core/text/faces.js';
 import { newText } from '../core/text/stories.js';
 import { emptyLayout } from '../core/template/layout.js';
 import { documentInputs } from '../core/template/placeholders.js';
-import { DERIVED_NAME } from '../core/template/derived.js';
+import { DERIVED_NAME, withFieldKeys } from '../core/template/derived.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import type { DataTable } from './source.js';
 
@@ -49,7 +49,7 @@ function unique(name: string, taken: Set<string>) {
 
 /** A blank layout can start from user-selected headers. Generate safe placeholder names even for unusual headers. */
 export function starterBindings(fields: string[], doc: LabelDocument): Binding[] {
-  const taken = new Set(doc.template?.derived?.map((item) => item.name));
+  const taken = new Set(doc.data?.derived?.map((item) => item.name));
   return fields.map((source, i) => ({
     name: unique(DERIVED_NAME.test(source) ? source : `Field ${i + 1}`, taken),
     source,
@@ -59,7 +59,7 @@ export function starterBindings(fields: string[], doc: LabelDocument): Binding[]
 export function recordsFor(table: DataTable, ids: number[], doc: LabelDocument, mapping: FieldMapping) {
   const { bindings, quantity, fixed } = mapping;
   const fields = bindings.map((b) => b.name);
-  const taken = new Set([...fields, ...(doc.template?.derived ?? []).map((d) => d.name)]);
+  const taken = new Set([...fields, ...(doc.data?.derived ?? []).map((d) => d.name)]);
   const countField = unique('Copies', taken);
   const countIndex = table.fields.indexOf(quantity);
   const columns = bindings.map((b) => table.fields.indexOf(b.source));
@@ -69,24 +69,19 @@ export function recordsFor(table: DataTable, ids: number[], doc: LabelDocument, 
     record[countField] = countIndex < 0 ? String(fixed) : (row[countIndex] ?? '');
     return record;
   });
-  const template: TemplateData = {
-    ...doc.template,
-    fields: [...fields, countField],
+  const data: LabelData = {
+    ...doc.data,
+    fields: withFieldKeys(doc.data, [...fields, countField]),
     records,
-    currentRecord: 0,
+    previewRecord: 0,
     quantityField: countField,
   };
-  return { template, quantity: countField };
+  return { data, quantity: countField };
 }
 
-export function prepareDraft(
-  layout: LabelDocument,
-  template: TemplateData,
-  quantity: string,
-  lines: string[],
-): DataDraft {
+export function prepareDraft(layout: LabelDocument, data: LabelData, quantity: string, lines: string[]): DataDraft {
   const document = emptyLayout(layout);
-  document.template = template;
+  document.data = data;
   if (!activePage(document).elements.length && lines.length) {
     const { width, height } = pageSizeMm(document);
     const step = height / (lines.length + 1);

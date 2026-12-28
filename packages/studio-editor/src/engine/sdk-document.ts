@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   activePage,
-  assertV4Document,
-  defaultDocument,
+  assertStudioDocument,
   documentDpi,
   storyOf,
   type Bounds,
+  type Constraint,
   type DitherSettings,
   type Id,
   type LabelDocument,
@@ -18,7 +18,6 @@ import {
   paintIndex,
   parentGroup,
 } from '../model/model.js';
-import { allFieldNames } from '../core/template/derived.js';
 import {
   encodeEditorMetadata,
   decodeEditorMetadata,
@@ -34,7 +33,10 @@ import { printsAsSvg, thermalSvgResource } from './thermal-svg.js';
 import { fromV4Painted, isPainted, toV4Painted, type V4Painted } from '../core/v5-paint.js';
 import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
-import type { V5Carry } from '../core/v5-carry.js';
+import { emptyCarry, exactValue, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
+import { sdkConstraints, v4Constraints, type ConstraintsForm } from '../core/v5-constraints.js';
+import { toV4Template, v4FieldNames } from '../core/v5-data.js';
+import { fileExtensions, fileForm, toV6Model } from '../core/v5-model.js';
 import {
   normalizeV4Runs,
   readTexts,
@@ -92,12 +94,6 @@ const fromMm = (value: number) => value / 1000;
  * story E3-10 rounded it when it read the file into millimetres and saved it again.
  */
 const micrometres = (value: unknown): Micrometres => toMicrometres(Number(value) / 1000);
-const bounds = (value: Bounds): SdkBounds => ({
-  x: mm(value.x),
-  y: mm(value.y),
-  width: mm(value.width),
-  height: mm(value.height),
-});
 const fromBounds = (value: SdkBounds): Bounds => ({
   x: fromMm(value.x),
   y: fromMm(value.y),
@@ -117,7 +113,12 @@ const optional = <T>(key: string, value: T | undefined): Record<string, T> =>
  * The fields every v5 element has. The transform is in v5's units already (story E3-10); the opacity is written from
  * the fraction `opacity` the v4 units give (`v4Units`), as the writer before E3-10 wrote it.
  */
-const common = (element: LabelElement, document: LabelDocument, opacity: number | undefined) => {
+const common = (
+  element: LabelElement,
+  document: LabelDocument,
+  opacity: number | undefined,
+  entry: V5ElementCarry | undefined,
+) => {
   const transform = element.type === 'group' ? { ...element.transform, x: 0, y: 0, rotation: 0 } : element.transform;
   return {
     id: element.id,
@@ -133,14 +134,11 @@ const common = (element: LabelElement, document: LabelDocument, opacity: number 
     visible: isEffectivelyVisible(document, element),
     locked: isEffectivelyLocked(document, element),
     groupId: parentGroup(document, element.id)?.id ?? null,
-    constraints:
-      element.constraints || rendersContained(element)
-        ? {
-            preserveAspect:
-              rendersContained(element) || (element.constraints?.some((item) => item.kind === 'aspect') ?? false),
-            zone: String(element.constraints?.find((item) => item.kind === 'zone')?.value ?? '') || null,
-          }
-        : null,
+    // From the v4 list, which the carry keeps with the kinds v6 drops (story E3-15).
+    constraints: sdkConstraints(
+      v4Constraints(element.constraints, entry?.exact?.constraints as ConstraintsForm | undefined),
+      rendersContained(element),
+    ),
     ...optional('opacityPermille', opacityPermille(opacity)),
   };
 };
@@ -351,8 +349,12 @@ function v4Texts(document: LabelDocument, carry: V5Carry): Map<Id, V4Text> {
   );
 }
 
-function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, data: ResourceTexts): SdkDocument {
-  assertV4Document(document);
+function sdkDocument(model: LabelDocument, held: V5Carry, thermal: boolean, data: ResourceTexts): SdkDocument {
+  // An edit can leave a frame's path or a constraint naming an element or a zone that is gone, which v5 writes as it
+  // is: the writer checks the document's form and its ids, not its references.
+  assertStudioDocument(model, { references: false });
+  // The file's ids and its groups without children, which the model leaves out (story E3-15, `fileForm`).
+  const { document, carry } = fileForm(model, held);
   const page = activePage(document);
   // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
   const written = writeResources(document, carry, data);
@@ -381,9 +383,12 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
   // the profile's raster, or another program's dither as the file held it.
   const v5 = toV5Media(document, carry);
   const thermalDither = mergeDither(v5.dither, preferredImageDither(images));
-  const imageRendering = mergeImageRendering(document.extensions?.['makersbrain.render:images'], images);
+  // The model's extensions with those the carry keeps in place (story E3-15).
+  const extensions = fileExtensions(document, carry);
+  const imageRendering = mergeImageRendering(extensions['makersbrain.render:images'], images);
+  const template = toV4Template(document.data, carry.document.template);
   const elements = page.elements.map((element) => {
-    const base = common(element, document, units.get(element.id)!.opacity);
+    const base = common(element, document, units.get(element.id)!.opacity, carry.elements[element.id]);
     const drawing = generatedByElement.get(element.id);
     if (drawing) {
       // The drawing carries the element's opacity itself, which also keeps it on v4 agents.
@@ -417,7 +422,8 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
           ...base,
           type: 'image',
           resource: written.idOf(element),
-          crop: element.crop ? bounds(element.crop) : null,
+          // In permille, as v5 holds it, or the file's numbers while the crop is the one read (story E3-15).
+          crop: element.crop ? exactValue(carry.elements[element.id]?.crop, element.crop, { ...element.crop }) : null,
         };
       case 'svg':
         return { ...base, type: 'svg', resource: written.idOf(element) };
@@ -485,7 +491,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
   });
   return {
     version: 5,
-    name: document.title,
+    name: exactValue(carry.document.title, document.title, document.title),
     media: v5.media,
     coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
     elements,
@@ -496,12 +502,12 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean, 
       // `null` only in the value the browser stores, whose bytes the blob store keeps (`StoredDocumentCodec`).
       dataBase64: resource.dataBase64 as string,
     })),
-    fields: allFieldNames(document.template).map((key) => ({
+    fields: (template ? v4FieldNames(template) : []).map((key) => ({
       key,
-      label: document.template?.fieldLabels?.[key] ?? key,
+      label: template?.fieldLabels?.[key] ?? key,
     })),
     extensions: {
-      ...withDitherInPlace(document.extensions ?? {}, thermalDither, carry.document.beforeDither),
+      ...withDitherInPlace(extensions, thermalDither, carry.document.beforeDither),
       ...(Object.keys(imageRendering).length ? { 'makersbrain.render:images': imageRendering } : {}),
       'makersbrain.editor:state': metadata,
     },
@@ -619,7 +625,6 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
   )
     throw new Error('Invalid canonical document: expected version 5');
   const metadata = decodeEditorMetadata(sdk.extensions?.['makersbrain.editor:state']);
-  const seed = defaultDocument();
   const complete = completeEditorMetadata(metadata);
   const hashes = resourceHashes(sdk.resources);
   const globalDither = ditherSetting(sdk.extensions?.['makersbrain.render:dither']);
@@ -827,22 +832,26 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry, data?: Map<stri
           currentRecord: 0,
         }
       : undefined;
-  const document: LabelDocument = {
-    version: 4,
-    id: complete.id,
-    title: sdk.name ?? 'Untitled label',
-    pages: [{ ...media.page, elements: texts.elements }],
-    outputs: [media.profile],
-    coordinateSystem: seed.coordinateSystem,
-    stories: texts.stories,
-    resources: read.resources,
-    fonts: texts.fonts,
-    ...(template ? { template } : {}),
-    ...(Object.keys(extensions).length ? { extensions } : {}),
-    createdAt: complete.createdAt,
-    modifiedAt: complete.modifiedAt,
-  };
-  assertV4Document(document);
+  // The model as v6 holds it, the carry keeping what v6 cannot hold (story E3-15, `core/v5-model.ts`).
+  const document = toV6Model(
+    {
+      id: complete.id,
+      title: sdk.name ?? 'Untitled label',
+      pages: [{ ...media.page, elements: texts.elements }],
+      outputs: [media.profile],
+      stories: texts.stories,
+      resources: read.resources,
+      fonts: texts.fonts,
+      ...(template ? { template } : {}),
+      ...(Object.keys(extensions).length ? { extensions } : {}),
+      createdAt: complete.createdAt,
+      modifiedAt: complete.modifiedAt,
+    },
+    carry ?? emptyCarry(),
+  );
+  // A v5 file can name a resource, a font or an element it does not hold, which the editor opened before E3-15 and
+  // shows as missing: the reader checks the form and the ids, as it did, not the references.
+  assertStudioDocument(document, { references: false });
   return document;
 }
 
@@ -895,9 +904,10 @@ function mergeDither(preserved: unknown, selected: DitherSettings | undefined): 
   if (isRecord(preserved)) return { ...structuredClone(preserved), ...(selected ?? {}) };
   return selected ?? preserved ?? { algorithm: 'auto', threshold: 128 };
 }
-function canonicalConstraints(value: unknown): LabelElement['constraints'] | undefined {
+/** The SDK element's constraints as the v4 list the editor state holds (story E3-15: the model's are v6's). */
+function canonicalConstraints(value: unknown): Constraint[] | undefined {
   if (!isRecord(value)) return undefined;
-  const constraints: NonNullable<LabelElement['constraints']> = [];
+  const constraints: Constraint[] = [];
   if (value.preserveAspect === true) constraints.push({ kind: 'aspect' });
   if (typeof value.zone === 'string' && value.zone) constraints.push({ kind: 'zone', value: value.zone });
   return constraints;

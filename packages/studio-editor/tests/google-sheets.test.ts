@@ -207,11 +207,11 @@ describe('template mappings', () => {
   };
   it('keeps mapped values and computed fields separate from the editable quantity column', () => {
     const layout = defaultDocument();
-    layout.template = {
-      fields: ['Exemplaires'],
+    layout.data = {
+      fields: [{ key: 'Exemplaires' }],
       derived: [{ name: 'Exemplaires 2', expression: '{{Exemplaires|upper}}' }],
       records: [{ Exemplaires: 'old data' }],
-      currentRecord: 0,
+      previewRecord: 0,
     };
     const review = reviewMapped({
       template: { fields: ['Exemplaires'] },
@@ -223,19 +223,19 @@ describe('template mappings', () => {
     const draft = startDraft(layout, review);
     expect(draft.quantity).toBe('Exemplaires 3');
     expect(draft.document.id).not.toBe(layout.id);
-    expect(draft.document.template).toMatchObject({
-      fields: ['Exemplaires', 'Exemplaires 3'],
-      currentRecord: 1,
-      derived: layout.template.derived,
+    expect(draft.document.data).toMatchObject({
+      fields: [{ key: 'Exemplaires' }, { key: 'Exemplaires 3' }],
+      previewRecord: 1,
+      derived: layout.data.derived,
       records: [
         { Exemplaires: '0007', 'Exemplaires 3': '0' },
         { Exemplaires: '{{literal}}', 'Exemplaires 3': '3' },
       ],
     });
     expect(reviewDraft(draft).total).toBe(3);
-    draft.document.template!.records[1][draft.quantity] = '-1';
+    draft.document.data!.records[1][draft.quantity] = '-1';
     expect(reviewDraft(draft).items[1].errors).toHaveLength(1);
-    expect(layout.template.records).toEqual([{ Exemplaires: 'old data' }]);
+    expect(layout.data.records).toEqual([{ Exemplaires: 'old data' }]);
   });
   it('accepts only approved add-on jobs with exactly the declared field values', () => {
     const accepts = (patch: Record<string, unknown>) => validSnapshot({ ...input, ...patch }, requestId, true);

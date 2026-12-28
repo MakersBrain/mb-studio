@@ -107,7 +107,7 @@ describe('zone-local snapping', () => {
     const doc = defaultDocument();
     activePage(doc).zones = [{ id: 'zone', name: 'Zone', x: 20, y: 0, width: 20, height: 20 }].map(zoneFromMm);
     const moving = shape('moving', 1);
-    moving.constraints = [{ kind: 'zone', value: 'zone' }];
+    moving.constraints = { zone: 'zone' };
     activePage(doc).elements = [moving];
     const result = snapMove(
       activePage(doc).elements,
@@ -141,7 +141,7 @@ describe('batch and preferences', () => {
         locked: false,
       },
     ]);
-    doc.template = { fields: ['name'], records: [{ name: 'Ada' }, { name: 'Lin' }], currentRecord: 0 };
+    doc.data = { fields: [{ key: 'name' }], records: [{ name: 'Ada' }, { name: 'Lin' }], previewRecord: 0 };
     expect(materializeBatch(doc).map((item) => item.stories[0].text)).toEqual(['Hello ADA', 'Hello LIN']);
   });
   it('persists user preferences and library metadata', async () => {

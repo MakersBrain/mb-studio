@@ -1284,7 +1284,8 @@ test('authoritative SDK renders a zone-local element with one non-origin transla
     const sdk = await loadPrinterSdk();
     const now = '2026-01-01T00:00:00Z';
     const document = {
-      version: 4 as const,
+      format: 'makersbrain.studio' as const,
+      version: 6 as const,
       id: 'zone-render',
       title: 'Zone render',
       // The page and the thermal profile (story E3-14).
@@ -1302,7 +1303,7 @@ test('authoritative SDK renders a zone-local element with one non-origin transla
               transform: { x: 1_000, y: 2_000, width: 2_000, height: 2_000, rotation: 0 },
               visible: true,
               locked: false,
-              constraints: [{ kind: 'zone' as const, value: 'right' }],
+              constraints: { zone: 'right' },
             },
           ],
         },
@@ -1310,7 +1311,6 @@ test('authoritative SDK renders a zone-local element with one non-origin transla
       outputs: [
         { id: 'thermal', name: 'Thermal', kind: 'thermal' as const, colour: { space: 'mono' as const }, dpi: 203 },
       ],
-      coordinateSystem: { unit: 'mm' as const, origin: 'top-left' as const },
       stories: [],
       resources: [],
       fonts: [],
@@ -1351,7 +1351,8 @@ test('offline WASM exports PNG/PDF and imports the first PDF page', async ({ pag
     const sdk = await loadPrinterSdk();
     const now = '2026-01-01T00:00:00Z';
     const document = {
-      version: 4 as const,
+      format: 'makersbrain.studio' as const,
+      version: 6 as const,
       id: 'pdf-roundtrip',
       title: 'PDF',
       // The page and the thermal profile (story E3-14).
@@ -1359,7 +1360,6 @@ test('offline WASM exports PNG/PDF and imports the first PDF page', async ({ pag
       outputs: [
         { id: 'thermal', name: 'Thermal', kind: 'thermal' as const, colour: { space: 'mono' as const }, dpi: 203 },
       ],
-      coordinateSystem: { unit: 'mm' as const, origin: 'top-left' as const },
       stories: [],
       resources: [],
       fonts: [],
@@ -1950,7 +1950,8 @@ test(
       const sdk = await loadPrinterSdk();
       const printer = (await sdk.printerDefinitions()).find((item) => item.id === 'm110')!;
       const document = {
-        version: 4 as const,
+        format: 'makersbrain.studio' as const,
+      version: 6 as const,
         id: 'pace',
         title: 'Pace',
         // The page and the thermal profile (story E3-14).
@@ -1958,7 +1959,6 @@ test(
         outputs: [
           { id: 'thermal', name: 'Thermal', kind: 'thermal' as const, colour: { space: 'mono' as const }, dpi: 203 },
         ],
-        coordinateSystem: { unit: 'mm' as const, origin: 'top-left' as const },
         stories: [],
         resources: [],
         fonts: [],

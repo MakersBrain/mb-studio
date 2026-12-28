@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { FontFile, LabelDocument, ResourceFile, TemplateData } from '../model/model.js';
-import { base64ByteLength, portableOrigins, portableResource, resourceOrigin } from '../core/resources.js';
+import type { FontFile, LabelData, LabelDocument, ResourceFile } from '../model/model.js';
+import { storedData } from '../core/v5-data.js';
+import { base64ByteLength, modelOrigin, portableOrigins, portableResource } from '../core/resources.js';
 import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
 import { adoptDocument, resourceData, type ResourceData } from '../core/resource-data.js';
@@ -671,8 +672,22 @@ export class EditorDatabase {
       })
       .catch(() => {});
   }
-  saveTemplate(id: string, template: TemplateData) {
-    return this.put('templates', id, template);
+  /**
+   * Keeps a design's data rows under its id in the `templates` store, as v6's `data` (story E3-15): the store held the
+   * v4 template before, which `templates` still reads.
+   */
+  saveTemplate(id: string, data: LabelData) {
+    return this.put('templates', id, data);
+  }
+  /**
+   * The data the `templates` store keeps, by design id, read from either form (story E3-15): v6's `data`, as
+   * `saveTemplate` writes it, or the v4 template the store held before. An entry in neither form is left out.
+   */
+  async templates(): Promise<{ key: IDBValidKey; value: LabelData }[]> {
+    return (await this.entries<unknown>('templates')).flatMap(({ key, value }) => {
+      const data = storedData(value);
+      return data ? [{ key, value: data }] : [];
+    });
   }
   /**
    * Keeps a resource, or a font file with its face, with its bytes, under its hash, in the form `readStoredAsset`
@@ -714,7 +729,7 @@ export function readStoredAsset(value: unknown): { asset: ResourceFile | FontFil
   const dataBase64 = upgraded ? item.data : item.dataBase64;
   if (typeof item.sha256 !== 'string' || typeof mediaType !== 'string' || typeof dataBase64 !== 'string')
     return undefined;
-  const origin = resourceOrigin(item.origin);
+  const origin = modelOrigin(item.origin);
   const resource: ResourceFile = {
     sha256: item.sha256,
     name: typeof item.name === 'string' ? item.name : item.sha256,

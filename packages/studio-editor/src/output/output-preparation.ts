@@ -154,8 +154,8 @@ function selectedRecord(
   options: PrepareDocumentOptions,
 ): { record?: Record<string, string>; index?: number } {
   if (options.record) return { record: options.record, index: options.recordIndex };
-  const template = document.template;
-  if (!template?.records.length) return {};
-  const index = Math.max(0, Math.min(template.currentRecord, template.records.length - 1));
-  return { record: resolveRecord(template, template.records[index]), index };
+  const data = document.data;
+  if (!data?.records.length) return {};
+  const index = Math.max(0, Math.min(data.previewRecord, data.records.length - 1));
+  return { record: resolveRecord(data, data.records[index]), index };
 }

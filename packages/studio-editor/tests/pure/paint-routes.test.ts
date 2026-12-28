@@ -15,6 +15,7 @@ import {
   defaultDocument,
   type LabelDocument,
   type LabelElement,
+  type RectangleElement,
   type ShapeElement,
 } from '../../src/model/model.js';
 import { transformFromMm } from '../../src/model/units.js';
@@ -146,7 +147,8 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
     const { document, carry } = open();
     const element = shape(document, 'unfilled');
     expect(heldStrokeWidth(element, carry.elements.unfilled)).toBeUndefined();
-    const unstroked = { ...element, stroke: undefined };
+    // A line always has a stroke: the shape here is a rectangle.
+    const unstroked = { ...(element as RectangleElement), stroke: undefined };
     expect(heldStrokeWidth(unstroked, undefined)).toBeUndefined();
     expect(strokeWith(unstroked, { dash: 'dashed' }, 250)).toEqual({
       paint: solidPaint('#000000'),

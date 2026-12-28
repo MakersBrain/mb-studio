@@ -20,16 +20,16 @@ function fixture() {
     locked: false,
   });
   activePage(doc).elements = [
-    { ...base('outer'), type: 'group', children: ['inner'], constraints: [{ kind: 'zone', value: 'left' }] },
+    { ...base('outer'), type: 'group', children: ['inner'], constraints: { zone: 'left' } },
     { ...base('inner'), type: 'group', children: ['a', 'b'] },
     { ...base('a'), type: 'rectangle', stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 } },
     {
       ...base('b'),
       type: 'rectangle',
       stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
-      constraints: [{ kind: 'zone', value: 'right' }],
+      constraints: { zone: 'right' },
     },
-    { ...base('target'), type: 'group', children: [], constraints: [{ kind: 'zone', value: 'right' }] },
+    { ...base('target'), type: 'group', children: [], constraints: { zone: 'right' } },
   ] as LabelElement[];
   return doc;
 }

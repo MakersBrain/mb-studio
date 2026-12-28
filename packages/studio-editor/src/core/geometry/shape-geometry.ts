@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { ShapeElement } from '../../model/model.js';
+import type { ShapeElement, ShapeNumbers } from '../../model/model.js';
 import { fromThousandths } from '../../model/units.js';
 
 /**
@@ -16,14 +16,15 @@ export interface ShapeOutline {
 }
 /** The outline of a model shape, whose fractions are permille and whose star counts `points` (story E3-11). */
 export function shapeOutline(element: ShapeElement): ShapeOutline {
+  const shape = element as ShapeElement & ShapeNumbers;
   const fraction = (value: number | undefined) => (value === undefined ? undefined : fromThousandths(value));
   return {
     type: element.type,
-    sides: element.type === 'star' ? element.points : element.sides,
-    innerRadius: fraction(element.innerRadius),
-    rounded: fraction(element.rounded),
-    randomAmount: fraction(element.randomAmount),
-    randomSeed: element.randomSeed,
+    sides: element.type === 'star' ? element.points : shape.sides,
+    innerRadius: fraction(shape.innerRadius),
+    rounded: fraction(shape.rounded),
+    randomAmount: fraction(shape.randomAmount),
+    randomSeed: shape.randomSeed,
   };
 }
 

@@ -1219,7 +1219,7 @@ function materializedDocument(value: unknown, template: LabelDocument, zoned = f
       if (fitted.has(id)) element.fitToBox = true;
     }
   }
-  delete document.template;
+  delete document.data;
   return document;
 }
 

@@ -130,7 +130,7 @@ function renderElement(
       : `<path d="${pathData(element, x, y, width, height)}" ${fill} fill-rule="${element.fillRule ?? 'nonzero'}" ${stroke}/>`;
     return shape(
       faceContent,
-      `data-mb="path"${element.sourceText ? ` data-mb-source-text="${escapeXml(element.sourceText)}"` : ''}${element.generator ? ` data-mb-generator="${escapeXml(element.generator.kind)}"` : ''}`,
+      `data-mb="path"${element.outlinedText ? ` data-mb-source-text="${escapeXml(element.outlinedText.text)}"` : ''}${element.generator ? ` data-mb-generator="${escapeXml(element.generator.kind)}"` : ''}`,
     );
   }
   if (element.type === 'text') {

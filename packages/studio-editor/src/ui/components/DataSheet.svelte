@@ -4,14 +4,14 @@
   import { downloadBytes } from '../../formats/browser-files.js';
   import type { EditorStore } from '../store.svelte.js';
   import { updateDocument } from '../../core/commands.js';
-  import type { DerivedField, TemplateData } from '../../model/model.js';
-  import { allFieldNames, resolveRecord, validateDerivedField } from '../../core/template/derived.js';
+  import type { DerivedField, LabelData } from '../../model/model.js';
+  import { allFieldNames, fieldKeys, resolveRecord, validateDerivedField } from '../../core/template/derived.js';
   /** `onChange` is called after every committed change so the host can persist the template. */
-  let { editor, onChange = () => {} }: { editor: EditorStore; onChange?: (template: TemplateData) => void } = $props();
+  let { editor, onChange = () => {} }: { editor: EditorStore; onChange?: (template: LabelData) => void } = $props();
   let newField = $state('');
-  const template = $derived(editor.document.template);
+  const template = $derived(editor.document.data);
   const pageSize = $derived(Math.min(50, Math.max(5, Math.floor(1000 / (template?.fields.length || 1)))));
-  const start = $derived(Math.floor((template?.currentRecord ?? 0) / pageSize) * pageSize);
+  const start = $derived(Math.floor((template?.previewRecord ?? 0) / pageSize) * pageSize);
   const derivedFields = $derived(template?.derived ?? []);
   /** Rows as the label sees them: raw data plus derivedFields columns, errors shown in the cell. */
   const resolvedRows = $derived(
@@ -37,8 +37,8 @@
     if (!template) return;
     commit({ ...template, derived: derivedFields.filter((item) => item.name !== name) });
   }
-  function commit(next: TemplateData, coalesceKey?: string) {
-    editor.execute(updateDocument({ template: next }, coalesceKey));
+  function commit(next: LabelData, coalesceKey?: string) {
+    editor.execute(updateDocument({ data: next }, coalesceKey));
     onChange(next);
   }
   function setCell(row: number, field: string, value: string) {
@@ -54,12 +54,12 @@
     );
   }
   function selectRow(row: number) {
-    if (template && template.currentRecord !== row) commit({ ...template, currentRecord: row });
+    if (template && template.previewRecord !== row) commit({ ...template, previewRecord: row });
   }
   function addRow() {
     if (!template) return;
-    const blank = Object.fromEntries(template.fields.map((field) => [field, '']));
-    commit({ ...template, records: [...template.records, blank], currentRecord: template.records.length });
+    const blank = Object.fromEntries(fieldKeys(template).map((field) => [field, '']));
+    commit({ ...template, records: [...template.records, blank], previewRecord: template.records.length });
   }
   function duplicateRow(row: number) {
     if (!template) return;
@@ -67,19 +67,19 @@
     if (!source) return;
     const records = [...template.records];
     records.splice(row + 1, 0, { ...source });
-    commit({ ...template, records, currentRecord: row + 1 });
+    commit({ ...template, records, previewRecord: row + 1 });
   }
   function deleteRow(row: number) {
     if (!template) return;
     const records = template.records.filter((_, index) => index !== row);
-    commit({ ...template, records, currentRecord: Math.max(0, Math.min(template.currentRecord, records.length - 1)) });
+    commit({ ...template, records, previewRecord: Math.max(0, Math.min(template.previewRecord, records.length - 1)) });
   }
   function addField() {
     const name = newField.trim();
-    if (!template || !name || template.fields.includes(name)) return;
+    if (!template || !name || fieldKeys(template).includes(name)) return;
     commit({
       ...template,
-      fields: [...template.fields, name],
+      fields: [...template.fields, { key: name }],
       records: template.records.map((record) => ({ ...record, [name]: '' })),
     });
     newField = '';
@@ -88,7 +88,7 @@
     if (!template || template.fields.length <= 1) return;
     commit({
       ...template,
-      fields: template.fields.filter((item) => item !== field),
+      fields: template.fields.filter((item) => item.key !== field),
       records: template.records.map((record) => {
         const copy = { ...record };
         delete copy[field];
@@ -113,7 +113,7 @@
   const quote = (value: string) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
   function exportCsv() {
     if (!template) return;
-    const columns = includeDerivedInCsv ? allFieldNames(template) : template.fields;
+    const columns = includeDerivedInCsv ? allFieldNames(template) : fieldKeys(template);
     const rows = includeDerivedInCsv ? resolvedRows : template.records;
     const lines = [
       columns.map(quote).join(','),
@@ -131,7 +131,7 @@
     <table class="sheet" aria-label="Data records">
       <thead
         ><tr
-          ><th class="num" scope="col">#</th>{#each template.fields as field (field)}<th scope="col"
+          ><th class="num" scope="col">#</th>{#each fieldKeys(template) as field (field)}<th scope="col"
               ><span class="field">{field}</span
               >{#if template.fields.length > 1 && field !== template.quantityField}<button
                   type="button"
@@ -161,17 +161,17 @@
       <tbody>
         {#each template.records.slice(start, start + pageSize) as record, offset (start + offset)}
           {@const row = start + offset}
-          <tr class:current={row === template.currentRecord}>
+          <tr class:current={row === template.previewRecord}>
             <th class="num" scope="row"
               ><button
                 type="button"
                 aria-label={`Preview record ${row + 1}`}
-                aria-pressed={row === template.currentRecord}
+                aria-pressed={row === template.previewRecord}
                 title="Preview this record on the label"
                 onclick={() => selectRow(row)}>{row + 1}</button
               ></th
             >
-            {#each template.fields as field, column (field)}<td
+            {#each fieldKeys(template) as field, column (field)}<td
                 ><input
                   type="text"
                   data-row={row}
@@ -224,7 +224,7 @@
     >
       <input type="text" placeholder="New column" aria-label="New column name" bind:value={newField} /><button
         type="submit"
-        disabled={!newField.trim() || template.fields.includes(newField.trim())}>Add column</button
+        disabled={!newField.trim() || fieldKeys(template).includes(newField.trim())}>Add column</button
       >
     </form>
     <button type="button" onclick={() => (formula = { name: '', expression: '' })} disabled={!!formula}
@@ -268,7 +268,7 @@
         {formulaError ??
           'Any {{field | transform}} expression; earlier derived columns can be used by later ones. The preview shows the current record.'}
       </p>
-      {#if !formulaError && formula.expression && template.records[template.currentRecord]}
+      {#if !formulaError && formula.expression && template.records[template.previewRecord]}
         {@const preview = resolveRecord(
           {
             ...template,
@@ -277,7 +277,7 @@
               { name: '__preview', expression: formula.expression },
             ],
           },
-          template.records[template.currentRecord],
+          template.records[template.previewRecord],
           { lenient: true },
         ).__preview}
         <output class="preview">= {preview}</output>

@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { pageSizeMm, type TemplateData } from '../../model/model.js';
+  import { pageSizeMm, type LabelData } from '../../model/model.js';
+  import { fieldKeys, fieldLabel } from '../../core/template/derived.js';
   import type { BatchPage } from '../../output/print/batch-documents.js';
   import type { QuantityReview } from '../../output/print/quantities.js';
   import type { PrinterSdk } from '../../engine/sdk-types.js';
@@ -15,7 +16,7 @@
     busy,
     onQuantityChange,
   }: {
-    template: TemplateData;
+    template: LabelData;
     field: string;
     quantities: QuantityReview;
     pages: BatchPage[];
@@ -29,7 +30,11 @@
   let selected = $state(0);
   const index = $derived(Math.min(selected, pages.length - 1));
   const preview = $derived(pages[index]);
-  const fields = $derived(template.fields.filter((key) => key !== field).slice(0, 2));
+  const fields = $derived(
+    fieldKeys(template)
+      .filter((key) => key !== field)
+      .slice(0, 2),
+  );
   const invalid = $derived(new Set(quantities.invalid));
   const stop = $derived(Math.min(template.records.length, start + pageSize));
 
@@ -62,8 +67,7 @@
     <table aria-label="Copies by record">
       <thead
         ><tr
-          ><th>Row</th><th>{fields.map((key) => template.fieldLabels?.[key] ?? key).join(' · ') || 'Record'}</th><th
-            >Copies</th
+          ><th>Row</th><th>{fields.map((key) => fieldLabel(template, key)).join(' · ') || 'Record'}</th><th>Copies</th
           ></tr
         ></thead
       >

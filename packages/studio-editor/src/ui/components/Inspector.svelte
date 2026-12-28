@@ -2,6 +2,7 @@
 <script lang="ts">
   import Panel from './Panel.svelte';
   import { pageZones } from '../../model/model.js';
+  import { withZone } from '../../core/geometry/zones.js';
   import TransformSection from '../inspector/TransformSection.svelte';
   import TextSection from '../inspector/TextSection.svelte';
   import ImageSection from '../inspector/ImageSection.svelte';
@@ -51,14 +52,8 @@
       {:else if element.type === 'group'}<p>{element.children.length} child elements</p>{/if}
       <label
         >Assigned zone<select
-          value={String(element.constraints?.find((item) => item.kind === 'zone')?.value ?? '')}
-          onchange={(e) =>
-            patch(element.id, {
-              constraints: [
-                ...(element.constraints ?? []).filter((item) => item.kind !== 'zone'),
-                ...(e.currentTarget.value ? [{ kind: 'zone', value: e.currentTarget.value }] : []),
-              ],
-            })}
+          value={element.constraints?.zone ?? ''}
+          onchange={(e) => patch(element.id, { constraints: withZone(element.constraints, e.currentTarget.value) })}
           ><option value="">None</option>{#each pageZones(editor.document) as zone}<option value={zone.id}
               >{zone.name ?? zone.id}</option
             >{/each}</select

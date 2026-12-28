@@ -18,6 +18,7 @@
     emptyLayout,
     emptyLayoutCarry,
     exportBatchPdf,
+    fieldKeys,
     resolveRecord,
     storedDocuments,
     withThermalFallback,
@@ -138,10 +139,11 @@
   function edit(pickRows = false) {
     if (!printLayout || busy || exporting || loading || drivePending) return;
     const draft = edited
-      ? { ...edited, document: { ...printLayout, template: edited.document.template } }
+      ? { ...edited, document: { ...printLayout, data: edited.document.data } }
       : { ...startDraft(printLayout, review), carry: cloneCarry(templateCarry()) };
     if (!pickRows) return onEdit(draft, applyChanges);
-    const { fields, records } = draft.document.template!;
+    const { records } = draft.document.data!;
+    const fields = fieldKeys(draft.document.data);
     selection = records.map((_, i) => i);
     choosing = {
       draft,
@@ -162,9 +164,9 @@
   function applySelection() {
     if (!choosing || !selection.length) return;
     const { draft } = choosing;
-    const template = draft.document.template!;
+    const template = draft.document.data!;
     const records = selection.map((i) => template.records[i]);
-    applyChanges({ ...draft, document: { ...draft.document, template: { ...template, records, currentRecord: 0 } } });
+    applyChanges({ ...draft, document: { ...draft.document, data: { ...template, records, previewRecord: 0 } } });
     choosing = undefined;
   }
 

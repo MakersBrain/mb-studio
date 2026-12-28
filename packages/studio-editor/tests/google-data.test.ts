@@ -137,7 +137,7 @@ describe('read-only Google Drive data', () => {
     const { session, signal, editor, files, requests } = fixture();
     const original = editor.document;
     const layout = defaultDocument();
-    layout.template = { fields: ['sku'], records: [{ sku: 'private' }], currentRecord: 0 };
+    layout.data = { fields: [{ key: 'sku' }], records: [{ sku: 'private' }], previewRecord: 0 };
     const file = { ...sheet, name: 'template.json', mimeType: 'application/json' };
     requests
       .mockResolvedValueOnce(Response.json(file))
@@ -146,7 +146,7 @@ describe('read-only Google Drive data', () => {
     const carry = emptyCarry();
     files.open.mockResolvedValueOnce({ document: layout, carry });
     const loaded = await session.pickTemplate(signal);
-    expect(loaded?.document.template?.records).toEqual([]);
+    expect(loaded?.document.data?.records).toEqual([]);
     expect(loaded?.document.id).not.toBe(layout.id);
     // The layout keeps the element ids, so it keeps the carry it was read with (story E3-07), with only the resource
     // ids the layout names (story E3-13): here none.

@@ -51,7 +51,7 @@
   const values = $derived<FieldMapping>({ ...mapping, bindings });
   const tooMany = $derived(ids.length * bindings.length > 500_000);
   const prepared = $derived(recordsFor(table, tooMany ? ids.slice(index, index + 1) : ids, layout, values));
-  const counts = $derived(reviewQuantities(prepared.template.records, prepared.quantity));
+  const counts = $derived(reviewQuantities(prepared.data.records, prepared.quantity));
   const invalid = $derived(counts.invalid.map((i) => ids[i]));
   const sourceRow = (id: number) => table.rowNumbers?.[id] ?? id + 1;
   const problem = $derived(
@@ -68,9 +68,9 @@
               : counts.error,
   );
   const draft = $derived(
-    prepareDraft(layout, prepared.template, prepared.quantity, blank ? bindings.slice(0, 4).map((b) => b.name) : []),
+    prepareDraft(layout, prepared.data, prepared.quantity, blank ? bindings.slice(0, 4).map((b) => b.name) : []),
   );
-  const sample = $derived(prepared.template.records[tooMany ? 0 : index]);
+  const sample = $derived(prepared.data.records[tooMany ? 0 : index]);
   let picture = $state('');
   let warning = $state('');
   $effect(() => {
@@ -82,7 +82,7 @@
     let url: string | undefined;
     let stopped = false;
     try {
-      const resolved = materializeRecord({ ...doc, template: { ...doc.template!, records: [record] } }, 0, {
+      const resolved = materializeRecord({ ...doc, data: { ...doc.data!, records: [record] } }, 0, {
         now: new Date(),
       });
       // The images' bytes are read from the page's index (story E3-20).

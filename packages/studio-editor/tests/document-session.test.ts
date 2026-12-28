@@ -179,7 +179,9 @@ describe('PWA document session', () => {
     vi.useFakeTimers();
     const f = fixture();
     await f.session.start();
-    f.editor.execute(updateDocument({ template: { fields: ['name'], records: [{ name: 'one' }], currentRecord: 0 } }));
+    f.editor.execute(
+      updateDocument({ data: { fields: [{ key: 'name' }], records: [{ name: 'one' }], previewRecord: 0 } }),
+    );
     const original = f.editor.document;
     flushSync();
     await vi.advanceTimersByTimeAsync(1500);
@@ -187,8 +189,8 @@ describe('PWA document session', () => {
     flushSync();
     await vi.advanceTimersByTimeAsync(1500);
     expect(f.database.saveTemplate.mock.calls).toEqual([
-      [original.id, original.template],
-      ['copy', original.template],
+      [original.id, original.data],
+      ['copy', original.data],
     ]);
     expect(f.database.autosave).toHaveBeenLastCalledWith(f.editor.document, f.editor.carry);
   });
@@ -197,7 +199,9 @@ describe('PWA document session', () => {
     vi.useFakeTimers();
     const f = fixture();
     await f.session.start();
-    f.editor.execute(updateDocument({ template: { fields: ['name'], records: [{ name: 'one' }], currentRecord: 0 } }));
+    f.editor.execute(
+      updateDocument({ data: { fields: [{ key: 'name' }], records: [{ name: 'one' }], previewRecord: 0 } }),
+    );
     flushSync();
     await f.dispose();
     await vi.advanceTimersByTimeAsync(2000);

@@ -9,9 +9,9 @@ export function materializeRecord(
   recordIndex: number,
   options: { locale?: string; now?: Date } = {},
 ): LabelDocument {
-  const raw = document.template?.records[recordIndex];
+  const raw = document.data?.records[recordIndex];
   if (!raw) throw new Error(`Unknown template record ${recordIndex}`);
-  const record = resolveRecord(document.template, raw, options);
+  const record = resolveRecord(document.data, raw, options);
   const result = cloneDocument(document);
   activePage(result).elements.forEach((element) => {
     if (element.type === 'barcode' || element.type === 'qr-code')
@@ -26,11 +26,11 @@ export function materializeRecord(
     const merged = mergeText(story, { record, ...options });
     return withRuns(story, merged.text, merged.runs);
   });
-  delete result.template;
+  delete result.data;
   return result;
 }
 export function materializeBatch(document: LabelDocument, options: { locale?: string; now?: Date } = {}) {
-  return (document.template?.records ?? []).map((_, index) => materializeRecord(document, index, options));
+  return (document.data?.records ?? []).map((_, index) => materializeRecord(document, index, options));
 }
 
 /** Data merge on a story, keeping its styled runs in step with the merged text. */

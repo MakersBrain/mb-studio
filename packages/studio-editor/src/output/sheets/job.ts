@@ -9,7 +9,7 @@ export function materializeSheetJob(document: LabelDocument, selection: SheetJob
     const copies = boundedCount(selection.copies, 'copies');
     return Array.from({ length: copies }, () => cloneDocument(document));
   }
-  const records = document.template?.records ?? [];
+  const records = document.data?.records ?? [];
   const indexes = selection.recordIndexes ?? records.map((_, index) => index);
   if (!indexes.length) throw new Error('Import or select at least one CSV record.');
   return indexes.map((index) => {

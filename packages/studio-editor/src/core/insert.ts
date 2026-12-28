@@ -301,7 +301,10 @@ export function insertElement(
             ]),
       ...(generator ? { generator } : {}),
     };
-  } else
+  } else if (type === 'line')
+    // A line has no fill in v6 (story E3-15), whatever the tool's.
+    element = { ...base, type, stroke: paint.stroke };
+  else
     element = {
       ...base,
       type,

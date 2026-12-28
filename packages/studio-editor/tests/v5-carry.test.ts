@@ -27,6 +27,7 @@ import {
 } from '../src/index.js';
 import { fromMicrometres, fromPermille, transformFromMm, transformInMm } from '../src/model/units.js';
 import { adoptResource, adoptTexts } from '../src/core/resource-data.js';
+import { storedDefault } from './helpers/stored.js';
 
 /**
  * The carry (story E3-07, `core/v5-carry.ts`). Most of these tests give it an exact form by hand: the opacity a v5
@@ -108,7 +109,7 @@ describe('the v5 carry', () => {
         resource: sha256,
         fit: 'contain',
         rasterHint: { dither: 'auto', threshold: 128, invert: false },
-        constraints: [{ kind: 'aspect' }],
+        constraints: { preserveAspect: true },
         transform: transformFromMm({ x: 10, y: 1, width: 5, height: 5, rotation: 0 }),
         visible: true,
         locked: false,
@@ -253,8 +254,11 @@ describe('the v5 carry', () => {
     expect(read.carry).toEqual(emptyCarry());
     // An entry an earlier build stored holds the model of version 4, whose elements held their paint order, their
     // transform in millimetres and degrees, their opacity as a fraction and their paint in the v4 form insert wrote (story E3-11).
+    // Its media in millimetres, as `defaultDocument` made it before story E3-14 split it into the page and the profile.
+    const { format: _f, version: _v, pages: _p, outputs: _o, defaultOutput: _d, ...model } = structuredClone(document);
     const entry = {
-      ...structuredClone(document),
+      ...storedDefault(document.createdAt),
+      ...model,
       elements: activePage(document).elements.map((item) => {
         const { stroke, ...rest } = item as ShapeElement;
         return {

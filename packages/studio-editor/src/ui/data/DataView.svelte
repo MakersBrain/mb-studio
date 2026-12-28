@@ -271,7 +271,7 @@
     });
   }
   function apply(draft: DataDraft, fields: FieldMapping, remember: boolean) {
-    const count = current.template?.records.length ?? 0;
+    const count = current.data?.records.length ?? 0;
     if (count && !confirm(`Replace ${count} records in the working copy? Changes to those records will be discarded.`))
       return;
     mapping = fields;
