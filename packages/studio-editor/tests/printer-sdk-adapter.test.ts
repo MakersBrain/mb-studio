@@ -812,7 +812,6 @@ describe('PNG helpers', () => {
       resourceId: document.resources[0].id,
       fit: 'stretch',
       transform: { ...bounds, rotation: 0 },
-      zIndex: 0,
       visible: true,
       locked: false,
     });

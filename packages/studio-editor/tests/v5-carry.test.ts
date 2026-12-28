@@ -32,7 +32,6 @@ const shape = (id: string, x: number): LabelElement => ({
   name: id,
   type: 'rectangle',
   transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
-  zIndex: 0,
   visible: true,
   locked: false,
   strokeWidth: 0.2,
@@ -167,7 +166,9 @@ describe('the v5 carry', () => {
     expect(read.upgraded).toBeUndefined();
     // Until E3-10 moves values out of the model, reading fills nothing: the model holds the value, the file the bytes.
     expect(read.carry).toEqual(emptyCarry());
-    const legacy = storedDocuments.decode(structuredClone(document));
+    // An entry an earlier build stored holds the model of version 4, whose elements held their paint order.
+    const entry = { ...structuredClone(document), elements: document.elements.map((item) => ({ ...item, zIndex: 0 })) };
+    const legacy = storedDocuments.decode(entry);
     expect(legacy.document).toEqual(document);
     expect(legacy.upgraded).toEqual(toSdkDocument(document, emptyCarry()));
   });

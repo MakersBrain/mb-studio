@@ -92,11 +92,13 @@ export function materializeZonePages(document: LabelDocument, zones: Zone[]): La
       delete page.template;
       pages.set(placement.page, page);
     }
+    const placed = (id: string) => `${id}:record:${placement.record}:zone:${zone.id}`;
     for (const element of record.elements) {
+      // Each record's copies go on top of the page's paint order, in the record's order, groups with their children.
       const copy = structuredClone(element);
-      copy.id = `${element.id}:record:${placement.record}:zone:${zone.id}`;
+      copy.id = placed(element.id);
       copy.name = `${element.name} (record ${placement.record + 1}, ${zone.name})`;
-      copy.zIndex = page.elements.length;
+      if (copy.type === 'group') copy.children = copy.children.map(placed);
       /* Element coordinates remain zone-local; the authoritative SDK applies the zone origin exactly once. */ copy.constraints =
         [...(copy.constraints ?? []).filter((item) => item.kind !== 'zone'), { kind: 'zone', value: zone.id }];
       page.elements.push(copy);

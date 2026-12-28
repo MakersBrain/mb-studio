@@ -2,9 +2,9 @@
 <!-- The inspector's name, position, size, rotation and layer fields, shown for every element. -->
 <script lang="ts">
   import type { EditorStore } from '../store.svelte.js';
-  import { patchElement } from '../../core/commands.js';
+  import { moveToPaintPosition, patchElement } from '../../core/commands.js';
   import { executeSelectionRequest } from '../../core/selection-operations.js';
-  import type { LabelElement } from '../../model/model.js';
+  import { paintIndex, type LabelElement } from '../../model/model.js';
   import { elementRootBounds } from '../../core/geometry/zones.js';
   import { millimetres, number } from './fields.js';
   let { editor, element }: { editor: EditorStore; element: LabelElement } = $props();
@@ -75,12 +75,20 @@
         patch(element.id, { transform: { ...element.transform, rotation: number(e.currentTarget.value) } })}
     /></label
   >
+  <!-- The element's place in the paint order, from 1 at the bottom (story E3-09). -->
   <label
     >Layer<input
       type="number"
+      title="Position in the paint order. 1 is the bottom."
       step="1"
-      value={element.zIndex}
-      onchange={(e) => patch(element.id, { zIndex: number(e.currentTarget.value) })}
+      min="1"
+      max={editor.document.elements.length}
+      value={paintIndex(editor.document, element.id) + 1}
+      onchange={(e) => {
+        editor.execute(moveToPaintPosition(element.id, number(e.currentTarget.value)));
+        // A position outside the list moves the element to the nearest end; the field shows where it went.
+        e.currentTarget.value = String(paintIndex(editor.document, element.id) + 1);
+      }}
     /></label
   >
 </div>

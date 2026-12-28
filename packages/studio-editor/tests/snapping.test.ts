@@ -7,7 +7,6 @@ const shape = (id: string, x: number): LabelElement => ({
   name: id,
   type: 'rectangle',
   transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
-  zIndex: 0,
   visible: true,
   locked: false,
   strokeWidth: 0.2,

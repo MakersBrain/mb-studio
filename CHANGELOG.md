@@ -6,6 +6,33 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The element list is the paint order** (story E3-09, decision W2). The
+  model no longer has `zIndex` or `groupId` on `ElementBase`: an element's
+  place in `LabelDocument.elements`, bottom first, is its paint order, and a
+  group lists its children in `children`, which replaces `childIds`.
+  `DocumentIndex` gains `order` and `parent`, and the root exports gain
+  `parentGroup(document, id)`, `paintIndex(document, id)`,
+  `moveToPaintPosition(id, position)`, counted from 1 at the bottom, and
+  `v5PaintOrder(elements)`, the stable sort on `zOrder` that the v5
+  renderer paints by. Reading a v5 file lists its elements in that order;
+  saving writes them in paint order with `zOrder` from the position, so a
+  file whose `zOrder` had gaps, repeats or an array order unlike the paint
+  order is saved with the elements reordered and `zOrder` renumbered, and
+  prints the same. The thermal fallback in the editor state keeps its v4
+  shape and the key order the file held (`V5ElementCarry.fallbackKeys`).
+  `reorderElement` moves the element in the list; `duplicateElements` puts
+  each copied tree just above the topmost element of its source, and the
+  copy of a grouped element joins its group; `groupElements` places the
+  group just above its topmost child; `patchElement` refuses `children`;
+  `copyElements` copies the children of a copied group, and the new
+  `addElements(elements)` adds them in one step, so one undo takes a pasted
+  group back whole. Pasted elements now go on top of the paint order, where
+  they took their source's `zIndex` before. An entry stored before E3-07
+  converts with its paint order and groups as the file it was, its elements
+  reordered and `zOrder` renumbered where its `zIndex` had gaps, repeats or
+  an array order unlike the paint order. In the inspector, the **Layer**
+  field shows and edits the position in the paint order, counted from 1 at
+  the bottom, where it showed the stored `zIndex`.
 - **Code elements use the v6 names** (story E3-08, W9). In the model a QR
   code is a `'qr-code'` element (`QrElement.type`), barcodes and QR codes
   keep their content in `data` instead of `value`, UPC-A is `'upc-a'`

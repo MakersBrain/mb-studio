@@ -11,6 +11,8 @@ import {
   type TextRun,
   isEffectivelyLocked,
   isEffectivelyVisible,
+  paintIndex,
+  parentGroup,
 } from '../model/model.js';
 import { allFieldNames } from '../core/template/derived.js';
 import {
@@ -92,10 +94,11 @@ const common = (element: LabelElement, document: LabelDocument) => {
   return {
     id: element.id,
     transform: { ...bounds(transform), rotationMillidegrees: Math.round(transform.rotation * 1000) },
-    zOrder: element.zIndex,
+    // The list is the paint order (story E3-09): v5's zOrder is the place in it, and groupId the group that lists it.
+    zOrder: paintIndex(document, element.id),
     visible: isEffectivelyVisible(document, element),
     locked: isEffectivelyLocked(document, element),
-    groupId: element.groupId ?? null,
+    groupId: parentGroup(document, element.id)?.id ?? null,
     constraints:
       element.constraints || rendersContained(element)
         ? {
@@ -327,7 +330,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
           ...optional('color', sdkColour(element.color)),
         };
       case 'group':
-        return { ...base, type: 'group', children: element.childIds };
+        return { ...base, type: 'group', children: element.children };
     }
   });
   return {
@@ -379,10 +382,8 @@ const sdkCommon = (
     id: String(raw.id),
     name: saved.name,
     transform: { ...fromBounds(transform), rotation: fromMm(transform.rotationMillidegrees ?? 0) },
-    zIndex: Number(raw.zOrder),
     visible: saved.visible,
     locked: saved.locked,
-    ...(raw.groupId ? { groupId: String(raw.groupId) } : {}),
     ...(constraints ? { constraints } : {}),
     ...optional(
       'opacity',
@@ -420,11 +421,21 @@ function textWithRuns(
   return normal ? { ...element, runs: normal } : element;
 }
 /**
+ * The elements of a v5 file in the order they paint: a stable sort on `zOrder`, ties kept in array order, as the v5
+ * renderer sorts them (`sort_by_key`, mb-studio-sdk `src/v5/render.rs:162`) and the converter orders them. Real files
+ * have gaps and repeats in `zOrder`, and an array order that differs from it (story E3-09).
+ */
+export function v5PaintOrder<T extends Record<string, unknown>>(elements: readonly T[]): T[] {
+  const key = (element: T) => (Number.isFinite(element.zOrder) ? Number(element.zOrder) : 0);
+  return [...elements].sort((a, b) => key(a) - key(b));
+}
+/**
  * Reads SDK document v5. The carry, when given, receives what the file holds and the model has no place for (story E3-07,
  * `core/v5-carry.ts`); a caller that keeps the document keeps that carry beside it and writes the document with it.
- * Nothing goes there yet: the model still holds every value of a v5 file until E3-10.
+ * Since E3-09 the elements are listed in paint order (`v5PaintOrder`), each group's `children` as the file lists them,
+ * and the carry keeps the key order of each thermal fallback, which held the `zIndex` and `groupId` the model dropped.
  */
-export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument {
+export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument {
   if (!value || typeof value !== 'object') throw new Error('Document must be an object');
   const sdk = value as Partial<SdkDocument>;
   if (
@@ -451,7 +462,7 @@ export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument
   const imageRendering = renderImages(sdk.extensions?.['makersbrain.render:images']);
   /** Drawings generated for printing; the editor rebuilds them from the saved element. */
   const redrawn = new Set<string>();
-  const elements = sdk.elements.map((raw) => {
+  const elements = v5PaintOrder(sdk.elements).map((raw) => {
     const saved = restoreElementMetadata(complete, {
       id: String(raw.id),
       name: String(raw.type),
@@ -466,7 +477,10 @@ export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument
     const pattern = saved.fillPattern ? { fillPattern: saved.fillPattern } : {};
     if (saved.fallback && raw.type === 'svg') {
       redrawn.add(String(raw.resource));
-      return { ...saved.fallback, ...base };
+      // The fallback is a v4 element: its paint order and group come from the list and the groups, as for the others.
+      const { zIndex: _zIndex, groupId: _groupId, ...element } = { ...saved.fallback, ...base };
+      if (carry) carry.elements[base.id] = { ...carry.elements[base.id], fallbackKeys: Object.keys(saved.fallback) };
+      return element;
     }
     const type = String(raw.type);
     if (type === 'text') {
@@ -529,7 +543,7 @@ export function fromSdkDocument(value: unknown, _carry?: V5Carry): LabelDocument
         ...(typeof raw.quietZone === 'number' ? { quietZone: raw.quietZone } : {}),
         ...optional('color', fromSdkColour(raw.color)),
       };
-    if (type === 'group') return { ...base, type: 'group', childIds: raw.children };
+    if (type === 'group') return { ...base, type: 'group', children: raw.children };
     const filled = raw.fill === true;
     const fillColor = lossless(
       saved.paint?.fillColor,

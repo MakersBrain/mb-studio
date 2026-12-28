@@ -13,7 +13,6 @@ const rectangle = (
   name: id,
   type: 'rectangle',
   transform: { x, y, width, height, rotation: 0 },
-  zIndex: Number(id === 'b'),
   visible: true,
   locked: false,
   strokeWidth: 0.3,
@@ -57,7 +56,6 @@ describe('boolean shape operations', () => {
         name: 'b',
         type: 'path',
         transform: { x: 2, y: 2, width: 3, height: 3, rotation: 0 },
-        zIndex: 1,
         visible: true,
         locked: false,
         commands: [

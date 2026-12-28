@@ -2,6 +2,7 @@
 import type {
   Bounds,
   ElementBase,
+  GroupElement,
   Id,
   LabelDocument,
   LabelElement,
@@ -9,7 +10,14 @@ import type {
   Point,
   Transform,
 } from '../model/model.js';
-import { documentsEqual, indexDocument, invalidateDocumentIndex, isEffectivelyLocked, uuid } from '../model/model.js';
+import {
+  documentsEqual,
+  indexDocument,
+  invalidateDocumentIndex,
+  isEffectivelyLocked,
+  parentGroup,
+  uuid,
+} from '../model/model.js';
 import { elementRootBounds, elementRootOffset } from './geometry/zones.js';
 import {
   breakPathAt,
@@ -63,15 +71,13 @@ export const changed = (document: LabelDocument, mutate: (copy: LabelDocument) =
 };
 /** Group bounds are derived state: refit every group to its children after each command, innermost groups first. */
 function fitGroupsToChildren(document: LabelDocument): void {
-  const { byId } = indexDocument(document);
+  const { byId, parent } = indexDocument(document);
   const depth = (element: LabelElement): number => {
     let level = 0;
-    let current = element;
-    while (current.groupId) {
-      const parent = byId.get(current.groupId);
-      if (!parent) break;
+    const seen = new Set<Id>([element.id]);
+    for (let current = parent.get(element.id); current && !seen.has(current.id); current = parent.get(current.id)) {
+      seen.add(current.id);
       level++;
-      current = parent;
     }
     return level;
   };
@@ -80,7 +86,7 @@ function fitGroupsToChildren(document: LabelDocument): void {
     .map((group) => ({ group, depth: depth(group) }))
     .sort((a, b) => b.depth - a.depth);
   for (const { group } of groups) {
-    const children = group.childIds.flatMap((id) => {
+    const children = group.children.flatMap((id) => {
       const child = byId.get(id);
       return child ? [child] : [];
     });
@@ -103,37 +109,36 @@ const elementById = (doc: LabelDocument, id: Id): LabelElement => {
   return item;
 };
 
-/** Checks the bidirectional group links relied on by editor commands. */
+/**
+ * Checks the group rules the editor commands rely on (decision W2, rules 2 and 3 of `studio-v6.md`): each group's
+ * `children` name elements of the document, none twice and not the group itself, no element is listed by two groups,
+ * and groups form no cycle.
+ */
 export function assertGroupInvariants(document: LabelDocument): void {
   const elements = new Map(document.elements.map((element) => [element.id, element]));
   const groups = new Map(
     document.elements.filter((element) => element.type === 'group').map((group) => [group.id, group]),
   );
-  for (const element of document.elements) {
-    if (!element.groupId) continue;
-    const parent = groups.get(element.groupId);
-    if (!parent) throw new Error(`Element ${element.id} references missing group ${element.groupId}`);
-    if (!parent.childIds.includes(element.id))
-      throw new Error(`Group ${parent.id} does not contain child ${element.id}`);
-  }
+  const owner = new Map<Id, Id>();
   for (const group of groups.values()) {
     const children = new Set<Id>();
-    for (const childId of group.childIds) {
+    for (const childId of group.children) {
       if (childId === group.id) throw new Error(`Group ${group.id} cannot contain itself`);
       if (children.has(childId)) throw new Error(`Group ${group.id} contains duplicate child ${childId}`);
       children.add(childId);
-      const child = elements.get(childId);
-      if (!child) throw new Error(`Group ${group.id} references missing child ${childId}`);
-      if (child.groupId !== group.id) throw new Error(`Child ${childId} does not reference group ${group.id}`);
+      if (!elements.has(childId)) throw new Error(`Group ${group.id} references missing child ${childId}`);
+      const other = owner.get(childId);
+      if (other) throw new Error(`Element ${childId} belongs to groups ${other} and ${group.id}`);
+      owner.set(childId, group.id);
     }
   }
   const visiting = new Set<Id>();
   const visited = new Set<Id>();
-  const visit = (group: Extract<LabelElement, { type: 'group' }>) => {
+  const visit = (group: GroupElement) => {
     if (visiting.has(group.id)) throw new Error(`Group cycle includes ${group.id}`);
     if (visited.has(group.id)) return;
     visiting.add(group.id);
-    for (const childId of group.childIds) {
+    for (const childId of group.children) {
       const child = groups.get(childId);
       if (child) visit(child);
     }
@@ -143,6 +148,7 @@ export function assertGroupInvariants(document: LabelDocument): void {
   for (const group of groups.values()) visit(group);
 }
 
+/** Adds the element on top of the paint order, as the last of the list. */
 export const addElement = (element: LabelElement): Command => ({
   label: `Add ${element.type}`,
   apply: (doc) =>
@@ -150,6 +156,36 @@ export const addElement = (element: LabelElement): Command => ({
       copy.elements.push(structuredClone(element));
     }),
 });
+/**
+ * Adds the elements on top of the paint order in one step, in their order, as a paste does: a pasted group and its
+ * children come and go together, so one undo never leaves a group naming a child that is gone.
+ */
+export const addElements = (elements: readonly LabelElement[]): Command => ({
+  label: elements.length === 1 ? `Add ${elements[0].type}` : 'Add elements',
+  apply: (doc) =>
+    changed(doc, (copy) => {
+      copy.elements.push(...structuredClone(elements));
+      assertGroupInvariants(copy);
+    }),
+});
+/**
+ * Takes the elements of `ids` out of the list and out of the groups that hold them. The children of a removed group
+ * stay, at the root (story E3-09: no group lists them any more).
+ */
+function dropElements(document: LabelDocument, ids: ReadonlySet<Id>): void {
+  document.elements = document.elements.filter((element) => !ids.has(element.id));
+  for (const element of document.elements)
+    if (element.type === 'group' && element.children.some((id) => ids.has(id)))
+      element.children = element.children.filter((id) => !ids.has(id));
+  invalidateDocumentIndex(document);
+}
+/** Puts each group's `children` in paint order, the order the editor keeps them in. */
+function sortChildren(document: LabelDocument, groups: Iterable<GroupElement>): void {
+  const order = new Map(document.elements.map((element, index) => [element.id, index]));
+  const place = (id: Id) => order.get(id) ?? Number.POSITIVE_INFINITY;
+  for (const group of groups) group.children.sort((a, b) => place(a) - place(b));
+  invalidateDocumentIndex(document);
+}
 export const removeElements = (ids: Iterable<Id>): Command => {
   const selected = new Set(ids);
   return {
@@ -157,23 +193,21 @@ export const removeElements = (ids: Iterable<Id>): Command => {
     apply: (doc) =>
       changed(doc, (copy) => {
         const placements = rootPlacements(copy);
-        copy.elements = copy.elements.filter((element) => !selected.has(element.id));
-        copy.elements.forEach((element) => {
-          if (element.groupId && selected.has(element.groupId)) delete element.groupId;
-          if (element.type === 'group') element.childIds = element.childIds.filter((id) => !selected.has(id));
-        });
+        dropElements(copy, selected);
         restoreRootPlacements(copy, placements);
         assertGroupInvariants(copy);
       }),
   };
 };
+/** Fields only dedicated commands change: identity, the group's children, and the v4 paint order and group fields. */
+const linkFields = ['id', 'type', 'children', 'zIndex', 'groupId', 'childIds'];
 export const patchElement = (id: Id, patch: Partial<LabelElement>): Command => ({
   label: 'Edit element',
   coalesceKey: `edit:${id}:${Object.keys(patch).sort().join(',')}`,
   apply: (doc) =>
     changed(doc, (copy) => {
-      if (['id', 'type', 'groupId', 'childIds'].some((key) => Object.hasOwn(patch, key)))
-        throw new Error('Element identity and group links require a dedicated command');
+      if (linkFields.some((key) => Object.hasOwn(patch, key)))
+        throw new Error('Element identity, paint order and group links require a dedicated command');
       const element = elementById(copy, id);
       // A new text without runs keeps the styles on what did not change, never stale runs.
       const text = 'text' in patch && !('runs' in patch) && element.type === 'text' && element.runs?.length;
@@ -252,7 +286,8 @@ export const joinLineElements = (ids: Iterable<Id>): Command => {
           filled: false,
           strokeJoin: first.strokeJoin ?? 'round',
         };
-        copy.elements = copy.elements.filter((element) => !selected.includes(element.id) || element.id === first.id);
+        // The path takes the first line's place in the paint order and in its group.
+        dropElements(copy, new Set(selected.filter((id) => id !== first.id)));
         copy.elements[copy.elements.findIndex((element) => element.id === first.id)] = path;
       }),
   };
@@ -344,7 +379,7 @@ export const joinPathElements = (ids: Iterable<Id>): Command => {
           height,
           rotation: 0,
         };
-        copy.elements = copy.elements.filter((element) => !selected.includes(element.id) || element.id === first.id);
+        dropElements(copy, new Set(selected.filter((id) => id !== first.id)));
       }),
   };
 };
@@ -609,7 +644,7 @@ export const moveElements = (ids: Iterable<Id>, delta: Point): Command => {
           if (moving.has(id)) return;
           const element = elementById(copy, id);
           moving.add(id);
-          if (element.type === 'group') element.childIds.forEach(include);
+          if (element.type === 'group') element.children.forEach(include);
         };
         selected.forEach(include);
         copy.elements.forEach((element) => {
@@ -689,6 +724,12 @@ export const rotateSelection = (ids: Iterable<Id>, center: Point, degrees: numbe
       }),
   };
 };
+/**
+ * Copies the elements of `ids`, with everything inside a copied group, above their sources in the paint order (story
+ * E3-09). Each copied tree goes in one block just above the topmost element of its source, in the order of its source,
+ * so a copied group paints above the whole of the original, as a duplicate does in Figma, Illustrator and Affinity. A
+ * copied group holds the copies of its children; the copy of an element whose group is not copied joins that group.
+ */
 export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 1 }): Command => {
   const selected = new Set(ids);
   const copied = new Map<Id, Id>();
@@ -698,33 +739,49 @@ export const duplicateElements = (ids: Iterable<Id>, offset: Point = { x: 1, y: 
     apply: (doc) =>
       changed(doc, (copy) => {
         copied.clear();
-        const include = (id: Id) => {
-          if (selected.has(id)) return;
-          selected.add(id);
-          const element = elementById(copy, id);
-          if (element.type === 'group') element.childIds.forEach(include);
+        const sources = descendantIds(copy, selected);
+        const replacements = new Map([...sources].map((id) => [id, uuid()]));
+        const parents = new Map([...sources].map((id) => [id, parentGroup(copy, id)]));
+        // The root of each copied tree: the source the walk up meets last before leaving what is copied.
+        const roots = new Map<Id, Id>();
+        const rootOf = (id: Id): Id => {
+          let root = roots.get(id);
+          if (root === undefined) {
+            const parent = parents.get(id);
+            root = parent && sources.has(parent.id) ? rootOf(parent.id) : id;
+            roots.set(id, root);
+          }
+          return root;
         };
-        [...selected].forEach((id) => {
-          const element = elementById(copy, id);
-          if (element.type === 'group') element.childIds.forEach(include);
-        });
-        const source = copy.elements.filter((item) => selected.has(item.id));
-        const replacements = new Map(source.map((item) => [item.id, uuid()]));
-        const firstZIndex = copy.elements.length;
-        for (const [index, item] of source.entries()) {
+        // One pass in paint order: each tree's copies in the order of their sources, and the topmost of its sources.
+        const trees = new Map<Id, LabelElement[]>();
+        const tops = new Map<Id, Id>();
+        for (const item of copy.elements) {
+          if (!sources.has(item.id)) continue;
           const duplicate = structuredClone(item);
           duplicate.id = replacements.get(item.id)!;
           copied.set(duplicate.id, item.id);
           duplicate.name = `${item.name} copy`;
           duplicate.transform.x += offset.x;
           duplicate.transform.y += offset.y;
-          duplicate.zIndex = firstZIndex + index;
-          if (duplicate.groupId && replacements.has(duplicate.groupId))
-            duplicate.groupId = replacements.get(duplicate.groupId);
-          else delete duplicate.groupId;
-          if (duplicate.type === 'group') duplicate.childIds = duplicate.childIds.map((id) => replacements.get(id)!);
-          copy.elements.push(duplicate);
+          if (duplicate.type === 'group') duplicate.children = duplicate.children.map((id) => replacements.get(id)!);
+          const root = rootOf(item.id);
+          const tree = trees.get(root);
+          if (tree) tree.push(duplicate);
+          else trees.set(root, [duplicate]);
+          tops.set(root, item.id);
         }
+        // Each copied tree goes just above the topmost element of its source.
+        const blocks = new Map([...trees].map(([root, tree]) => [tops.get(root)!, tree]));
+        copy.elements = copy.elements.flatMap((item) => [item, ...(blocks.get(item.id) ?? [])]);
+        invalidateDocumentIndex(copy);
+        const joined = new Set<GroupElement>();
+        for (const [id, parent] of parents)
+          if (parent && !sources.has(parent.id)) {
+            parent.children.push(replacements.get(id)!);
+            joined.add(parent);
+          }
+        sortChildren(copy, joined);
         assertGroupInvariants(copy);
       }),
   };
@@ -823,27 +880,47 @@ export const distributeElements = (ids: Iterable<Id>, axis: 'horizontal' | 'vert
       }),
   };
 };
+/**
+ * Moves the element to `index` in the paint order (0 is the bottom), clamped to the list, and keeps its group's
+ * `children` in paint order. The element moves alone: a group's children keep their places (story E3-09).
+ */
+function moveInPaintOrder(document: LabelDocument, id: Id, index: number): void {
+  const item = elementById(document, id);
+  const current = document.elements.indexOf(item);
+  const next = Math.max(0, Math.min(document.elements.length - 1, Math.round(index)));
+  if (next === current) return;
+  const elements = document.elements.filter((element) => element !== item);
+  elements.splice(next, 0, item);
+  document.elements = elements;
+  invalidateDocumentIndex(document);
+  const parent = parentGroup(document, id);
+  if (parent) sortChildren(document, [parent]);
+}
+/** Moves the element through the paint order: one step up or down, or to the top or the bottom of the list. */
 export const reorderElement = (id: Id, target: 'front' | 'back' | 'forward' | 'backward'): Command => ({
   label: `Move ${target}`,
   apply: (doc) =>
     changed(doc, (copy) => {
-      const item = elementById(copy, id);
-      const ordered = [...copy.elements].sort((a, b) => a.zIndex - b.zIndex);
-      const current = ordered.indexOf(item);
+      const current = copy.elements.indexOf(elementById(copy, id));
       const next =
         target === 'front'
-          ? ordered.length - 1
+          ? copy.elements.length - 1
           : target === 'back'
             ? 0
             : target === 'forward'
-              ? Math.min(current + 1, ordered.length - 1)
-              : Math.max(current - 1, 0);
-      ordered.splice(current, 1);
-      ordered.splice(next, 0, item);
-      ordered.forEach((element, index) => {
-        element.zIndex = index;
-      });
+              ? current + 1
+              : current - 1;
+      moveInPaintOrder(copy, id, next);
     }),
+});
+/**
+ * Moves the element to `position` in the paint order, counted from 1 at the bottom, as the inspector's Layer field
+ * shows it (story E3-09). A position outside the list moves it to the nearest end.
+ */
+export const moveToPaintPosition = (id: Id, position: number): Command => ({
+  label: 'Move to layer',
+  coalesceKey: `paint-position:${id}`,
+  apply: (doc) => changed(doc, (copy) => moveInPaintOrder(copy, id, position - 1)),
 });
 export const groupElements = (ids: Iterable<Id>): CreatedElementCommand => {
   const selected = [...new Set(ids)];
@@ -855,35 +932,39 @@ export const groupElements = (ids: Iterable<Id>): CreatedElementCommand => {
       changed(doc, (copy) => {
         if (selected.length < 2) return;
         const children = selected.map((id) => elementById(copy, id));
-        if (children.some((item) => item.groupId))
+        if (children.some((item) => parentGroup(copy, item.id)))
           throw new Error('Ungroup nested elements before grouping them again');
         const bounds = children.map((item) => elementRootBounds(copy, item));
         const x = Math.min(...bounds.map((item) => item.x));
         const y = Math.min(...bounds.map((item) => item.y));
         const right = Math.max(...bounds.map((item) => item.x + item.width));
         const bottom = Math.max(...bounds.map((item) => item.y + item.height));
-        children.forEach((item) => {
-          item.groupId = createdId;
-        });
-        copy.elements.push({
+        // The group goes just above its topmost child; the children keep their places in the paint order.
+        const top = Math.max(...children.map((item) => copy.elements.indexOf(item)));
+        const group: GroupElement = {
           id: createdId,
           type: 'group',
           name: 'Group',
-          childIds: selected,
+          children: [...selected],
           transform: { x, y, width: right - x, height: bottom - y, rotation: 0 },
-          zIndex: Math.max(...children.map((item) => item.zIndex)) + 1,
           visible: true,
           locked: false,
-        });
+        };
+        copy.elements.splice(top + 1, 0, group);
+        sortChildren(copy, [group]);
         assertGroupInvariants(copy);
       }),
   };
 };
 const isInside = (document: LabelDocument, id: Id, ancestorId: Id): boolean => {
-  let current = elementById(document, id);
-  while (current.groupId) {
-    if (current.groupId === ancestorId) return true;
-    current = elementById(document, current.groupId);
+  const seen = new Set<Id>([id]);
+  for (
+    let parent = parentGroup(document, id);
+    parent && !seen.has(parent.id);
+    parent = parentGroup(document, parent.id)
+  ) {
+    if (parent.id === ancestorId) return true;
+    seen.add(parent.id);
   }
   return false;
 };
@@ -901,7 +982,7 @@ function restoreRootPlacements(document: LabelDocument, placements: Map<Id, Poin
     element.transform.y = previous.y - offset.y;
   }
 }
-/** Adds an empty group so elements can be dropped into it from the layer list. */
+/** Adds an empty group on top of the paint order, so elements can be dropped into it from the layer list. */
 export const createGroup = (name = 'Group'): CreatedElementCommand => {
   const createdId = uuid();
   return {
@@ -909,14 +990,12 @@ export const createGroup = (name = 'Group'): CreatedElementCommand => {
     createdId,
     apply: (doc) =>
       changed(doc, (copy) => {
-        const zIndex = copy.elements.length ? Math.max(...copy.elements.map((item) => item.zIndex)) + 1 : 0;
         copy.elements.push({
           id: createdId,
           type: 'group',
           name,
-          childIds: [],
+          children: [],
           transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-          zIndex,
           visible: true,
           locked: false,
         });
@@ -924,7 +1003,10 @@ export const createGroup = (name = 'Group'): CreatedElementCommand => {
       }),
   };
 };
-/** Moves elements into a group, or to the root when `groupId` is undefined, keeping their placement on the label. */
+/**
+ * Moves elements into a group, or to the root when `groupId` is undefined, keeping their placement on the label and
+ * their places in the paint order; the target's `children` stay in paint order.
+ */
 export const moveToGroup = (ids: Iterable<Id>, groupId: Id | undefined): Command => {
   const moved = [...new Set(ids)];
   return {
@@ -934,25 +1016,31 @@ export const moveToGroup = (ids: Iterable<Id>, groupId: Id | undefined): Command
         const placements = rootPlacements(copy);
         const target = groupId ? elementById(copy, groupId) : undefined;
         if (target && target.type !== 'group') throw new Error(`Target ${target.id} is not a group`);
+        // Moving elements into the target never changes the target's own groups, so every check reads one index.
+        const moving = new Set<Id>();
         for (const id of moved) {
-          const item = elementById(copy, id);
+          elementById(copy, id);
           if (target && (id === target.id || isInside(copy, target.id, id)))
             throw new Error('A group cannot be moved into itself');
-          if (item.groupId === groupId) continue;
-          if (item.groupId) {
-            const parent = elementById(copy, item.groupId);
-            if (parent.type === 'group') parent.childIds = parent.childIds.filter((child) => child !== id);
-          }
-          if (target?.type === 'group') {
-            target.childIds.push(id);
-            item.groupId = target.id;
-          } else delete item.groupId;
+          if (parentGroup(copy, id)?.id !== groupId) moving.add(id);
         }
+        if (!moving.size) return;
+        for (const element of copy.elements)
+          if (element.type === 'group' && element.children.some((child) => moving.has(child)))
+            element.children = element.children.filter((child) => !moving.has(child));
+        if (target?.type === 'group') {
+          target.children.push(...moving);
+          sortChildren(copy, [target]);
+        } else invalidateDocumentIndex(copy);
         restoreRootPlacements(copy, placements);
         assertGroupInvariants(copy);
       }),
   };
 };
+/**
+ * Removes the group and gives its children to the group around it, or to the root; every element keeps its place on
+ * the label and in the paint order.
+ */
 export const ungroup = (groupId: Id): Command => ({
   label: 'Ungroup elements',
   apply: (doc) =>
@@ -960,16 +1048,11 @@ export const ungroup = (groupId: Id): Command => ({
       const group = elementById(copy, groupId);
       if (group.type !== 'group') return;
       const placements = rootPlacements(copy);
-      const parent = group.groupId ? elementById(copy, group.groupId) : undefined;
-      if (parent && parent.type !== 'group') throw new Error(`Parent ${parent.id} is not a group`);
-      copy.elements.forEach((item) => {
-        if (item.groupId === groupId) {
-          if (parent) item.groupId = parent.id;
-          else delete item.groupId;
-        }
-      });
-      if (parent) parent.childIds = parent.childIds.flatMap((id) => (id === groupId ? group.childIds : [id]));
+      const parent = parentGroup(copy, groupId);
+      if (parent) parent.children = parent.children.flatMap((id) => (id === groupId ? group.children : [id]));
       copy.elements = copy.elements.filter((item) => item.id !== groupId);
+      invalidateDocumentIndex(copy);
+      if (parent) sortChildren(copy, [parent]);
       restoreRootPlacements(copy, placements);
       assertGroupInvariants(copy);
     }),
@@ -986,10 +1069,15 @@ export const updateDocument = (
 function topLevelSelection(document: LabelDocument, ids: Iterable<Id>): Id[] {
   const selected = new Set(ids);
   return [...selected].filter((id) => {
-    let item = elementById(document, id);
-    while (item.groupId) {
-      if (selected.has(item.groupId)) return false;
-      item = elementById(document, item.groupId);
+    elementById(document, id);
+    const seen = new Set<Id>([id]);
+    for (
+      let parent = parentGroup(document, id);
+      parent && !seen.has(parent.id);
+      parent = parentGroup(document, parent.id)
+    ) {
+      if (selected.has(parent.id)) return false;
+      seen.add(parent.id);
     }
     return true;
   });
@@ -1001,7 +1089,7 @@ function descendantIds(document: LabelDocument, ids: Iterable<Id>): Set<Id> {
     if (result.has(id)) return;
     const item = elementById(document, id);
     result.add(id);
-    if (item.type === 'group') item.childIds.forEach(include);
+    if (item.type === 'group') item.children.forEach(include);
   };
   for (const id of ids) include(id);
   return result;

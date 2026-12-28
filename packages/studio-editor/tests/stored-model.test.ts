@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultDocument } from '../src/model/model.js';
 import { storedDocuments } from '../src/formats/files.js';
-import { readStoredModel } from '../src/formats/stored-model.js';
+import { readStoredEntry } from '../src/formats/stored-model.js';
 
 /**
  * A document as a build before story E3-07 stored it in IndexedDB: the in-memory model of version 4, whose code
@@ -40,11 +40,15 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
   it('read into the v6 names, the rest of each element kept and the entry unchanged', () => {
     const entry = storedEntry();
     const before = structuredClone(entry);
-    const model = readStoredModel(entry);
+    const { document: model, carry } = readStoredEntry(entry);
     expect(entry).toEqual(before);
+    // The carry keeps each element's keys as stored, before the renames (story E3-09's first step).
+    expect(carry.elements.upc.fallbackKeys).toEqual(Object.keys(before.elements[0]));
+    expect(carry.elements.qr.fallbackKeys).toContain('value');
     const [upc, bars, qr, box] = model.elements;
     expect(upc).toEqual({
       ...before.elements[0],
+      zIndex: undefined,
       value: undefined,
       showText: undefined,
       data: '036000291452',
@@ -56,12 +60,14 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
     expect(bars).toMatchObject({ type: 'barcode', data: '{{sku}}', symbology: 'code128', humanReadable: true });
     expect(qr).toEqual({
       ...before.elements[2],
+      zIndex: undefined,
       value: undefined,
       type: 'qr-code',
       data: '{{link}}',
     });
     expect(Object.keys(qr)).not.toContain('value');
-    expect(box).toBe(entry.elements[3]);
+    expect(box).toEqual({ ...before.elements[3], zIndex: undefined });
+    expect(Object.keys(box)).not.toContain('zIndex');
   });
 
   it('convert to the v5 file the writer before E3-08 wrote, and open with the v6 names', () => {

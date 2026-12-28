@@ -101,16 +101,18 @@ export interface FillPattern {
   background: string;
   scale: number;
 }
+/**
+ * What every element has. An element's place in `LabelDocument.elements` is its paint order, and the group whose
+ * `children` list it is its parent (decision W2): neither is stored on the element (story E3-09).
+ */
 export interface ElementBase {
   id: Id;
   name: string;
   transform: Transform;
-  zIndex: number;
   visible: boolean;
   locked: boolean;
   /** Visual opacity for vector-capable elements; absent means fully opaque. */
   opacity?: number;
-  groupId?: Id;
   constraints?: Constraint[];
 }
 /**
@@ -254,9 +256,13 @@ export interface QrElement extends ElementBase {
   fitToBox?: boolean;
 }
 export const DEFAULT_QR_QUIET_ZONE = 4;
+/**
+ * A group owns its children (decision W2): each element belongs to at most one group, and groups form no cycle. The
+ * group and its children keep their own places in the document's paint order, wherever they are.
+ */
 export interface GroupElement extends ElementBase {
   type: 'group';
-  childIds: Id[];
+  children: Id[];
 }
 export type LabelElement =
   TextElement | ImageElement | SvgElement | ShapeElement | PathElement | BarcodeElement | QrElement | GroupElement;
@@ -285,6 +291,7 @@ export interface LabelDocument {
   title: string;
   media: Media;
   coordinateSystem: { origin: 'top-left'; x: 'right'; y: 'down'; rounding: 'half-away-from-zero'; precision: number };
+  /** Every element, groups and their children included, in paint order: the first is painted first, at the bottom. */
   elements: LabelElement[];
   resources: Resource[];
   fonts: FontResource[];
@@ -385,6 +392,13 @@ export function assertV4Document(value: unknown): asserts value is LabelDocument
 export interface DocumentIndex {
   byId: Map<Id, LabelElement>;
   zonesById: Map<string, Zone>;
+  /** Each element's place in the paint order, from 0 at the bottom. */
+  order: Map<Id, number>;
+  /**
+   * The group that lists each grouped element among its `children` (W2). An element listed by two groups, which the
+   * commands never write, takes the first in paint order.
+   */
+  parent: Map<Id, GroupElement>;
   /** Enclosing groups of an element, nearest first; excludes the element itself. */
   parents: Map<Id, LabelElement[]>;
   locked: Map<Id, boolean>;
@@ -398,26 +412,46 @@ export function indexDocument(document: LabelDocument): DocumentIndex {
   const index: DocumentIndex = {
     byId: new Map(document.elements.map((item) => [item.id, item])),
     zonesById: new Map((document.media.zones ?? []).map((zone) => [zone.id, zone])),
+    order: new Map(document.elements.map((item, position) => [item.id, position])),
+    parent: new Map(),
     parents: new Map(),
     locked: new Map(),
     visible: new Map(),
   };
+  for (const group of document.elements)
+    if (group.type === 'group')
+      for (const child of group.children) if (!index.parent.has(child)) index.parent.set(child, group);
   indexes.set(document, { elements: document.elements, length: document.elements.length, index });
   return index;
 }
 export function invalidateDocumentIndex(document: LabelDocument): void {
   indexes.delete(document);
 }
+/**
+ * The group that holds the element of `id`, or undefined for an element at the root. It reads the document's cached
+ * index: a caller that edits `elements` or a group's `children` in place calls `invalidateDocumentIndex` before it
+ * asks again, or this answers for the document as it was (the commands' helpers and `changed` do).
+ */
+export function parentGroup(document: LabelDocument, id: Id): GroupElement | undefined {
+  return indexDocument(document).parent.get(id);
+}
+/**
+ * The element's place in the paint order, from 0 at the bottom; -1 for an id the document does not hold. It reads the
+ * cached index, as `parentGroup` does: call `invalidateDocumentIndex` after editing `elements` or `children` in place.
+ */
+export function paintIndex(document: LabelDocument, id: Id): number {
+  return indexDocument(document).order.get(id) ?? -1;
+}
 function parentsOf(index: DocumentIndex, element: LabelElement): LabelElement[] {
   let chain = index.parents.get(element.id);
   if (!chain) {
     chain = [];
     const seen = new Set<Id>([element.id]);
-    let current = element.groupId ? index.byId.get(element.groupId) : undefined;
+    let current: LabelElement | undefined = index.parent.get(element.id);
     while (current && !seen.has(current.id)) {
       chain.push(current);
       seen.add(current.id);
-      current = current.groupId ? index.byId.get(current.groupId) : undefined;
+      current = index.parent.get(current.id);
     }
     index.parents.set(element.id, chain);
   }

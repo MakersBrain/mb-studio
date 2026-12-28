@@ -170,7 +170,7 @@ function expandSelectedGroups(elements: LabelElement[], selected: Set<string>): 
   const include = (id: string) => {
     const item = byId.get(id);
     if (!item || item.type !== 'group') return;
-    for (const childId of item.childIds) {
+    for (const childId of item.children) {
       if (expanded.has(childId)) continue;
       expanded.add(childId);
       include(childId);
