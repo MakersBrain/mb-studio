@@ -41,10 +41,18 @@ const ENGINE_PACKAGES = [
  */
 const PDF_MODULE = ['@makersbrain/studio-sdk/pdf', 'mb_studio_pdf_bg.wasm'] as const;
 /**
- * The built PDF module, which the precache leaves out: named after its source with Vite's hash (base64url). Its glue is
- * part of the engine worker, which imports it statically (apps/pwa/src/app/engine-worker.ts says why).
+ * The built PDF module, which the precache leaves out: named after its source with Vite's hash (base64url). The SDK's
+ * importer is part of the engine worker, which imports it statically (apps/pwa/src/app/engine-worker.ts says why), and
+ * the module's glue is part of the worker chunk the importer starts for each call (story E3-51).
  */
 const PDF_MODULE_FILE = /(?:^|\/)mb_studio_pdf_bg-[\w-]+\.wasm$/;
+/**
+ * The built worker of one PDF call (`@makersbrain/studio-sdk/pdf/worker`, story E3-51), a few kilobytes, which the
+ * engine worker names. It is precached with the engine, unlike the module (question 11 of the E2 stories is about the
+ * module), so that an import works offline once the module is cached, even after a release that changed the worker
+ * and kept the module.
+ */
+const PDF_WORKER_FILE = /(?:^|\/)pdf_worker-[\w-]+\.js$/;
 /**
  * Each SDK's WebAssembly module, beside the glue of its web build. The packages export no path to it, and the engine
  * worker and the page compile each from its URL (stories E2-29 and E2-34), so `<export>/module.wasm` names it:
@@ -152,6 +160,11 @@ export default defineConfig({
           }
           if (!precache.some((file) => /(?:^|\/)engine-worker-[\w-]+\.js$/.test(file))) {
             throw new Error('The service worker precache found no engine worker (src/app/engine-worker.ts).');
+          }
+          if (precache.filter((file) => PDF_WORKER_FILE.test(file)).length !== 1) {
+            throw new Error(
+              'The service worker precache found no single PDF worker (@makersbrain/studio-sdk/pdf/worker).',
+            );
           }
         },
         closeBundle() {

@@ -4,8 +4,9 @@ const ROOT = new URL('./', self.location.href);
 const API_PATH = new URL('v1/', ROOT).pathname;
 const SHELL = [ROOT.href, new URL('manifest.webmanifest', ROOT).href, new URL('icons/icon.svg', ROOT).href];
 // Hashed files the editor needs to start its engine offline, written by the build (vite.config.ts and
-// precache.ts): the entry chunk, its CSS and fonts, the engine glue and its WebAssembly module. A hashed name
-// changes only with its content, so install and activate keep a file an earlier release already cached.
+// precache.ts): the entry chunk, its CSS and fonts, the engine glue and its WebAssembly module, and the worker the
+// engine starts for each PDF import (story E3-51). A hashed name changes only with its content, so install and
+// activate keep a file an earlier release already cached.
 const PRECACHE = [];
 const PRECACHE_URLS = PRECACHE.map(path => new URL(path, ROOT).href);
 // Hashed files the engine loads on first use and this worker caches then, also written by the build: the PDF module,
