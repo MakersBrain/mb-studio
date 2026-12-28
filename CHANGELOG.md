@@ -6,30 +6,39 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
-- **The browser keeps resource bytes once, by hash, in a blob store**
-  (story E3-19). The browser's database `makersbrain-studio` goes to
-  version 2, which adds the store `blobs`: a `Blob` of each resource's
-  bytes, with its media type, under its SHA-256. Every store and entry of
-  version 1 is kept. Stored documents and autosaves are the v5 file's value
-  with `null` in place of each `dataBase64`, and of each editor-state font's
-  `data`, whose bytes the blob store keeps, and each write stores only the
-  blobs the store lacks, in the same transaction as the entry. Only bytes
-  whose SHA-256 and canonical base64 are checked go to the store; generated
-  drawings and any other resource keep their bytes in the entry. Entries
-  of earlier builds are read as before and stored in the new form at their
-  next save. `StoredDocumentCodec` gains `detach`, `detached` and `attach`,
-  which `storedDocuments` implements (they leave `decode` and
+- **The browser keeps resource bytes once, by hash, in a blob store** (story
+  E3-19). The browser's database `makersbrain-studio` goes to version 2,
+  which adds the store `blobs`: a `Blob` of each resource's bytes, with its
+  media type, under its SHA-256. Every store and entry of version 1 is kept.
+  Stored documents and autosaves are the v5 file's value with `null` in
+  place of each `dataBase64`, and of each editor-state font's `data`, whose
+  bytes the blob store keeps, and each write stores only the blobs the store
+  lacks, in the same transaction as the entry. Only bytes whose SHA-256 and
+  canonical base64 are checked go to the store, and bytes read from it are
+  checked against their SHA-256; a design whose blob is missing or holds
+  other bytes is left out of the library and of autosave recovery, its entry
+  kept. Generated drawings and any other resource keep their bytes in the
+  entry. Entries of earlier builds are read as before and stored in the new
+  form at their next save. `StoredDocumentCodec` gains `detach`, `detached`
+  and `attach`, which `storedDocuments` implements (they leave `decode` and
   `checkStoredEntries` as they were), and `EditorDatabase` gains
-  `blob(sha256)` and `collectBlobs()`, which deletes the blobs no stored
+  `blob(sha256)`, `collectBlobs()`, which deletes the blobs no stored
   document or autosave names and runs after each save and removal in the
-  library. The `/engine` exports gain `blobStoreResources(store)`, which
-  makes the blob store a `PackageResourceSources` of the package writer,
-  and `PackageBlobStore`. A build from before this change cannot open the
-  version 2 database: it reads and writes nothing there until the newer
-  build is back. For users: the autosave of a design with large images is
-  faster after its first save (50 MB of images: about 10 ms instead of
-  800 ms at 4x CPU throttling in Chromium), and the same image in several
-  designs is stored once.
+  library, and the static `onBlocked(listener)`, which says while the
+  upgrade waits for another tab. The `/engine` exports gain
+  `blobStoreResources(store)`, which makes the blob store a
+  `PackageResourceSources` of the package writer, and `PackageBlobStore`.
+  For users: the autosave of a design with large images is faster after its
+  first save (50 MB of images: about 10 ms instead of 800 ms at 4x CPU
+  throttling in Chromium), and the same image in several designs is stored
+  once. While a tab of an earlier build is open, a new tab's footer says
+  "Close the other Studio tabs to finish updating. Your changes here are
+  saved once they close.", and what is done in it meanwhile is kept and
+  autosaved once they close. Going back to an earlier build keeps everything
+  stored, but that build cannot open the version 2 database: it starts with
+  an empty Home, library and browser assets, says "Autosave unavailable",
+  and fails to save to the browser, until the newer build is back, which
+  shows everything again.
 - **Positions and sizes are held in micrometres, rotations in
   millidegrees and opacity in permille** (story E3-10), as v5 and v6 files
   store them. The position and size fields show what they showed after

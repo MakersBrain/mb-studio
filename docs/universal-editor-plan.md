@@ -3026,14 +3026,20 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   that hash (`persistence/blob-store.ts`, cached per resource object), so
   every stored document reads back as the file it was; any other resource,
   generated drawings and every resource on a page without `crypto.subtle`
-  keep their base64 in the entry. A write stores the entry and the blobs the
-  store lacks in one transaction over its store and `blobs`, and writes land
-  in call order, so E3-07's write-back ordering holds. Entries stored before
-  E3-19 are read as before and stored in the new form at their next save;
-  E3-07's write-back of entries stored before E3-07 writes the inline form.
-  `collectBlobs` deletes the blobs no document or autosave names in one
-  transaction over `documents`, `autosaves` and `blobs`, after each save and
-  removal in the library, one run at a time; a write in flight cannot
+  keep their base64 in the entry. Bytes read from the store are hashed as
+  they are read (`blobData`), and only those are marked as checked, so the
+  next autosave does not hash them again; a design whose blob is missing or
+  holds other bytes is left out of the library and of `latestAutosave`,
+  which then recovers the newest other draft, and its entry is kept. A write
+  stores the entry and the blobs the store lacks in one transaction over its
+  store and `blobs`; the writes of one `EditorDatabase` land in call order,
+  so E3-07's write-back ordering holds per instance (the app's autosave and
+  the Library's saves use different instances and stores). Entries stored
+  before E3-19 are read as before and stored in the new form at their next
+  save; E3-07's write-back of entries stored before E3-07 writes the inline
+  form. `collectBlobs` deletes the blobs no document or autosave names in
+  one transaction over `documents`, `autosaves` and `blobs`, after each save
+  and removal in the library, one run at a time; a write in flight cannot
   interleave with it. `templates` holds data rows, `jobs` keeps each print
   request whole with its bytes (the exact submission the agent and the cloud
   take until C2) and `assets` keeps its own bytes, so none of them names a
@@ -3042,16 +3048,42 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   which gives each resource's `Blob` for the writer to check against its
   SHA-256 and byte length. Measured in Chromium at 4x CPU throttling
   (`MB_STUDIO_PERF=1`), the autosave of a design with 50 MB of images after
-  its first save has a median of 10.4 ms (the inline form of E3-07: about
-  800 ms); the first save took 624 ms unthrottled. Rollback: a build from
-  before E3-19 gets `VersionError` when it opens the version 2 database, so
-  it reads and writes nothing there and loses nothing; roll forward, and any
-  revert must keep version 2 or higher. A tab of an older build that holds
-  the version 1 database open delays the upgrade until it closes, since
-  builds before this one do not close on `versionchange` (this one does).
-  Open: E3-20 and E3-23 write blobs before an entry names them, so they must
-  pass the hashes in use to the clean-up or hold it while they write; until
-  E3-20 the open document still holds the bytes as base64. Firefox and
-  WebKit run the new specs in CI only. For users: the autosave of a design
-  with large images is faster after its first save, and the same image in
-  several designs is stored once; nothing else changes.
+  its first save has a median of about 10 ms (the inline form of E3-07:
+  about 800 ms). The first save of those 50 MB took 625 ms at 1x and about
+  2,450 ms at 4x, mostly a synchronous base64 decode and re-encode and the
+  SHA-256; E3-20, which keeps bytes rather than base64 in memory, removes
+  the base64 part. A tab of a build before E3-19 holds version 1 open until
+  it closes, so a new tab's upgrade waits for it: `EditorDatabase.onBlocked`
+  reports that, and the footer says "Close the other Studio tabs to finish
+  updating. Your changes here are saved once they close." The new tab can be
+  used meanwhile, and `start` (document-session.svelte.ts) recovers the
+  autosave only while the editor's document is the one it started with, so
+  work done while it waited is kept, autosaved once the upgrade is done, and
+  the footer says the other autosave was not opened. Builds from this one on
+  close their connection on `versionchange`. Rollback, measured by the
+  review with main's build on a version 2 profile: that build cannot open
+  the database (`VersionError`), so it opens "Untitled label" with "Autosave
+  unavailable: The requested version (1) is less than the existing version
+  (2)", shows an empty Home and Library (whose copy, "No explicitly saved
+  browser documents yet. Autosave recovery remains active.", is then wrong)
+  and no browser assets, and its "Save to browser" throws an unhandled
+  `VersionError`; editing and Export JSON work. Nothing stored is lost, and
+  going back to the new build shows everything. So a rollback keeps stored
+  data safe, but users see an empty library and no autosave until they roll
+  forward again; a revert must keep both version 2 and the codec's `attach`,
+  without which the stored documents cannot be read. CI's engines job now
+  runs `tests/browser/blob-store.spec.ts` in Firefox and WebKit too
+  (playwright.config.ts, `scripts/engines-test.sh`); locally it ran in
+  Chromium only. Open: E3-20 and E3-23 write blobs before an entry names
+  them, so they must pass the hashes in use to the clean-up or hold it while
+  they write. Once E3-20 drops the bytes held in memory, a clean-up in one
+  tab cannot see the hashes another tab has open, so E3-20 needs a rule that
+  works across tabs (for instance, entries that record the hashes each open
+  tab uses, or a grace period before a blob no entry names is deleted). A
+  design whose blob is missing or corrupt is left out, without a word to the
+  user, where it could open with that resource left without bytes and a
+  notice: E3-20 reworks the readers and should take this on. For users: the
+  autosave of a design with large images is faster after its first save, and
+  the same image in several designs is stored once; a tab opened while one
+  of an older build is still open says to close the other tabs and keeps its
+  work.
