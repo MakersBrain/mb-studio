@@ -159,9 +159,16 @@ const recordingPrinters: PrinterSdkWasm = {
   },
 };
 
+/** A call as the worker received it: its method, and the byte length of its first argument where that is bytes. */
+interface ReceivedCall {
+  method: string;
+  firstBytes?: number;
+}
+
 /**
  * The engine worker as the app runs it, with the PDF module and the printer module, on the modules given (the Node
- * builds unless given; `pdf: null` for none). `printersWarm` settles once the worker's printer warm-up has planned.
+ * builds unless given; `pdf: null` for none). `printersWarm` settles once the worker's printer warm-up has planned;
+ * `received` lists the calls that reached the worker, in order.
  */
 function connect(modules: { studio?: StudioSdkWasm; pdf?: PdfSdkWasm | null; printers?: PrinterSdkWasm } = {}) {
   const { port1, port2 } = new MessageChannel();
@@ -170,6 +177,16 @@ function connect(modules: { studio?: StudioSdkWasm; pdf?: PdfSdkWasm | null; pri
     port1.addEventListener('message', ({ data }: MessageEvent<{ type?: string } | null>) => {
       if (data?.type === 'printer-module') resolve();
     }),
+  );
+  // Before the worker's own listener: a call's arguments cross as `[args, stamps, resources]`.
+  const received: ReceivedCall[] = [];
+  port2.addEventListener(
+    'message',
+    ({ data }: MessageEvent<{ type?: string; method?: string; args?: unknown[][] }>) => {
+      if (data?.type !== 'call' || typeof data.method !== 'string') return;
+      const first = data.args?.[0]?.[0];
+      received.push({ method: data.method, ...(first instanceof Uint8Array && { firstBytes: first.byteLength }) });
+    },
   );
   const dispatcher = serveEngine(
     async () => ({
@@ -188,7 +205,7 @@ function connect(modules: { studio?: StudioSdkWasm; pdf?: PdfSdkWasm | null; pri
     port1.close();
     port2.close();
   });
-  return Object.assign(sdk, { printersWarm });
+  return Object.assign(sdk, { printersWarm, received });
 }
 const cleanups: (() => void)[] = [];
 afterAll(() => {
@@ -523,6 +540,51 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     ).toBeUndefined();
   });
 
+  it('draws each record of a template page by page, on the pages its profile lists', async () => {
+    const document = template();
+    // A second page, empty: the order of the pages drawn is what counts.
+    const twoPages = { ...document, pages: [...document.pages, { ...document.pages[0], id: 'page-2', elements: [] }] };
+    const drawn = async (source: StudioDocument) => {
+      seen = { rendered: [], plans: [] };
+      await worker.planPrintV6({ template: source, records: { indices: [0, 1] } }, 'ql-1100', {
+        copies: 1,
+        batch: true,
+      });
+      return seen.rendered.map(({ page, options: sent }) => `${String(sent.record)}:${page}`);
+    };
+    expect(await drawn(twoPages)).toEqual(['0:page-1', '0:page-2', '1:page-1', '1:page-2']);
+    const listed = {
+      ...twoPages,
+      outputs: twoPages.outputs!.map((profile) =>
+        profile.kind === 'thermal' ? { ...profile, pages: ['page-2'] } : profile,
+      ),
+    };
+    expect(await drawn(listed)).toEqual(['0:page-2', '1:page-2']);
+  });
+
+  it('drops the pages kept for a job whose later part fails, in the worker that holds them', async () => {
+    const sdk = connect({ printers: printerModule });
+    await sdk.printersWarm;
+    // More data than a QR code holds, in the second part: the first part's pages are kept in the worker meanwhile.
+    const rows = Array.from({ length: 2 * PRINT_PART_DOCUMENTS }, (_, index) => ({
+      name: index === PRINT_PART_DOCUMENTS + 2 ? 'x'.repeat(3000) : `Item ${index}`,
+      price: '1.00',
+      qty: '1',
+    }));
+    const error = await failure(
+      sdk.planPrintV6({ template: template(), records: { rows } }, 'ql-1100', { copies: 1, batch: true }),
+    );
+    expect(isEngineError(error)).toBe(true);
+    expect(error.code).toMatch(/^render\.qr/);
+    await vi.waitFor(() =>
+      expect(sdk.received.map(({ method }) => method).filter((method) => method.endsWith('V6'))).toEqual([
+        'renderPrintPartV6',
+        'planPrintPartV6',
+        'dropPrintV6',
+      ]),
+    );
+  });
+
   it('rejects a source that is no PrintSource with engine.unknown, in either host', async () => {
     for (const sdk of [worker, oneHost])
       for (const source of [{ template: template(), records: {} }, null])
@@ -653,17 +715,32 @@ describe('the v6 imports run in the PDF module, through the worker (E3-05)', () 
     },
   );
 
-  it('cuts a PDF over 16 MiB before the PDF module reads it, and rejects with EngineErrors only', async () => {
+  it('cuts a PDF over 16 MiB on the page and in the adapter, and rejects with EngineErrors only', async () => {
     const importPdf = vi.fn(pdf.importPdf);
     const importLaPoste = vi.fn(pdf.importLaPoste);
-    const sdk = connect({ pdf: { ...pdf, importPdf, importLaPoste } });
+    const spied = { ...pdf, importPdf, importLaPoste };
+    const sdk = connect({ pdf: spied });
     const big = new Uint8Array(MAX_DOCUMENT_BYTES + 1000);
+    // The page posts the first 16 MiB and one byte to the worker, which the module refuses alike.
     for (const [spy, pending] of [
       [importPdf, sdk.importPdf(big, { dpi: 72 })],
       [importLaPoste, sdk.importLaPoste(big, { format: 'L24A' })],
     ] as const) {
       expect(await failure(pending)).toMatchObject({ version: 1, code: 'request.too_large' });
-      expect((spy.mock.calls[0][0] as Uint8Array).byteLength).toBe(MAX_DOCUMENT_BYTES + 1);
+      expect((spy.mock.calls.at(-1)![0] as Uint8Array).byteLength).toBe(MAX_DOCUMENT_BYTES + 1);
+    }
+    expect(sdk.received.filter(({ method }) => method === 'importPdf' || method === 'importLaPoste')).toEqual([
+      { method: 'importPdf', firstBytes: MAX_DOCUMENT_BYTES + 1 },
+      { method: 'importLaPoste', firstBytes: MAX_DOCUMENT_BYTES + 1 },
+    ]);
+    // In one host, the adapter cuts it before the module reads it.
+    const inOneHost = createPrinterSdk(studio, printerModule, { loadPdf: async () => spied });
+    for (const [spy, pending] of [
+      [importPdf, inOneHost.importPdf(big, { dpi: 72 })],
+      [importLaPoste, inOneHost.importLaPoste(big, { format: 'L24A' })],
+    ] as const) {
+      expect(await failure(pending)).toMatchObject({ version: 1, code: 'request.too_large' });
+      expect((spy.mock.calls.at(-1)![0] as Uint8Array).byteLength).toBe(MAX_DOCUMENT_BYTES + 1);
     }
     const bytes = sdkBytes('fixtures/pdf-import/vector-a4.pdf');
     const errors = [
