@@ -61,6 +61,23 @@ it('resizes a level line with a handle along its length and leaves it on its row
   });
 });
 
+it('resizes a box of no width with a handle along its height and keeps its width (story E3-52)', () => {
+  // A line in a box 2 µm wide and 12 mm tall, as another writer may save a drawn line upright: its selection bounds
+  // are 0.002 mm wide, which the south and north handles leave so, rather than raise them to 0.1 mm.
+  const upright: ShapeElement = {
+    ...base,
+    id: 'upright',
+    type: 'line',
+    transform: { x: 5000, y: 2000, width: 2, height: 12000, rotation: 0 },
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+  };
+  const bounds = selectionBounds({ ...defaultDocument(), elements: [upright] }, ['upright'])!;
+  expect(bounds).toMatchObject({ x: 5, y: 2, height: 12 });
+  expect(bounds.width).toBeCloseTo(0.002, 9);
+  expect(resizedBounds(bounds, { x: 0, y: 4 }, false, 's')).toEqual({ ...bounds, height: 16 });
+  expect(resizedBounds(bounds, { x: 0, y: 4 }, false, 'n')).toEqual({ ...bounds, y: 6, height: 8 });
+});
+
 it('keeps click placement, drag minimum size, and tenth-millimetre rounding', () => {
   expect(drawnPlacement({ x: 1.23, y: 2.27 }, { x: 1.6, y: 2.4 })).toEqual({ at: { x: 1.2, y: 2.3 } });
   expect(drawnPlacement({ x: 4.26, y: 3.27 }, { x: 2.12, y: 3.3 })).toEqual({

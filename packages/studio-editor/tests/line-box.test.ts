@@ -136,9 +136,13 @@ describe('a line whose box has a height (story E3-52)', () => {
     ],
     ['dashed', (shape: ShapeElement) => ({ stroke: { ...shape.stroke!, dash: 'dashed' } })],
     ['given round caps', (shape: ShapeElement) => ({ stroke: { ...shape.stroke!, cap: 'round' } })],
+    ['made translucent', () => ({ opacity: 600 })],
   ] as const)('prints the same dots on both routes once %s', async (_edit, change) => {
     const { document, carry } = await open();
     const edited = patchElement('line', change(line(document)) as Partial<LabelElement>).apply(document);
+    // An edit: the line is no longer written in its file's box, 12 mm high, but in a box of no height or, drawn, in a
+    // box as tall as its outline, at most 0.6 mm.
+    expect((await savedBox(edited, carry)).height).toBeLessThanOrEqual(600);
     const black = routes(edited, carry);
     expect(black).toBeGreaterThan(100);
     // Saved and reopened, the line is where it was, and prints the same.
@@ -422,7 +426,7 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
     [250, 'dashed', { dash: 'dashed' }, { 63: 65, 64: 62 }],
     [250, 'round-capped', { cap: 'round' }, { 63: 96, 64: 96 }],
   ] as const)(
-    'prints the rows a %s µm outline covers, %s, once moved, and no other',
+    'prints whole rows where the SDK places a %s µm outline, %s, once moved',
     async (width, _kind, stroke, expected) => {
       const { document, carry } = await openDrawn({ ...stroke, width });
       const unedited = inkedRows(document, carry);
@@ -437,8 +441,9 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
       const printed = inkedRows(edited, carry);
       // Each row whole: the line's dots across its 12 mm, dashed or not.
       expect(Object.fromEntries([...printed].map(([row, bytes]) => [row, dots(bytes)]))).toEqual(expected);
-      // Each a row the outline, from 8 - width / 2 to 8 + width / 2 mm, covers; scaled into its 12 mm box, the drawing
-      // printed rows below it.
+      // The rows of the outline's box where the SDK places it, rounding its centre to a dot as for a solid line, so a
+      // row may lie a dot from the outline at another place. Here each is a row the outline, from 8 - width / 2 to
+      // 8 + width / 2 mm, covers; scaled into its 12 mm box, the drawing printed rows below it.
       const covered = (row: number) => row * DOT < 8000 + width / 2 && (row + 1) * DOT > 8000 - width / 2;
       expect([...printed.keys()].every(covered)).toBe(true);
       expect([...unedited.keys()].some((row) => !covered(row))).toBe(true);
