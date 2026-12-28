@@ -2826,3 +2826,41 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   field show and edit the paint position, counted from 1 at the bottom, a
   duplicate appear just above its source, inside its group, and a paste go
   on top.
+- 2026-12-28 — E3-10 is done: the model holds each transform in whole
+  micrometres and millidegrees and each opacity in permille, from 0 to
+  1,000, as v5 and v6 store them. `model/units.ts`, exported from
+  `@makersbrain/studio-editor/model`, converts: out of the model by a
+  division, into it with one rounding half away from zero, the writer's
+  `mm()` (`toMicrometres`, `toMillidegrees`, `toPermille`, `transformInMm`,
+  `transformFromMm`). Geometry, the canvas and the fields still work in
+  millimetres, degrees and fractions and convert at their edges, and each
+  command rounds once: a nudge, drag, resize, rotation, align, distribute,
+  snap or typed value saves the v5 transform and opacity the build before
+  saved for it (a run of each command against that build gave the same
+  element fields), and a hundred nudges right then left return an element to
+  its start. `sdk-document.ts` copies the transform and reads the editor
+  state's opacity, a fraction, into permille, keeping a fraction permille
+  rounds as its exact form in the carry (`exact.opacity`); the editor
+  state's opacity, the thermal fallback, its drawing and `opacityPermille`
+  are written in the old units from `v4Units` (`engine/editor-metadata.ts`).
+  `readStoredEntry` has a fourth step that rounds a stored entry's
+  millimetres, degrees and fractions as the writer of the time did and keeps
+  what it rounds in the carry (`transform`, `exact.opacity`), so
+  `check:v5-corpus` stays byte for byte. What differs: where a command left
+  a value between micrometres (a resize, a rotation about the selection's
+  centre, a distribute, a path edit), the thermal fallback in the editor
+  state and its drawing now hold the rounded value, as saving and reopening
+  gave before, so the drawing of a path or dashed shape so edited can differ
+  in a third decimal; over several commands a value can differ by a
+  micrometre from what the build before saved, which carried that residue
+  from one command to the next; a rotation of exactly minus half a
+  millidegree now rounds away from zero, where the writer used `Math.round`;
+  a typed opacity is held in permille, so the editor state saves 0.123 for
+  0.12345; a field shows the hundredth of what the model holds, so a value
+  exactly between hundredths (34.845 mm) shows rounded up, as it did after
+  saving and reopening, where the build before could show the value below it
+  until then. `transformElements` passes its callback the transform in
+  millimetres and degrees, and `rebasePathCommands` takes and returns the
+  model's. Font sizes, letter spacing, stroke widths, corner radii, crops,
+  media and zones stay in millimetres for their stories. Nothing changes for
+  users.
