@@ -86,13 +86,15 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   transaction that WebKit never ends, as above, which at times is a page's
   first try of a Blob, holds up every later save and read of its stores
   until the page is reloaded, and nothing in the page can end it or go
-  around it. After 15 seconds the status bar and the
-  Library now ask to export the design to keep the latest changes, then to
-  reload the page, and the browser asks before the tab closes or reloads
-  meanwhile. Nothing is retried, so the waiting saves land in their order
-  if the transaction ends after all, and the Library no longer shows an
-  empty list it could not read. New in the package: `EditorDatabase.onStalled`,
-  `storageStalledNotice` and the `stallMs` option of `EditorDatabase`.
+  around it. After 15 seconds the status bar, the Library and Home's Recent
+  now ask to export the design to keep the latest changes, then to reload
+  the page, and the browser asks before the tab closes or reloads meanwhile.
+  Nothing is retried, so the waiting saves land in their order if the
+  transaction ends after all, and neither the Library nor Recent shows an
+  empty list it could not read. New in the package:
+  `EditorDatabase.onStalled`, `storageStalledNotice` and the `stallMs`
+  option of `EditorDatabase`, where a value a timer cannot wait, such as
+  `Infinity`, sets no limit.
 
 - **The editor holds resources as metadata, and their bytes once per page,
   by hash** (story E3-20). Breaking changes to the package's API: `Resource`
