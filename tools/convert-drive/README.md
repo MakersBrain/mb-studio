@@ -87,7 +87,9 @@ extension), such a file is written as a `.mbs` package:
    process that does not get the token), which reads the package back with
    Studio's reader and the Studio module's validation and keeps it only if
    it opens with no notice. Otherwise the file is recorded as "package
-   refused" with the reader's code.
+   refused": with the writer's or the reader's code when one of them
+   refuses the package, and with no code when the package opens with
+   notices, which the message in `list.private.json` then names.
 3. With `--update`, step 6 uploads the package and renames the file in one
    request (`uploadType=multipart`): `Label.mbs.json` or `Label.json`
    becomes `Label.mbs`, with the media type
