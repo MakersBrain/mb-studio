@@ -175,13 +175,18 @@ A line runs across the middle of its box and turns about its centre. A line from
 an older file whose box is taller than its outline shows where it prints: along
 the box's diagonal, or across its middle when it is dashed, dotted or has
 rounded or square ends. Until such a line is changed, the file saves, previews,
-prints, exports and measures exactly as before. Once it is changed in any way,
-its name and colour included, it is saved as a line through the middle of its
-box and prints the line the canvas shows. A line along a box's diagonal then
-prints with its outline's own width, which can be clearly lighter: a 0.3 mm line
-across a 12 by 12 mm box printed 484 dots and prints 374. A dashed, dotted or
-capped line prints the rows its outline covers: the same 0.3 mm line, dashed,
-printed four rows and prints the middle two.
+prints and measures as before, and its PNG and PDF exports are the same. Export
+SVG, Export print PNG and the data mapping preview draw the canvas rather than
+the print, so they draw a diagonal line where it prints, along its box's
+diagonal, rather than level across the middle of its box. Renaming, locking,
+hiding or constraining a line changes nothing in its print. Once you move,
+resize or turn it, or change its outline or opacity, it is saved as a line
+through the middle of its box and prints the line the canvas shows. A line along
+a box's diagonal then prints with its outline's own width, which can be clearly
+lighter: a 0.3 mm line across a 12 by 12 mm box printed 484 dots and prints 374.
+A dashed, dotted or capped line prints the rows its outline covers: the same
+0.3 mm line, dashed, printed four rows and prints the middle two, and a thinner
+one, down to 0.1 mm, prints its own rows too.
 
 The layer list shows an icon per element kind and a short description taken
 from the content (the text, the barcode value, the image name or the group

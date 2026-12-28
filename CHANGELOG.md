@@ -13,33 +13,41 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   Width and Rotation show the line that prints. Unedited, the file keeps its
   bytes, its print, its preview, its JSON, PNG and PDF exports and the
   length of a fit-content label on every route, the engine worker's
-  included. Only Export SVG and Export print PNG, drawn from it, which draw
-  the canvas rather than the thermal print, change for it: they draw such a
-  line along its box's diagonal, where it prints, rather than level across
-  the middle of its box (a line in a 12 by 12 mm box at (2, 2) mm runs from
-  (2, 2) to (14, 14) mm, not from (2, 8) to (14, 8) mm). Once a line is
-  changed in any way, its name and paint included, it is saved in a box of
-  no height through the middle of its box, dashed, dotted and capped lines
-  too, and prints the line the canvas shows. A line along its box's diagonal
-  then prints with its outline's own width: a 0.3 mm line across a 12 by 12
-  mm box printed 484 dots and prints 374, and with every line edited the
-  corpus's `colours` label prints 28,193 black dots for 28,220 (293 dots
-  differ), `elements` 64,166 for 64,188 (148) and `media-continuous-fit`
-  3,175 for 3,185 (226), its length 23.271 mm for 23.146 mm. A dashed,
-  dotted or capped line, which prints as a drawing, keeps its place: its
-  drawing goes in a box as tall as its outline, so the 0.3 mm line above,
-  dashed, keeps its two middle rows dot for dot and loses the two its 12 mm
-  drawing also printed below them (224 dots, then 126); the four drawn lines
-  of `shapes-drawn`, edited, print 24,864 dots for 24,798 (66 differ). The
-  canvas draws a line across the middle of its box and turns it about the
-  box's centre, where it drew the line along the top, and still takes clicks
-  a few screen pixels either side of it, only between its ends when
-  Alt-clicking through elements. Resizing a selection keeps a line's height.
-  The Line tool and the Line button make a line in a box of no height. A
-  line drawn with the Line tool before, in a 0.5 mm box, opens as its box's
-  diagonal: a 20 mm line is 20.006 mm long, turned 1.432 degrees, with its
-  ends a quarter millimetre from where the canvas showed them, and prints as
-  before.
+  included. The outputs drawn from the canvas rather than the thermal print
+  follow the canvas: Export SVG, Export print PNG, drawn from it, and the
+  data mapping preview draw such a line along its box's diagonal, where it
+  prints, rather than level across the middle of its box (a line in a 12 by
+  12 mm box at (2, 2) mm runs from (2, 2) to (14, 14) mm, not from (2, 8) to
+  (14, 8) mm). Renaming, locking, hiding or constraining a line leaves its
+  print and its box alone. Once its box, outline (paint, width, dash, cap or
+  join) or opacity changes, it is saved in a box of no height through the
+  middle of its box, dashed, dotted and capped lines too, and prints the
+  line the canvas shows. A line along its box's diagonal then prints with
+  its outline's own width: a 0.3 mm line across a 12 by 12 mm box printed
+  484 dots and prints 374, and with every line edited in place the corpus's
+  `colours` label prints 28,193 black dots for 28,220 (293 dots differ),
+  `elements` 64,166 for 64,188 (148) and `media-continuous-fit` 3,175 for
+  3,185 (226), its length 23.271 mm for 23.146 mm. A dashed, dotted or
+  capped line, which prints as a drawing, keeps its place: its drawing goes
+  in a box as tall as its outline, so the 0.3 mm line above, dashed, keeps
+  its two middle rows dot for dot and loses the two its 12 mm drawing also
+  printed below them (224 dots, then 126); the four drawn lines of
+  `shapes-drawn`, edited, print 24,864 dots for 24,798 (66 differ). The SDK
+  draws a drawing at 96 dpi, where an outline no wider than a pixel (0.2646
+  mm) is a faint hairline that so thin a box loses, so the drawing of such a
+  line declares 8 times its size: a dashed or capped line 0.1 to 0.25 mm
+  wide prints the rows its outline covers, each whole, where its 12 mm
+  drawing printed scattered rows, some outside the outline. The canvas draws
+  a line across the middle of its box and turns it about the box's centre,
+  where it drew the line along the top, and still takes clicks a few screen
+  pixels either side of it, only between its ends when Alt-clicking through
+  elements. Resizing keeps a line's height and its row: Mod+Arrow and the
+  resize handles change only the axis they move, and `resizeElement` gives
+  a line only its width. The Line tool and the Line button make a line in a
+  box of no height. A line drawn with the Line tool before, in a 0.5 mm box,
+  opens as its box's diagonal: a 20 mm line is 20.006 mm long, turned 1.432
+  degrees, with its ends a quarter millimetre from where the canvas showed
+  them, and prints as before.
 - **Text frames show v6 stories** (story E3-12, decision W3). In the
   model, a breaking change: `TextElement` is v6's text frame, which names
   the story it shows in `story` and keeps `verticalAlign`, `overflow` and

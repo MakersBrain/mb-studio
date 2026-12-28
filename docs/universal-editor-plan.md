@@ -1258,6 +1258,32 @@ The other three were accepted as recommended: the canvas shows a missing
 character as Adobe NotDef's box with a notice, 1.0 lays out Latin, Greek and
 Cyrillic, and the v5 dithering copy stays until C2.
 
+Settled on 2026-12-28, when the product owner had an agent take three
+departures that E3-52's review found
+([stories/e3-editor-v6.md](stories/e3-editor-v6.md#e3-52-put-a-line-where-it-prints)):
+
+- **An unedited diagonal line sits within 1.5 screen pixels of its
+  preview.** The SDK draws a line it draws itself from the centre of its
+  box's first dot to the centre of its last, up to half a dot nearer level
+  at each end than the box's diagonal, which the canvas shows. So at 200%
+  an unedited line whose file box the document keeps (it has a `lineBoxes`
+  entry) and which the SDK draws along that box's diagonal is within one
+  and a half screen pixels of its thermal preview; every other line within
+  one. Firefox and WebKit must pass at the same limits in CI.
+- **"Prints where it did" means the line keeps its place and the rows its
+  outline covers print dot for dot.** Rows that the old 96 dpi drawing of a
+  dashed, dotted or capped line printed outside its outline, scaled into a
+  box taller than the line, are dropped once the line is edited. Tests keep
+  both halves: the kept rows match, and no other row has ink.
+- **"Unedited files print as before" covers the thermal routes:** the save,
+  the preview, print, the thermal PNG and PDF exports and the length of a
+  fit-content label. Outputs drawn from the canvas follow the canvas: Export
+  SVG (`apps/pwa/src/App.svelte:409`), Export print PNG, which draws that
+  SVG (`ui/canvas/print-image.ts:77`), and the data mapping preview
+  (`ui/data/DataMapping.svelte:89`) draw an unedited diagonal line along its
+  box's diagonal, where it prints, where they drew it level across the
+  middle of its box.
+
 Proposed in section 3, to confirm:
 
 - Every output is written once, in Rust, through the scene. Template
@@ -3844,45 +3870,63 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   SDK prints (`diagonalLine`, `core/geometry/line-geometry.ts`): as long and
   as turned as it, about the same centre, in a box of no height, which is 2
   µm (1 µm for an odd height) since v5 and v6 refuse 0. The document, not
-  the carry, keeps the file's box with the line as read
-  (`LabelDocument.lineBoxes`, `core/v5-line.ts`), so every route writes it,
-  the engine worker's too: an unedited file saves, previews, prints, exports
-  and measures as before (`check:v5-corpus`, 18 files; the module's raster
-  equals the carried one for every corpus file, and media-continuous-fit
-  resolves to 23.146 mm, `tests/pure/v5-corpus.test.ts`); only Export SVG
-  and Export print PNG, which draw the canvas, draw such a line along its
-  box's diagonal, where it prints, where it drew it level across the box's
-  middle (the review line from (2, 2) to (14, 14) mm, not from (2, 8) to
-  (14, 8) mm). As E4 decision 4 amends the story, any change to a line, its
-  paint or name included, writes a box of no height through the middle of
-  the box the model holds, drawn lines too. A native line then prints the
-  diagonal drawn about its middle with the outline's own width: the 12 by 12
-  mm review line prints 374 dots where its box's diagonal printed 484 (390
-  once moved 1 mm, `tests/line-box.test.ts`), and with every line edited
-  `colours` prints 28,193 black dots for 28,220 (293 dots differ),
-  `elements` 64,166 for 64,188 (148), `media-continuous-fit` 3,175 for 3,185
-  (226), its length 23.271 mm. A drawn line's drawing goes in a box as tall
-  as its outline, which the editor state's line of no height reads back from
-  (`drawnLineBox`): the review line dashed keeps rows 63 and 64 dot for dot
-  and loses rows 65 and 67, which its 12 mm drawing also printed (224 dots,
-  then 126), and `shapes-drawn` with its four drawn lines edited prints
-  24,864 for 24,798 (66 differ). Resizing keeps a line's height about its
-  middle (`resizeElements`, `resizeElement`), and Alt-click cycling hits a
-  line only between its ends. The canvas draws a line across the middle of
-  its box (`--mb-middle`); in Chromium at 200%
-  (`inspector-sections.spec.ts`) `shapes-drawn`'s four drawn lines lie
+  the carry, keeps the file's box with what the line's print depends on as
+  read, its kind, box, outline and opacity (`LabelDocument.lineBoxes`,
+  `core/v5-line.ts`), so every route writes it, the engine worker's and a
+  template's empty layout too: an unedited file saves, previews, prints,
+  exports and measures as before (`check:v5-corpus`, 18 files; the module's
+  raster equals the carried one for every corpus file, and
+  media-continuous-fit resolves to 23.146 mm,
+  `tests/pure/v5-corpus.test.ts`), and a rename, lock or constraint keeps
+  the review line's 484 dots. Outputs drawn from the canvas follow it, as an
+  owner decision of the same day (section 9) scopes "as before" to the
+  thermal routes: Export SVG, Export print PNG and the data mapping preview
+  draw such a line along its box's diagonal (the review line from (2, 2) to
+  (14, 14) mm, not from (2, 8) to (14, 8) mm). As E4 decision 4 amends the
+  story, a change to a line's box, outline or opacity writes a box of no
+  height through the middle of the box the model holds, drawn lines too. A
+  native line then prints the diagonal drawn about its middle with the
+  outline's own width: the review line prints 374 dots where its box's
+  diagonal printed 484 (390 once moved 1 mm, `tests/line-box.test.ts`), and
+  with every line edited in place `colours` prints 28,193 black dots for
+  28,220 (293 dots differ), `elements` 64,166 for 64,188 (148),
+  `media-continuous-fit` 3,175 for 3,185 (226), its length 23.271 mm. A
+  drawn line's drawing goes in a box as tall as its outline, which the
+  editor state's line of no height reads back from (`drawnLineBox`): the
+  review line dashed and moved keeps rows 63 and 64 dot for dot and no other
+  row has ink, where its 12 mm drawing also printed rows 65 and 67 (224
+  dots, then 126), which the same decision drops; `shapes-drawn` with its
+  four drawn lines edited prints 24,864 for 24,798 (66 differ). The SDK
+  draws a drawing at 96 dpi and an outline no wider than a pixel (0.2646 mm)
+  as a hairline that so thin a box loses, so an edited 0.1 to 0.25 mm drawn
+  line printed nothing: its drawing now declares 8 times its size
+  (`drawingScale`, mirrored in `project/drawing.rs`) and prints every row of
+  its box, each whole, at 203 and 300 dpi (1,520 cases from 0.05 to 0.264
+  mm, four kinds, 19 phases), where a minimum box height could not (800 µm
+  printed 0.1 mm lines a row too many at 2 of 8 phases, and 850 and 900 µm a
+  row outside the outline in all 288 cases). Resizing keeps a line's height
+  and row: Mod+Arrow and the resize handles change only the axis they move
+  (`resizeSelection`, `resizedBounds`), `resizeElements` keeps a line's
+  height about its scaled middle and `resizeElement` gives a line only its
+  width; Alt-click cycling hits a line only between its ends. The canvas
+  draws a line across the middle of its box (`--mb-middle`); in Chromium at
+  200% (`inspector-sections.spec.ts`) `shapes-drawn`'s four drawn lines lie
   within one screen pixel of the thermal preview, and the native lines of
-  `colours`, `elements` and `media-continuous-fit` within 1.5 unedited,
-  since the SDK draws the box's diagonal from the middle of its first dot to
-  the middle of its last, and within one once renamed. The Line tool and the
-  Line button make boxes of no height. Left open: align, distribute,
-  snapping and group boxes ignore rotation (`zones.ts:30-37`), so a read
-  diagonal behaves as a horizontal strip; the canvas draws a dashed, dotted
-  or capped line as a solid bar, as before; a Height typed for a line grows
-  its box in the model but saves as no height; the converter reads a drawn
-  line from its drawing's box, so one the editor saved with no height
-  converts as tall as its outline, which prints the same in v6; the
-  diagonal's angle uses `Math.atan2`, which matched Rust's on 737,000 boxes
-  in V8, but another engine's last bit could round a half millidegree the
-  other way; the re-pin also runs `npm run generate:model-types` and
+  `colours`, `elements` and `media-continuous-fit` within 1.5 unedited, as
+  the same decision allows for a line with a `lineBoxes` entry the SDK draws
+  along its box's diagonal, and within one once moved; Firefox and WebKit
+  must pass at the same limits in CI. The Line tool and the Line button make
+  boxes of no height. Left open: align, distribute, snapping and group boxes
+  ignore rotation (`zones.ts:30-37`), so a read diagonal behaves as a
+  horizontal strip; the canvas draws a dashed, dotted or capped line as a
+  solid bar, as before; a Height typed for a line grows its box in the model
+  but saves as no height; Mod+Down on a level line still moves it about half
+  the step down, as the scaled middle of a taller selection; a drawn line
+  0.265 mm wide or more keeps its 96 dpi drawing, so a 0.4 mm one prints its
+  third row about half; the converter reads a drawn line from its drawing's
+  box, so one the editor saved with no height converts as tall as its
+  outline, which prints the same in v6; the diagonal's angle uses
+  `Math.atan2`, which matched Rust's on 737,000 boxes in V8, but another
+  engine's last bit could round a half millidegree the other way; the re-pin
+  also runs `npm run generate:model-types` and
   `scripts/package-reference.sh`, which stamp the pin.

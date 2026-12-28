@@ -2969,10 +2969,19 @@ print route, so that a line does not move when I print it.
   - The 12 by 12 mm line prints the same dots on the module route and the
     carried route after any edit, and an unedited file keeps its bytes.
   - At 200% the canvas shows each corpus line within one screen pixel of
-    its thermal preview.
+    its thermal preview; an unedited line that the SDK draws along its
+    file box's diagonal, within one and a half, because the SDK joins the
+    centres of the box's end dots. Amended by an owner decision of
+    2026-12-28, taken by an agent (plan section 9).
   - The converter's records for these lines match the editor's.
   - A dashed line in a 12 by 12 mm box, once edited, saves with a box of
-    no height through the middle of its old box and prints where it did.
+    no height through the middle of its old box and prints where it did:
+    it keeps its place, and the rows its outline covers print dot for dot.
+    Rows the old 96 dpi drawing printed outside the outline are dropped
+    (the same owner decision). A dashed or capped line 0.1 to 0.25 mm
+    wide, once edited, prints the rows its outline covers and no other.
+    Renaming, locking, hiding or constraining a line does not change its
+    print and is not such an edit.
 - **Test level:** unit, contract, browser.
 - **Size:** M.
 - **Depends on:** E3-11.
