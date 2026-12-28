@@ -3060,3 +3060,61 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   text far larger than its page, about 3 m or more, gives
   `render.too_large`, and the preview shows that error, where it crashed the
   Studio module.
+- 2026-12-28 — E3-04 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#17,
+  `9bf8026`): the Studio module exports `renderPage`, `measure`,
+  `materialize`, `planZoneBatchV6`, `materializeZoneBatchV6`, `fields` and
+  `resolveRecord` over the projection (E3-01, E3-02) and
+  `mb_studio_render::template` (E3-03). Each takes the document's JSON
+  bytes, read as I-JSON and held to the document limits and to the schema
+  before the model types, as `validate` does (`docs/engine-api.md`, "The v6
+  functions"). `renderPage` draws each of the 18 converted goldens as its
+  thermal record, and refuses a page over 128 MiB of RGBA before drawing it;
+  `materialize` returns each record's `copies` from `quantityField`, counted
+  as TypeScript's `reviewQuantities` counts them; `planZoneBatchV6` plans
+  equal the v5 `planZoneBatch`'s (11,066 comparisons in review, none
+  different); resources of 50 MiB are taken, and an image over 25 megapixels
+  is still refused. Two faults of the v5 renderer, which Studio already
+  uses, were fixed in review: a glyph larger than the page gives
+  `render.too_large` instead of crashing the module, and shrink-to-fit text
+  starts at its box's height. There is no new error code: what v5 cannot
+  draw yet is `document.invalid` until E3-21 gives it its own. The module
+  grows by 8.9% brotli, within E2-05's ceiling, and the thermal records are
+  unchanged. Nothing changes for users until mb-studio re-pins (E3-04's
+  mb-studio half, above). Open: shrink-to-fit text with runs still steps
+  down one dot at a time, so a very large body takes seconds; a zone batch
+  page whose profile is kept does not have that profile's `printableBounds`
+  checked again.
+- 2026-12-28 — The v6 projection reads an empty `dataBase64` as bytes left
+  out, as it reads an absent one (MakersBrain/mb-studio-sdk#18, `9c5a332`),
+  so a cropped image whose bytes are only in the store gives
+  `project.resource_missing` and the worker puts the page's resources again
+  and retries; it gave `project.image_size` before. Found in E3-04's
+  mb-studio half, which pins it. Nothing changes for users.
+- 2026-12-28 — E3-06 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#19,
+  `de10031`): `projectForPrint` returns the v5 documents of a print job for
+  the local agent and the cloud, projected with `thermal` off, every
+  resource's data written from the store, each with its record's copies, in
+  record then page order. The caller's limits are held before anything is
+  written, with the new `print.too_large` (`details.limit`, `bytes`,
+  `limitBytes`, and `item` for the document limit; its message keeps
+  `{service}` for the page to fill). Both limits default to 6 MiB: the agent
+  applies its `max_document_bytes` to the whole `/v1/jobs` body, and to a
+  cloud job's request when it receives it, so a job is at most 6 MiB of
+  request JSON on both routes (E3-06's story is amended). The result is
+  written into one buffer of its length, so a job takes about its own size
+  in memory. Each converted golden's document matches what today's editor
+  sends the agent in every field the renderer reads, checked in review
+  against real `toSdkDocument` output, and prints its `saved` raster, except
+  where the editor's `auto` dither (`product-label`, `sdk-v5-text`) or E1
+  question 4 (`images`, `image-crop-small`) changes it. A job with a 20 MB
+  image is refused natively and through the module. Thermal output is
+  unchanged, and nothing changes for users. Open, for the mb-studio half:
+  the `engine.ts` method, the error code at index 49 and its details;
+  English copy for `{service}` with the route names; `requestBytes` from
+  `/v1/capabilities` (`max_document_bytes`) less the envelope on both
+  routes; dropping records with 0 copies before the call; copies are not
+  collated (the agent prints `{documents:[p1,p2], copies:n}` as p1 n times,
+  then p2 n times), which matters for D5; comparing the downgrade as drawn,
+  because `downgradeSdkDocument` turns a `strokeWidth` of 0 into 1 and can
+  add text-run drawings; checking the size again after the v4 downgrade; and
+  tasks 2 and 3.

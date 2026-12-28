@@ -649,13 +649,20 @@ v6 until C2 (E1 question 7).
      `dataBase64` filled from the store, because both services take whole
      documents over HTTP. It is marked in `engine.ts` and in
      `docs/engine-api.md` as deleted by C2. Since E3-04 allows images of
-     50 MB, the JSON can outgrow what the services accept: 8 MiB per request
-     by default for both, and 6 MiB per document for the agent
-     (mb-printer-cli `src/config.rs:134-139` at `45e9cd9`, mb-print-cloud
-     `src/config.rs:41-43` at `17d874a`; both configurable). The caller
-     passes the limits, 8 MiB and 6 MiB unless the route says otherwise,
-     and `projectForPrint` refuses a job over them with the typed error
-     `print.too_large` before anything is sent. E5-11 adds derived PNGs to
+     50 MB, the JSON can outgrow what the services accept. The agent
+     refuses a `/v1/jobs` body over its `max_document_bytes`, 6 MiB by
+     default and reported in `/v1/capabilities`, inside the 8 MiB it allows
+     any request; the cloud refuses a request over 8 MiB, and the agent then
+     refuses a cloud job whose request is over its `max_document_bytes`
+     (mb-printer-cli `src/api/jobs.rs:556`, `src/cloud/store.rs:136` and
+     `src/config.rs:134-139` at `45e9cd9`, mb-print-cloud `src/api.rs:569`
+     and `src/config.rs:41-43` at `17d874a`; all configurable). So a job is
+     at most 6 MiB of request JSON on both routes by default (found in
+     E3-06's mb-studio-sdk half, MakersBrain/mb-studio-sdk#19). The caller
+     passes the limits, 6 MiB per request less its envelope and 6 MiB per
+     document unless the route says otherwise, and `projectForPrint`
+     refuses a job over them with the typed error `print.too_large` before
+     anything is sent. E5-11 adds derived PNGs to
      this form (E3-01, task 3).
   2. `output/print/local-api.ts` (`sdk()` at `:329-332`) and
      `output/print/cloud.ts` (`:142`, `:186`) send its result; the agent
@@ -677,11 +684,15 @@ v6 until C2 (E1 question 7).
     as E3-01's review found on 2026-12-27: the orientation is written from
     the page's shape, filled shapes without an outline get `strokeWidth` 0,
     `quietZone` is always written, only the resources the page uses are
-    listed, derived columns are labelled with their name, and elements the
+    listed, derived columns are labelled with their name, a black fill or
+    outline the editor leaves out is written `#000000`, and elements the
     converter renamed or dropped differ; mb-studio-sdk's
     `tools/convert-v5/tests/projection.rs` (`read_as_drawn`) compares that
-    way. Rendered by the v5 renderer, both give the
-    golden's `saved` raster where its record has one.
+    way. Rendered by the v5 renderer, both give the golden's `saved` raster
+    where its record has one, except `product-label` and `sdk-v5-text`,
+    which give their `editor` raster because the editor adds the `auto`
+    dither when it opens them, and `images` and `image-crop-small`, whose
+    `projectForPrint` form gives their `v6` raster (E1 question 4).
   - The local-agent browser test (`tests/browser/local-api-process.spec.ts`)
     and the cloud print test (`cloud-print.spec.ts`) pass on v6 documents.
   - A job with a 20 MB image is refused with `print.too_large` and its
