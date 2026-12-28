@@ -138,13 +138,17 @@
   /**
    * The document holds no bytes (story E3-20): an image shows the object URL the page's index makes once for its
    * bytes, and revokes when it lets them go. The index is not reactive: `resourceChanges` counts its changes, so that
-   * bytes that come after the document show without waiting for another change.
+   * bytes that come after the document show without waiting for another change. `subscribe` calls at once when the
+   * index holds bytes, as when a design opened from Home mounts the canvas: untracked, so that the effect does not run
+   * again for its own change.
    */
   let resourceChanges = $state(0);
   $effect(() =>
-    resourceData.subscribe(() => {
-      resourceChanges += 1;
-    }),
+    untrack(() =>
+      resourceData.subscribe(() => {
+        resourceChanges += 1;
+      }),
+    ),
   );
   function resourceUrl(sha256: string): string | undefined {
     void resourceChanges;
