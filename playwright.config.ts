@@ -44,7 +44,12 @@ export default defineConfig<{ withholdModule: boolean }>({
     ...(allEngines
       ? (['firefox', 'webkit'] as const).map((browserName) => ({
           name: browserName,
-          testMatch: ['engine-worker.spec.ts', 'format-worker.spec.ts', 'package-reader.spec.ts', 'package-writer.spec.ts'],
+          testMatch: [
+            'engine-worker.spec.ts',
+            'format-worker.spec.ts',
+            'package-reader.spec.ts',
+            'package-writer.spec.ts',
+          ],
           // The engine is slower in Playwright's Firefox: the resource test (E2-31), which triples this timeout, took two
           // minutes there on a 24-core host, and CI's 4-vCPU runner runs both engines at once.
           ...(browserName === 'firefox' ? { timeout: 150000 } : {}),
