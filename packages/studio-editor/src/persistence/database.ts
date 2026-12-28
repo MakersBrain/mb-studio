@@ -70,6 +70,13 @@ export interface EditorDatabaseOptions {
   resources?: ResourceData;
   /** The Web Locks the blob store's clean-up keeps other tabs' blobs by (`blob-leases.ts`); `null` for none. */
   locks?: BlobLocks | null;
+  /**
+   * How long, in milliseconds, a transaction may run before the page says that the browser's storage stopped
+   * responding (`EditorDatabase.onStalled`): 15 seconds by default. A value that is not a number from 0 to
+   * 2,147,483,647 (2³¹ - 1, about 24.8 days), such as `Infinity`, sets no limit: a browser's timer would wait 0
+   * milliseconds instead of it.
+   */
+  stallMs?: number;
 }
 /** The opens of the database that another tab's connection holds up, and who is told when that changes. */
 let blockedOpens = 0;
@@ -79,13 +86,58 @@ function changeBlocked(change: 1 | -1) {
   blockedOpens += change;
   if (blockedOpens > 0 !== was) for (const listener of blockedListeners) listener(blockedOpens > 0);
 }
+/** The transactions of this page that have run longer than their time limit and not ended, and who is told. */
+let stalledTransactions = 0;
+const stalledListeners = new Set<(stalled: boolean) => void>();
+function changeStalled(change: 1 | -1) {
+  const was = stalledTransactions > 0;
+  stalledTransactions += change;
+  if (stalledTransactions > 0 !== was) for (const listener of stalledListeners) listener(stalledTransactions > 0);
+}
+/**
+ * What the editor says while a transaction of the browser's database has run far longer than it should and not ended
+ * (`EditorDatabase.onStalled`): the latest changes may not be stored until the page is reloaded, which loses what is
+ * not stored, so the design is exported first.
+ */
+export const storageStalledNotice =
+  "This browser's storage stopped responding. Export the design to keep your latest changes, then reload the page.";
 /**
  * The indexes of resource bytes, one per page, whose browser refused to store a `Blob` in the blob store, as some
  * private windows do: every database of that page then stores documents with their bytes, as before story E3-19. Not
- * each database for itself: WebKit at times never ends a write that tries a Blob again after refusing one, which then
- * holds up every later read and write of its stores, the library's list and saves too.
+ * each database for itself, nor two at once (`tryBlobsAlone`): WebKit at times never ends a write that tries a Blob
+ * again after refusing one, which then holds up every later read and write of its stores, the library's list and saves
+ * too.
  */
 const blobsRefused = new WeakSet<ResourceData>();
+/** The indexes, one per page, whose browser stored a `Blob` in the blob store: their writes no longer take turns. */
+const blobsStored = new WeakSet<ResourceData>();
+/**
+ * The write of each page that may try a `Blob` first, while it runs (`tryBlobsAlone`). Two databases of a page
+ * writing at the same moment, as an autosave and a Library save, would otherwise both try a Blob before either learnt
+ * that the browser refuses them.
+ */
+const blobTrials = new WeakMap<ResourceData, Promise<void>>();
+/**
+ * Until the browser of `data`'s page has stored or refused a `Blob`, the writes of its databases that may try one take
+ * turns: this waits for the one running, then makes the caller's write the one running, unless the browser's answer is
+ * known by then. Returns the function that ends the caller's turn, to call however its write ends, or undefined when
+ * it takes none.
+ */
+async function tryBlobsAlone(data: ResourceData): Promise<(() => void) | undefined> {
+  for (;;) {
+    if (blobsRefused.has(data) || blobsStored.has(data)) return undefined;
+    const running = blobTrials.get(data);
+    if (!running) break;
+    await running;
+  }
+  let end!: () => void;
+  const trial = new Promise<void>((resolve) => (end = resolve));
+  blobTrials.set(data, trial);
+  return () => {
+    if (blobTrials.get(data) === trial) blobTrials.delete(data);
+    end();
+  };
+}
 /** A document stored in the browser, as `listDocuments` reads it (story E3-07). */
 export type StoredDocument = CarriedDocument;
 /**
@@ -120,12 +172,14 @@ export class EditorDatabase {
    */
   readonly #data: ResourceData;
   readonly #locks: BlobLocks | undefined;
+  readonly #stallMs: number;
   constructor(
     readonly documents?: StoredDocumentCodec,
     options: EditorDatabaseOptions = {},
   ) {
     this.#data = options.resources ?? resourceData;
     this.#locks = options.locks === null ? undefined : (options.locks ?? pageLocks());
+    this.#stallMs = options.stallMs ?? 15_000;
     this.#leases();
   }
   /** This page's leases of the blobs its index holds, started once per index, by the first database made with it. */
@@ -142,6 +196,22 @@ export class EditorDatabase {
     blockedListeners.add(listener);
     if (blockedOpens > 0) listener(true);
     return () => blockedListeners.delete(listener);
+  }
+  /**
+   * Calls `listener` with true while a transaction of any `EditorDatabase` of this page has run longer than its time
+   * limit (`EditorDatabaseOptions.stallMs`) without ending, and with false once every such one has ended; at once with
+   * true if one has not now. WebKit at times never ends a transaction that tries a Blob it refuses, most often a try
+   * after a refusal (see `blobsRefused`) but at times a page's first: every later transaction over its stores then
+   * waits behind it, from any connection, a new one too, until the page is reloaded, and neither `abort()` nor closing
+   * the connection ends it, nor one waiting behind it.
+   * Nothing is retried, which could not land and would pile up writes behind it: the write waits, in its order, and the
+   * user is told, to keep the design in a file before reloading the page (`storageStalledNotice`). Returns the
+   * function that stops the calls.
+   */
+  static onStalled(listener: (stalled: boolean) => void): () => void {
+    stalledListeners.add(listener);
+    if (stalledTransactions > 0) listener(true);
+    return () => stalledListeners.delete(listener);
   }
   private open() {
     if (this.#database) return this.#database;
@@ -190,14 +260,14 @@ export class EditorDatabase {
   async put<T>(store: StoreName, key: IDBValidKey, value: T) {
     const db = await this.open();
     const transaction = db.transaction(store, 'readwrite');
-    const done = transactionComplete(transaction);
+    const done = transactionComplete(transaction, this.#stallMs);
     const request = requestResult(transaction.objectStore(store).put(structuredClone(value), key));
     await Promise.all([request, done]);
   }
   async get<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined> {
     const db = await this.open();
     const transaction = db.transaction(store);
-    const done = transactionComplete(transaction);
+    const done = transactionComplete(transaction, this.#stallMs);
     const request = requestResult(transaction.objectStore(store).get(key));
     const [value] = await Promise.all([request, done]);
     return value as T | undefined;
@@ -205,14 +275,14 @@ export class EditorDatabase {
   async delete(store: StoreName, key: IDBValidKey) {
     const db = await this.open();
     const transaction = db.transaction(store, 'readwrite');
-    const done = transactionComplete(transaction);
+    const done = transactionComplete(transaction, this.#stallMs);
     const request = requestResult(transaction.objectStore(store).delete(key));
     await Promise.all([request, done]);
   }
   async entries<T>(store: StoreName): Promise<{ key: IDBValidKey; value: T }[]> {
     const db = await this.open();
     const transaction = db.transaction(store);
-    const done = transactionComplete(transaction);
+    const done = transactionComplete(transaction, this.#stallMs);
     const objectStore = transaction.objectStore(store);
     /* Queue both requests before yielding, while the transaction is active. */ const keysRequest = requestResult(
       objectStore.getAllKeys(),
@@ -380,7 +450,7 @@ export class EditorDatabase {
       if (this.#locks) for (const sha256 of await leasedHashes(this.#locks)) held.add(sha256);
       const db = await this.open();
       const transaction = db.transaction(['documents', 'autosaves', 'blobs'], 'readwrite');
-      const done = transactionComplete(transaction);
+      const done = transactionComplete(transaction, this.#stallMs);
       const named = new Set<string>();
       const name = (value: unknown) => {
         for (const sha256 of this.#detached(value)) named.add(sha256);
@@ -420,7 +490,8 @@ export class EditorDatabase {
    * left out once it does not, as files leave it out (`documentTexts`, engine/sdk-document.ts). The index keeps the
    * document's bytes until the write ends (`pin`); bytes a resource of `document` carries itself, as from a caller
    * outside the editor, go into the index first (`adoptDocument`). Writes wait for the one before of this instance, so
-   * that a write that checks a new resource's bytes never lands after a later one.
+   * that a write that checks a new resource's bytes never lands after a later one, and, until the page's browser has
+   * stored or refused a Blob, for a write of another database of the page that may try one (`tryBlobsAlone`).
    */
   #storeDocument(
     codec: StoredDocumentCodec,
@@ -432,9 +503,12 @@ export class EditorDatabase {
     document = adoptDocument(document, this.#data);
     const portable = portableOrigins(document);
     const release = this.#data.pin(document.resources.map((resource) => resource.sha256));
+    let turn: (() => void) | undefined;
     const written = this.#writes
       .catch(() => {})
       .then(async () => {
+        // A document without resources stores no blob, and takes no turn.
+        if (document.resources.length) turn = await tryBlobsAlone(this.#data);
         const texts = new Map<string, string | null | undefined>();
         const stored = new Map<string, Blob>();
         const used = usedFaces(document).resources;
@@ -451,7 +525,7 @@ export class EditorDatabase {
         const entry = structuredClone(wrap(codec.encode(portable, carry, (resource) => texts.get(resource.sha256)!)));
         const db = await this.open();
         const transaction = db.transaction([store, 'blobs'], 'readwrite');
-        const done = transactionComplete(transaction);
+        const done = transactionComplete(transaction, this.#stallMs);
         const blobs = transaction.objectStore('blobs');
         let refused = false;
         const put: [string, Blob][] = [];
@@ -476,6 +550,7 @@ export class EditorDatabase {
           await done;
           // Only bytes the store now holds count as checked there.
           for (const [sha256, blob] of put) markChecked(sha256, blob.size);
+          if (put.length) blobsStored.add(this.#data);
         } catch (error) {
           if (!refused) throw error;
           // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
@@ -492,7 +567,10 @@ export class EditorDatabase {
           );
         }
       })
-      .finally(release);
+      .finally(() => {
+        turn?.();
+        release();
+      });
     this.#writes = written;
     return written;
   }
@@ -507,7 +585,7 @@ export class EditorDatabase {
   ): Promise<{ entries: { key: IDBValidKey; value: T }[]; blobs: Map<string, Blob> }> {
     const db = await this.open();
     const transaction = db.transaction([store, 'blobs']);
-    const done = transactionComplete(transaction);
+    const done = transactionComplete(transaction, this.#stallMs);
     const objectStore = transaction.objectStore(store);
     const blobStore = transaction.objectStore('blobs');
     const entries: { key: IDBValidKey; value: T }[] = [];
@@ -583,7 +661,7 @@ export class EditorDatabase {
     void this.open()
       .then((db) => {
         const transaction = db.transaction(store, 'readwrite');
-        const done = transactionComplete(transaction);
+        const done = transactionComplete(transaction, this.#stallMs);
         const objectStore = transaction.objectStore(store);
         const current = objectStore.get(key);
         current.onsuccess = () => {
@@ -660,14 +738,35 @@ const requestResult = <T>(request: IDBRequest<T>) =>
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-const transactionComplete = (transaction: IDBTransaction) =>
-  new Promise<void>((resolve, reject) => {
+/** The longest wait a browser's timer keeps, in milliseconds: it waits 0 instead of a longer one. */
+const longestTimer = 2 ** 31 - 1;
+/**
+ * Settles when `transaction` ends; while it runs past `stallMs`, the page counts it as stalled (`onStalled`), unless
+ * `stallMs` is a wait no timer keeps (`EditorDatabaseOptions.stallMs`).
+ */
+function transactionComplete(transaction: IDBTransaction, stallMs: number) {
+  const done = new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
     transaction.onerror = () => {
       /* onabort carries the final transaction error */
     };
   });
+  let stalled = false;
+  const timer =
+    stallMs >= 0 && stallMs <= longestTimer
+      ? setTimeout(() => {
+          stalled = true;
+          changeStalled(1);
+        }, stallMs)
+      : undefined;
+  const end = () => {
+    clearTimeout(timer);
+    if (stalled) changeStalled(-1);
+  };
+  done.then(end, end);
+  return done;
+}
 
 export interface Autosaver {
   /** Saves a draft of `document`, written with the carry kept beside it (story E3-07). */

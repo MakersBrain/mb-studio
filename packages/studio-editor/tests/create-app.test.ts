@@ -9,6 +9,7 @@ import {
   createEditorStore,
   defaultDocument,
   EditorDatabase,
+  storageStalledNotice,
   storedDocuments,
   type EditorPreferences,
   type PrinterDefinition,
@@ -208,6 +209,44 @@ describe('createApp', () => {
     fakes.loadSdk.mockRejectedValueOnce(new Error('no WebAssembly'));
     await failing.app.start();
     await vi.waitFor(() => expect(failing.state.status).toBe('no WebAssembly'));
+  });
+
+  it('says while the browser storage does not respond, asks before the tab closes, and stops once it does', () => {
+    let tell: ((stalled: boolean) => void) | undefined;
+    const onStalled = vi.spyOn(EditorDatabase, 'onStalled').mockImplementation((listener) => {
+      tell = listener;
+      return () => (tell = undefined);
+    });
+    const added = vi.fn();
+    const removed = vi.fn();
+    const listeners = Object.getOwnPropertyDescriptors(globalThis);
+    Object.assign(globalThis, { addEventListener: added, removeEventListener: removed });
+    try {
+      const { state, config } = fixture();
+      tell!(true);
+      expect(state.status).toBe(storageStalledNotice);
+      expect(added).toHaveBeenCalledOnce();
+      const [type, ask] = added.mock.calls[0] as [string, (event: Partial<BeforeUnloadEvent>) => void];
+      expect(type).toBe('beforeunload');
+      // Reloading loses what is not stored: the browser asks first, whatever changed.
+      const event = { preventDefault: vi.fn(), returnValue: undefined as unknown };
+      ask(event);
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+      tell!(false);
+      expect(state.status).toBe('Ready');
+      expect(removed).toHaveBeenCalledWith('beforeunload', ask);
+      // A message shown since stays.
+      tell!(true);
+      config.status.set('Opened label');
+      tell!(false);
+      expect(state.status).toBe('Opened label');
+    } finally {
+      onStalled.mockRestore();
+      for (const name of ['addEventListener', 'removeEventListener'] as const) {
+        if (listeners[name]) Object.defineProperty(globalThis, name, listeners[name]);
+        else delete (globalThis as Partial<typeof globalThis>)[name];
+      }
+    }
   });
 
   it('starts with the preferences, then the autosave, then the SDK', async () => {

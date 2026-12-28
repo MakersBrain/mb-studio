@@ -25,7 +25,7 @@ import {
   type StudioHostServices,
   type StudioServices,
 } from '@makersbrain/studio-editor';
-import { EditorDatabase } from '@makersbrain/studio-editor/persistence';
+import { EditorDatabase, storageStalledNotice } from '@makersbrain/studio-editor/persistence';
 import { createDriveAssetSource } from '../integrations/google-drive/asset-source.js';
 import { configuredDrive } from '../integrations/google-drive/index.js';
 import { createDriveSession } from '../integrations/google-drive/session.svelte.js';
@@ -90,6 +90,22 @@ export function createApp(config: AppConfig) {
     } else {
       globalThis.removeEventListener?.('beforeunload', askBeforeClosing);
       if (config.status.get() === UPDATE_BLOCKED) status('Ready');
+    }
+  });
+  // A transaction of the browser's database that does not end, as WebKit at times leaves one, holds up every later
+  // save and read of its stores until the page is reloaded, which loses what is not stored: say so, and ask before this
+  // tab closes or reloads meanwhile, so that the design can be exported first.
+  const askWhileStalled = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = '';
+  };
+  const stopStalled = EditorDatabase.onStalled((stalled) => {
+    if (stalled) {
+      globalThis.addEventListener?.('beforeunload', askWhileStalled);
+      status(storageStalledNotice);
+    } else {
+      globalThis.removeEventListener?.('beforeunload', askWhileStalled);
+      if (config.status.get() === storageStalledNotice) status('Ready');
     }
   });
 
@@ -322,7 +338,9 @@ export function createApp(config: AppConfig) {
     dispose() {
       disposed = true;
       stopBlocked();
+      stopStalled();
       globalThis.removeEventListener?.('beforeunload', askBeforeClosing);
+      globalThis.removeEventListener?.('beforeunload', askWhileStalled);
       for (const close of closeDocuments.splice(0)) close();
       drive?.disconnect();
       preferences.dispose();
