@@ -130,7 +130,15 @@
   onDestroy(() => {
     interactions.dispose();
   });
-  const displayHeight = $derived(previewDocument?.media.height ?? editor.document.media.height);
+  /**
+   * The page's height: a continuous label's length as the preview last prepared it, and any other label's own media
+   * height, which preparation never changes. The preview is prepared on a debounce, so for a moment after another
+   * document opens it is still the one before's, which must not size the new page.
+   */
+  const displayHeight = $derived(
+    (editor.document.media.shape === 'continuous' ? previewDocument?.media.height : undefined) ??
+      editor.document.media.height,
+  );
   /** The text element being edited in place: a double-click on the element layer starts it, and its editor lives in the chrome layer. */
   let editingText = $state<string | undefined>();
   /** Screen anchors for the informational chrome, which is not scaled with the label. */
