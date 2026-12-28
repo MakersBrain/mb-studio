@@ -616,6 +616,7 @@
         ? { title: editor.document.title, elements: editor.document.elements.length }
         : undefined}
       recent={routes.recent}
+      recentListed={routes.recentListed}
       dataReady={session.ready}
       onCreate={createDesign}
       onResume={() => routes.leaveHome()}

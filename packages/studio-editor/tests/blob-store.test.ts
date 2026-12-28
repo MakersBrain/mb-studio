@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EditorDatabase,
   JobJournal,
+  createAutosaver,
   ResourceDataMissingError,
   addResource,
   createEditorStore,
@@ -22,6 +23,7 @@ import {
   type PersistedJob,
   type ResourceFile,
   type StoredDocumentCodec,
+  type StoreName,
 } from '../src/index.js';
 import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
 import type { ResourceTexts } from '../src/core/v5-resources.js';
@@ -622,6 +624,76 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(detachedResources(await other.database.get('documents', next.id))).toEqual([next.resources[0].sha256]);
   });
 
+  it('tries a Blob once where the browser refuses them, when two databases of the page write at the same moment', async () => {
+    // As an autosave and a Library save started together, before the page knows that its browser refuses Blobs: the
+    // second waits for the first one's try (WebKit at times never ends a write that tries a Blob after a refusal).
+    const { data, database } = tab();
+    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const image = await resource('at-once.png', someBytes(59, 4096));
+    const document = design('Refused at once', [image], [], data);
+    const put = IDBObjectStore.prototype.put;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let tried = 0;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (!(args[0] instanceof Blob)) return put.apply(this, args);
+      tried += 1;
+      throw new DOMException('Blobs are not supported here.', 'DataCloneError');
+    });
+    try {
+      await Promise.all([
+        database.autosave(document, emptyCarry()),
+        library.saveDocument({ ...document, title: 'Saved from the library at once' }, emptyCarry()),
+        // A document without resources stores no blob, and waits for no other write.
+        library.saveDocument({ ...design('No images', []), id: 'plain' }, emptyCarry()),
+      ]);
+      expect(tried).toBe(1);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+    // Both are stored with their bytes, and the store holds no blob.
+    const autosaved = await database.get<{ document: unknown }>('autosaves', document.id);
+    expect(detachedResources(autosaved?.document)).toEqual([]);
+    expect(detachedResources(await database.get('documents', document.id))).toEqual([]);
+    expect(await database.get('documents', 'plain')).toBeDefined();
+    expect(await blobKeys(database)).toEqual([]);
+  });
+
+  it('lets another database of the page try a Blob once the write that was trying one fails', async () => {
+    // The autosave fails, here for want of room, having neither stored nor refused a Blob: the Library save waiting
+    // for its try goes on, and tries one.
+    const { data, database } = tab();
+    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const document = design('Failed first', [await resource('failed.png', someBytes(65, 4096))], [], data);
+    const put = IDBObjectStore.prototype.put;
+    let tried = 0;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (args[0] instanceof Blob) tried += 1;
+      if (this.name === 'autosaves') throw new DOMException('The quota is exceeded.', 'QuotaExceededError');
+      return put.apply(this, args);
+    });
+    try {
+      const writes = Promise.allSettled([
+        database.autosave(document, emptyCarry()),
+        library.saveDocument({ ...document, title: 'Saved from the library' }, emptyCarry()),
+      ]);
+      const hung = new Promise<never>((_, fail) => setTimeout(() => fail(new Error('The Library save hung.')), 3000));
+      const results = await Promise.race([writes, hung]);
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'fulfilled']);
+      expect(tried).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(detachedResources(await database.get('documents', document.id))).toEqual([document.resources[0].sha256]);
+  });
+
   it('stores writes in the order they were made, even when the first checks new bytes', async () => {
     const { data, database } = tab();
     const document = design('First', [await resource('big.png', someBytes(10, 1 << 20))], [], data);
@@ -1210,6 +1282,156 @@ describe('the database upgrade to version 2 (story E3-19)', () => {
     newer.close();
     // This build cannot open version 3: each call fails, and stores nothing.
     await expect(database.getPreferences()).rejects.toMatchObject({ name: 'VersionError' });
+  });
+});
+
+describe('a transaction that does not end', () => {
+  /**
+   * Holds a write transaction over `store` open until the returned function is called, as WebKit at times never ends
+   * one: every later transaction over `store`, of any connection, waits behind it.
+   */
+  async function hold(store: StoreName) {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('makersbrain-studio');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction(store, 'readwrite');
+    let holding = true;
+    const keep = () => {
+      const request = transaction.objectStore(store).get('held');
+      request.onsuccess = () => holding && keep();
+    };
+    keep();
+    const ended = new Promise((done) => (transaction.oncomplete = done));
+    return async () => {
+      holding = false;
+      await ended;
+      db.close();
+    };
+  }
+
+  it('says that the storage stopped responding, keeps the writes waiting in their order, and retries none', async () => {
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    const data = new ResourceData();
+    const database = new EditorDatabase(storedDocuments, { resources: data, locks: null, stallMs: 50 });
+    await database.getPreferences();
+    const document = design('Waiting', [await resource('waiting.png', someBytes(63, 4096))], [], data);
+    const put = IDBObjectStore.prototype.put;
+    const written: string[] = [];
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (this.name === 'autosaves') written.push((args[0] as { document: { name: string } }).document.name);
+      return put.apply(this, args);
+    });
+    const release = await hold('autosaves');
+    const errors: unknown[] = [];
+    const saved: string[] = [];
+    const autosaver = createAutosaver(
+      database,
+      0,
+      (error) => errors.push(error),
+      0,
+      (draft) => saved.push(draft.title),
+      data,
+    );
+    try {
+      autosaver(document, emptyCarry());
+      await vi.waitFor(() => expect(changes).toEqual([true]));
+      // A listener that comes now is told at once.
+      const late: boolean[] = [];
+      EditorDatabase.onStalled((stalled) => late.push(stalled))();
+      expect(late).toEqual([true]);
+      // The next draft waits behind the first, which is neither failed nor written again.
+      autosaver({ ...document, title: 'Waiting longer' }, emptyCarry());
+      await new Promise((done) => setTimeout(done, 150));
+      expect(written).toEqual(['Waiting']);
+      expect(saved).toEqual([]);
+      expect(errors).toEqual([]);
+      await release();
+      await autosaver.flush();
+      expect(changes).toEqual([true, false]);
+      expect(written).toEqual(['Waiting', 'Waiting longer']);
+      expect(saved).toEqual(['Waiting', 'Waiting longer']);
+      expect(errors).toEqual([]);
+      const stored = await database.get<{ document: { name: string } }>('autosaves', document.id);
+      expect(stored?.document.name).toBe('Waiting longer');
+    } finally {
+      spy.mockRestore();
+      stop();
+    }
+  });
+
+  it('says nothing of a transaction that ends within its time limit', async () => {
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    try {
+      const { data } = tab();
+      const database = new EditorDatabase(storedDocuments, { resources: data, locks: null, stallMs: 1000 });
+      await database.saveDocument(
+        design('Quick', [await resource('quick.png', someBytes(64))], [], data),
+        emptyCarry(),
+      );
+      expect(await database.listDocuments()).toHaveLength(1);
+      expect(changes).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  it('says once a stalled transaction aborts that the storage responds again', async () => {
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    const database = new EditorDatabase(storedDocuments, { resources: new ResourceData(), locks: null, stallMs: 50 });
+    await database.getPreferences();
+    const release = await hold('preferences');
+    const begun: IDBTransaction[] = [];
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      ...args: Parameters<IDBDatabase['transaction']>
+    ) {
+      const begins = transaction.apply(this, args);
+      begun.push(begins);
+      return begins;
+    });
+    try {
+      const written = database.put('preferences', 'waiting', 1);
+      written.catch(() => {});
+      await vi.waitFor(() => expect(changes).toEqual([true]));
+      begun.at(-1)!.abort();
+      await expect(written).rejects.toBeDefined();
+      await vi.waitFor(() => expect(changes).toEqual([true, false]));
+    } finally {
+      spy.mockRestore();
+      await release();
+      stop();
+    }
+  });
+
+  it('sets no time limit for a value a timer cannot wait, as Infinity or more than 2³¹ - 1 milliseconds', async () => {
+    // A browser waits 0 milliseconds instead of such a value, which would say at once that the storage stalled.
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    const databases = [Infinity, 2 ** 31, Number.NaN, -1].map(
+      (stallMs) => new EditorDatabase(storedDocuments, { resources: new ResourceData(), locks: null, stallMs }),
+    );
+    for (const database of databases) await database.getPreferences();
+    const release = await hold('preferences');
+    try {
+      const writes = databases.map((database, index) => database.put('preferences', `waiting-${index}`, index));
+      await new Promise((done) => setTimeout(done, 100));
+      expect(changes).toEqual([]);
+      await release();
+      await Promise.all(writes);
+      expect(await databases[0].get('preferences', 'waiting-1')).toBe(1);
+      expect(changes).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 });
 
