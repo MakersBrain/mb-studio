@@ -3183,39 +3183,67 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   v5 file's paint is read as it printed, as the converter reads it
   (`tools/convert-v5/src/paints.rs`, mb-studio-sdk): through `sdkColour`
   for a shape the SDK printed, through svgtypes' reading for one the editor
-  drew (`cssColour` and `svgPaint`, `core/colour.ts`), so a named or `rgb()`
+  drew (`cssColour` and `svgPaint`, `core/colour.ts`, which reads `url()`
+  in one pass as svgtypes' `parse_func_iri` does), so a named or `rgb()`
   colour becomes hex, an unreadable fill black, an unreadable stroke none
   (a line's transparent), and a filled native shape without an outline
   colour has no stroke. Each v4 value the model would not write back goes to
   the carry (`paint`, by v4 field, `core/v5-paint.ts`), so the file saves as
   it was read while that value is not edited; an edited colour saves as
-  hex. The writer derives the v4 form from the model (`toV4Painted`), from
-  which the editor state, the thermal fallback, its drawing and the SDK's
-  shape fields are written as before, and `readStoredEntry` has a sixth
-  step that reads a stored entry's paints the same way, adding to each
-  element's carry entry. `check:v5-corpus` stays byte for byte, the
-  `colours` and `shapes-drawn` files included. The printer module's input
-  (`moduleCarry`) now differs from the corpus check's in paint it prints
-  the same (a hex colour, a black fill written out, no width for an outline
-  without a colour), which `tests/pure/v5-corpus.test.ts` checks with the
-  module's raster of every corpus file. Unlike the converter, the model
+  hex. The v4 fields of a paint the shape lacks (an outline width without a
+  colour, a drawing's stroke `none`) are kept with where the shape stands,
+  filled or not and drawn or not (`lacks`), and written only while it stays
+  there, so both routes print what the canvas shows after any edit;
+  `heldStrokeWidth` gives the inspector the width the file held. A line or
+  unfilled shape whose outline rounds under a micrometre, which v5 refuses,
+  is drawn, a drawing of nothing, as `project.rs` hides it
+  (`v5RefusesOutline`). The writer derives the v4 form from the model
+  (`toV4Painted`), from which the editor state, the thermal fallback, its
+  drawing and the SDK's shape fields are written as before, and
+  `readStoredEntry` has a sixth step that reads a stored entry's paints the
+  same way, adding to each element's carry entry. `check:v5-corpus` stays
+  byte for byte, the `colours` and `shapes-drawn` files included. The
+  printer module's input (`moduleCarry`) differs from the corpus check's in
+  paint it prints the same (a hex colour, a black fill written out, no
+  width for an outline without a colour), which `tests/pure/v5-corpus.test.ts`
+  checks with the module's raster of every corpus file, and
+  `tests/pure/paint-routes.test.ts` with rasters of a file the build before
+  saved (`tests/fixtures/older-paints.mbs.json`), unedited and after each
+  paint edit. Outside the corpus, a drawing whose gradient offsets, stop
+  opacities, pattern scale or polygon and star fractions are finer than
+  v6's units prints them rounded on the module's route, as the converter
+  rounds them (3 and 10 dots on the two such shapes of a review's test
+  file), while its saved file keeps them: the adapter and the engine worker
+  take no carry, so this stays until E3-25. Unlike the converter, the model
   keeps dash, cap and join as held, every gradient stop and face fill, and
   absent polygon fields absent. A run of the inspector's paint fields and
   of each insert against the build before saved the same v5 files, except
   a value rounded to the micrometre or permille, the v4 `fillColor` of a
   pattern (now its foreground) or of an unfilled shape (now black), and the
-  outline below. For users: a filled rectangle, ellipse or triangle with no
-  outline colour no longer shows on the canvas or in an SVG export the
-  outline it never printed, and a filled one with an outline prints it, so
-  a shape inserted with Fill on, or whose Filled box is ticked, now prints
-  the black outline the canvas shows; choosing a fill colour fills the
-  shape, as do Gradient and Pattern; Filled ticked again takes the tool's
-  fill colour, not the one the shape had; colour fields show an old file's
-  named or `rgb()` colours; SVG exports write hex with an opacity for
-  alpha. Left open: a swatch reference draws black until the model has
-  swatches; the inspector edits only solid strokes, and E3-21 meets the
-  projection's limits (mb-studio-sdk `project.rs`: no gradient stroke, a
-  dashed one drawn, alpha dropped from a native shape's colours) when
-  previews go through `renderPage`; `PathElement.sourceText` stays for
-  E3-12 and E3-15; the Pattern scale field keeps its "(mm)" label for a
-  scale in permille of the default size.
+  outlines below; outlined text and asset placements save `#000000` where
+  they saved `black` and leave out the black `strokeColor`, which prints
+  the same; a union whose first shape is unfilled is filled black, where it
+  took that shape's unused fill colour; and a thermal fallback that an edit
+  rebuilds lists new keys after the file's. For users: a filled rectangle,
+  ellipse or triangle with no outline colour no longer shows on the canvas
+  or in an SVG export the outline it never printed, and a filled one with
+  an outline prints it, so a shape inserted with Fill on, or whose Filled
+  box is ticked, or whose outline width is set, now prints the black
+  outline the canvas shows (the owner is asked to accept this); such a
+  shape of an older file keeps no outline when it is unticked, given
+  rounded corners, a gradient or a pattern, or united, where the build
+  before printed the outline its canvas showed, and unticked it prints
+  nothing, as a line or unfilled shape with a 0 outline does, where the
+  preview, print and export refused the label; a stroke colour or dash
+  chosen for it starts from the width its file held and prints as before;
+  ticking Filled again gives a shape back its own fill, kept for the
+  session by element id (`ShapeSection.svelte`), else the tool's colour;
+  choosing a fill colour fills the shape, as do Gradient and Pattern;
+  colour fields show an old file's named or `rgb()` colours; SVG exports
+  write hex with an opacity for alpha. Left open: a swatch reference draws
+  black until the model has swatches; the inspector edits only solid
+  strokes, and E3-21 meets the projection's limits (mb-studio-sdk
+  `project.rs`: no gradient stroke, a dashed one drawn, alpha dropped from
+  a native shape's colours) when previews go through `renderPage`;
+  `PathElement.sourceText` stays for E3-12 and E3-15; the Pattern scale
+  field keeps its "(mm)" label for a scale in permille of the default size.

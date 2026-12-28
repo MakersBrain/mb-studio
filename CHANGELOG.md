@@ -12,7 +12,15 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   no longer shows on the canvas or in an SVG export the outline it never
   printed, and one given an outline now prints it: a shape inserted with
   Fill on, or a shape whose Filled box is ticked, prints the black outline
-  the canvas shows. Choosing a fill colour fills the shape, as in
+  the canvas shows. Such a shape of an older file keeps no outline when it
+  is unticked, given rounded corners, a gradient or a pattern, or united
+  with another shape, where the build before printed the outline its
+  canvas showed; once unticked, with neither fill nor outline, it prints
+  nothing, as a line or unfilled shape whose outline is 0 wide now does,
+  where the preview, print and export refused the label. A stroke setting
+  chosen for it starts from the outline width its file held. Ticking
+  Filled again gives a shape back the fill it had, where it took the
+  tool's colour. Choosing a fill colour fills the shape, as in
   Illustrator, and so does ticking Gradient or Pattern; unticking them
   leaves a solid fill in the colour the Fill color field showed. Colour
   fields show a named or `rgb()` colour of an older file in its colour,
@@ -34,7 +42,10 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   `BLACK`, `WHITE` and `TRANSPARENT`) and `shapeOutline`, which
   `shapeVertices` and `shapePathData` now take; in the `/engine` exports,
   `printsAsSvg` and `thermalSvgResource` take the v4 form the v5 writer
-  derives. The v5 files and the thermal input do not change.
+  derives. The v5 files do not change, and every file of the v5 corpus
+  prints as before; a drawing whose gradient offsets, pattern scale or
+  polygon fractions are finer than permille prints them rounded in the
+  preview, print and export, a few dots apart, as a converted file will.
 - **The browser keeps resource bytes once, by hash, in a blob store** (story
   E3-19). The browser's database `makersbrain-studio` goes to version 2,
   which adds the store `blobs`: a `Blob` of each resource's bytes, with its
