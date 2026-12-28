@@ -707,16 +707,17 @@ export const moveElements = (ids: Iterable<Id>, delta: Point): Command => {
   };
 };
 /**
- * Gives `id` the size `size`, its top-left corner at `origin` when given. A line keeps its height, which is none (story
- * E3-52), about the middle of the box it is given.
+ * Gives `id` the size `size`, its top-left corner at `origin` when given. A line is the segment across the middle of
+ * its box (story E3-52): it takes only the width, its length, and keeps its height, which is none for a line the editor
+ * made, so it stays on its row whatever height it is given; one whose box has a height, as a drawn line of an older file
+ * has, does not jump to the middle of a box of another height.
  */
 export const resizeElement = (id: Id, size: { width: number; height: number }, origin?: Point): Command =>
   transformElements(
     [id],
     (current, element) => {
       const at = { ...current, ...(origin ?? {}) };
-      if (element.type === 'line')
-        return { ...at, y: at.y + (Math.max(0, size.height) - current.height) / 2, width: Math.max(0.1, size.width) };
+      if (element.type === 'line') return { ...at, width: Math.max(0.1, size.width) };
       return { ...at, width: Math.max(0.1, size.width), height: Math.max(0.1, size.height) };
     },
     'resize',

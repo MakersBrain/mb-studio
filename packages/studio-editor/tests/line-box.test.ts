@@ -453,10 +453,17 @@ describe('resizing a line (story E3-52)', () => {
     expect(line(document, 'box').transform).toEqual({ x: 5000, y: 30001, width: 10000, height: 10000, rotation: 0 });
   });
 
-  it('keeps its height about the middle of the size it is given', async () => {
+  it('takes only the width it is given, and stays on its row', async () => {
     const document = resizeElement('rule', { width: 30, height: 0.002 }).apply(await withLine());
     expect(line(document, 'rule').transform).toEqual({ ...level, width: 30000 });
     const taller = resizeElement('rule', { width: 30, height: 4.002 }).apply(await withLine());
-    expect(line(taller, 'rule').transform).toEqual({ ...level, y: 11999, width: 30000 });
+    expect(line(taller, 'rule').transform).toEqual({ ...level, width: 30000 });
+    // A drawn line of an older file, across the middle of its 12 mm box, stays there given a box of no height.
+    const { document: drawn } = await openDrawn({ dash: 'dashed' });
+    const box = { x: 2000, y: 2000, width: 12000, height: 12000, rotation: 0 };
+    expect(line(resizeElement('line', { width: 20, height: 0.002 }).apply(drawn)).transform).toEqual({
+      ...box,
+      width: 20000,
+    });
   });
 });
