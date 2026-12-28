@@ -112,5 +112,8 @@ describe('effectiveOpacity', () => {
   it('clamps an opacity outside 0 to 1,000', () => {
     const document = documentOf([rectangle('child', 1200), group('group', ['child'], 500)]);
     expect(opacityOf(document, 'child')).toBe(500);
+    // Unclamped, two negatives would multiply to 100. Each counts as 0, as v5's unsigned permille cannot go below it.
+    const negative = documentOf([rectangle('child', -200), group('group', ['child'], -500)]);
+    expect(opacityOf(negative, 'child')).toBe(0);
   });
 });
