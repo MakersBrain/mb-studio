@@ -600,22 +600,50 @@ test.describe('a line is drawn on the canvas where it prints (story E3-52)', () 
     'media-continuous-fit': ['fit-rule'],
     'shapes-drawn': ['dashed', 'dotted', 'round-cap', 'square-cap'],
   };
+  // The files whose lines the SDK draws itself along their boxes' diagonals, which the model reads as those diagonals.
+  const diagonals = new Set(['colours', 'elements', 'media-continuous-fit']);
   for (const [name, ids] of Object.entries(corpusLines))
     test(`each line of the ${name} corpus file, within a screen pixel of the thermal preview at 200%`, async ({
       page,
     }) => {
-      await openWide(page, corpusFile(name));
+      const file = corpusFile(name);
+      await openWide(page, file);
       await zoomTo(page, 2);
-      for (const [id, { worst, compared, lanes }] of await lineOffsets(page, ids)) {
-        // A dashed or dotted line is compared where the preview prints a dash or a dot; a solid one along most of it.
-        expect(compared, `${name} ${id}: ${compared} of ${lanes} compared`).toBeGreaterThan(
-          lanes * (id === 'dashed' || id === 'dotted' ? 0.2 : 0.7),
-        );
-        expect(
-          worst,
-          `${name} ${id} is drawn ${worst.toFixed(2)} screen pixels from where it prints`,
-        ).toBeLessThanOrEqual(1);
+      const within = async (limit: number, state: string) => {
+        for (const [id, { worst, compared, lanes }] of await lineOffsets(page, ids)) {
+          // A dashed or dotted line is compared where the preview prints a dash or a dot; a solid one along most of it.
+          expect(compared, `${name} ${id} ${state}: ${compared} of ${lanes} compared`).toBeGreaterThan(
+            lanes * (id === 'dashed' || id === 'dotted' ? 0.2 : 0.7),
+          );
+          expect(
+            worst,
+            `${name} ${id} ${state} is drawn ${worst.toFixed(2)} screen pixels from where it prints`,
+          ).toBeLessThanOrEqual(limit);
+        }
+      };
+      // Unedited, the preview prints the file's box as before. The SDK draws its diagonal from the middle of the box's
+      // first dot to the middle of its last, so up to half a dot nearer level at each end than the diagonal the canvas
+      // shows, in steps of whole dots: 1.5 screen pixels at 200%.
+      await within(diagonals.has(name) ? 1.5 : 1, 'unedited');
+      if (!diagonals.has(name)) return;
+      // Renamed, an edit, each prints the line the canvas shows.
+      const state = JSON.parse(file.buffer.toString()).extensions['makersbrain.editor:state'] as {
+        elements: Record<string, { name: string }>;
+      };
+      await openPanel(page, 'Layers');
+      for (const id of ids) {
+        await page
+          .locator('aside ol > li')
+          .getByRole('button', { name: state.elements[id].name, exact: true })
+          .dblclick();
+        await page.getByLabel('Rename layer').fill(`${state.elements[id].name} renamed`);
+        await page.getByLabel('Rename layer').press('Enter');
       }
+      // Unselected, without the handles at its ends: a click on the canvas beside the label.
+      const media = (await page.locator('.media').first().boundingBox())!;
+      await page.mouse.click(media.x - 20, media.y + 10);
+      await expect(page.locator('.elements button.selected')).toHaveCount(0);
+      await within(1, 'renamed');
     });
 
   test('a line whose box had a height turns about its centre, where it prints', async ({ page }) => {
