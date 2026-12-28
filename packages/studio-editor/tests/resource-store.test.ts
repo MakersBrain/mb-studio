@@ -24,13 +24,14 @@ import {
 import { createHostClient } from '../src/engine/host.js';
 import { createResourceRetainer } from '../src/engine/resource-retainer.js';
 import type { PrinterDefinition } from '../src/engine/sdk-types.js';
-import { openDocument, serializeDocument } from '../src/formats/files.js';
+import { openDocument, parseDocument, serializeDocument } from '../src/formats/files.js';
+import { resourceData } from '../src/core/resource-data.js';
 import type { PrintRoute } from '../src/output/print-types.js';
 import { executeHeldBatch } from '../src/output/print/batch.js';
 import { createResourceSender, createResourceStore } from '../src/engine/resource-store.js';
 import { fromSdkDocument } from '../src/engine/sdk-document.js';
 import { createWorkerSdk, serveEngine, type EngineWorkerEndpoint, type PageSdk } from '../src/engine/worker-sdk.js';
-import { defaultDocument, type LabelDocument } from '../src/model/model.js';
+import { defaultDocument, type LabelDocument, type ResourceFile } from '../src/model/model.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
@@ -57,9 +58,23 @@ const pageSide = (): PageSdk => ({
   ...createPrinterMethods(printerModule),
   buildInfo: parseBuildInfo(wasm.buildInfo()),
 });
-const label = () => fromSdkDocument(structuredClone(FIXTURE));
+/** A document whose resources carry their own bytes, as one the engine generates does. */
+type FileDocument = Omit<LabelDocument, 'resources'> & { resources: ResourceFile[] };
+/**
+ * The product label, its resources carrying their own bytes: the page sends them as text, as it sent every resource
+ * before story E3-20. The bytes of a design the editor has open are in the page's index instead, which the page sends
+ * as a `Blob` (`the page's index of bytes`, below).
+ */
+const label = (): FileDocument => {
+  const texts = new Map<string, string>();
+  const document = fromSdkDocument(structuredClone(FIXTURE), emptyCarry(), texts);
+  return {
+    ...document,
+    resources: document.resources.map((item) => ({ ...item, dataBase64: texts.get(item.sha256)! })),
+  };
+};
 /** `document` with its artwork's resource under the hash `sha256`, and the elements that show it naming that hash. */
-function rehash(document: LabelDocument, sha256: string) {
+function rehash(document: FileDocument, sha256: string) {
   const before = document.resources[0].sha256;
   document.resources[0].sha256 = sha256;
   document.elements = document.elements.map((element) =>
@@ -69,13 +84,15 @@ function rehash(document: LabelDocument, sha256: string) {
 }
 /** Embeds a font file in `document` as `addFont` does: its bytes a resource, with a font that names them. */
 function embedFont(document: LabelDocument, id: string, file: { data: string; sha256: string }, family = 'Font') {
-  document.resources.push({
+  // Carrying its bytes, as a font of a document the engine generates does.
+  const resource: ResourceFile = {
     sha256: file.sha256,
     name: `${family}.ttf`,
     mediaType: 'font/ttf',
     byteLength: base64ByteLength(file.data),
     dataBase64: file.data,
-  });
+  };
+  document.resources.push(resource);
   document.fonts.push({ id, family, weight: 400, style: 'normal', source: { resource: file.sha256 } });
 }
 const record = (index: number) => ({
@@ -99,12 +116,29 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
+/** `message` with each `Blob` in it as as many bytes, which `v8.serialize` counts: it cannot write a `Blob`. */
+function blobsAsBytes(message: unknown): unknown {
+  if (message instanceof Blob) return new Uint8Array(message.size);
+  if (Array.isArray(message)) return message.map(blobsAsBytes);
+  if (message && typeof message === 'object' && Object.getPrototypeOf(message) === Object.prototype)
+    return Object.fromEntries(Object.entries(message).map(([key, value]) => [key, blobsAsBytes(value)]));
+  return message;
+}
+/** The size of the structured clone of `message`. */
+function cloneSize(message: unknown): number {
+  try {
+    return serialize(message).byteLength;
+  } catch {
+    return serialize(blobsAsBytes(message)).byteLength;
+  }
+}
+
 /** An endpoint that counts what it posts, and may change each message first. */
 function counting<E extends HostEndpoint>(port: MessagePort, sizes: number[], edit?: (message: unknown) => unknown) {
   return {
     postMessage(message: unknown, transfer: Transferable[]) {
       const sent = edit ? edit(message) : message;
-      sizes.push(serialize(sent).byteLength);
+      sizes.push(cloneSize(sent));
       port.postMessage(sent, transfer);
     },
     addEventListener: port.addEventListener.bind(port),
@@ -218,6 +252,47 @@ describe('resources sent to the engine worker once', () => {
     // Takes 3.6 to 5.2 s on CI; the default limit is 5 s.
   }, 60_000);
 
+  it("sends the artwork of a design the editor has open from the page's index, once, as a Blob (story E3-20)", async () => {
+    const posted: unknown[] = [];
+    const module = spied();
+    const { sdk, traffic } = connect(module, (message) => (posted.push(message), message));
+    const inline = createPrinterSdk(wasm, printerModule);
+    // Opened as the editor opens a file: the document holds no bytes, and the page's index holds them.
+    const document = parseDocument(JSON.stringify(FIXTURE));
+    expect(document.resources[0]).not.toHaveProperty('dataBase64');
+    expect(await resourceData.text(FIXTURE.resources[0].sha256)).toBe(FIXTURE.resources[0].dataBase64);
+
+    const first = await sdk.exportPng(document);
+    expect(first).toEqual(await inline.exportPng(document));
+    // The bytes went as the index's Blob, which the worker read and put into the module once.
+    const puts = JSON.stringify(posted, (_, value: unknown) => (value instanceof Blob ? `Blob ${value.size}` : value));
+    expect(puts).toContain(`Blob ${base64ByteLength(FIXTURE.resources[0].dataBase64)}`);
+    expect(puts).not.toContain(FIXTURE.resources[0].dataBase64.slice(0, 4_096));
+    expect(module.putResource).toHaveBeenCalledOnce();
+    const [sha256, , bytes] = module.putResource.mock.calls[0] as [string, string, Uint8Array];
+    expect(sha256).toBe(FIXTURE.resources[0].sha256);
+    expect(Buffer.from(bytes).toString('base64')).toBe(FIXTURE.resources[0].dataBase64);
+
+    for (const [name, call] of [
+      ['validate', (sdk: BrowserSdk) => sdk.validate(document)],
+      ['materializeRecord', (sdk: BrowserSdk) => sdk.materializeRecord(document, record(1), OPTIONS)],
+    ] as const) {
+      traffic.sent.length = 0;
+      traffic.received.length = 0;
+      const [worker, page] = await Promise.all([call(sdk), call(inline)]);
+      if (name === 'materializeRecord') (worker as LabelDocument).id = (page as LabelDocument).id;
+      expect(worker, name).toEqual(page);
+      expect(traffic.sent[0], name).toBeLessThanOrEqual(4_096);
+      expect(traffic.received[0], name).toBeLessThanOrEqual(4_096);
+    }
+    // A materialized record holds no bytes either: the page's index keeps the template's.
+    const materialized = await sdk.materializeRecord(document, record(2), OPTIONS);
+    expect(materialized.resources[0]).not.toHaveProperty('dataBase64');
+    expect(module.putResource).toHaveBeenCalledOnce();
+    // Here the worker runs in the page's process, with the page's index: the next tests start without its bytes.
+    resourceData.clear();
+  }, 60_000);
+
   it("puts the product label's artwork into the module once, and each later call enters WebAssembly with at most 4 KB", async () => {
     const module = spied();
     const { sdk } = connect(module);
@@ -287,7 +362,8 @@ describe('resources sent to the engine worker once', () => {
     const pages: { document: LabelDocument; copies: number }[] = [];
     for (const row of document.template!.records)
       pages.push({ document: await sdk.materializeRecord(layout, row, OPTIONS), copies: 1 });
-    expect(pages[999].document.resources[0].dataBase64).toBe(FIXTURE.resources[0].dataBase64);
+    // The template carries its bytes, and so do its records.
+    expect((pages[999].document.resources[0] as ResourceFile).dataBase64).toBe(FIXTURE.resources[0].dataBase64);
     await exportBatchPdf(sdk, pages);
     // The PDF the module built crosses back as it did; the documents and records are what counts.
     const pdfs = sum(module.renderBatchPdf.mock.results.map(({ value }) => (value as Uint8Array).byteLength));
@@ -626,7 +702,9 @@ describe('resources sent again', () => {
     const materialized = await sdk.materializeRecord(document, record(1), OPTIONS);
     const inline = await createPrinterSdk(module, printerModule).materializeRecord(document, record(1), OPTIONS);
     // The model keeps the bytes the module returns under two ids once (W6), written back.
-    expect(materialized.resources.map(({ dataBase64 }) => dataBase64)).toEqual([FIXTURE.resources[0].dataBase64]);
+    expect(materialized.resources.map((item) => (item as ResourceFile).dataBase64)).toEqual([
+      FIXTURE.resources[0].dataBase64,
+    ]);
     expect({ ...materialized, id: '' }).toEqual({ ...inline, id: '' });
     expect(traffic.received[0]).toBeLessThanOrEqual(4_096);
   });
@@ -1124,7 +1202,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
     await sdk.validate(open.document);
     // The open path: `replacing`, then the file's check (`validateCanonical`), then the replace.
     const leaving = retainer.replacing(source);
-    const file = new File([serializeDocument(labelWith(b), emptyCarry())], 'next.mbs.json', {
+    const file = new File([await serializeDocument(labelWith(b), emptyCarry())], 'next.mbs.json', {
       type: 'application/json',
     });
     const opened = await openDocument(file, sdk);

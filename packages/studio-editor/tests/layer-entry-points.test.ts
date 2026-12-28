@@ -46,10 +46,11 @@ const INTERNAL = [
   'formats/flat-file.ts',
   // The frozen reader of what a build before E3-07 stored, which only `storedDocuments` (formats/files.ts) uses.
   'formats/stored-model.ts',
-  // Story E3-19: the resource bytes `storedDocuments` takes out of a stored document and puts back, and the blob
-  // store's conversions and checks, which only `EditorDatabase` uses.
+  // Stories E3-19 and E3-20: the resources whose bytes a stored document leaves to the blob store, the blob store's
+  // checks, and the leases that keep blobs other tabs use out of its clean-up, which only `EditorDatabase` uses.
   'formats/stored-resources.ts',
   'persistence/blob-store.ts',
+  'persistence/blob-leases.ts',
   'output/output-binding.ts',
   'engine/host.ts',
   'engine/document-methods.ts',

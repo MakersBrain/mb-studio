@@ -20,12 +20,12 @@ import { emptyCarry } from '../src/core/v5-carry.js';
 import { createAssetLibrary } from '../src/ui/assets/asset-library.svelte.js';
 import { transformFromMm } from '../src/model/units.js';
 describe('local persistence', () => {
-  it('round-trips saved files', () => {
+  it('round-trips saved files', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
-    expect(parseDocument(serializeDocument(doc, emptyCarry()))).toEqual(doc);
+    expect(parseDocument(await serializeDocument(doc, emptyCarry()))).toEqual(doc);
     expect(() => parseDocument('{"version":3}')).toThrow(/version 5/);
   });
-  it('keeps shape paint and element opacity through a save', () => {
+  it('keeps shape paint and element opacity through a save', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
     const common = { visible: true, locked: false, strokeWidth: 0.3 };
     doc.elements = [
@@ -75,7 +75,7 @@ describe('local persistence', () => {
         lineHeight: 1.33,
       },
     ];
-    const saved = serializeDocument(doc, emptyCarry());
+    const saved = await serializeDocument(doc, emptyCarry());
     expect(parseDocument(saved)).toEqual(doc);
     // The SDK fields carry the printable form; the editor state keeps the exact values.
     const sdk = JSON.parse(saved);
@@ -90,7 +90,7 @@ describe('local persistence', () => {
     expect(edited.elements[0]).toMatchObject({ fillColor: '#00ff00', strokeColor: '#3D3B3A', opacity: 250 });
     expect(edited.elements[2]).toMatchObject({ lineHeight: 2, letterSpacing: 0.1234 });
   });
-  it('keeps barcode, QR and page colours through a save', () => {
+  it('keeps barcode, QR and page colours through a save', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
     doc.media.background = '#f5f0e6';
     doc.media.paperColor = '#fdf6e3';
@@ -112,7 +112,7 @@ describe('local persistence', () => {
       },
       { ...common, id: 'qr', name: 'QR', type: 'qr-code', data: 'makersbrain', errorCorrection: 'M', color: '#003366' },
     ];
-    const saved = serializeDocument(doc, emptyCarry());
+    const saved = await serializeDocument(doc, emptyCarry());
     const sdk = JSON.parse(saved);
     expect(sdk.media.background).toBe('#f5f0e6');
     // Paper colour is the stock, never ink: only the editor state keeps it.
@@ -188,9 +188,9 @@ describe('local persistence', () => {
     await database.saveDocument(doc, emptyCarry());
     expect(await database.get('documents', doc.id)).toEqual(toSdkDocument(doc, emptyCarry()));
     expect(JSON.stringify(await database.get('documents', doc.id)) + '\n').toBe(
-      JSON.stringify(JSON.parse(serializeDocument(doc, emptyCarry()))) + '\n',
+      JSON.stringify(JSON.parse(await serializeDocument(doc, emptyCarry()))) + '\n',
     );
-    expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry() });
+    expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry(), missing: [] });
     expect((await database.listDocuments()).find((item) => item.document.id === doc.id)).toEqual({
       document: doc,
       carry: emptyCarry(),
@@ -213,11 +213,12 @@ describe('local persistence', () => {
     // What the editor stored until E3-07: the in-memory model itself.
     await database.put('documents', doc.id, doc);
     await database.put('autosaves', draft.id, { document: draft, savedAt: '2030-01-02T00:00:00Z' });
-    expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry() });
+    expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry(), missing: [] });
     expect((await database.listDocuments())[0]).toEqual({ document: doc, carry: emptyCarry() });
     expect(await database.latestAutosave()).toEqual({
       document: draft,
       carry: emptyCarry(),
+      missing: [],
       savedAt: '2030-01-02T00:00:00Z',
     });
     await vi.waitFor(async () => {

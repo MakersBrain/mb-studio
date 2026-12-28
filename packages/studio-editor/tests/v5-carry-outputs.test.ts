@@ -62,10 +62,10 @@ const markerOf = (value: unknown) =>
     'makersbrain.editor:state'
   ].elements.box.marker;
 
-it('writes the carry into the file saved and into nothing written without it', () => {
+it('writes the carry into the file saved and into nothing written without it', async () => {
   const { document, carry } = marked();
-  expect(markerOf(JSON.parse(serializeDocument(document, carry)))).toBe(MARKER);
-  expect(markerOf(JSON.parse(serializeDocument(document, emptyCarry())))).toBeUndefined();
+  expect(markerOf(JSON.parse(await serializeDocument(document, carry)))).toBe(MARKER);
+  expect(markerOf(JSON.parse(await serializeDocument(document, emptyCarry())))).toBeUndefined();
 });
 
 it('writes the carry into the print journal of a direct print', async () => {
@@ -124,7 +124,7 @@ it('writes the carry of the open document into the file a Drive save uploads', a
     pickFile: vi.fn(async (): Promise<DriveFile | null> => file),
     inspectFile: vi.fn(),
     openSpreadsheet: vi.fn(),
-    open: vi.fn(async () => new File([serializeDocument(document, emptyCarry())], file.name)),
+    open: vi.fn(async () => new File([await serializeDocument(document, emptyCarry())], file.name)),
     create: vi.fn(async (_parent: string, _name: string, _data: Blob) => file),
     update: vi.fn(async (target: DriveFile, _data: Blob) => target),
   } satisfies GoogleDriveService;

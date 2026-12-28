@@ -20,7 +20,7 @@ describe('MakersBrain Studio filenames', () => {
 
 describe('opening a Studio file (E2-47)', () => {
   afterEach(() => vi.unstubAllGlobals());
-  const text = () => serializeDocument(defaultDocument(), emptyCarry());
+  const text = async () => await serializeDocument(defaultDocument(), emptyCarry());
   /** A validator and a `beforeCheck` that record the order they run in, with what the picker did. */
   function recorder() {
     const order: string[] = [];
@@ -35,7 +35,7 @@ describe('opening a Studio file (E2-47)', () => {
 
   it('runs beforeCheck once a file is picked, before the check', async () => {
     const { order, validator, beforeCheck } = recorder();
-    const file = new File([text()], 'label.mbs.json');
+    const file = new File([await text()], 'label.mbs.json');
     vi.stubGlobal('window', {
       showOpenFilePicker: async () => {
         order.push('picked');
@@ -59,7 +59,7 @@ describe('opening a Studio file (E2-47)', () => {
 
   it('runs beforeCheck before the check of a given file', async () => {
     const { order, validator, beforeCheck } = recorder();
-    await openDocument(new File([text()], 'label.mbs.json'), validator, beforeCheck);
+    await openDocument(new File([await text()], 'label.mbs.json'), validator, beforeCheck);
     expect(order).toEqual(['before check', 'check']);
   });
 });

@@ -42,7 +42,7 @@ function fixture() {
     ),
     inspectFile: vi.fn(),
     openSpreadsheet: vi.fn(),
-    open: vi.fn(async () => new File([serializeDocument(original, emptyCarry())], file.name)),
+    open: vi.fn(async () => new File([await serializeDocument(original, emptyCarry())], file.name)),
     create: vi.fn(async (_parent: string, _name: string, _data: Blob) => copy),
     update: vi.fn(async (target: DriveFile, _data: Blob) => target),
   } satisfies GoogleDriveService;
@@ -166,7 +166,7 @@ function engineFixture(withLibrary = false) {
     openSpreadsheet: vi.fn(),
     open: vi.fn(async () => {
       order.push('download');
-      return new File([serializeDocument(next, emptyCarry())], 'next.mbs.json');
+      return new File([await serializeDocument(next, emptyCarry())], 'next.mbs.json');
     }),
     create: vi.fn(),
     update: vi.fn(),
@@ -174,7 +174,7 @@ function engineFixture(withLibrary = false) {
   } satisfies GoogleDriveService;
   libraryFiles.read = async () => {
     order.push('download');
-    return new File([serializeDocument(next, emptyCarry())], 'next.mbs.json');
+    return new File([await serializeDocument(next, emptyCarry())], 'next.mbs.json');
   };
   const editor = createEditorStore(defaultDocument());
   const check = vi.fn(async (source?: File) => {

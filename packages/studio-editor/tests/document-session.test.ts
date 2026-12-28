@@ -27,7 +27,12 @@ function fixture() {
   const recovered = defaultDocument();
   const database = {
     autosave: vi.fn(async (_document: LabelDocument, _carry: V5Carry) => {}),
-    latestAutosave: vi.fn(async () => ({ document: recovered, carry: emptyCarry(), savedAt: '2026-01-01T00:00:00Z' })),
+    latestAutosave: vi.fn(async () => ({
+      document: recovered,
+      carry: emptyCarry(),
+      missing: [] as string[],
+      savedAt: '2026-01-01T00:00:00Z',
+    })),
     saveRecent: vi.fn(async () => {}),
     saveDocument: vi.fn(async (_document: LabelDocument, _carry: V5Carry) => {}),
     saveTemplate: vi.fn(async () => {}),
@@ -93,7 +98,7 @@ describe('PWA document session', () => {
     flushSync();
     await vi.advanceTimersByTimeAsync(2000);
     expect(f.database.autosave).not.toHaveBeenCalled();
-    restore.resolve({ document: f.recovered, carry: emptyCarry(), savedAt: '2026-01-01T00:00:00Z' });
+    restore.resolve({ document: f.recovered, carry: emptyCarry(), missing: [], savedAt: '2026-01-01T00:00:00Z' });
     await start;
     flushSync();
     expect(f.editor.document.id).toBe(f.recovered.id);
@@ -127,7 +132,7 @@ describe('PWA document session', () => {
       const start = f.session.start();
       if (when === 'while it reads the autosave') edit();
       const edited = f.editor.document;
-      restore.resolve({ document: f.recovered, carry: emptyCarry(), savedAt: '2026-01-01T00:00:00Z' });
+      restore.resolve({ document: f.recovered, carry: emptyCarry(), missing: [], savedAt: '2026-01-01T00:00:00Z' });
       await start;
       flushSync();
       expect(f.editor.document).toBe(edited);
