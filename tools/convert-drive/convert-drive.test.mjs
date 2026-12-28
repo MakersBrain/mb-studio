@@ -944,40 +944,38 @@ test('the converter check reads the corpus and its goldens at the Studio SDK pin
   }
 });
 
-// With CONVERT_V5 naming a convert-v5 built from the pin, the same flow runs the real converter and its real check.
-test(
-  'with the real converter, an update converts the corpus in place',
-  { skip: !process.env.CONVERT_V5 },
-  async (t) => {
-    const sdkDir = process.env.MB_STUDIO_SDK_DIR ?? resolve(REPOSITORY, '../mb-studio-sdk');
-    const sdkRef = readFileSync(join(REPOSITORY, '.github/studio-sdk-ref'), 'utf8').trim();
-    const corpus = sdkCorpus({ sdkDir, sdkRef });
-    const pick = (name) => corpus.find((file) => file.name === name);
-    const files = ['atelier-products', 'example-label', 'product-label', 'template'].map((name, index) => ({
-      id: `fakeFileCorpus0${index}`,
-      name: `Fake ${name}.mbs.json`,
-      owners: [OWNER],
-      content: pick(name).input,
-    }));
-    const { drive, run, scan } = setup(t, {
-      files,
-      context: { sdkRef, sdkDir, corpus: () => corpus, converterCommand: [resolve(process.env.CONVERT_V5)] },
-    });
-    const { status, list, record } = await run(...scan, '--update');
-    assert.equal(status, 0);
-    assert.equal(record.converterChecked, 18);
-    for (const file of list.files) assert.equal(file.outcome, 'updated', file.id);
-    // A file with editor state converts to its golden whatever the time.
-    assert.deepEqual(drive.content('fakeFileCorpus00'), pick('atelier-products').document);
-    const codes = files.flatMap((_, index) =>
-      JSON.parse(pick(['atelier-products', 'example-label', 'product-label', 'template'][index]).report).notices.map(
-        (notice) => notice.code,
-      ),
-    );
-    assert.equal(record.notices['font.bitmap'], codes.filter((code) => code === 'font.bitmap').length);
-    assert.ok(record.notices['font.bitmap'] >= 7);
-  },
-);
+// With CONVERT_V5, or MB_CONVERT_V5 as CI sets it for `npm test`, naming a convert-v5 built from the pin, the same flow
+// runs the real converter and its real check.
+const CONVERT_V5 = process.env.CONVERT_V5 || process.env.MB_CONVERT_V5;
+test('with the real converter, an update converts the corpus in place', { skip: !CONVERT_V5 }, async (t) => {
+  const sdkDir = process.env.MB_STUDIO_SDK_DIR ?? resolve(REPOSITORY, '../mb-studio-sdk');
+  const sdkRef = readFileSync(join(REPOSITORY, '.github/studio-sdk-ref'), 'utf8').trim();
+  const corpus = sdkCorpus({ sdkDir, sdkRef });
+  const pick = (name) => corpus.find((file) => file.name === name);
+  const files = ['atelier-products', 'example-label', 'product-label', 'template'].map((name, index) => ({
+    id: `fakeFileCorpus0${index}`,
+    name: `Fake ${name}.mbs.json`,
+    owners: [OWNER],
+    content: pick(name).input,
+  }));
+  const { drive, run, scan } = setup(t, {
+    files,
+    context: { sdkRef, sdkDir, corpus: () => corpus, converterCommand: [resolve(CONVERT_V5)] },
+  });
+  const { status, list, record } = await run(...scan, '--update');
+  assert.equal(status, 0);
+  assert.equal(record.converterChecked, 18);
+  for (const file of list.files) assert.equal(file.outcome, 'updated', file.id);
+  // A file with editor state converts to its golden whatever the time.
+  assert.deepEqual(drive.content('fakeFileCorpus00'), pick('atelier-products').document);
+  const codes = files.flatMap((_, index) =>
+    JSON.parse(pick(['atelier-products', 'example-label', 'product-label', 'template'][index]).report).notices.map(
+      (notice) => notice.code,
+    ),
+  );
+  assert.equal(record.notices['font.bitmap'], codes.filter((code) => code === 'font.bitmap').length);
+  assert.ok(record.notices['font.bitmap'] >= 7);
+});
 
 /** A PNG of `width` by `height` grey pixels of random bytes, which deflate cannot shrink. */
 function noisePng(width, height) {
@@ -1006,7 +1004,7 @@ function noisePng(width, height) {
 // and a real file over the flat limit becomes a package.
 test(
   'with the real converter, --package writes a file over the flat limit as a package',
-  { skip: !process.env.CONVERT_V5 },
+  { skip: !CONVERT_V5 },
   async (t) => {
     const sdkDir = process.env.MB_STUDIO_SDK_DIR ?? resolve(REPOSITORY, '../mb-studio-sdk');
     const sdkRef = readFileSync(join(REPOSITORY, '.github/studio-sdk-ref'), 'utf8').trim();
@@ -1034,7 +1032,7 @@ test(
     assert.ok(content.length > 16 * 1024 * 1024);
     const { drive, run, scan } = setup(t, {
       files: [{ id: 'fakeFileNoise001', name: 'Fake noise.mbs.json', owners: [OWNER], content }],
-      context: { sdkRef, sdkDir, corpus: () => corpus, converterCommand: [resolve(process.env.CONVERT_V5)] },
+      context: { sdkRef, sdkDir, corpus: () => corpus, converterCommand: [resolve(CONVERT_V5)] },
     });
     const flat = await run(...scan);
     assert.equal(byId(flat.list).fakeFileNoise001.reason, 'needs a package');

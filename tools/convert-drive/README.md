@@ -231,10 +231,11 @@ set), a file over 16 MiB written as a package that Studio's reader opens,
 uploaded and renamed in one request and rolled back with its name and type,
 a file refused again with the option, and a package Studio's reader refuses,
 which is never uploaded. With
-`CONVERT_V5` set to a converter built from the pin, two more tests run the
-real converter: its check over the corpus and an update of corpus files,
-and `--package` over a corpus file with 21 MB of images added, which is
-written as a package, uploaded and renamed.
+`CONVERT_V5`, or `MB_CONVERT_V5` as CI sets it for `npm test`, naming a
+converter built from the pin, two more tests run the real converter: its
+check over the corpus and an update of corpus files, and `--package` over a
+corpus file with 21 MB of images added, which is written as a package,
+uploaded and renamed.
 
 ## Lifetime
 
