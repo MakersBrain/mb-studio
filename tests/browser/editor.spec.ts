@@ -1951,7 +1951,7 @@ test(
       const printer = (await sdk.printerDefinitions()).find((item) => item.id === 'm110')!;
       const document = {
         format: 'makersbrain.studio' as const,
-      version: 6 as const,
+        version: 6 as const,
         id: 'pace',
         title: 'Pace',
         // The page and the thermal profile (story E3-14).
