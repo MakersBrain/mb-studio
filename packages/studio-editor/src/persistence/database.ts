@@ -72,7 +72,9 @@ export interface EditorDatabaseOptions {
   locks?: BlobLocks | null;
   /**
    * How long, in milliseconds, a transaction may run before the page says that the browser's storage stopped
-   * responding (`EditorDatabase.onStalled`): 15 seconds by default.
+   * responding (`EditorDatabase.onStalled`): 15 seconds by default. A value that is not a number from 0 to
+   * 2,147,483,647 (2³¹ - 1, about 24.8 days), such as `Infinity`, sets no limit: a browser's timer would wait 0
+   * milliseconds instead of it.
    */
   stallMs?: number;
 }
@@ -736,7 +738,12 @@ const requestResult = <T>(request: IDBRequest<T>) =>
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-/** Settles when `transaction` ends; while it runs past `stallMs`, the page counts it as stalled (`onStalled`). */
+/** The longest wait a browser's timer keeps, in milliseconds: it waits 0 instead of a longer one. */
+const longestTimer = 2 ** 31 - 1;
+/**
+ * Settles when `transaction` ends; while it runs past `stallMs`, the page counts it as stalled (`onStalled`), unless
+ * `stallMs` is a wait no timer keeps (`EditorDatabaseOptions.stallMs`).
+ */
 function transactionComplete(transaction: IDBTransaction, stallMs: number) {
   const done = new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
@@ -746,10 +753,13 @@ function transactionComplete(transaction: IDBTransaction, stallMs: number) {
     };
   });
   let stalled = false;
-  const timer = setTimeout(() => {
-    stalled = true;
-    changeStalled(1);
-  }, stallMs);
+  const timer =
+    stallMs >= 0 && stallMs <= longestTimer
+      ? setTimeout(() => {
+          stalled = true;
+          changeStalled(1);
+        }, stallMs)
+      : undefined;
   const end = () => {
     clearTimeout(timer);
     if (stalled) changeStalled(-1);

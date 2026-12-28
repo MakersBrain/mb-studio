@@ -1412,6 +1412,27 @@ describe('a transaction that does not end', () => {
     }
   });
 
+  it('sets no time limit for a value a timer cannot wait, as Infinity or more than 2³¹ - 1 milliseconds', async () => {
+    // A browser waits 0 milliseconds instead of such a value, which would say at once that the storage stalled.
+    const changes: boolean[] = [];
+    const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
+    const databases = [Infinity, 2 ** 31, Number.NaN, -1].map(
+      (stallMs) => new EditorDatabase(storedDocuments, { resources: new ResourceData(), locks: null, stallMs }),
+    );
+    for (const database of databases) await database.getPreferences();
+    const release = await hold('preferences');
+    try {
+      const writes = databases.map((database, index) => database.put('preferences', `waiting-${index}`, index));
+      await new Promise((done) => setTimeout(done, 100));
+      expect(changes).toEqual([]);
+      await release();
+      await Promise.all(writes);
+      expect(await databases[0].get('preferences', 'waiting-1')).toBe(1);
+      expect(changes).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
 });
 
 describe('the corpus through the blob store (stories E3-19 and E3-20)', () => {
