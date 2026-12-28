@@ -402,6 +402,89 @@ describe('cleaning up the blob store (story E3-19)', () => {
     }
   });
 
+  it('never runs a clean-up between storing a blob and storing the entry that names it', async () => {
+    // A clean-up started by another tab the moment the write puts its blob: were the blob and the entry two
+    // transactions, it would run between them, delete the blob, and leave the entry naming a blob the store lacks.
+    const other = new EditorDatabase(storedDocuments);
+    await other.getPreferences();
+    const database = new EditorDatabase(storedDocuments);
+    const image = await resource('in-flight.png', someBytes(13, 4096));
+    const document = design('In flight', [image]);
+    let collection: Promise<void> | undefined;
+    const put = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (this.name === 'blobs') collection ??= other.collectBlobs();
+      return put.apply(this, args);
+    });
+    try {
+      await database.autosave(document, emptyCarry());
+      await collection;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(collection).toBeDefined();
+    const stored = (await database.get<{ document: unknown }>('autosaves', document.id))!;
+    expect(detachedResources(stored.document)).toEqual([image.sha256]);
+    expect(await database.blob(image.sha256)).toBeInstanceOf(Blob);
+    expect(await missingBlobs(database)).toEqual([]);
+  });
+
+  it('stores a blob and the entry that names it in one transaction, which a clean-up made meanwhile waits for', async () => {
+    // Another tab's clean-up, made the moment the write makes its transaction over the blob store: IndexedDB runs it
+    // after every transaction made before it over the same stores. Were the blob and the entry two transactions, with
+    // or without a yield between them, it would run between them and delete the blob.
+    const database = new EditorDatabase(storedDocuments);
+    await database.getPreferences();
+    const tab = await new Promise<IDBDatabase>((done, fail) => {
+      const request = indexedDB.open('makersbrain-studio');
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => fail(request.error);
+    });
+    const image = await resource('same-moment.png', someBytes(15, 4096));
+    const document = design('Same moment', [image]);
+    let cleanup: Promise<void> | undefined;
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      ...args: Parameters<IDBDatabase['transaction']>
+    ) {
+      const made = transaction.apply(this, args);
+      const scope = [args[0]].flat();
+      if (!cleanup && this !== tab && args[1] === 'readwrite' && scope.includes('blobs')) {
+        // What `collectBlobs` does, in a transaction made now.
+        const clean = transaction.call(tab, ['documents', 'autosaves', 'blobs'], 'readwrite');
+        const named = new Set<string>();
+        const documents = clean.objectStore('documents').getAll();
+        documents.onsuccess = () =>
+          documents.result.forEach((value) => detachedResources(value).forEach((hash) => named.add(hash)));
+        const autosaves = clean.objectStore('autosaves').getAll();
+        autosaves.onsuccess = () =>
+          autosaves.result.forEach((value: { document: unknown }) =>
+            detachedResources(value.document).forEach((hash) => named.add(hash)),
+          );
+        const keys = clean.objectStore('blobs').getAllKeys();
+        keys.onsuccess = () => {
+          for (const key of keys.result) if (!named.has(String(key))) clean.objectStore('blobs').delete(key);
+        };
+        cleanup = new Promise((done) => (clean.oncomplete = () => done()));
+      }
+      return made;
+    });
+    try {
+      await database.autosave(document, emptyCarry());
+      await cleanup;
+    } finally {
+      spy.mockRestore();
+      tab.close();
+    }
+    expect(cleanup).toBeDefined();
+    expect(await database.blob(image.sha256)).toBeInstanceOf(Blob);
+    expect(await missingBlobs(database)).toEqual([]);
+  });
+
   it('deletes nothing without a document codec, which it needs to tell what a document names', async () => {
     const database = new EditorDatabase(storedDocuments);
     await database.saveDocument(design('Kept', [await resource('kept.png', someBytes(60))]), emptyCarry());
