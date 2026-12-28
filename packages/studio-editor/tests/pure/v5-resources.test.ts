@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
 import { duplicateElements, removeElements } from '../../src/core/commands.js';
-import { fontFile } from '../../src/core/resources.js';
+import { fontFile, shownResources } from '../../src/core/resources.js';
 import { copyCarryEntries, emptyCarry } from '../../src/core/v5-carry.js';
 import { toSdkDocument } from '../../src/engine/sdk-document.js';
 import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
@@ -87,6 +87,28 @@ describe('resources by hash', () => {
     expect(sdk.elements.map(({ resource }) => resource)).toEqual([
       `res-${sha256.slice(0, 16)}`,
       `res-${sha256.slice(0, 16)}`,
+    ]);
+  });
+});
+
+describe('the Resource list of an image or SVG', () => {
+  it('offers the resources of its media types, and not the font files the document holds', () => {
+    const { document } = open('resources');
+    const twin = document.elements.find((element) => element.id === 'image-res-browser-twin');
+    if (twin?.type !== 'image') throw new Error('expected the twin image');
+    expect(document.resources.some(({ mediaType }) => mediaType.startsWith('font/'))).toBe(true);
+    const names = shownResources(document, twin).map(({ name }) => name);
+    expect(names).toEqual(
+      document.resources.filter(({ mediaType }) => mediaType === 'image/png').map(({ name }) => name),
+    );
+    expect(names).not.toContain('Corpus Demo 400 normal.ttf');
+    // Nor a file a font names, whatever its media type says.
+    const misnamed = structuredClone(document);
+    misnamed.resources.find(({ mediaType }) => mediaType.startsWith('font/'))!.mediaType = 'application/octet-stream';
+    expect(shownResources(misnamed, twin).map(({ name }) => name)).toEqual(names);
+    // An SVG of the same document is offered no PNG, but still the resource it shows.
+    expect(shownResources(document, { type: 'svg', resource: twin.resource }).map(({ sha256 }) => sha256)).toEqual([
+      twin.resource,
     ]);
   });
 });

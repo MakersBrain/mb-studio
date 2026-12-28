@@ -18,6 +18,21 @@ import { isRecord } from './document-settings.js';
 /** The SHA-256 of the resource that holds a font's bytes; undefined for a built-in face, which has none. */
 export const fontHash = (font: Font): string | undefined =>
   'resource' in font.source ? font.source.resource : undefined;
+/**
+ * The resources an image or SVG can show, for the inspector's Resource list: an SVG's of its media type, an image's all
+ * but the font files, which the document's resources hold since E3-13 and no image shows; and the one it shows now.
+ */
+export function shownResources(
+  document: Pick<LabelDocument, 'resources' | 'fonts'>,
+  element: { type: 'image' | 'svg'; resource: string },
+): Resource[] {
+  const faces = new Set(document.fonts.map(fontHash));
+  const shows = (resource: Resource) =>
+    element.type === 'svg'
+      ? resource.mediaType === 'image/svg+xml'
+      : !resource.mediaType.startsWith('font/') && !faces.has(resource.sha256);
+  return document.resources.filter((resource) => shows(resource) || resource.sha256 === element.resource);
+}
 /** The document's resource with these bytes. */
 export function resourceByHash(
   document: Pick<LabelDocument, 'resources'>,
