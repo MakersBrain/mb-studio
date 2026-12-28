@@ -475,6 +475,32 @@ describe('saving a package that was opened', () => {
     expect(await checkWriterRules(await bytesOf(fromBytes), validate)).toBeUndefined();
   });
 
+  it('copies slices of the Blob the reader opened, even when the source’s blob is replaced afterwards', async () => {
+    const document = await twoResources();
+    const written = await writePackage({ document, generatorVersion: VERSION });
+    const good = await bytesOf(written);
+    const target = written.entries.find((entry) => entry.name.startsWith('resources/'))!;
+    const bad = new Uint8Array(good);
+    bad[target.dataOffset + 20] ^= 0xff;
+    const plain = blobSource(new Blob([good]));
+    const source: { blob: Blob; size: number; read: BlobPackageSource['read'] } = { ...plain };
+    const { opened } = await open(source);
+    expect(opened.blob).toBe(plain.blob);
+    // Bytes of the same size, but not the bytes the reader checked.
+    source.blob = new Blob([bad]);
+    const saved = await bytesOf(
+      await writePackage({
+        document: { ...opened.document, title: 'Swapped' },
+        generatorVersion: VERSION,
+        resources: openedPackageResources(opened),
+      }),
+    );
+    expect((await open(saved)).blobs).toEqual(resourceBytes(document));
+    // A blob of another size than the source's is not the file the reader reads, and is never sliced.
+    const { opened: odd } = await open({ ...plain, blob: new Blob([good, new Uint8Array(1)]) });
+    expect(odd.blob).toBeUndefined();
+  });
+
   it('refuses the save of a package with a resource corrupted on disk with that resource’s refusal, and writes nothing', async () => {
     const document = await twoResources();
     const written = await writePackage({ document, generatorVersion: VERSION });

@@ -52,7 +52,6 @@ import {
 import { crc32 } from '../zip/crc32.js';
 import { PackageError } from './errors.js';
 import { PACKAGE_LIMITS, PACKAGE_MIMETYPE, type OpenedPackage } from './reader.js';
-import type { BlobPackageSource } from './source.js';
 import { isThumbnail, sha256Hex } from './zip.js';
 
 /** `meta.json`'s `generator.name` (P17). */
@@ -251,10 +250,12 @@ export async function writePackage(input: WritePackageInput): Promise<WrittenPac
  * yet is read and checked first with the reader's step 8 (`readResource`), which rejects with the entry's refusal,
  * such as `package.crc_mismatch` or `package.resource_hash`, so a corrupt source is never copied. An entry another zip
  * tool deflated, and any entry of a source without a `Blob` (Drive, E3-28), is written from its checked bytes, stored.
+ * The slices are of `opened.blob`, the `Blob` the reader kept when it opened the package, which is what it checked
+ * (a `File` changed on disk since is another matter: E3-23).
  */
 export function openedPackageResources(opened: OpenedPackage): PackageResourceSources {
   const items = new Map((opened.document.resources ?? []).map((resource, item) => [resource.sha256, item]));
-  const blob = (opened.source as Partial<BlobPackageSource>).blob;
+  const { blob } = opened;
   return async (resource) => {
     const item = items.get(resource.sha256);
     if (item === undefined) return undefined;
