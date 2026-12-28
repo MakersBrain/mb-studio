@@ -43,7 +43,7 @@ import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import { drawnLineBox, readLine, writtenLines } from '../core/v5-line.js';
-import { drawingLineBox } from '../core/geometry/line-geometry.js';
+import { drawingLineBox, drawingScale } from '../core/geometry/line-geometry.js';
 import {
   normalizeV4Runs,
   readTexts,
@@ -389,18 +389,28 @@ function sdkDocument(input: LabelDocument, carry: V5Carry, thermal: boolean, dat
       .map((element) => [element.id, toV4Painted(element, carry.elements[element.id])]),
   );
   // The drawing of a drawn line is cut to its element's box: a line whose box has no height is drawn in a box as tall
-  // as its stroke, about the same centre, while the editor state keeps the line's own (story E3-52).
+  // as its stroke, about the same centre, while the editor state keeps the line's own, and declares a size at which the
+  // SDK draws a thin outline whole (story E3-52, `drawingScale`).
   const drawingBoxes = new Map<string, Transform>();
+  const drawingScales = new Map<string, number>();
   for (const element of document.elements)
     if (element.type === 'line' && printsAsSvg(painted.get(element.id)!)) {
       const box = drawingLineBox(element.transform, element.stroke?.width ?? 0);
-      if (box.height !== element.transform.height) drawingBoxes.set(element.id, box);
+      if (box.height === element.transform.height) continue;
+      drawingBoxes.set(element.id, box);
+      drawingScales.set(element.id, drawingScale(element.stroke?.width ?? 0));
     }
   const generatedResources = [...painted.values()].filter(printsAsSvg).map((element) => {
     const { transform, opacity } = units.get(element.id)!;
     const line = drawingBoxes.get(element.id);
     const box = line ? { width: fromMicrometres(line.width), height: fromMicrometres(line.height) } : transform;
-    return thermalSvgResource(element, { width: box.width, height: box.height, opacity: opacity ?? 1 });
+    const scale = drawingScales.get(element.id);
+    return thermalSvgResource(element, {
+      width: box.width,
+      height: box.height,
+      opacity: opacity ?? 1,
+      ...(scale ? { scale } : {}),
+    });
   });
   const allResources: V5Resource[] = [...written.resources, ...generatedResources];
   const generatedByElement = new Map(

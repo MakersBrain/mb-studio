@@ -74,3 +74,18 @@ export function drawingLineBox(transform: Transform, strokeWidth: Micrometres): 
   const height = (stroke - transform.height) % 2 === 0 ? stroke : stroke + 1;
   return { ...transform, y: transform.y - (height - transform.height) / 2, height };
 }
+
+/**
+ * How many times its box's size the drawing of a line in a box as tall as its stroke (`drawingLineBox`) declares, for
+ * the SDK to print its outline whole. The SDK rasterizes a drawing at the size it declares, at 96 dpi, and scales the
+ * raster into its box; an outline no wider than one such pixel, 0.2646 mm, it draws as a faint hairline, which a box
+ * that thin loses, so a 0.1 to 0.25 mm dashed or capped line printed nothing. Such an outline's drawing declares 8
+ * times its size (768 dpi, finer than a 300 dpi printer's dots twice over), or the smallest whole number of times
+ * above that which makes the outline wider than a pixel, and prints every row of its box, where the SDK places it. A
+ * wider outline keeps its size (1), so its print does not change.
+ */
+export function drawingScale(strokeWidth: Micrometres): number {
+  const stroke = Math.ceil(strokeWidth);
+  if (stroke <= 0 || stroke * 96 > 25_400) return 1;
+  return Math.max(8, Math.floor(25_400 / (96 * stroke)) + 1);
+}

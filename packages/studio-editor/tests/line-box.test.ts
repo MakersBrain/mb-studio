@@ -24,6 +24,7 @@ import { moduleCarry } from '../src/core/v5-carry.js';
 import { insertElement } from '../src/core/insert.js';
 import { resizeElement, resizeElements } from '../src/core/commands.js';
 import { drawnLinePlacement } from '../src/core/geometry/canvas-geometry.js';
+import { drawingScale } from '../src/core/geometry/line-geometry.js';
 
 /**
  * Story E3-52. A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline: the line of
@@ -367,6 +368,47 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
       expect(inkedRows(reopened, again)).toEqual(printed);
     },
   );
+
+  /** The dots of a row `inkedRows` gives. */
+  const dots = (bytes: string) =>
+    [...Buffer.from(bytes, 'hex')].reduce((sum, byte) => sum + byte.toString(2).replaceAll('0', '').length, 0);
+  const DOT = 25400 / 203;
+  it.each([
+    [100, 'dashed', { dash: 'dashed' }, { 64: 62 }],
+    [100, 'round-capped', { cap: 'round' }, { 64: 96 }],
+    [150, 'dashed', { dash: 'dashed' }, { 64: 62 }],
+    [150, 'round-capped', { cap: 'round' }, { 64: 96 }],
+    [200, 'dashed', { dash: 'dashed' }, { 63: 65, 64: 62 }],
+    [200, 'round-capped', { cap: 'round' }, { 63: 96, 64: 96 }],
+    [250, 'dashed', { dash: 'dashed' }, { 63: 65, 64: 62 }],
+    [250, 'round-capped', { cap: 'round' }, { 63: 96, 64: 96 }],
+  ] as const)(
+    'prints the rows a %s µm outline covers, %s, once moved, and no other',
+    async (width, _kind, stroke, expected) => {
+      const { document, carry } = await openDrawn({ ...stroke, width });
+      const unedited = inkedRows(document, carry);
+      const box = { x: 2000, y: 2000, width: 12000, height: 12000, rotation: 0 };
+      const edited = patchElement('line', moved(box, { x: 3000 })).apply(document);
+      const saved = await serializeDocument(edited, carry);
+      // The drawing as tall as the outline, which it declares 8 times its size, for the SDK's 96 dpi raster to hold
+      // the outline whole rather than as a hairline, which printed nothing.
+      expect(drawnParts(saved).drawing.transform).toMatchObject({ y: 8000 - width / 2, height: width });
+      expect(drawingScale(width)).toBe(8);
+      routes(edited, carry);
+      const printed = inkedRows(edited, carry);
+      // Each row whole: the line's dots across its 12 mm, dashed or not.
+      expect(Object.fromEntries([...printed].map(([row, bytes]) => [row, dots(bytes)]))).toEqual(expected);
+      // Each a row the outline, from 8 - width / 2 to 8 + width / 2 mm, covers; scaled into its 12 mm box, the drawing
+      // printed rows below it.
+      const covered = (row: number) => row * DOT < 8000 + width / 2 && (row + 1) * DOT > 8000 - width / 2;
+      expect([...printed.keys()].every(covered)).toBe(true);
+      expect([...unedited.keys()].some((row) => !covered(row))).toBe(true);
+    },
+  );
+
+  it('declares its drawing at its own size once its outline is wider than a 96 dpi pixel', () => {
+    expect([0, 30, 100, 264, 265, 300, 600].map(drawingScale)).toEqual([1, 9, 8, 8, 1, 1, 1]);
+  });
 });
 
 describe('resizing a line (story E3-52)', () => {
