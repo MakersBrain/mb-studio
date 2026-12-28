@@ -330,6 +330,59 @@ test('a click in a corner of a triangle’s box, outside the triangle, reaches t
   await expect.poll(async () => (await elementBox(page, 'tri-filled')).x - before.x).toBeGreaterThan(30);
 });
 
+test('the canvas puts the edges of a shape at a fractional position where the thermal preview prints them', async ({
+  page,
+}) => {
+  // Two filled rectangles on a 40 mm wide label, whose edges, in millimetres from its left, fall on the printer's dots
+  // but between the canvas's pixels.
+  await openWide(page, shapePlacement);
+  const placed = { 'placed-a': [4.625, 14.875], 'placed-b': [3.375, 14.75] };
+  const mode = (name: string) => page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name });
+  // The first and last pixels darker than mid-grey along a row, from its left end.
+  const edges = async (clip: Clip) => {
+    const { rows, scale } = await brightness(page, clip);
+    const dark = rows[0].flatMap((value, x) => (value < 128 ? [x] : []));
+    return { left: dark[0] ?? -1, right: dark[dark.length - 1] ?? -1, scale };
+  };
+  for (const zoom of [1, 2, 4]) {
+    await mode('SVG editor').click();
+    await zoomTo(page, zoom);
+    const clips = new Map<string, Clip>();
+    const canvas = new Map<string, { left: number; right: number; scale: number }>();
+    const media = (await page.locator('.media').first().boundingBox())!;
+    for (const id of Object.keys(placed)) {
+      const box = await elementBox(page, id);
+      const clip = {
+        x: Math.floor(box.x) - 10,
+        y: Math.round(box.y + box.height / 2),
+        width: Math.ceil(box.width) + 20,
+        height: 1,
+      };
+      clips.set(id, clip);
+      canvas.set(id, await edges(clip));
+    }
+    await mode('Thermal preview').click();
+    await expect.poll(async () => (await edges(clips.get('placed-a')!)).left, { timeout: 20000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    for (const [id, clip] of clips) {
+      const drawn = canvas.get(id)!;
+      const printed = await edges(clip);
+      const where = `${id} at ${zoom * 100}%: canvas ${drawn.left}..${drawn.right}, thermal ${printed.left}..${printed.right}`;
+      expect(Math.abs(drawn.left - printed.left), where).toBeLessThanOrEqual(Math.round(drawn.scale));
+      expect(Math.abs(drawn.right - printed.right), where).toBeLessThanOrEqual(Math.round(drawn.scale));
+      // The canvas draws the edges where the label puts them, within the half pixel its anti-aliasing blurs them by:
+      // a pixel is darker than mid-grey when the shape covers more than half of it.
+      const [left, right] = placed[id as keyof typeof placed].map(
+        (mm) => (media.x + (mm / 40) * media.width - clip.x) * drawn.scale,
+      );
+      expect(Math.abs(drawn.left - left), `${where}, label ${left.toFixed(2)}..`).toBeLessThan(0.6 * drawn.scale);
+      expect(Math.abs(drawn.right + 1 - right), `${where}, label ..${right.toFixed(2)}`).toBeLessThan(
+        0.6 * drawn.scale,
+      );
+    }
+  }
+});
+
 test('a click a couple of pixels off a thin line selects it, at any zoom', async ({ page }) => {
   await openWide(page, shapePlacement);
   const selected = () =>
