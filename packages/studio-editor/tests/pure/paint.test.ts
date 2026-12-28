@@ -197,6 +197,12 @@ describe('a v4 shape read into the model', () => {
     // Another colour is written as its hex.
     const blue = { ...dashed, stroke: { ...dashed.stroke, paint: solid('#0000ff') } };
     expect(toV4Painted(blue, { paint: forms })).toMatchObject({ strokeColor: '#0000ff' });
+    // `garbage` is black on both routes, but neither reads it: they fall back on black, which the converter reports,
+    // so the drawn shape is written with the black it printed.
+    const garbage = fromV4Painted({ ...held, fillColor: 'garbage' }, false);
+    expect(garbage.element.fill).toEqual(solid('#000000'));
+    const drawn = { ...garbage.element, stroke: { ...garbage.element.stroke!, dash: 'dashed' as const } };
+    expect(toV4Painted(drawn, { paint: garbage.forms })).toMatchObject({ strokeColor: 'red', fillColor: '#000000' });
     // A fill colour under a gradient prints nothing: once the gradient is edited, it is written as its first stop's.
     const gradient = fromV4Painted(
       {

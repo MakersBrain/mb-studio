@@ -496,30 +496,28 @@ export function toV4Painted(element: Painted, entry: V5ElementCarry | undefined,
     values[key] = value(key, writtenValue(element, key));
   const context = (held ?? values) as Partial<V4Paint> & V4ShapeFields;
   values.strokeColor = value('strokeColor', strokeColour(element.type, element.stroke, context));
-  // A colour's text held where the shape printed elsewhere is still written where reading it where the shape prints
-  // now, as that route reads it, gives the model's colour: `red` or `#333` stays once an edit draws a shape the SDK
-  // drew, and prints the same; `aliceblue`, black on a shape the SDK drew, does not. Only the field the model's paint
-  // is read from qualifies: a fill colour under a gradient or a pattern prints nothing, and is written as the paint's
-  // colour.
-  const fillKey = (paint: Paint | undefined) =>
-    paint?.type === 'solid'
-      ? 'fillColor'
-      : paint?.type === 'pattern'
-        ? 'fillPattern'
-        : paint
-          ? 'fillGradient'
-          : undefined;
-  for (const key of ['strokeColor', 'fillColor', 'fillGradient', 'fillPattern'] as const) {
+  // A colour's text held where the shape printed elsewhere is still written where the route the shape prints by now
+  // reads it, and reads it as the model's colour: `red` or `#333` stays once an edit draws a shape the SDK drew, and
+  // prints the same; `aliceblue`, black on a shape the SDK drew, does not, nor does `garbage` or `rebeccapurple`, which
+  // that route cannot read and fills in black, as the converter reports. Only the colour field the model's paint is
+  // read from qualifies: a fill colour under a gradient or a pattern prints nothing, and is written as the paint's
+  // colour, and a gradient or pattern is drawn wherever it is held.
+  for (const key of ['strokeColor', 'fillColor'] as const) {
     const form = forms?.[key];
-    if (!form || form.exact === undefined) continue;
-    if (key !== 'strokeColor' && key !== fillKey(element.fill)) continue;
-    const candidate = { ...values, type: element.type, [key]: form.exact } as V4Painted;
+    const text = form?.exact;
+    if (typeof text !== 'string') continue;
+    if (key === 'fillColor' && element.fill?.type !== 'solid') continue;
+    const reads = printed.drawn
+      ? typeof svgPaint(text, key === 'strokeColor' ? 'stroke' : 'fill') === 'object'
+      : /^#[0-9a-f]{6}$/.test(sdkColour(text) ?? '');
+    if (!reads) continue;
+    const candidate = { ...values, type: element.type, [key]: text } as V4Painted;
     if (v4PrintsAsSvg(candidate as Partial<V4Paint> & V4ShapeFields & { type: string }) !== printed.drawn) continue;
     const read =
       key === 'strokeColor' ? readStroke(candidate, printed.drawn)?.paint : readFill(candidate, printed.drawn);
     const model = key === 'strokeColor' ? element.stroke?.paint : element.fill;
     // The text holds, as an exact form holds its model value, while the colour read from it is the model's.
-    if (model && read) values[key] = exactValue({ value: model, exact: form.exact }, read, values[key]);
+    if (model && read) values[key] = exactValue({ value: model, exact: text }, read, values[key]);
   }
   const result: Record<string, unknown> = {};
   const put = (key: V4Key) => {

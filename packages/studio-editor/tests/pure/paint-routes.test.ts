@@ -247,14 +247,12 @@ describe('an older file’s colours, once its shape prints another way (story E3
     expect(fill(moved, 'named-fill')).toMatchObject({ fillColor: 'rebeccapurple' });
     // Rounded, it is drawn. SVG reads `#cccccc80` with its alpha and `transparent` as no fill, where the SDK read an
     // opaque grey and black, so the hex is written; it cannot read `rebeccapurple` either (svgtypes knows no such
-    // name), and draws it black as the SDK did, so the text stays.
+    // name) and fills it in black, which prints the same, but the converter would report it, so the hex is written.
     expect(shape(document, 'named-fill').fill).toEqual(solidPaint('#000000'));
-    for (const id of ['alpha-fill', 'clear-fill']) {
+    for (const id of ['alpha-fill', 'clear-fill', 'named-fill']) {
       const rounded = patchElement(id, { cornerRadius: 1000 } as Partial<LabelElement>).apply(document);
       expect(fill(rounded, id)?.fillColor).toMatch(/^#[0-9a-f]{6}$/);
     }
-    const rounded = patchElement('named-fill', { cornerRadius: 1000 } as Partial<LabelElement>).apply(document);
-    expect(fill(rounded, 'named-fill')).toMatchObject({ fillColor: 'rebeccapurple' });
     // Filled, an unfilled shape's outline that the SDK read as black is written as black, which prints the same.
     const ticked = patchElement('garbage-stroke', { fill: solidPaint('#ffffff') } as Partial<LabelElement>).apply(
       document,
