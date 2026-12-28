@@ -12,11 +12,14 @@
  * The carry keeps each id of the file (`V5Carry.resources`) and the id each image and SVG named, so that saving writes
  * the resources the file held, in its order, under their ids, names and origins, as long as the document holds their
  * bytes. A resource the document gains is written after them, under an id made from its hash, as is an image or SVG
- * that names bytes no id of the file held. A resource that text names as its face without a font of the editor state,
- * which only other programs write, becomes a font too, so that every face is a font, and is still written among the
- * other resources.
+ * that names bytes no id of the file held.
+ *
+ * A resource that text names as its face without a font of the editor state, which only other programs write, stays a
+ * resource until E3-12 gives text a font for every face: text and runs name it by its SHA-256, which the writer turns
+ * back into the id, so that text without a face of its own never takes it as the font of its family (`textFontId`).
+ * An outlined path names the face it was drawn with by id, as before (`sourceFontResourceId`).
  */
-import type { Font, Id, LabelDocument, LabelElement, Resource, ResourceOrigin } from '../model/model.js';
+import type { Font, Id, LabelDocument, LabelElement, Resource, ResourceOrigin, TextRun } from '../model/model.js';
 import { base64ByteLength, fontHash } from './resources.js';
 import { exactValue, type V5Carry, type V5ResourceEntry } from './v5-carry.js';
 
@@ -70,15 +73,16 @@ export function readResourceReference(
 
 /**
  * The model's resources and fonts for the resources of a v5 file and the fonts of its editor state, `plain` being
- * the resources that are neither such a font nor a drawing the editor generated, in the file's order. `elements` are
- * the document's, already read, for the faces their text names. `carry` receives every id.
+ * the resources that are neither such a font nor a drawing the editor generated, in the file's order, and the
+ * document's elements, already read, with the faces their text names by a resource's id named by its SHA-256 instead.
+ * `carry` receives every id.
  */
 export function readResources(
   plain: readonly V5Resource[],
   stateFonts: readonly V5StateFont[],
   elements: readonly LabelElement[],
   carry: V5Carry | undefined,
-): Pick<LabelDocument, 'resources' | 'fonts'> {
+): Pick<LabelDocument, 'resources' | 'fonts' | 'elements'> {
   const resources: Resource[] = [];
   const byHash = new Map<string, Resource>();
   const take = (item: V5Resource): Resource => {
@@ -97,7 +101,7 @@ export function readResources(
     }
     return resource;
   };
-  const keep = (item: V5Resource, font: boolean) => {
+  const keep = (item: V5Resource, font?: V5StateFont) => {
     const resource = take(item);
     carry?.resources.push({
       id: item.id,
@@ -108,49 +112,30 @@ export function readResources(
       ...(font ? { font: true as const } : {}),
     });
   };
-  for (const item of plain) keep(item, false);
+  for (const item of plain) keep(item);
   const fonts: Font[] = [];
   for (const font of stateFonts) {
     const { id, name, mimeType, sha256, data, origin } = font;
-    keep({ id, name, mediaType: mimeType, sha256, dataBase64: data, ...(origin ? { origin } : {}) }, true);
+    keep({ id, name, mediaType: mimeType, sha256, dataBase64: data, ...(origin ? { origin } : {}) }, font);
     fonts.push({ id, family: font.family, weight: font.weight, style: font.style, source: { resource: sha256 } });
   }
-  // A face named by id that no font of the editor state is: a resource only text names.
-  const byId = new Map<Id, V5Resource>();
-  for (const item of plain) if (!byId.has(item.id)) byId.set(item.id, item);
-  for (const element of elements)
-    for (const face of facesOf(element)) {
-      const item = byId.get(face.id);
-      if (!item || fonts.some((font) => font.id === face.id)) continue;
-      fonts.push({
-        id: face.id,
-        family: item.name.replace(/\.[^.]+$/, '').slice(0, 128) || face.id,
-        weight: face.weight,
-        style: face.style,
-        source: { resource: item.sha256 },
-      });
-    }
-  return { resources, fonts };
-}
-
-/** The faces an element names by id: a text's and its runs', with the weight and style each is set in, and a path's. */
-function facesOf(element: LabelElement): { id: Id; weight: number; style: 'normal' | 'italic' }[] {
-  const weight = (value: number | undefined) =>
-    Number.isFinite(value) ? Math.min(900, Math.max(100, Math.round(value!))) : 400;
-  if (element.type === 'path')
-    return element.sourceFontResourceId ? [{ id: element.sourceFontResourceId, weight: 400, style: 'normal' }] : [];
-  if (element.type !== 'text') return [];
-  const faces = element.fontResourceId
-    ? [{ id: element.fontResourceId, weight: weight(element.fontWeight), style: element.fontStyle ?? 'normal' }]
-    : [];
-  for (const run of element.runs ?? [])
-    if (run.fontResourceId)
-      faces.push({
-        id: run.fontResourceId,
-        weight: weight(run.fontWeight ?? element.fontWeight),
-        style: run.fontStyle ?? element.fontStyle ?? 'normal',
-      });
-  return faces;
+  // A face named by the id of a resource that no font of the editor state is: named by the resource's hash.
+  const faces = new Map<Id, string>();
+  const fontIds = new Set(fonts.map((font) => font.id));
+  for (const item of plain) if (!faces.has(item.id) && !fontIds.has(item.id)) faces.set(item.id, item.sha256);
+  const face = <T extends { fontResourceId?: string }>(item: T): T => {
+    const sha256 = item.fontResourceId === undefined ? undefined : faces.get(item.fontResourceId);
+    return sha256 === undefined ? item : { ...item, fontResourceId: sha256 };
+  };
+  const read = elements.map((element) => {
+    if (element.type !== 'text') return element;
+    const sha256 = element.fontResourceId === undefined ? undefined : faces.get(element.fontResourceId);
+    if (sha256 !== undefined && carry)
+      (carry.elements[element.id] ??= {}).face = { value: sha256, exact: element.fontResourceId! };
+    const runs = element.runs?.map((run: TextRun) => face(run));
+    return { ...face(element), ...(runs ? { runs } : {}) };
+  });
+  return { elements: read, resources, fonts };
 }
 
 /** The resources of a document as its v5 file holds them. */
@@ -161,6 +146,12 @@ export interface WrittenResources {
   fonts: V5StateFont[];
   /** The id an image or SVG names. */
   idOf(element: { id: Id; resource: string }): string;
+  /**
+   * The id a text element `elementId`, or one of its runs, names as its face `face`: a font's id, or the id of the
+   * resource whose SHA-256 text names (see the module's comment).
+   */
+  faceOf(elementId: Id, face: string): string;
+  faceOf(elementId: Id, face: string | undefined): string | undefined;
 }
 
 /**
@@ -203,8 +194,8 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
   for (const font of document.fonts) {
     const sha256 = fontHash(font);
     const resource = sha256 === undefined ? undefined : byHash.get(sha256);
-    // A built-in face has no resource; a font only text named is written among the other resources.
-    if (!resource || written.has(font.id)) continue;
+    // A built-in face has no resource.
+    if (!resource) continue;
     const entry = fontEntries.get(font.id);
     const own = entry?.sha256 === resource.sha256 ? entry : undefined;
     const origin = own ? exactValue(own.origin, resource.origin, resource.origin) : resource.origin;
@@ -247,6 +238,12 @@ export function writeResources(document: LabelDocument, carry: V5Carry): Written
       )
         return exact.exact;
       return firstId.get(element.resource) ?? fontIdOf.get(element.resource) ?? element.resource;
+    },
+    faceOf(elementId: Id, face: string | undefined) {
+      if (face === undefined || fontIds.has(face) || !byHash.has(face)) return face as string;
+      const exact = carry.elements[elementId]?.face;
+      if (exact?.value === face && written.get(exact.exact) === face) return exact.exact;
+      return firstId.get(face) ?? fontIdOf.get(face) ?? face;
     },
   };
 }

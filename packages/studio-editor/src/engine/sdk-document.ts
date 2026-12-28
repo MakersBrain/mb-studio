@@ -181,8 +181,11 @@ export function downgradeSdkDocument(sdk: SdkDocument): SdkDocument {
   };
 }
 
-/** The printable form of a text element's runs: SDK fields, faces as font resources. */
-function sdkRuns(document: FacesOf, element: TextElement) {
+/**
+ * The printable form of a text element's runs: SDK fields, faces as font resources, by the id `idOf` gives a face
+ * (`WrittenResources.faceOf`).
+ */
+function sdkRuns(document: FacesOf, element: TextElement, idOf = (face: string | undefined) => face) {
   const runs = normalizeRuns(element);
   if (!runs) return undefined;
   const own = textFontId(document, element);
@@ -191,7 +194,7 @@ function sdkRuns(document: FacesOf, element: TextElement) {
     const face = runFontId(document, element, run);
     return {
       text: run.text,
-      ...(face !== own ? { fontResource: face ?? null } : {}),
+      ...(face !== own ? { fontResource: idOf(face) ?? null } : {}),
       ...optional('fontSize', run.fontSize !== undefined ? mm(run.fontSize) : undefined),
       ...optional('color', sdkColour(run.color)),
       ...optional('fontStyle', run.fontStyle),
@@ -233,7 +236,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
   const generatedByElement = new Map(
     generatedResources.map((resource) => [resource.id.replace(/^thermal-svg-/, ''), resource]),
   );
-  const metadata = encodeEditorMetadata(document, allResources, written.fonts, carry);
+  const metadata = encodeEditorMetadata(document, allResources, written, carry);
   const images = document.elements.filter((element) => element.type === 'image');
   const preservedDither = document.extensions?.['makersbrain.render:dither'];
   const preferred =
@@ -258,7 +261,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
           type: 'text',
           text: element.text,
           // null is the SDK's built-in 8x8 face (`BITMAP_FONT`).
-          fontResource: textFontId(document, element) ?? null,
+          fontResource: written.faceOf(element.id, textFontId(document, element)) ?? null,
           fontSize: mm(element.fontSize),
           horizontalAlign: element.horizontalAlign,
           verticalAlign: element.verticalAlign,
@@ -269,7 +272,10 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
           ...optional('underline', element.underline ? true : undefined),
           ...optional('letterSpacing', element.letterSpacing ? mm(element.letterSpacing) : undefined),
           lineHeightPermille: lineHeightPermille(element.lineHeight),
-          ...optional('runs', sdkRuns(document, element)),
+          ...optional(
+            'runs',
+            sdkRuns(document, element, (face) => written.faceOf(element.id, face)),
+          ),
         };
       case 'image':
         return {
@@ -554,7 +560,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument 
     };
   }) as LabelElement[];
   const stateFonts = new Set(complete.fonts.map((font) => font.id));
-  const { resources, fonts } = readResources(
+  const read = readResources(
     sdk.resources
       .filter((resource) => !stateFonts.has(resource.id) && !redrawn.has(resource.id))
       .map((resource) => ({
@@ -622,9 +628,7 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument 
       ...optional('background', fromSdkColour(sdk.media.background)),
     },
     coordinateSystem: seed.coordinateSystem,
-    elements,
-    resources,
-    fonts,
+    ...read,
     ...(template ? { template } : {}),
     ...(Object.keys(extensions).length ? { extensions } : {}),
     createdAt: complete.createdAt,

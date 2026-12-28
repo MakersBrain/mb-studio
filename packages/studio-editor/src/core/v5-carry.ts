@@ -55,6 +55,11 @@ export interface V5ElementCarry {
    * two ids can hold the same bytes, which the model keeps as one resource.
    */
   resource?: ExactForm<string, Id>;
+  /**
+   * The id a text element named as its face (story E3-13), when it is a resource no font of the editor state is, which
+   * the model names by its SHA-256 (`core/v5-resources.ts`).
+   */
+  face?: ExactForm<string, Id>;
 }
 
 /**

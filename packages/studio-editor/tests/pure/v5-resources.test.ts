@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
 import { duplicateElements, removeElements } from '../../src/core/commands.js';
 import { fontFile, shownResources } from '../../src/core/resources.js';
-import { copyCarryEntries, emptyCarry } from '../../src/core/v5-carry.js';
-import { toSdkDocument } from '../../src/engine/sdk-document.js';
+import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
+import { toSdkDocument, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
 import { defaultDocument, type LabelElement } from '../../src/model/model.js';
 
@@ -127,6 +128,26 @@ describe('fonts by source', () => {
       family: 'Corpus Demo',
     });
     expect(serializeDocument(document, carry)).toBe(text);
+  });
+
+  it('leaves text without a face of its own in the built-in face when the file has a font resource of its family', () => {
+    // `shared-face` names a font resource no font of the editor state is, which only other programs write; `plain-text`
+    // has that face's family but names no face, so prints in the built-in face.
+    const text = readFileSync(new URL('../fixtures/face-beside-font-resource.mbs.json', import.meta.url), 'utf8');
+    const carry = emptyCarry();
+    const document = parseDocument(text, carry);
+    expect(document.fonts).toEqual([]);
+    expect(serializeDocument(document, carry)).toBe(text);
+    const library = v5(text).resources.find(({ id }) => id === 'font-library')!.sha256;
+    const faces = (sdk: ReturnType<typeof toSdkDocument>) => {
+      const named = Object.fromEntries(sdk.elements.map((element) => [element.id, element.fontResource]));
+      return {
+        shared: sdk.resources.find(({ id }) => id === named['shared-face'])?.sha256,
+        plain: named['plain-text'],
+      };
+    };
+    expect(faces(toThermalDocument(document, carry))).toEqual({ shared: library, plain: null });
+    expect(faces(toThermalDocument(document, moduleCarry()))).toEqual({ shared: library, plain: null });
   });
 });
 

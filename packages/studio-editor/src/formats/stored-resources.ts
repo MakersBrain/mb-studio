@@ -36,8 +36,7 @@ export function liftStoredResources(value: StoredResources, carry: V5Carry): Lab
     const { resourceId, ...rest } = element;
     return { ...rest, resource: readResourceReference(element.id, resourceId, hashes, carry) } as LabelElement;
   });
-  const { resources, fonts } = readResources(plain, value.fonts, elements, carry);
-  return { ...(value as unknown as LabelDocument), elements, resources, fonts };
+  return { ...(value as unknown as LabelDocument), ...readResources(plain, value.fonts, elements, carry) };
 }
 
 /**

@@ -17,7 +17,7 @@ import { allFieldNames, resolvedRecords } from '../core/template/derived.js';
 import { ditherSetting, gradientSetting, isRecord, patternSetting } from '../core/document-settings.js';
 import { portableOrigin, resourceOrigin } from '../core/resources.js';
 import { exactValue, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
-import type { V5Resource, V5StateFont } from '../core/v5-resources.js';
+import type { V5Resource, V5StateFont, WrittenResources } from '../core/v5-resources.js';
 import { printsAsSvg } from './thermal-svg.js';
 
 /* The setting validators and font matching live in core; this module keeps exporting them. */
@@ -140,14 +140,14 @@ export function restoreTemplate<T extends NonNullable<LabelDocument['template']>
   };
 }
 /**
- * The editor state of `document`, whose file lists `allResources` and the editor state `fonts` (story E3-13,
- * `core/v5-resources.ts`). Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
+ * The editor state of `document`, whose file lists `allResources`, with the editor state fonts and the ids of faces
+ * `written` gives (story E3-13, `core/v5-resources.ts`). Each element's state takes the exact forms its entry in `carry` keeps (story E3-07,
  * `core/v5-carry.ts`) while the element still holds the value each was read as.
  */
 export function encodeEditorMetadata(
   document: LabelDocument,
   allResources: V5Resource[],
-  fonts: V5StateFont[],
+  written: Pick<WrittenResources, 'fonts' | 'faceOf'>,
   carry: V5Carry,
 ): EditorMetadata {
   return {
@@ -165,7 +165,7 @@ export function encodeEditorMetadata(
         : {}),
       ...(document.media.paperColor ? { paperColor: document.media.paperColor } : {}),
     },
-    fonts: fonts.map((font) => {
+    fonts: written.fonts.map((font) => {
       const origin = portableOrigin(font.origin);
       return origin === font.origin ? font : { ...font, origin };
     }),
@@ -186,7 +186,14 @@ export function encodeEditorMetadata(
                 lineHeight: element.lineHeight,
                 textPathId: element.textPathId,
                 textPathOffset: element.textPathOffset,
-                ...(element.runs?.length ? { runs: structuredClone(element.runs) } : {}),
+                ...(element.runs?.length
+                  ? {
+                      runs: element.runs.map((run) => {
+                        const face = written.faceOf(element.id, run.fontResourceId);
+                        return structuredClone(face === run.fontResourceId ? run : { ...run, fontResourceId: face });
+                      }),
+                    }
+                  : {}),
               }
             : {}),
           ...(element.type === 'image' ? { fit: element.fit, dither: element.dither, invert: element.invert } : {}),

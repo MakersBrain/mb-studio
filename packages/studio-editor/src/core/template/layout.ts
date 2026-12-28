@@ -109,7 +109,12 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
   for (const element of document.elements) {
     if (element.type === 'image' || element.type === 'svg') usedResources.add(element.resource);
     if (element.type === 'path' && element.sourceFontResourceId) used.add(element.sourceFontResourceId);
-    if (element.type === 'text') for (const id of textFontIds(document, element)) used.add(id);
+    // A face is a font's id, or the SHA-256 of a resource no font is (`core/v5-resources.ts`).
+    if (element.type === 'text')
+      for (const id of textFontIds(document, element)) {
+        used.add(id);
+        usedResources.add(id);
+      }
   }
   const fonts = document.fonts.filter(({ id }) => used.has(id));
   for (const font of fonts) if ('resource' in font.source) usedResources.add(font.source.resource);
