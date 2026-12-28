@@ -11,7 +11,7 @@ import {
   type V4Painted,
 } from '../../src/core/v5-paint.js';
 import { copyCarryEntries, emptyCarry } from '../../src/core/v5-carry.js';
-import type { PathElement, ShapeElement } from '../../src/model/model.js';
+import type { Paint, PathElement, ShapeElement } from '../../src/model/model.js';
 
 /**
  * Story E3-11 (W4): shapes and paths hold v6's paints, colours as hex, lengths in micrometres and fractions in
@@ -175,6 +175,53 @@ describe('a v4 shape read into the model', () => {
     });
     const wider = { ...element, stroke: { ...element.stroke!, width: 800 } };
     expect(toV4Painted(wider, { paint: forms })).toEqual({ ...held, strokeWidth: 0.8 });
+  });
+
+  it('keeps a colour’s text once the shape prints another way only where it is read there as the model’s colour', () => {
+    const held: V4Painted = {
+      ...base,
+      type: 'rectangle',
+      strokeWidth: 0.4,
+      strokeColor: 'red',
+      filled: true,
+      fillColor: 'aliceblue',
+    };
+    const { element, forms } = fromV4Painted(held, false);
+    // The SDK drew it: `red` as red, `aliceblue`, a name it does not know, as black.
+    expect(element).toMatchObject({ stroke: { paint: solid('#ff0000') }, fill: solid('#000000') });
+    // Dashed, it is drawn, where SVG reads `red` as red too but `aliceblue` as a light blue: the stroke keeps its
+    // text, the fill is written as the black it printed.
+    const dashed = { ...element, stroke: { ...element.stroke!, dash: 'dashed' as const } };
+    expect(v4PrintsAsSvg(toV4Painted(dashed, { paint: forms }))).toBe(true);
+    expect(toV4Painted(dashed, { paint: forms })).toMatchObject({ strokeColor: 'red', fillColor: '#000000' });
+    // Another colour is written as its hex.
+    const blue = { ...dashed, stroke: { ...dashed.stroke, paint: solid('#0000ff') } };
+    expect(toV4Painted(blue, { paint: forms })).toMatchObject({ strokeColor: '#0000ff' });
+    // A fill colour under a gradient prints nothing: once the gradient is edited, it is written as its first stop's.
+    const gradient = fromV4Painted(
+      {
+        ...base,
+        type: 'triangle',
+        strokeWidth: 0.2,
+        filled: true,
+        fillColor: 'black',
+        fillGradient: {
+          type: 'radial',
+          angle: 0,
+          stops: [
+            { offset: 0, color: '#ffffff' },
+            { offset: 1, color: '#000000' },
+          ],
+        },
+      },
+      true,
+    );
+    const fill = gradient.element.fill as Extract<Paint, { stops: unknown }>;
+    const red = {
+      ...gradient.element,
+      fill: { ...fill, stops: [{ ...fill.stops[0], color: '#ff0000' }, fill.stops[1]] },
+    };
+    expect(toV4Painted(red, { paint: gradient.forms })).toMatchObject({ fillColor: '#ff0000' });
   });
 
   it('reads a drawn line whose stroke is not a colour as a transparent stroke, as the converter does', () => {
