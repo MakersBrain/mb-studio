@@ -7,6 +7,11 @@ geometry, content, resources, overflow, rotation, and zone assignment. Layers,
 alignment, distribution, ordering, grouping, snapping, rulers, touch pan/zoom,
 and bounded undo/redo are available without a printer.
 
+**Show cut line** in **Media & zones** draws the trim line on the canvas. It
+is a view setting, like the grid: switching it is not an undo step and does not
+change the label, and the saved file remembers it for the next time you open
+it.
+
 Import CSV in **Data & templates**, map each text/barcode/QR element to a field,
 preview records, and use **Batch** to inspect page/zone placement. Template
 expressions use the SDK allowlist only; arbitrary code is never evaluated.
