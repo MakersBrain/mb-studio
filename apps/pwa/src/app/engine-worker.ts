@@ -20,8 +20,9 @@
  * this one: it is refused with `pdf.too_large`, and the next import starts clean. The importer's code is part of this
  * worker: WebKit keeps the failure of a dynamic `import()` for the worker's life, so a chunk imported on first use
  * would fail every later import once the first failed offline, while a fetch that failed, or a worker that could not
- * start, is simply tried again on the next import. The service worker precaches neither the module nor the worker
- * chunk; it caches each on the first import (question 11 of the E2 stories).
+ * start, is simply tried again on the next import. The service worker precaches the worker chunk, a few kilobytes,
+ * with the engine (vite.config.ts), but not the module, which it caches on the first import (question 11 of the E2
+ * stories).
  *
  * The worker alone reads `.mbs` packages (story E3-17), and checks the reader's browser floor when it starts: its
  * `DecompressionStream` must refuse bytes after a final deflate block (`checkDeflateFloor`). The check runs once, and
@@ -83,9 +84,10 @@ function startPdfWorker(): PdfWorker {
   self.postMessage({ type: 'mb-perf-pdf-worker', event: 'start' });
   return {
     postMessage(message: { call?: unknown } | null, transfer: Transferable[]) {
-      if (message?.call === holdOn) {
+      const call = message?.call;
+      if (call !== undefined && call === holdOn) {
         holdOn = undefined;
-      } else if (message?.call === trapOn) {
+      } else if (call !== undefined && call === trapOn) {
         trapOn = undefined;
         worker.dispatchEvent(new MessageEvent('message', { data: { kind: 'trap', memory: true } }));
       } else {
