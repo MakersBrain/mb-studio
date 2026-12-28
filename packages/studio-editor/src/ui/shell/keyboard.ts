@@ -3,12 +3,13 @@ import { addElements, deletePathNode, movePathNodes, removeElements } from '../.
 import { copyElements, pasteElements } from '../../core/clipboard.js';
 import type { V5Carry } from '../../core/v5-carry.js';
 import type { EditorPort } from '../../core/editor-port.js';
-import { selectionBounds } from '../../core/geometry/zones.js';
+import { hasNoHeight } from '../../core/geometry/line-geometry.js';
+import { elementRootBounds, selectionBounds } from '../../core/geometry/zones.js';
 import { toolForKey, type InsertType } from '../../core/insert.js';
 import { executeSelectionRequest } from '../../core/selection-operations.js';
 import { ZOOM_STEP } from '../../core/view.js';
-import { isEffectivelyLocked, type Id, type LabelElement } from '../../model/model.js';
-import { fromMillidegrees } from '../../model/units.js';
+import { isEffectivelyLocked, type Id, type LabelDocument, type LabelElement } from '../../model/model.js';
+import { fromMillidegrees, toMicrometres } from '../../model/units.js';
 import type { ViewState } from '../store.svelte.js';
 
 /** The parts of the editor the shortcuts read and drive. `EditorStore` implements it; a test can pass a plain object. */
@@ -42,9 +43,32 @@ export function groupSelected(editor: KeyboardEditor) {
   executeSelectionRequest(editor, { kind: 'group', ids: editor.selection });
 }
 /**
+ * How far the segments of a selection of lines reach across and down the label, in millimetres, each drawn across the
+ * middle of its box and turned about its centre; undefined when the selection holds anything but lines.
+ */
+function lineReach(document: LabelDocument, ids: readonly Id[]): { width: number; height: number } | undefined {
+  const lines = document.elements.filter((element) => ids.includes(element.id));
+  if (!lines.length || lines.some((element) => element.type !== 'line')) return undefined;
+  const ends = lines.flatMap((element) => {
+    const { x, y, width, height } = elementRootBounds(document, element);
+    const angle = (fromMillidegrees(element.transform.rotation) * Math.PI) / 180;
+    const [dx, dy] = [(Math.cos(angle) * width) / 2, (Math.sin(angle) * width) / 2];
+    const [cx, cy] = [x + width / 2, y + height / 2];
+    return [
+      { x: cx - dx, y: cy - dy },
+      { x: cx + dx, y: cy + dy },
+    ];
+  });
+  const span = (values: number[]) => Math.max(...values) - Math.min(...values);
+  return { width: span(ends.map((end) => end.x)), height: span(ends.map((end) => end.y)) };
+}
+
+/**
  * Keyboard resize grows or shrinks the selection's bounding box from its top-left, mirroring the south-east handle. An
  * axis the key does not change keeps its size, so a level line's box of no height is not raised to 0.1 mm, which would
- * move the line to the middle of the taller box (story E3-52).
+ * move the line to the middle of the taller box (story E3-52). Nor does a key change an axis on which the selection, or
+ * the segments of a selection of lines, has no size, 2 µm or less: Mod+Up and Mod+Down leave a level line as it is,
+ * and Mod+Left and Mod+Right an upright one, rather than move the line half a step and drop the box its file gave it.
  */
 export function resizeSelection(editor: KeyboardEditor, dw: number, dh: number) {
   const ids = [...editor.selection].filter((id) => {
@@ -53,13 +77,18 @@ export function resizeSelection(editor: KeyboardEditor, dw: number, dh: number) 
   });
   const bounds = selectionBounds(editor.document, ids);
   if (!bounds) return;
+  const reach = lineReach(editor.document, ids);
+  const sized = (size: number | undefined) => size === undefined || !hasNoHeight({ height: toMicrometres(size) });
+  const width = sized(bounds.width) && sized(reach?.width) ? dw : 0;
+  const height = sized(bounds.height) && sized(reach?.height) ? dh : 0;
+  if (!width && !height) return;
   executeSelectionRequest(editor, {
     kind: 'resize',
     ids,
     bounds: {
       ...bounds,
-      width: dw ? Math.max(0.1, Math.round((bounds.width + dw) * 100) / 100) : bounds.width,
-      height: dh ? Math.max(0.1, Math.round((bounds.height + dh) * 100) / 100) : bounds.height,
+      width: width ? Math.max(0.1, Math.round((bounds.width + width) * 100) / 100) : bounds.width,
+      height: height ? Math.max(0.1, Math.round((bounds.height + height) * 100) / 100) : bounds.height,
     },
   });
 }
