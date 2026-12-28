@@ -75,8 +75,7 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
     ...base,
     type: 'line' as const,
     transform: transformFromMm({ x: 10, y: 10, width: 10, height: 0.5, rotation: 45 }),
-    strokeWidth: 0.3,
-    filled: false,
+    stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 300 },
   };
   expect(hitTestElement(line, { x: 15, y: 10.25 }, 0.4)).toBe(true);
   expect(hitTestElement(line, { x: 15, y: 8 }, 0.4)).toBe(false);
@@ -84,8 +83,7 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
     ...base,
     type: 'path' as const,
     transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
-    strokeWidth: 0.2,
-    filled: false,
+    stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 200 },
     commands: [
       { kind: 'M' as const, values: [0, 0] as [number, number] },
       { kind: 'C' as const, values: [0.25, 0, 0.75, 1, 1, 1] as [number, number, number, number, number, number] },

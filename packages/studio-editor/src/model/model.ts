@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Font as StudioFont } from './generated.js';
+import type {
+  ColorRef as StudioColorRef,
+  Font as StudioFont,
+  Paint as StudioPaint,
+  PathGenerator as StudioPathGenerator,
+  Stroke as StudioStroke,
+} from './generated.js';
 import type { Micrometres, Millidegrees, Permille } from './units.js';
 
 export type Id = string;
@@ -130,16 +136,46 @@ export interface Constraint {
   kind: 'inside-media' | 'aspect' | 'min-size' | 'zone';
   value?: number | string;
 }
+/**
+ * A colour as v6 holds it (decision W4, story E3-11): `#RRGGBB`, or `#RRGGBBAA` with straight alpha, or a reference to
+ * a document swatch (`{ swatch: id }`).
+ */
+export type ColorRef = StudioColorRef;
+/**
+ * A fill or a stroke's paint, as v6 holds it (story E3-11): a solid colour; a linear or radial gradient, its stops'
+ * offsets in permille and a linear one's angle in millidegrees, with each stop's transparency in its colour's alpha; or
+ * a pattern, its scale in permille of the default 1 mm size.
+ */
+export type Paint = StudioPaint;
+/** An outline, as v6 holds it (story E3-11): its paint, its width in micrometres, and its dash, cap and join. */
+export type Stroke = StudioStroke;
+/**
+ * The parameters a path was generated from, as v6 holds them (story E3-11, S4): whole thousandths of the editor's
+ * values, lengths in micrometres and angles in millidegrees.
+ */
+export type PathGenerator = StudioPathGenerator;
+/**
+ * @deprecated A gradient stop as the editor held it before story E3-11 gave the model v6 paints (`Paint`), and as the
+ * editor state of a v5 file still holds it. The root entry keeps the name until the v6 major release (E3-26).
+ */
 export interface GradientStop {
   offset: number;
   color: string;
   opacity?: number;
 }
+/**
+ * @deprecated A gradient fill as the editor held it before story E3-11 (`Paint`), and as the editor state of a v5 file
+ * still holds it. The root entry keeps the name until the v6 major release (E3-26).
+ */
 export interface FillGradient {
   type: 'linear' | 'radial';
   angle: number;
   stops: GradientStop[];
 }
+/**
+ * @deprecated A pattern fill as the editor held it before story E3-11 (`Paint`), and as the editor state of a v5 file
+ * still holds it. The root entry keeps the name until the v6 major release (E3-26).
+ */
 export interface FillPattern {
   type: 'dots' | 'diagonal' | 'grid';
   foreground: string;
@@ -222,68 +258,44 @@ export interface SvgElement extends ElementBase {
   /** The SHA-256 of the document resource the element shows (v6 `resource`). */
   resource: string;
 }
-export interface ShapeElement extends ElementBase {
+/**
+ * The paint of shapes and paths, as v6 holds it (`ShapePaint`, story E3-11): `fill` absent is not filled, and `stroke`
+ * absent is no outline.
+ */
+export interface ShapePaintFields {
+  fill?: Paint;
+  stroke?: Stroke;
+}
+export interface ShapeElement extends ElementBase, ShapePaintFields {
   type: 'line' | 'rectangle' | 'ellipse' | 'triangle' | 'polygon' | 'star';
-  strokeWidth: number;
-  filled: boolean;
-  fillColor?: string;
-  strokeColor?: string;
-  strokeDash?: 'solid' | 'dashed' | 'dotted';
-  strokeCap?: 'butt' | 'round' | 'square';
-  strokeJoin?: 'miter' | 'round' | 'bevel';
-  cornerRadius?: number;
+  /** A rectangle's corner radius, in micrometres. */
+  cornerRadius?: Micrometres;
+  /** A polygon's sides. */
   sides?: number;
-  innerRadius?: number;
-  rounded?: number;
-  randomAmount?: number;
+  /** A star's points. */
+  points?: number;
+  /** A star's inner radius, in permille of its outer radius. */
+  innerRadius?: Permille;
+  /** How far a polygon's or star's corners are rounded, in permille. */
+  rounded?: Permille;
+  /** How far a polygon's or star's corners are moved at random, in permille. */
+  randomAmount?: Permille;
+  /** The seed of those moves, a whole number from 0 to 4,294,967,295. */
   randomSeed?: number;
-  fillGradient?: FillGradient;
-  fillPattern?: FillPattern;
 }
 export type PathCommand =
   | { kind: 'M' | 'L'; values: [number, number] }
   | { kind: 'C'; values: [number, number, number, number, number, number] }
   | { kind: 'Q'; values: [number, number, number, number] }
   | { kind: 'Z'; values: [] };
-export interface PathElement extends ElementBase {
+export interface PathElement extends ElementBase, ShapePaintFields {
   type: 'path';
   commands: PathCommand[];
-  strokeWidth: number;
-  filled: boolean;
-  fillColor?: string;
-  strokeColor?: string;
-  strokeDash?: 'solid' | 'dashed' | 'dotted';
-  strokeCap?: 'butt' | 'round' | 'square';
-  strokeJoin?: 'miter' | 'round' | 'bevel';
   fillRule?: 'nonzero' | 'evenodd';
   sourceText?: string;
   /** The `id` of the document font the outlined text was set in. */
   sourceFontResourceId?: Id;
-  fillGradient?: FillGradient;
-  fillPattern?: FillPattern;
-  generator?:
-    | { kind: 'spiral'; turns: number; divergence: number; innerRadius: number; reverse: boolean }
-    | {
-        kind: 'box3d';
-        perspective: 'one-point' | 'two-point';
-        vanishingX: number;
-        vanishingY: number;
-        depth: number;
-        secondVanishingX: number;
-        secondVanishingY: number;
-        faceFills?: string[];
-      }
-    | {
-        kind: 'dipPen';
-        widthMm: number;
-        thinning: number;
-        angle: number;
-        mass: number;
-        fixation: number;
-        pressureSensitive?: boolean;
-        minWidth?: number;
-        maxWidth?: number;
-      };
+  generator?: PathGenerator;
 }
 export interface BarcodeElement extends ElementBase {
   type: 'barcode';

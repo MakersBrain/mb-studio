@@ -8,11 +8,14 @@ import {
 } from '../model/model.js';
 import { encodeBarcode, encodeQr } from '../core/codes/encoders.js';
 import { elementRootBounds } from '../core/geometry/zones.js';
-import { shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js';
+import { shapeOutline, shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js';
 import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
 import { elementRuns, resolveRun, runLines } from '../core/text/text-runs.js';
 import type { Bounds, TextElement, TextRun } from '../model/model.js';
-import { fromMillidegrees, fromPermille } from '../model/units.js';
+import { fromMicrometres, fromMillidegrees, fromPermille, fromThousandths } from '../model/units.js';
+import { colourAlpha, opaqueHex } from '../core/colour.js';
+import { isPainted, type Painted } from '../core/v5-paint.js';
+import type { ColorRef, Paint, Stroke } from '../model/model.js';
 
 /** Builds a self-contained, physical-size SVG from an editor document. */
 export function exportSvg(
@@ -65,19 +68,16 @@ function renderElement(
 ): string {
   const { x, y, width, height } = elementRootBounds(document, element);
   const transform = `transform="rotate(${n(fromMillidegrees(element.transform.rotation))} ${n(x + width / 2)} ${n(y + height / 2)})" opacity="${n(opacity(element))}"`;
-  const stroke =
-    element.type === 'line' || 'strokeWidth' in element
-      ? `stroke="${escapeXml(element.strokeColor ?? 'black')}" stroke-width="${n(element.strokeWidth)}" stroke-dasharray="${dashArray(element.strokeDash)}" stroke-linecap="${element.strokeCap ?? 'butt'}" stroke-linejoin="${element.strokeJoin ?? 'miter'}"`
-      : '';
-  const fill = 'filled' in element && element.filled ? fillPaint(element) : 'none';
+  const stroke = isPainted(element) ? strokeAttributes(element.stroke) : '';
+  const fill = isPainted(element) && element.fill ? fillAttributes(element, element.fill) : 'fill="none"';
   const shape = (content: string, extra = '') => `<g ${transform} ${extra}>${content}</g>`;
   if (element.type === 'rectangle')
     return shape(
-      `<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" rx="${n(Math.max(0, Math.min(Math.min(width, height) / 2, element.cornerRadius ?? 0)))}" fill="${fill}" ${stroke}/>`,
+      `<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" rx="${n(Math.max(0, Math.min(Math.min(width, height) / 2, fromMicrometres(element.cornerRadius ?? 0))))}" ${fill} ${stroke}/>`,
     );
   if (element.type === 'ellipse')
     return shape(
-      `<ellipse cx="${n(x + width / 2)}" cy="${n(y + height / 2)}" rx="${n(width / 2)}" ry="${n(height / 2)}" fill="${fill}" ${stroke}/>`,
+      `<ellipse cx="${n(x + width / 2)}" cy="${n(y + height / 2)}" rx="${n(width / 2)}" ry="${n(height / 2)}" ${fill} ${stroke}/>`,
     );
   if (element.type === 'line')
     return shape(
@@ -85,18 +85,19 @@ function renderElement(
     );
   if (element.type === 'triangle')
     return shape(
-      `<polygon points="${n(x + width / 2)},${n(y)} ${n(x + width)},${n(y + height)} ${n(x)},${n(y + height)}" fill="${fill}" ${stroke}/>`,
+      `<polygon points="${n(x + width / 2)},${n(y)} ${n(x + width)},${n(y + height)} ${n(x)},${n(y + height)}" ${fill} ${stroke}/>`,
     );
   if (element.type === 'polygon' || element.type === 'star') {
-    if ((element.rounded ?? 0) > 0)
+    const outline = shapeOutline(element);
+    if ((outline.rounded ?? 0) > 0)
       return shape(
-        `<path d="${shapePathData(element, width, height)}" fill="${fill}" ${stroke}/>`,
+        `<path d="${shapePathData(outline, width, height)}" ${fill} ${stroke}/>`,
         `data-mb="${element.type}"`,
       );
-    const points = shapeVertices(element)
+    const points = shapeVertices(outline)
       .map(([px, py]) => `${n(x + px * width)},${n(y + py * height)}`)
       .join(' ');
-    return shape(`<polygon points="${points}" fill="${fill}" ${stroke}/>`);
+    return shape(`<polygon points="${points}" ${fill} ${stroke}/>`);
   }
   if (element.type === 'path') {
     const faceFills = element.generator?.kind === 'box3d' ? element.generator.faceFills : undefined;
@@ -104,10 +105,10 @@ function renderElement(
       ? pathSubpaths(element.commands)
           .map(
             (commands, index) =>
-              `<path d="${pathDataCommands(commands, x, y, width, height)}" fill="${escapeXml(faceFills[index] ?? 'none')}" ${stroke}/>`,
+              `<path d="${pathDataCommands(commands, x, y, width, height)}" ${faceFills[index] === undefined ? 'fill="none"' : colourAttributes('fill', faceFills[index])} ${stroke}/>`,
           )
           .join('')
-      : `<path d="${pathData(element, x, y, width, height)}" fill="${element.filled ? fill : 'none'}" fill-rule="${element.fillRule ?? 'nonzero'}" ${stroke}/>`;
+      : `<path d="${pathData(element, x, y, width, height)}" ${fill} fill-rule="${element.fillRule ?? 'nonzero'}" ${stroke}/>`;
     return shape(
       faceContent,
       `data-mb="path"${element.sourceText ? ` data-mb-source-text="${escapeXml(element.sourceText)}"` : ''}${element.generator ? ` data-mb-generator="${escapeXml(element.generator.kind)}"` : ''}`,
@@ -253,38 +254,58 @@ function textPathDefinition(document: LabelDocument, element: LabelElement): str
   const bounds = elementRootBounds(document, path);
   return `<path id="mb-text-path-${escapeXml(path.id)}" d="${pathData(path, bounds.x, bounds.y, bounds.width, bounds.height)}" fill="none" transform="rotate(${n(fromMillidegrees(path.transform.rotation))} ${n(bounds.x + bounds.width / 2)} ${n(bounds.y + bounds.height / 2)})"/>`;
 }
+/** A colour as SVG attributes: the colour, and its alpha as the attribute's opacity when it has one. */
+function colourAttributes(attribute: 'fill' | 'stroke' | 'stop', colour: ColorRef): string {
+  const alpha = colourAlpha(colour);
+  const name = attribute === 'stop' ? 'stop-color' : attribute;
+  return `${name}="${opaqueHex(colour)}"${alpha < 1 ? ` ${attribute === 'stop' ? 'stop' : attribute}-opacity="${n(alpha)}"` : ''}`;
+}
+/** The colour a stroke's paint draws a line in: a solid's, a gradient's first stop's, a pattern's foreground. */
+function strokeColour(paint: Paint): ColorRef {
+  return paint.type === 'solid'
+    ? paint.color
+    : paint.type === 'pattern'
+      ? paint.foreground
+      : (paint.stops[0]?.color ?? '#000000');
+}
+function strokeAttributes(stroke: Stroke | undefined): string {
+  if (!stroke) return 'stroke="none"';
+  return `${colourAttributes('stroke', strokeColour(stroke.paint))} stroke-width="${n(fromMicrometres(stroke.width))}" stroke-dasharray="${dashArray(stroke.dash)}" stroke-linecap="${stroke.cap ?? 'butt'}" stroke-linejoin="${stroke.join ?? 'miter'}"`;
+}
+function fillAttributes(element: LabelElement, fill: Paint): string {
+  if (fill.type === 'pattern') return `fill="url(#${patternId(element)})"`;
+  if (fill.type === 'solid') return colourAttributes('fill', fill.color);
+  return fill.stops.length >= 2
+    ? `fill="url(#${gradientId(element)})"`
+    : colourAttributes('fill', fill.stops[0]?.color ?? '#000000');
+}
 function gradientDefinition(element: LabelElement): string {
-  if (!('fillGradient' in element) || !element.fillGradient || element.fillGradient.stops.length < 2) return '';
-  const gradient = element.fillGradient;
-  const stops = gradient.stops
+  const fill = isPainted(element) ? element.fill : undefined;
+  if (!fill || (fill.type !== 'linear' && fill.type !== 'radial') || fill.stops.length < 2) return '';
+  const stops = fill.stops
     .map(
       (stop) =>
-        `<stop offset="${n(Math.max(0, Math.min(1, stop.offset)) * 100)}%" stop-color="${escapeXml(stop.color)}" stop-opacity="${n(Math.max(0, Math.min(1, stop.opacity ?? 1)))}"/>`,
+        `<stop offset="${n(Math.max(0, Math.min(1000, stop.offset)) / 10)}%" ${colourAttributes('stop', stop.color)}/>`,
     )
     .join('');
-  return gradient.type === 'radial'
+  return fill.type === 'radial'
     ? `<radialGradient id="${gradientId(element)}" cx="50%" cy="50%" r="50%">${stops}</radialGradient>`
-    : `<linearGradient id="${gradientId(element)}" x1="0%" y1="0%" x2="100%" y2="0%" gradientTransform="rotate(${n(gradient.angle)} .5 .5)">${stops}</linearGradient>`;
+    : `<linearGradient id="${gradientId(element)}" x1="0%" y1="0%" x2="100%" y2="0%" gradientTransform="rotate(${n(fromMillidegrees(fill.angle ?? 0))} .5 .5)">${stops}</linearGradient>`;
 }
 function patternDefinition(element: LabelElement): string {
-  if (!('fillPattern' in element) || !element.fillPattern) return '';
-  const pattern = element.fillPattern;
-  const scale = Math.max(0.5, Math.min(20, pattern.scale));
-  const foreground = escapeXml(pattern.foreground);
-  const background = escapeXml(pattern.background);
+  const pattern = isPainted(element) ? (element as Painted).fill : undefined;
+  if (!pattern || pattern.type !== 'pattern') return '';
+  const scale = Math.max(0.5, Math.min(20, fromThousandths(pattern.scale ?? 1000)));
+  const dots = colourAttributes('fill', pattern.foreground);
+  const lines = colourAttributes('stroke', pattern.foreground);
+  const background = colourAttributes('fill', pattern.background);
   const content =
-    pattern.type === 'dots'
-      ? `<rect width="${n(scale)}" height="${n(scale)}" fill="${background}"/><circle cx="${n(scale / 2)}" cy="${n(scale / 2)}" r="${n(scale * 0.12)}" fill="${foreground}"/>`
-      : pattern.type === 'diagonal'
-        ? `<rect width="${n(scale)}" height="${n(scale)}" fill="${background}"/><path d="M-${n(scale * 0.25)} ${n(scale * 0.25)}L${n(scale * 0.25)} -${n(scale * 0.25)}M0 ${n(scale)}L${n(scale)} 0M${n(scale * 0.75)} ${n(scale * 1.25)}L${n(scale * 1.25)} ${n(scale * 0.75)}" stroke="${foreground}" stroke-width="${n(scale * 0.2)}"/>`
-        : `<rect width="${n(scale)}" height="${n(scale)}" fill="${background}"/><path d="M0 0H${n(scale)}M0 0V${n(scale)}" stroke="${foreground}" stroke-width="${n(scale * 0.1)}"/>`;
+    pattern.pattern === 'dots'
+      ? `<rect width="${n(scale)}" height="${n(scale)}" ${background}/><circle cx="${n(scale / 2)}" cy="${n(scale / 2)}" r="${n(scale * 0.12)}" ${dots}/>`
+      : pattern.pattern === 'diagonal'
+        ? `<rect width="${n(scale)}" height="${n(scale)}" ${background}/><path d="M-${n(scale * 0.25)} ${n(scale * 0.25)}L${n(scale * 0.25)} -${n(scale * 0.25)}M0 ${n(scale)}L${n(scale)} 0M${n(scale * 0.75)} ${n(scale * 1.25)}L${n(scale * 1.25)} ${n(scale * 0.75)}" ${lines} stroke-width="${n(scale * 0.2)}"/>`
+        : `<rect width="${n(scale)}" height="${n(scale)}" ${background}/><path d="M0 0H${n(scale)}M0 0V${n(scale)}" ${lines} stroke-width="${n(scale * 0.1)}"/>`;
   return `<pattern id="${patternId(element)}" patternUnits="userSpaceOnUse" width="${n(scale)}" height="${n(scale)}">${content}</pattern>`;
-}
-function fillPaint(element: LabelElement): string {
-  if ('fillPattern' in element && element.fillPattern) return `url(#${patternId(element)})`;
-  if (!('fillGradient' in element) || !element.fillGradient || element.fillGradient.stops.length < 2)
-    return escapeXml('fillColor' in element ? (element.fillColor ?? 'black') : 'black');
-  return `url(#${gradientId(element)})`;
 }
 function pathData(
   element: Extract<LabelElement, { type: 'path' }>,

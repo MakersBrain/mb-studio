@@ -4,10 +4,12 @@
  * SVG path data of paths, including a path in label space for text set along it.
  */
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
-import { shapeVertices } from '../../core/geometry/shape-geometry.js';
+import { shapeOutline, shapeVertices } from '../../core/geometry/shape-geometry.js';
 import { elementRootBounds } from '../../core/geometry/zones.js';
-import type { LabelDocument, LabelElement, PathCommand, Point } from '../../model/model.js';
-import { fromPermille, transformInMm } from '../../model/units.js';
+import { colourHex } from '../../core/colour.js';
+import { paintColour, strokeWidthMm } from '../../core/paint.js';
+import type { LabelDocument, LabelElement, Paint, PathCommand, Point } from '../../model/model.js';
+import { fromMicrometres, fromMillidegrees, fromPermille, fromThousandths, transformInMm } from '../../model/units.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
 type PaintedElement = Extract<
@@ -34,32 +36,41 @@ export const styleFor = (element: LabelElement, offset: Point, preview: Point | 
       ? element
       : undefined;
   const visual = shape
-    ? `--mb-fill:${shape.filled ? fillPaint(shape) : 'transparent'};--mb-stroke:${shape.strokeColor ?? 'black'};--mb-stroke-width:${shape.strokeWidth}px;--mb-stroke-style:${shape.strokeDash === 'dashed' ? 'dashed' : shape.strokeDash === 'dotted' ? 'dotted' : 'solid'};--mb-stroke-cap:${shape.strokeCap ?? 'butt'};--mb-stroke-join:${shape.strokeJoin ?? 'miter'};--mb-radius:${Math.max(0, ('cornerRadius' in shape ? shape.cornerRadius : 0) ?? 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
+    ? `--mb-fill:${shape.fill ? fillPaint(shape.fill) : 'transparent'};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-width:${strokeWidthMm(shape)}px;--mb-stroke-style:${shape.stroke?.dash === 'dashed' ? 'dashed' : shape.stroke?.dash === 'dotted' ? 'dotted' : 'solid'};--mb-stroke-cap:${shape.stroke?.cap ?? 'butt'};--mb-stroke-join:${shape.stroke?.join ?? 'miter'};--mb-radius:${fromMicrometres(Math.max(0, ('cornerRadius' in shape ? shape.cornerRadius : 0) ?? 0)) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
     : '';
   return `${visual}left:${(box.x + offset.x + delta.x) * pxPerMm}px;top:${(box.y + offset.y + delta.y) * pxPerMm}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:rotate(${box.rotation}deg);opacity:${fromPermille(element.opacity ?? 1000)};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
 };
-export function fillPaint(element: PaintedElement): string {
-  const pattern = element.fillPattern;
-  if (pattern) {
-    const scale = Math.max(0.5, Math.min(20, pattern.scale)) * pxPerMm;
-    if (pattern.type === 'dots')
-      return `radial-gradient(circle,${pattern.foreground} 0 ${Math.max(1, scale * 0.12)}px,transparent ${Math.max(1, scale * 0.13)}px) 0 0 / ${scale}px ${scale}px,${pattern.background}`;
-    if (pattern.type === 'diagonal')
-      return `repeating-linear-gradient(45deg,${pattern.background} 0 ${scale * 0.4}px,${pattern.foreground} ${scale * 0.4}px ${scale * 0.6}px)`;
-    return `repeating-linear-gradient(0deg,transparent 0 ${scale * 0.9}px,${pattern.foreground} ${scale * 0.9}px ${scale}px),repeating-linear-gradient(90deg,${pattern.background} 0 ${scale * 0.9}px,${pattern.foreground} ${scale * 0.9}px ${scale}px)`;
+/** The colour the canvas fills an element's SVG outline with, `none` when it is not filled. */
+export const fillColour = (element: PaintedElement): string =>
+  element.fill ? colourHex(paintColour(element.fill)) : 'none';
+/** The colour the canvas strokes an element's SVG outline with, `none` without an outline. */
+export const strokeColour = (element: PaintedElement): string =>
+  element.stroke ? colourHex(paintColour(element.stroke.paint)) : 'none';
+/** A fill as CSS paint: a colour, a gradient, or a pattern drawn with gradients. */
+export function fillPaint(paint: Paint): string {
+  if (paint.type === 'pattern') {
+    const scale = Math.max(0.5, Math.min(20, fromThousandths(paint.scale ?? 1000))) * pxPerMm;
+    const foreground = colourHex(paint.foreground);
+    const background = colourHex(paint.background);
+    if (paint.pattern === 'dots')
+      return `radial-gradient(circle,${foreground} 0 ${Math.max(1, scale * 0.12)}px,transparent ${Math.max(1, scale * 0.13)}px) 0 0 / ${scale}px ${scale}px,${background}`;
+    if (paint.pattern === 'diagonal')
+      return `repeating-linear-gradient(45deg,${background} 0 ${scale * 0.4}px,${foreground} ${scale * 0.4}px ${scale * 0.6}px)`;
+    return `repeating-linear-gradient(0deg,transparent 0 ${scale * 0.9}px,${foreground} ${scale * 0.9}px ${scale}px),repeating-linear-gradient(90deg,${background} 0 ${scale * 0.9}px,${foreground} ${scale * 0.9}px ${scale}px)`;
   }
-  const gradient = element.fillGradient;
-  if (!gradient || gradient.stops.length < 2) return element.fillColor ?? 'black';
-  const stops = gradient.stops
-    .map((stop) => `${stop.color} ${Math.max(0, Math.min(100, stop.offset * 100))}%`)
+  if (paint.type === 'solid' || paint.stops.length < 2) return colourHex(paintColour(paint));
+  const stops = paint.stops
+    .map((stop) => `${colourHex(stop.color)} ${Math.max(0, Math.min(100, stop.offset / 10))}%`)
     .join(',');
-  return gradient.type === 'radial'
+  return paint.type === 'radial'
     ? `radial-gradient(circle,${stops})`
-    : `linear-gradient(${gradient.angle}deg,${stops})`;
+    : `linear-gradient(${fromMillidegrees(paint.angle ?? 0)}deg,${stops})`;
 }
 export function polygonClip(element: PaintedElement): string {
   if (element.type !== 'polygon' && element.type !== 'star') return 'none';
-  const points = shapeVertices(element).map(([x, y]) => `${(x * 100).toFixed(2)}% ${(y * 100).toFixed(2)}%`);
+  const points = shapeVertices(shapeOutline(element)).map(
+    ([x, y]) => `${(x * 100).toFixed(2)}% ${(y * 100).toFixed(2)}%`,
+  );
   return `polygon(${points.join(',')})`;
 }
 export function pathD(element: PathElement): string {

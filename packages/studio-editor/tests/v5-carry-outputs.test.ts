@@ -47,10 +47,8 @@ function marked(): { document: LabelDocument; carry: V5Carry } {
       visible: true,
       locked: false,
       transform: { x: 2_000, y: 2_000, width: 20_000, height: 10_000, rotation: 0 },
-      filled: true,
-      fillColor: '#000000',
-      strokeColor: '#000000',
-      strokeWidth: 0,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 0 },
+      fill: { type: 'solid', color: '#000000' },
     },
   ];
   const carry = { ...emptyCarry(), elements: { box: { exact: { marker: { value: undefined, exact: MARKER } } } } };

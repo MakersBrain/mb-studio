@@ -11,6 +11,8 @@ import { parseDocument, storedDocuments } from '../../src/formats/files.js';
 import type { StoredDocumentCodec } from '../../src/persistence/database.js';
 import { toThermalDocument } from '../../src/engine/sdk-document.js';
 import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
+import { isPainted } from '../../src/core/v5-paint.js';
+import * as studioNode from '@makersbrain/studio-sdk/node';
 
 /**
  * `npm run check:v5-corpus` in the form story E3-07 gives it: today's editor must open, save and print every corpus
@@ -109,9 +111,15 @@ describe('entries stored before E3-07', () => {
  * document's carry, while `checkFiles` compares the thermal input written with the carry the open filled. The
  * module reads only the `makersbrain.render:*` extensions, so the two may differ only where the carry writes and
  * the module does not read: the editor state, and the media's `orientation`, which the module does not read either.
+ *
+ * Since story E3-11 the carry also holds the paint a file wrote in a form v6 does not keep, and the module gets the
+ * form the model writes: a colour as hex, a filled native shape's colour when it is black, and no outline width where
+ * the outline has no colour and the shape is filled, which the module draws without one. Those are compared as
+ * the module prints them, and the drawings of shapes and paths, whose SVG writes the colours, by the raster the
+ * module prints from either input.
  */
 describe('the thermal input the printer module receives', () => {
-  it('differs from the one the corpus check compares only in the editor state, orientation and resource ids', () => {
+  it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', () => {
     // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
     // by hash, as the module reads them.
     const outsideTheCarry = (value: ReturnType<typeof toThermalDocument>) => {
@@ -119,7 +127,11 @@ describe('the thermal input the printer module receives', () => {
         media: Record<string, unknown>;
         extensions: Record<string, unknown>;
         resources: { id: string; sha256: string }[];
-        elements: { resource?: string; fontResource?: string | null; runs?: { fontResource?: string | null }[] }[];
+        elements: ({
+          resource?: string;
+          fontResource?: string | null;
+          runs?: { fontResource?: string | null }[];
+        } & Record<string, unknown>)[];
       };
       delete copy.media.orientation;
       delete copy.extensions['makersbrain.editor:state'];
@@ -132,10 +144,48 @@ describe('the thermal input the printer module receives', () => {
         ...(item.fontResource ? { fontResource: hashOf.get(item.fontResource) ?? item.fontResource } : {}),
       });
       copy.elements = copy.elements.map((element) => ({
-        ...named(element),
+        ...named(printed(element)),
         ...(element.runs ? { runs: element.runs.map(named) } : {}),
       }));
+      // A drawing of a shape or path, compared by the raster below: its resource by the element it draws.
+      copy.resources = copy.resources.filter(({ sha256 }) => !drawn.has(sha256));
+      copy.elements = copy.elements.map((element) =>
+        element.resource && drawn.has(element.resource)
+          ? { ...element, resource: `drawing of ${drawn.get(element.resource)}` }
+          : element,
+      );
       return copy;
+    };
+    /** A native shape's fields as the module prints them (story E3-11). */
+    const printed = <T extends Record<string, unknown>>(element: T): T => {
+      if (!nativeShapes.has(element.type as string) || element.fill !== true) return element;
+      const { strokeWidth, ...rest } = element;
+      return {
+        ...rest,
+        fillColor: element.fillColor ?? '#000000',
+        ...(element.strokeColor !== undefined ? { strokeWidth } : {}),
+      } as unknown as T;
+    };
+    const nativeShapes = new Set(['rectangle', 'ellipse', 'line', 'triangle']);
+    let drawn = new Map<string, string>();
+    /** The hashes of the drawings of the shapes and paths in `value`, each with the id of the element it draws. */
+    const drawingsOf = (value: ReturnType<typeof toThermalDocument>, painted: Set<string>) => {
+      const hashOf = new Map(value.resources.map(({ id, sha256 }) => [id, sha256]));
+      return new Map<string, string>(
+        value.elements
+          .filter((element) => painted.has(String(element.id)) && element.type === 'svg')
+          .map((element) => [hashOf.get((element as { resource: string }).resource)!, String(element.id)]),
+      );
+    };
+    // The raster of one page, or the module's refusal: a label too large to render (the crop corpus file) is refused
+    // for both inputs alike.
+    const page = (value: ReturnType<typeof toThermalDocument>) => {
+      try {
+        const { width, height, pixels } = studioNode.renderMonoPage(JSON.stringify(value));
+        return { width, height, pixels: Buffer.from(pixels).toString('base64') };
+      } catch (error) {
+        return { refused: (error as { message?: string }).message ?? String(error) };
+      }
     };
     for (const name of corpusNames(committed)) {
       const carry = emptyCarry();
@@ -150,7 +200,13 @@ describe('the thermal input the printer module receives', () => {
       const received = toThermalDocument(document, moduleCarry());
       if (document.elements.length) expect(JSON.stringify(checked), name).toContain('carry-sentinel');
       expect(JSON.stringify(received), name).not.toContain('carry-sentinel');
+      const painted = new Set(document.elements.filter(isPainted).map((element) => element.id));
+      drawn = new Map([...drawingsOf(checked, painted), ...drawingsOf(received, painted)]);
       expect(outsideTheCarry(received), name).toEqual(outsideTheCarry(checked));
+      const printedPage = page(received);
+      expect(printedPage, name).toEqual(page(checked));
+      // Every file that draws a shape or path is compared by its raster.
+      if ('refused' in printedPage) expect(drawn.size, name).toBe(0);
     }
   });
 });

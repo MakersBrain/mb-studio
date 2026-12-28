@@ -1,31 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { LabelElement, PathCommand, PathElement, ShapeElement } from '../model/model.js';
+import type { LabelElement, PathCommand } from '../model/model.js';
 import type { V5Resource } from '../core/v5-resources.js';
 import { shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js';
 import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
 import { fromMicrometres, fromPermille } from '../model/units.js';
+import { v4PrintsAsSvg, type V4Painted, type V4Path, type V4Shape } from '../core/v5-paint.js';
 
-export type ThermalElement = ShapeElement | PathElement;
+/** A shape or path in the v4 form the v5 writer draws (story E3-11, `toV4Painted`). */
+export type ThermalElement = V4Painted;
 
 /**
  * Elements the printer SDK receives as an SVG drawing: shapes it has no native element for, and
  * native shapes using paint it cannot draw (gradients, patterns, dashes, rounded corners or line
- * ends). Plain shapes stay native so they print exactly as before.
+ * ends). Plain shapes stay native so they print exactly as before. It reads the v4 form.
  */
-export function printsAsSvg(element: LabelElement): element is ThermalElement {
-  if (element.type === 'polygon' || element.type === 'star' || element.type === 'path') return true;
-  if (!['rectangle', 'ellipse', 'triangle', 'line'].includes(element.type)) return false;
-  const shape = element as ShapeElement;
-  return (
-    (shape.filled && (!!shape.fillPattern || (shape.fillGradient?.stops.length ?? 0) >= 2)) ||
-    (shape.strokeDash !== undefined && shape.strokeDash !== 'solid') ||
-    (shape.type === 'rectangle' && (shape.cornerRadius ?? 0) > 0) ||
-    (shape.type === 'line' && shape.strokeCap !== undefined && shape.strokeCap !== 'butt')
-  );
+export function printsAsSvg(element: ThermalElement): boolean {
+  return v4PrintsAsSvg(element);
 }
 
 /**
- * The drawing the SDK prints for `element`. `box` is its size in millimetres and its opacity as a fraction, by default
+ * The drawing the SDK prints for `element`, in its v4 form (story E3-11): its CSS colours and millimetres as the file
+ * held them while unedited (`toV4Painted`). `box` is its size in millimetres and its opacity as a fraction, by default
  * the element's own; the v5 writer passes the v4 units of its carry (`v4Units`, story E3-10), so a size or opacity the
  * model rounded draws as it was read.
  */
@@ -72,7 +67,7 @@ export function thermalSvgResource(
                 : `<path d="${pathData(element.commands, width, height)}" fill-rule="${element.fillRule ?? 'nonzero'}" ${style}/>`
               : (element.rounded ?? 0) > 0
                 ? `<path d="${shapePathData(element, width, height)}" ${style}/>`
-                : `<polygon points="${polygonPoints(element as ShapeElement & { type: 'polygon' | 'star' }, width, height)}" ${style}/>`;
+                : `<polygon points="${polygonPoints(element as V4Shape, width, height)}" ${style}/>`;
   const gradient =
     element.fillGradient && element.fillGradient.stops.length >= 2
       ? element.fillGradient.type === 'radial'
@@ -86,7 +81,7 @@ export function thermalSvgResource(
 }
 
 /** A drawing the editor generates for printing, as a resource of the v5 file it writes. */
-export function svgResource(element: LabelElement, svg: string): V5Resource {
+export function svgResource(element: Pick<LabelElement, 'id' | 'name'>, svg: string): V5Resource {
   const bytes = new TextEncoder().encode(svg);
   return {
     id: `thermal-svg-${element.id}`,
@@ -97,7 +92,7 @@ export function svgResource(element: LabelElement, svg: string): V5Resource {
   };
 }
 
-function polygonPoints(element: ShapeElement & { type: 'polygon' | 'star' }, width: number, height: number): string {
+function polygonPoints(element: V4Shape, width: number, height: number): string {
   return shapeVertices(element)
     .map(([x, y]) => `${n(x * width)},${n(y * height)}`)
     .join(' ');
@@ -125,7 +120,7 @@ function escapeXml(value: string): string {
 function dash(value: ThermalElement['strokeDash']): string {
   return value === 'dashed' ? '3 2' : value === 'dotted' ? '0.6 1.4' : 'none';
 }
-function gradientStops(stops: NonNullable<PathElement['fillGradient']>['stops']): string {
+function gradientStops(stops: NonNullable<V4Path['fillGradient']>['stops']): string {
   return stops
     .map(
       (stop) =>

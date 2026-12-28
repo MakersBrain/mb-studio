@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Bounds, PathCommand, Point } from '../../model/model.js';
-import type { LabelElement } from '../../model/model.js';
-import { transformInMm } from '../../model/units.js';
+import type { Bounds, PathCommand, PathGenerator, Point } from '../../model/model.js';
+import type { LabelElement, ShapeElement } from '../../model/model.js';
+import { fromThousandths, transformInMm } from '../../model/units.js';
+import { strokeWidthMm } from '../paint.js';
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 // Preserve the Canvas scale constant used by pointer calculations and rendering.
@@ -130,6 +131,41 @@ export function dipPenPathCommands(
   ];
 }
 
+/**
+ * The commands a path generator draws (story E3-11): its values are thousandths of the editor's, the dip pen's
+ * thinning tenths of a percent, which the generators above take in the editor's units.
+ */
+export function generatedPathCommands(generator: PathGenerator): PathCommand[] {
+  const from = fromThousandths;
+  if (generator.kind === 'spiral')
+    return spiralPathCommands(
+      from(generator.turns),
+      from(generator.divergence),
+      from(generator.innerRadius),
+      generator.reverse,
+    );
+  if (generator.kind === 'box3d') {
+    const [first, second] = generator.vanishing;
+    return box3dPathCommands(
+      from(first?.x ?? 500),
+      from(first?.y ?? 50),
+      from(generator.depth),
+      generator.perspective,
+      from(second?.x ?? 1500),
+      from(second?.y ?? 500),
+    );
+  }
+  return dipPenPathCommands(
+    generator.thinning / 10,
+    from(generator.angle),
+    from(generator.mass),
+    from(generator.fixation),
+    generator.pressureSensitive,
+    generator.minWidth === undefined ? undefined : from(generator.minWidth),
+    generator.maxWidth === undefined ? undefined : from(generator.maxWidth),
+  );
+}
+
 /** Converts sampled centerline points and pressure into a finite filled outline. */
 export function pressureOutlineCommands(
   points: (Point & { pressure?: number })[],
@@ -197,7 +233,7 @@ export function hitTestElement(element: LabelElement, point: Point, toleranceMm:
   };
   const inside = local.x >= 0 && local.x <= t.width && local.y >= 0 && local.y <= t.height;
   if (element.type === 'line')
-    return Math.abs(local.y - t.height / 2) <= Math.max(toleranceMm, element.strokeWidth / 2);
+    return Math.abs(local.y - t.height / 2) <= Math.max(toleranceMm, strokeWidthMm(element) / 2);
   if (element.type === 'path') {
     const points: Point[] = [];
     let previous: Point | undefined;
@@ -233,13 +269,18 @@ export function hitTestElement(element: LabelElement, point: Point, toleranceMm:
         vx = b.x - a.x,
         vy = b.y - a.y;
       const q = Math.max(0, Math.min(1, ((world.x - a.x) * vx + (world.y - a.y) * vy) / (vx * vx + vy * vy || 1)));
-      if (Math.hypot(world.x - a.x - q * vx, world.y - a.y - q * vy) <= Math.max(toleranceMm, element.strokeWidth / 2))
+      if (
+        Math.hypot(world.x - a.x - q * vx, world.y - a.y - q * vy) <= Math.max(toleranceMm, strokeWidthMm(element) / 2)
+      )
         return true;
     }
-    return Boolean(element.filled && inside);
+    return Boolean(element.fill && inside);
   }
-  if ('filled' in element && !element.filled) {
-    const stroke = Math.max(toleranceMm, element.strokeWidth / 2);
+  const shape = ['rectangle', 'ellipse', 'triangle', 'polygon', 'star'].includes(element.type)
+    ? (element as ShapeElement)
+    : undefined;
+  if (shape && !shape.fill) {
+    const stroke = Math.max(toleranceMm, strokeWidthMm(shape) / 2);
     if (element.type === 'rectangle')
       return local.x <= stroke || local.y <= stroke || t.width - local.x <= stroke || t.height - local.y <= stroke;
     if (element.type === 'ellipse') {
@@ -248,14 +289,17 @@ export function hitTestElement(element: LabelElement, point: Point, toleranceMm:
       return Math.abs(Math.hypot((local.x - rx) / rx, (local.y - ry) / ry) - 1) * Math.min(rx, ry) <= stroke;
     }
     if (element.type === 'triangle' || element.type === 'polygon' || element.type === 'star') {
-      const sides = element.type === 'triangle' ? 3 : Math.max(3, Math.round(element.sides ?? 5));
+      const sides =
+        element.type === 'triangle'
+          ? 3
+          : Math.max(3, Math.round((element.type === 'star' ? element.points : element.sides) ?? 5));
       const count = element.type === 'star' ? sides * 2 : sides;
       const center = { x: t.width / 2, y: t.height / 2 };
       const radius = Math.min(t.width, t.height) / 2;
       const vertices = Array.from({ length: count }, (_, index) => {
         const r =
           element.type === 'star' && index % 2
-            ? radius * Math.max(0.1, Math.min(0.9, element.innerRadius ?? 0.45))
+            ? radius * Math.max(0.1, Math.min(0.9, fromThousandths(element.innerRadius ?? 450)))
             : radius;
         const a = -Math.PI / 2 + (index * Math.PI * 2) / count;
         return { x: center.x + Math.cos(a) * r, y: center.y + Math.sin(a) * r };

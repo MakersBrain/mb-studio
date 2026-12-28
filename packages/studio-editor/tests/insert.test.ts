@@ -10,8 +10,7 @@ const shape = (id: string, x: number, y: number, type: 'rectangle' | 'ellipse' =
   transform: transformFromMm({ x, y, width: 12, height: 12, rotation: 0 }),
   visible: true,
   locked: false,
-  strokeWidth: 0.2,
-  filled: false,
+  stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
 });
 const area = { x: 0, y: 0, width: 50, height: 30 };
 const size = { width: 12, height: 12 };

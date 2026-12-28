@@ -12,8 +12,6 @@ import {
   type Id,
   type LabelDocument,
   type LabelElement,
-  type PathElement,
-  type ShapeElement,
   type TextRun,
   type ResourceOrigin,
 } from '../model/model.js';
@@ -24,6 +22,7 @@ import { portableOrigin, resourceOrigin } from '../core/resources.js';
 import { exactValue, type ExactForm, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import type { V5Resource, V5StateFont, WrittenResources } from '../core/v5-resources.js';
 import { printsAsSvg } from './thermal-svg.js';
+import { isPainted, toV4Painted, type V4Painted, type V4Path, type V4Shape } from '../core/v5-paint.js';
 
 /* The setting validators and font matching live in core; this module keeps exporting them. */
 export {
@@ -41,8 +40,8 @@ export { portableOrigin, portableOrigins, portableResource, resourceOrigin } fro
 /**
  * A shape the SDK receives as a drawing, kept whole in the editor state so the editor can read it back. It keeps the
  * v4 element's shape, with the `zIndex` and `groupId` that the model no longer holds (story E3-09): its place in the
- * paint order and the group that lists it; and the v4 units (story E3-10): its transform in millimetres and degrees
- * and its opacity as a fraction.
+ * paint order and the group that lists it; the v4 units (story E3-10): its transform in millimetres and degrees and its
+ * opacity as a fraction; and the v4 paint (story E3-11, `toV4Painted`): CSS colours and millimetres.
  */
 type EditableFallback = ShapeFallback | PathFallback;
 interface V4Fields {
@@ -51,8 +50,8 @@ interface V4Fields {
   transform: TransformMm;
   opacity?: number;
 }
-interface ShapeFallback extends Omit<ShapeElement, 'transform' | 'opacity'>, V4Fields {}
-interface PathFallback extends Omit<PathElement, 'transform' | 'opacity'>, V4Fields {}
+interface ShapeFallback extends Omit<V4Shape, 'transform' | 'opacity'>, V4Fields {}
+interface PathFallback extends Omit<V4Path, 'transform' | 'opacity'>, V4Fields {}
 
 export interface EditorMetadata {
   id: string;
@@ -103,14 +102,18 @@ export interface EditorMetadata {
     }
   >;
 }
+/**
+ * The paint the editor state keeps for rectangles, ellipses, triangles and lines, in the v4 form (story E3-11): CSS
+ * colours and millimetres.
+ */
 export type ShapePaint = Pick<
-  ShapeElement,
+  V4Shape,
   'fillColor' | 'strokeColor' | 'strokeDash' | 'strokeCap' | 'strokeJoin' | 'cornerRadius'
 >;
 const paintedTypes = new Set(['rectangle', 'ellipse', 'triangle', 'line']);
-function shapePaint(element: LabelDocument['elements'][number]): ShapePaint | undefined {
-  if (!paintedTypes.has(element.type)) return undefined;
-  const shape = element as ShapeElement;
+function shapePaint(element: V4Painted | undefined): ShapePaint | undefined {
+  if (!element || !paintedTypes.has(element.type)) return undefined;
+  const shape = element as V4Shape;
   const paint: ShapePaint = {
     ...(shape.fillColor !== undefined ? { fillColor: shape.fillColor } : {}),
     ...(shape.strokeColor !== undefined ? { strokeColor: shape.strokeColor } : {}),
@@ -193,46 +196,56 @@ export function encodeEditorMetadata(
     elements: Object.fromEntries(
       document.elements.map((element) => [
         element.id,
-        withExactForms(element, carry.elements[element.id], {
-          name: element.name,
-          visible: element.visible,
-          locked: element.locked,
-          ...(element.type === 'text'
-            ? {
-                fontFamily: element.fontFamily,
-                fontWeight: element.fontWeight,
-                letterSpacing: element.letterSpacing,
-                lineHeight: element.lineHeight,
-                textPathId: element.textPathId,
-                textPathOffset: element.textPathOffset,
-                ...(element.runs?.length
-                  ? {
-                      runs: element.runs.map((run) => {
-                        const face = written.faceOf(element.id, run.fontResourceId);
-                        return structuredClone(face === run.fontResourceId ? run : { ...run, fontResourceId: face });
-                      }),
-                    }
-                  : {}),
-              }
-            : {}),
-          ...(element.type === 'image' ? { fit: element.fit, dither: element.dither, invert: element.invert } : {}),
-          ...(element.type === 'qr-code' && element.fitToBox ? { fitToBox: true } : {}),
-          ...('fillGradient' in element && element.fillGradient
-            ? { fillGradient: structuredClone(element.fillGradient) }
-            : {}),
-          ...('fillPattern' in element && element.fillPattern
-            ? { fillPattern: structuredClone(element.fillPattern) }
-            : {}),
-          ...(shapePaint(element) ? { paint: shapePaint(element) } : {}),
-          ...(element.opacity !== undefined ? { opacity: fromPermille(element.opacity) } : {}),
-          ...(printsAsSvg(element) ? { fallback: v4Fallback(document, element, carry.elements[element.id]) } : {}),
-          constraints: element.constraints,
-        }),
+        elementState(document, element, written, carry.elements[element.id]),
       ]),
     ),
   };
 }
 type ElementState = EditorMetadata['elements'][string];
+/**
+ * The editor state of one element. A shape or path is written in its v4 form (story E3-11, `toV4Painted`), with the
+ * paint its carry entry keeps while unedited.
+ */
+function elementState(
+  document: LabelDocument,
+  element: LabelElement,
+  written: Pick<WrittenResources, 'faceOf'>,
+  entry: V5ElementCarry | undefined,
+): ElementState {
+  const v4 = isPainted(element) ? toV4Painted(element, entry) : undefined;
+  const paint = shapePaint(v4);
+  return withExactForms(element, entry, {
+    name: element.name,
+    visible: element.visible,
+    locked: element.locked,
+    ...(element.type === 'text'
+      ? {
+          fontFamily: element.fontFamily,
+          fontWeight: element.fontWeight,
+          letterSpacing: element.letterSpacing,
+          lineHeight: element.lineHeight,
+          textPathId: element.textPathId,
+          textPathOffset: element.textPathOffset,
+          ...(element.runs?.length
+            ? {
+                runs: element.runs.map((run) => {
+                  const face = written.faceOf(element.id, run.fontResourceId);
+                  return structuredClone(face === run.fontResourceId ? run : { ...run, fontResourceId: face });
+                }),
+              }
+            : {}),
+        }
+      : {}),
+    ...(element.type === 'image' ? { fit: element.fit, dither: element.dither, invert: element.invert } : {}),
+    ...(element.type === 'qr-code' && element.fitToBox ? { fitToBox: true } : {}),
+    ...(v4?.fillGradient ? { fillGradient: structuredClone(v4.fillGradient) } : {}),
+    ...(v4?.fillPattern ? { fillPattern: structuredClone(v4.fillPattern) } : {}),
+    ...(paint ? { paint } : {}),
+    ...(element.opacity !== undefined ? { opacity: fromPermille(element.opacity) } : {}),
+    ...(v4 && printsAsSvg(v4) ? { fallback: v4Fallback(document, v4, entry) } : {}),
+    constraints: element.constraints,
+  });
+}
 /**
  * The transform and the opacity of `element` in the units the model held before story E3-10, which the thermal
  * fallback, its drawing and the v5 `opacityPermille` are still written from: the transform in millimetres and degrees,
@@ -259,21 +272,23 @@ export function v4Units(
   };
 }
 /**
- * The v4 element the editor state keeps for a shape printed as a drawing: the element with its `zIndex`, its place in
- * the paint order, and its `groupId`, the group that lists it, where a v4 element held them (story E3-09). Every editor
- * that wrote v4 elements put `zIndex` just before `visible` and `groupId` just after `locked`, unless a command set
- * `groupId` later, which added it at the end. The entry's `fallbackKeys` are the order the file's fallback held: while
- * the element still has those keys in that order, with any new ones after them, as an unedited element or one whose
- * fields only changed has, the fallback takes that order, so the file keeps its bytes. Its transform and opacity are in
+ * The v4 element the editor state keeps for a shape printed as a drawing: the element in its v4 form (`toV4Painted`,
+ * story E3-11) with its `zIndex`, its place in the paint order, and its `groupId`, the group that lists it, where a v4
+ * element held them (story E3-09). Every editor that wrote v4 elements put `zIndex` just before `visible` and
+ * `groupId` just after `locked`, unless a command set `groupId` later, which added it at the end. The entry's
+ * `fallbackKeys` are the order the file's fallback held: the keys the element still has take that order, with any new
+ * ones after them, so an unedited element keeps its bytes. The v4 form is rebuilt from the model, so its own order is
+ * not the file's: since story E3-11 the file's order applies whatever the element's. Its transform and opacity are in
  * the v4 units (`v4Units`, story E3-10), which replace the model's values without moving their keys.
  */
-function v4Fallback(document: LabelDocument, element: LabelElement, entry: V5ElementCarry | undefined) {
+function v4Fallback(document: LabelDocument, element: V4Painted, entry: V5ElementCarry | undefined) {
   const keys = entry?.fallbackKeys;
   const position = paintIndex(document, element.id);
   const group = parentGroup(document, element.id)?.id;
-  const clone = structuredClone({ ...element, ...v4Units(element, entry) }) as unknown as Record<string, unknown>;
-  const own = Object.keys(clone);
-  const kept = keys?.filter((key) => key !== 'zIndex' && key !== 'groupId' && Object.hasOwn(clone, key));
+  const clone = structuredClone({
+    ...element,
+    ...v4Units(element as unknown as LabelElement, entry),
+  }) as unknown as Record<string, unknown>;
   const fallback: Record<string, unknown> = {};
   const put = (key: string) => {
     if (key === 'zIndex') fallback.zIndex = position;
@@ -281,11 +296,11 @@ function v4Fallback(document: LabelDocument, element: LabelElement, entry: V5Ele
       if (group !== undefined) fallback.groupId = group;
     } else if (Object.hasOwn(clone, key)) fallback[key] = clone[key];
   };
-  if (keys && kept!.every((key, index) => own[index] === key)) {
+  if (keys) {
     for (const key of keys) put(key);
-    for (const key of own.slice(kept!.length)) put(key);
+    for (const key of Object.keys(clone)) if (!Object.hasOwn(fallback, key)) put(key);
   } else
-    for (const key of own) {
+    for (const key of Object.keys(clone)) {
       if (key === 'visible') put('zIndex');
       put(key);
       if (key === 'locked') put('groupId');

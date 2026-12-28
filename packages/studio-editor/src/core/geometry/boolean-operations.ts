@@ -10,7 +10,9 @@ import {
   type Point,
   type ShapeElement,
 } from '../../model/model.js';
-import { transformFromMm, transformInMm } from '../../model/units.js';
+import { fromThousandths, transformFromMm, transformInMm } from '../../model/units.js';
+import { BLACK } from '../colour.js';
+import { paintColour, solidPaint } from '../paint.js';
 
 export type BooleanOperation = 'union' | 'subtract' | 'intersect';
 type BooleanShape = ShapeElement | Extract<LabelElement, { type: 'path' }>;
@@ -65,13 +67,9 @@ export function booleanElements(ids: Iterable<string>, operation: BooleanOperati
           name: `${operation[0].toUpperCase()}${operation.slice(1)} path`,
           type: 'path',
           commands,
-          strokeWidth: first.strokeWidth,
-          strokeColor: first.strokeColor,
-          strokeDash: first.strokeDash,
-          strokeCap: first.strokeCap,
-          strokeJoin: first.strokeJoin,
-          fillColor: first.fillColor,
-          filled: true,
+          ...(first.stroke ? { stroke: structuredClone(first.stroke) } : {}),
+          // Filled in the first shape's colour, as the editor filled it before story E3-11.
+          fill: solidPaint(first.fill ? paintColour(first.fill) : BLACK),
           fillRule: operation === 'subtract' ? 'evenodd' : 'nonzero',
           transform: transformFromMm({
             x: bounds.x,
@@ -115,11 +113,19 @@ function contourOf(element: BooleanShape): Contour {
       { x: 0, y: height },
     ];
   else if (element.type === 'polygon' || element.type === 'star') {
-    const sides = Math.max(3, Math.min(24, Math.round(element.sides ?? (element.type === 'star' ? 5 : 6))));
+    const sides = Math.max(
+      3,
+      Math.min(
+        24,
+        Math.round((element.type === 'star' ? element.points : element.sides) ?? (element.type === 'star' ? 5 : 6)),
+      ),
+    );
     const count = sides * (element.type === 'star' ? 2 : 1);
     local = Array.from({ length: count }, (_, index) => {
       const radius =
-        element.type === 'star' && index % 2 ? Math.max(0.1, Math.min(0.9, element.innerRadius ?? 0.45)) : 1;
+        element.type === 'star' && index % 2
+          ? Math.max(0.1, Math.min(0.9, fromThousandths(element.innerRadius ?? 450)))
+          : 1;
       const angle = -Math.PI / 2 + (index * Math.PI * 2) / count;
       return {
         x: width / 2 + (Math.cos(angle) * radius * width) / 2,

@@ -34,8 +34,7 @@ const shape = (id: string, x: number, y: number, width = 5, height = 5): LabelEl
   transform: transformFromMm({ x, y, width, height, rotation: 0 }),
   visible: true,
   locked: false,
-  strokeWidth: 0.2,
-  filled: false,
+  stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
 });
 const label = (...elements: LabelElement[]): LabelDocument => ({ ...defaultDocument(), elements });
 const transformOf = (document: LabelDocument, id: string) =>

@@ -13,6 +13,7 @@
  */
 import { emptyCarry, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import { readResourceReference, readResources, resourceHashes, type V5Resource } from '../core/v5-resources.js';
+import { fromV4Painted, v4PrintsAsSvg, type V4Painted } from '../core/v5-paint.js';
 import type { LabelDocument, LabelElement, ResourceOrigin } from '../model/model.js';
 
 /** An element as it was stored: the fields some story moved. The others are today's, until a story moves them. */
@@ -42,6 +43,37 @@ interface StoredQr extends StoredElement {
   type: 'qr';
   value: string;
 }
+
+/**
+ * A shape or path as it was stored, before story E3-11 gave the model v6 paints: the paint in CSS colours, millimetres
+ * and fractions, and a path's generator in the editor's units.
+ */
+interface StoredShape extends StoredElement {
+  type: 'line' | 'rectangle' | 'ellipse' | 'triangle' | 'polygon' | 'star' | 'path';
+  strokeWidth: number;
+  filled: boolean;
+  fillColor?: string;
+  strokeColor?: string;
+  strokeDash?: 'solid' | 'dashed' | 'dotted';
+  strokeCap?: 'butt' | 'round' | 'square';
+  strokeJoin?: 'miter' | 'round' | 'bevel';
+  fillGradient?: {
+    type: 'linear' | 'radial';
+    angle: number;
+    stops: { offset: number; color: string; opacity?: number }[];
+  };
+  fillPattern?: { type: 'dots' | 'diagonal' | 'grid'; foreground: string; background: string; scale: number };
+  cornerRadius?: number;
+  /** A polygon's sides or a star's points. */
+  sides?: number;
+  innerRadius?: number;
+  rounded?: number;
+  randomAmount?: number;
+  randomSeed?: number;
+  generator?: { kind: 'spiral' | 'box3d' | 'dipPen' } & Record<string, unknown>;
+}
+const shapeTypes = new Set(['line', 'rectangle', 'ellipse', 'triangle', 'polygon', 'star', 'path']);
+const isShape = (element: StoredElement): element is StoredShape => shapeTypes.has(element.type);
 
 /** A resource as it was stored, before story E3-13 keyed resources by hash: by id, with the v4 field names. */
 interface StoredResource {
@@ -181,6 +213,22 @@ function units(element: unknown, carry: V5Carry): unknown {
 }
 
 /**
+ * Step 6, story E3-11: the paints of shapes and paths in their v6 forms, read as the v5 file the writer of the time
+ * saved for the entry would be (`fromV4Painted`, `core/v5-paint.ts`): as printed, the colours of a shape that writer
+ * drew read as resvg read them and those of a shape the SDK printed as v5 read them, and the lengths, fractions and
+ * generator values in the v6 units. Where the model's paint would not write the stored value back, the carry keeps it
+ * (`paint`), so the writer writes the paint as it was stored. Each paint field takes the place of the first stored field
+ * it stands for.
+ */
+function paints(element: unknown, carry: V5Carry): unknown {
+  if (!isElement(element) || !isShape(element)) return element;
+  const shape = element as unknown as V4Painted;
+  const read = fromV4Painted(shape, v4PrintsAsSvg(shape));
+  if (read.forms) Object.assign((entryOf(carry, element.id).paint ??= {}), read.forms);
+  return read.element;
+}
+
+/**
  * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
  * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
  */
@@ -192,7 +240,11 @@ export function readStoredEntry(value: object): { document: LabelDocument; carry
   const elements = paintOrder(stored.elements).map(codeNames);
   const read = resourcesByHash(stored, elements, carry);
   return {
-    document: { ...stored, ...read, elements: read.elements.map((element) => units(element, carry)) } as LabelDocument,
+    document: {
+      ...stored,
+      ...read,
+      elements: read.elements.map((element) => paints(units(element, carry), carry)),
+    } as LabelDocument,
     carry,
   };
 }

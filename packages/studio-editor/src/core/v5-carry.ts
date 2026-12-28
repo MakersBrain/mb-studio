@@ -70,6 +70,15 @@ export interface V5ElementCarry {
    */
   fallbackKeys?: string[];
   /**
+   * The paint fields of a shape or path as the file held them (story E3-11, `core/v5-paint.ts`), by their v4 key
+   * (`fillColor`, `strokeWidth`, `fillGradient`, `sides`, ...), where the v4 form written from the model would differ:
+   * a CSS colour that is not hex, a colour the print read as another, a stroke or fill that never printed, a length or
+   * fraction the model rounds. Each `value` is the model value the key is written from (the fill, the stroke's paint,
+   * width, dash, cap or join, or the field itself), so a key keeps the file's value while that is unchanged. The editor
+   * state, the thermal fallback, its drawing and the SDK's shape fields take them (`toV4Painted`).
+   */
+  paint?: Record<string, ExactForm>;
+  /**
    * The resource id an image or SVG named in the file (story E3-13), with the SHA-256 the element was read as naming:
    * two ids can hold the same bytes, which the model keeps as one resource.
    */

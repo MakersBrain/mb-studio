@@ -39,7 +39,12 @@ describe('EditorPort', () => {
     const added = insertElement(editor, 'rectangle');
     expect(editor.document.elements).toEqual([added]);
     expect(editor.selectedElements).toEqual([added]);
-    expect(added).toMatchObject({ type: 'rectangle', strokeWidth: 0.3, filled: false, fillColor: '#000000' });
+    // A black outline the tool's width in micrometres, and no fill (story E3-11).
+    expect(added).toMatchObject({
+      type: 'rectangle',
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+    });
+    expect(added).not.toHaveProperty('fill');
     // Micrometres (story E3-10): the centre in millimetres, rounded once.
     expect(added.transform.x).toBe(toMicrometres((width - 12) / 2));
     expect(added.transform.y).toBe(toMicrometres((height - 12) / 2));
@@ -52,7 +57,12 @@ describe('EditorPort', () => {
     const editor = plainEditor();
     Object.assign(editor.toolDefaults, { sides: 5, innerRadius: 0.3, fillDefault: true, fillColor: '#ff0000' });
     const star = insertElement(editor, 'star');
-    expect(star).toMatchObject({ type: 'star', sides: 5, innerRadius: 0.3, filled: true, fillColor: '#ff0000' });
+    expect(star).toMatchObject({
+      type: 'star',
+      points: 5,
+      innerRadius: 300,
+      fill: { type: 'solid', color: '#ff0000' },
+    });
     expect(defaultToolDefaults()).toMatchObject({ sides: 6, innerRadius: 0.45, fillDefault: false });
   });
 

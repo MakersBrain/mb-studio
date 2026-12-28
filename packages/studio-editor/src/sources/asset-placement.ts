@@ -14,6 +14,8 @@ import type { AssetLibrary } from './library.js';
 import { assetKey, type AssetContent } from './types.js';
 import { providerSourceKind } from './external-resources/settings.js';
 import type { ExternalResourceConnectionManager } from './external-resources/manager.js';
+import { BLACK } from '../core/colour.js';
+import { solidPaint } from '../core/paint.js';
 
 export function createAssetPlacement(options: {
   editor: EditorPort;
@@ -64,10 +66,8 @@ export function createAssetPlacement(options: {
               ...base,
               type: 'path',
               commands: editableElement.commands,
-              strokeWidth: 0,
-              filled: true,
-              fillColor: '#000000',
-              strokeColor: '#000000',
+              // Filled in black without an outline (story E3-11: a stroke 0 wide is none).
+              fill: solidPaint(BLACK),
               fillRule: 'nonzero',
             }
           : editableElement?.type === 'qr-code'

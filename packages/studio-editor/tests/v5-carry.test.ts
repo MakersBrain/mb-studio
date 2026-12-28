@@ -20,9 +20,10 @@ import {
   toThermalDocument,
   type LabelDocument,
   type LabelElement,
+  type ShapeElement,
   type V5Carry,
 } from '../src/index.js';
-import { fromPermille, transformFromMm, transformInMm } from '../src/model/units.js';
+import { fromMicrometres, fromPermille, transformFromMm, transformInMm } from '../src/model/units.js';
 
 /**
  * The carry (story E3-07, `core/v5-carry.ts`). Most of these tests give it an exact form by hand: the opacity a v5
@@ -35,8 +36,7 @@ const shape = (id: string, x: number): LabelElement => ({
   transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
-  strokeWidth: 0.2,
-  filled: false,
+  stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
   opacity: 700,
 });
 const exactOpacity = () => ({ exact: { opacity: { value: 700, exact: 0.70000001 } } });
@@ -90,7 +90,11 @@ describe('the v5 carry', () => {
     document.resources = [{ sha256, name: 'photo.png', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' }];
     document.elements = [
       // A dashed rectangle prints as a drawing, so the editor state holds its thermal fallback.
-      { ...shape('box', 2), strokeDash: 'dashed', opacity: 123 } as LabelElement,
+      {
+        ...shape('box', 2),
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200, dash: 'dashed' },
+        opacity: 123,
+      } as LabelElement,
       {
         id: 'picture',
         name: 'Picture',
@@ -240,15 +244,21 @@ describe('the v5 carry', () => {
     // A value the model holds exactly needs no exact form: reading fills nothing.
     expect(read.carry).toEqual(emptyCarry());
     // An entry an earlier build stored holds the model of version 4, whose elements held their paint order, their
-    // transform in millimetres and degrees and their opacity as a fraction.
+    // transform in millimetres and degrees, their opacity as a fraction and their paint in the v4 form insert wrote (story E3-11).
     const entry = {
       ...structuredClone(document),
-      elements: document.elements.map((item) => ({
-        ...item,
-        zIndex: 0,
-        transform: transformInMm(item.transform),
-        opacity: fromPermille(item.opacity!),
-      })),
+      elements: document.elements.map((item) => {
+        const { stroke, ...rest } = item as ShapeElement;
+        return {
+          ...rest,
+          zIndex: 0,
+          transform: transformInMm(item.transform),
+          opacity: fromPermille(item.opacity!),
+          strokeWidth: fromMicrometres(stroke!.width),
+          filled: false,
+          fillColor: '#000000',
+        };
+      }),
     };
     const legacy = storedDocuments.decode(entry);
     expect(legacy.document).toEqual(document);

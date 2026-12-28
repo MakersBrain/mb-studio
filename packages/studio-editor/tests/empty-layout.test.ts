@@ -101,8 +101,7 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
       transform: text.transform,
       visible: true,
       locked: false,
-      strokeWidth: 0.1,
-      filled: false,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 100 },
       commands: [
         { kind: 'M', values: [0, 0] },
         { kind: 'L', values: [1, 1] },

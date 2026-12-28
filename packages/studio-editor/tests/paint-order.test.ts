@@ -39,6 +39,7 @@ import {
   type Command,
   type LabelDocument,
   type LabelElement,
+  type ShapeElement,
 } from '../src/index.js';
 
 /**
@@ -222,8 +223,7 @@ const rectangle = (id: string, x = 0): LabelElement => ({
   transform: { x: x * 1000, y: 0, width: 4_000, height: 4_000, rotation: 0 },
   visible: true,
   locked: false,
-  strokeWidth: 0.2,
-  filled: true,
+  fill: { type: 'solid', color: '#000000' },
 });
 const group = (id: string, children: string[]): LabelElement => ({
   id,
@@ -390,7 +390,8 @@ describe('the thermal fallback of an edited element', () => {
   it('keeps the key order the file held while the element keeps its keys', () => {
     const { document, carry } = open(fixture('before.mbs.json'));
     const editor = new EditorStore(document, carry);
-    editor.execute(patchElement('ring', { strokeWidth: 0.8 }));
+    const ring = editor.document.elements.find((element) => element.id === 'ring') as ShapeElement;
+    editor.execute(patchElement('ring', { stroke: { ...ring.stroke!, width: 800 } }));
     const saved = serializeDocument(editor.document, editor.carry);
     expect(fallback(saved, 'ring')).toMatchObject({ strokeWidth: 0.8, zIndex: 6, groupId: 'badge' });
     expect(Object.keys(fallback(saved, 'ring'))).toEqual(Object.keys(fallback(fixture('after.mbs.json'), 'ring')));
@@ -412,7 +413,10 @@ describe('the thermal fallback of an edited element', () => {
 
   it('writes zIndex before visible and groupId after locked for an element the file did not hold', () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
-    document.elements = [{ ...rectangle('dashed'), strokeDash: 'dashed' }, group('g', ['dashed'])] as LabelElement[];
+    document.elements = [
+      { ...rectangle('dashed'), stroke: { paint: { type: 'solid', color: '#000000' }, width: 200, dash: 'dashed' } },
+      group('g', ['dashed']),
+    ] as LabelElement[];
     const saved = serializeDocument(document, emptyCarry());
     expect(Object.keys(fallback(saved, 'dashed')).slice(0, 7)).toEqual([
       'id',
@@ -435,8 +439,7 @@ describe('the group links other commands keep', () => {
     transform: { x: x * 1000, y: 2_000, width: 4_000, height: 0, rotation: 0 },
     visible: true,
     locked: false,
-    strokeWidth: 0.2,
-    filled: false,
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
   });
   const path = (id: string, x: number): LabelElement => ({
     id,
@@ -445,8 +448,7 @@ describe('the group links other commands keep', () => {
     transform: { x: x * 1000, y: 0, width: 4_000, height: 4_000, rotation: 0 },
     visible: true,
     locked: false,
-    strokeWidth: 0.2,
-    filled: false,
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
     commands: [
       { kind: 'M', values: [0, 0] },
       { kind: 'L', values: [1, 1] },

@@ -43,8 +43,7 @@ const shape = (id: string, x: number): LabelElement => ({
   transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
-  strokeWidth: 0.2,
-  filled: false,
+  stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
 });
 
 it('converts path segments between straight and cubic geometry', () => {
@@ -83,8 +82,7 @@ it('joins compatible path elements into one editable path', () => {
     transform: transformFromMm({ x, y: 1, width: 2, height: 2, rotation: 0 }),
     visible: true,
     locked: false,
-    strokeWidth: 0.2,
-    filled: false,
+    stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
     commands: [
       { kind: 'M', values: [0, 0] },
       { kind: 'L', values: [1, 1] },
@@ -177,8 +175,8 @@ describe('editor commands and history', () => {
         transform: transformFromMm({ x: 5, y: 5, width: 10, height: 10, rotation: 0 }),
         visible: true,
         locked: false,
-        filled: true,
-        strokeWidth: 0.2,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: { type: 'solid', color: '#000000' },
         commands: [
           { kind: 'M', values: [0, 0] },
           { kind: 'L', values: [0.5, 0] },
@@ -206,8 +204,8 @@ describe('editor commands and history', () => {
         transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
-        filled: true,
-        strokeWidth: 0.2,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: { type: 'solid', color: '#000000' },
         commands: [
           { kind: 'M', values: [0, 0] },
           { kind: 'L', values: [0.5, 0] },
@@ -235,8 +233,8 @@ describe('editor commands and history', () => {
         transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
-        filled: true,
-        strokeWidth: 0.2,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: { type: 'solid', color: '#000000' },
         commands: [
           { kind: 'M', values: [0, 0] },
           { kind: 'L', values: [1, 0] },
@@ -264,8 +262,8 @@ describe('editor commands and history', () => {
         transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
-        filled: true,
-        strokeWidth: 0.2,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: { type: 'solid', color: '#000000' },
         commands: [
           { kind: 'M', values: [0, 0] },
           { kind: 'L', values: [0.5, 0] },
@@ -295,8 +293,8 @@ describe('editor commands and history', () => {
         transform: transformFromMm({ x: 1, y: 2, width: 10, height: 8, rotation: 0 }),
         visible: true,
         locked: false,
-        filled: true,
-        strokeWidth: 0.2,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        fill: { type: 'solid', color: '#000000' },
         commands: [
           { kind: 'M', values: [0, 0] },
           { kind: 'L', values: [0.5, 0.5] },

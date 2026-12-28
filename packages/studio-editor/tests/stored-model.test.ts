@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { defaultDocument } from '../src/model/model.js';
+import { defaultDocument, type ShapeElement } from '../src/model/model.js';
 import { storedDocuments } from '../src/formats/files.js';
 import { readStoredEntry } from '../src/formats/stored-model.js';
 
@@ -70,7 +70,14 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
       data: '{{link}}',
     });
     expect(Object.keys(qr)).not.toContain('value');
-    expect(box).toEqual({ ...before.elements[3], transform, zIndex: undefined });
+    // The paint in v6's form (story E3-11, the step after the units): a black outline 0.3 mm wide, unfilled.
+    const { strokeWidth: _width, filled: _filled, ...plain } = before.elements[3] as Record<string, unknown>;
+    expect(box).toEqual({
+      ...plain,
+      transform,
+      zIndex: undefined,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+    });
     expect(Object.keys(box)).not.toContain('zIndex');
   });
 
@@ -139,7 +146,13 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
     // Each value keeps its place: the transform its keys' order, the element its keys' order.
     expect(Object.keys(plain.transform)).toEqual(['rotation', 'x', 'y', 'width', 'height']);
     expect(plain.transform).toEqual({ rotation: 0, x: 2_000, y: -3_250, width: 4_000, height: 5_000 });
-    expect(Object.keys(dashed)).toEqual(Object.keys(before.elements[0]).filter((key) => key !== 'zIndex'));
+    // The paint keys become `stroke` where the first of them was (story E3-11).
+    expect(Object.keys(dashed)).toEqual(['id', 'name', 'type', 'visible', 'locked', 'stroke', 'transform', 'opacity']);
+    expect((dashed as ShapeElement).stroke).toEqual({
+      paint: { type: 'solid', color: '#000000' },
+      width: 300,
+      dash: 'dashed',
+    });
     // `Math.round` gave -0.0005 degrees no millidegree: the carry keeps the rotation it rounded.
     expect(carry.elements.plain.transform?.exact).toEqual(before.elements[1].transform);
     expect(plain.opacity).toBe(500);
@@ -182,3 +195,4 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
     expect(carry.elements.dashed.transform).toBeUndefined();
   });
 });
+

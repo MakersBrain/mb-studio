@@ -63,6 +63,9 @@ const INTERNAL = [
   // The v5 resource ids of story E3-13 that the writer and readers keep in the carry: internal to them, deleted with
   // the carry in E3-25.
   'core/v5-resources.ts',
+  // The paints of story E3-11 in the v4 form the writer derives and the readers read: internal to them, deleted with
+  // the carry in E3-25.
+  'core/v5-paint.ts',
 ];
 type Exports = Record<string, unknown>;
 

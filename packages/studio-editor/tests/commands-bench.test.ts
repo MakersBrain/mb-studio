@@ -27,8 +27,7 @@ function largeDocument() {
         transform: transformFromMm({ x: group, y: child, width: 2, height: 2, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: false,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
       });
     }
     elements.push({
@@ -84,8 +83,7 @@ describe('command cost on large documents', () => {
         transform: transformFromMm({ x: index % 40, y: 0, width: 2, height: 2, rotation: 0 }),
         visible: true,
         locked: false,
-        strokeWidth: 0.2,
-        filled: false,
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
       });
     const add = createGroup('Target');
     const withTarget = add.apply(document);

@@ -158,8 +158,7 @@ it('restores child visibility and locks independently of their parent group', ()
       type: 'rectangle',
       visible: true,
       locked: false,
-      strokeWidth: 0.2,
-      filled: false,
+      stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
     },
   ];
   const encoded = toSdkDocument(document, emptyCarry());

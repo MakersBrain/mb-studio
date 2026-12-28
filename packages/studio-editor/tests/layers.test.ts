@@ -42,14 +42,28 @@ describe('layer labels', () => {
       '2 items',
     );
     expect(
-      layerLabel({ ...base, id: 's', name: 'Rectangle', type: 'rectangle', strokeWidth: 0.2, filled: false }, document)
-        .meta,
+      layerLabel(
+        {
+          ...base,
+          id: 's',
+          name: 'Rectangle',
+          type: 'rectangle',
+          stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+        },
+        document,
+      ).meta,
     ).toBe('12 × 7.5 mm');
   });
   it('maps every element type to an icon', () => {
-    expect(layerIcon({ ...base, id: 's', name: 'Rectangle', type: 'rectangle', strokeWidth: 0.2, filled: false })).toBe(
-      'rectangle',
-    );
+    expect(
+      layerIcon({
+        ...base,
+        id: 's',
+        name: 'Rectangle',
+        type: 'rectangle',
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 200 },
+      }),
+    ).toBe('rectangle');
     expect(layerIcon({ ...base, id: 'g', name: 'Group', type: 'group', children: [] })).toBe('group');
   });
   it('titles each row with the type it showed before the v6 names (story E3-08)', () => {
