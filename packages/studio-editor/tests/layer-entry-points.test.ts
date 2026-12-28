@@ -53,10 +53,9 @@ const INTERNAL = [
   'engine/package/inflate.ts',
   'engine/package/json.ts',
   'engine/package/zip.ts',
-  // The v5 resource ids of story E3-13 that the writer and reader keep in the carry, and the frozen reader of the
-  // resources stored before E3-07: internal to them, deleted with the carry in E3-25.
+  // The v5 resource ids of story E3-13 that the writer and readers keep in the carry: internal to them, deleted with
+  // the carry in E3-25.
   'core/v5-resources.ts',
-  'formats/stored-resources.ts',
 ];
 type Exports = Record<string, unknown>;
 

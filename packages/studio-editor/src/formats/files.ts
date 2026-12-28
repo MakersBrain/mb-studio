@@ -6,7 +6,6 @@ import { ContinuousMediaError, continuousSettings, isResolvedLabelDocument } fro
 import { emptyCarry, type V5Carry } from '../core/v5-carry.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
 import { readStoredEntry } from './stored-model.js';
-import { liftStoredResources } from './stored-resources.js';
 
 interface FileSystemFileHandle {
   getFile(): Promise<File>;
@@ -118,8 +117,7 @@ export const storedDocuments: StoredDocumentCodec = {
   decode(value) {
     const legacy = !!value && typeof value === 'object' && (value as { version?: unknown }).version === 4;
     const entry = legacy ? readStoredEntry(value as object) : undefined;
-    // E3-13's resources by hash run after the steps of `readStoredEntry`, into its carry.
-    const stored = entry ? toSdkDocument(liftStoredResources(entry.document, entry.carry), entry.carry) : value;
+    const stored = entry ? toSdkDocument(entry.document, entry.carry) : value;
     const carry = emptyCarry();
     return { document: fromSdkDocument(stored, carry), carry, ...(legacy ? { upgraded: stored } : {}) };
   },
