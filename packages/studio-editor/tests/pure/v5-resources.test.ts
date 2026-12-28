@@ -8,6 +8,7 @@ import { fontFile, shownResources } from '../../src/core/resources.js';
 import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { toSdkDocument, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
+import { readStoredEntry } from '../../src/formats/stored-model.js';
 import { templateDocument } from '../../src/sources/asset-insert.js';
 import { defaultDocument, type LabelElement } from '../../src/model/model.js';
 
@@ -279,18 +280,36 @@ describe('documents stored before E3-07', () => {
 
   it('read through every step of the stored reader in one entry', () => {
     // A QR code with its v4 names (E3-08), in a group by `childIds` and `groupId` (E3-09), beside two images that name
-    // the same bytes by two ids (E3-13); the `zIndex` values are not in array order (E3-09).
+    // the same bytes by two ids and text whose face is a resource no font is (E3-13); the `zIndex` values are not in
+    // array order (E3-09).
     const sha = 'f'.repeat(64);
+    const face = 'a'.repeat(64);
     const base = { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 }, visible: true, locked: false };
     const stored = {
       ...defaultDocument('2026-12-28T00:00:00Z'),
       resources: [
         { id: 'r1', name: 'a.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
         { id: 'r2', name: 'b.png', mimeType: 'image/png', sha256: sha, data: 'AAAA' },
+        { id: 'r3', name: 'Face.ttf', mimeType: 'font/ttf', sha256: face, data: 'AAAA' },
       ],
       fonts: [],
       elements: [
         { ...base, id: 'a', name: 'a', type: 'image', resourceId: 'r1', fit: 'contain', zIndex: 1 },
+        {
+          ...base,
+          id: 't',
+          name: 't',
+          type: 'text',
+          text: 'Face',
+          fontFamily: 'Face',
+          fontSize: 3,
+          fontWeight: 400,
+          fontResourceId: 'r3',
+          horizontalAlign: 'left',
+          verticalAlign: 'top',
+          overflow: 'clip',
+          zIndex: 4,
+        },
         { ...base, id: 'g', name: 'Group', type: 'group', childIds: ['qr'], zIndex: 3 },
         {
           ...base,
@@ -306,24 +325,36 @@ describe('documents stored before E3-07', () => {
         { ...base, id: 'b', name: 'b', type: 'image', resourceId: 'r2', fit: 'contain', zIndex: 0 },
       ],
     };
+    // Each step adds to an element's carry entry and none replaces it: the key order E3-09's step keeps beside the ids
+    // E3-13's step keeps.
+    const { carry } = readStoredEntry(stored);
+    const keys = Object.fromEntries(stored.elements.map((element) => [element.id, Object.keys(element)]));
+    expect(carry.elements).toEqual({
+      a: { fallbackKeys: keys.a, resource: { value: sha, exact: 'r1' } },
+      t: { fallbackKeys: keys.t, face: { value: face, exact: 'r3' } },
+      g: { fallbackKeys: keys.g },
+      qr: { fallbackKeys: keys.qr },
+      b: { fallbackKeys: keys.b, resource: { value: sha, exact: 'r2' } },
+    });
     const read = storedDocuments.decode(stored);
     const upgraded = read.upgraded as ReturnType<typeof toSdkDocument>;
-    expect(upgraded.resources.map(({ id }) => id)).toEqual(['r1', 'r2']);
+    expect(upgraded.resources.map(({ id }) => id)).toEqual(['r1', 'r2', 'r3']);
     expect(
-      upgraded.elements.map(({ id, type, zOrder, groupId, resource, data }) => [
+      upgraded.elements.map(({ id, type, zOrder, groupId, resource, data, fontResource }) => [
         id,
         type,
         zOrder,
         groupId,
-        resource ?? data,
+        resource ?? data ?? fontResource,
       ]),
     ).toEqual([
       ['b', 'image', 0, null, 'r2'],
       ['a', 'image', 1, null, 'r1'],
       ['qr', 'qr-code', 2, 'g', '{{link}}'],
       ['g', 'group', 3, null, undefined],
+      ['t', 'text', 4, null, 'r3'],
     ]);
-    expect(read.document.resources.map(({ sha256 }) => sha256)).toEqual([sha]);
+    expect(read.document.resources.map(({ sha256 }) => sha256)).toEqual([sha, face]);
     expect(
       read.document.elements.map((element) => [
         element.id,
@@ -334,19 +365,22 @@ describe('documents stored before E3-07', () => {
       ['a', sha],
       ['qr', '{{link}}'],
       ['g', 'group'],
+      ['t', 'text'],
     ]);
     expect(read.document.elements.find(({ id }) => id === 'g')).toMatchObject({ children: ['qr'] });
+    expect(read.document.elements.find(({ id }) => id === 't')).toMatchObject({ fontResourceId: face });
     // Saved with its carry, it writes the order, groups, ids and code it was converted to; the reader fills the
     // elements' other fields with their defaults, as for any entry.
     const written = (sdk: ReturnType<typeof toSdkDocument>) => ({
       resources: sdk.resources,
-      elements: sdk.elements.map(({ id, type, zOrder, groupId, resource, data }) => ({
+      elements: sdk.elements.map(({ id, type, zOrder, groupId, resource, data, fontResource }) => ({
         id,
         type,
         zOrder,
         groupId,
         resource,
         data,
+        fontResource,
       })),
       names: (sdk.extensions['makersbrain.editor:state'] as { resourceNames: unknown }).resourceNames,
     });
