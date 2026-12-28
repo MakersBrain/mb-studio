@@ -64,7 +64,10 @@ export function readLine<T extends LabelElement>(
   file: Transform = element.transform,
 ): T {
   if (element.type !== 'line') return element;
-  const entry = (line: LabelElement): LineBox => ({ line: structuredClone(compared(line)), box: structuredClone(file) });
+  const entry = (line: LabelElement): LineBox => ({
+    line: structuredClone(compared(line)),
+    box: structuredClone(file),
+  });
   if (hasNoHeight(element.transform)) {
     if (drawn && !sameBox(drawnBox(element as ShapeElement), file)) boxes[element.id] = entry(element);
     return element;
