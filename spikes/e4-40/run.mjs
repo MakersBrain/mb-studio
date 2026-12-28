@@ -591,7 +591,7 @@ const PROXY_QUERY = {
   'editcontext-a11y': { proxy: 'editcontext', host: 'separate', mirror: '1' },
   // The same, with the copy edited by replaceData on the changed range instead of having its whole text replaced.
   'editcontext-a11y-data': { proxy: 'editcontext', host: 'separate', mirror: '1', copy: 'data' },
-  // And its DOM selection set after the paint (the time it takes is the metric `late`, not part of the cost).
+  // And its DOM selection set after the paint (the time it takes is the metric `late`, also inside the paint share).
   'editcontext-a11y-late': { proxy: 'editcontext', host: 'separate', mirror: '1', copy: 'late' },
 };
 /** E40_INPUT=compose: each letter is a composition update of the word so far (CDP Input.imeSetComposition), and a

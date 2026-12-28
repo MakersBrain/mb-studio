@@ -643,7 +643,8 @@ class Editor {
       // Handlers the proxy fired after the edit for the same key (textformatupdate, characterboundsupdate).
       sample.extra = this.extra;
       sample.work += this.extra;
-      // copy=late: the hidden copy's DOM selection, set after the paint, outside the key's cost.
+      // copy=late: the hidden copy's DOM selection, set after the paint. Its handler runs before this one takes
+      // `painted`, so the paint share includes it too.
       sample.late = this.late ?? NaN;
       this.late = undefined;
       sample.paint = painted - raf;
