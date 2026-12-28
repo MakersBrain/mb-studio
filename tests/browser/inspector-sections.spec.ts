@@ -46,6 +46,7 @@ const olderPaints = new URL('../../packages/studio-editor/tests/fixtures/older-p
 
 const bareShapes = new URL('../../packages/studio-editor/tests/fixtures/bare-shapes.mbs.json', import.meta.url);
 const outlineWidths = new URL('../../packages/studio-editor/tests/fixtures/outline-widths.mbs.json', import.meta.url);
+const triangleHits = new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url);
 async function openFile(page: Page, buffer: Buffer, name: string) {
   await page
     .locator('input[type=file][accept*=".mbs.json"]')
@@ -289,6 +290,31 @@ test('the canvas draws a filled rectangle as wide as the thermal preview prints 
       Math.abs(canvas.dark - thermal.dark),
       `at ${zoom * 100}%: ${canvas.dark} and ${thermal.dark}`,
     ).toBeLessThanOrEqual(Math.round(canvas.scale));
+  }
+});
+
+test('a click in a corner of a triangle’s box, outside the triangle, reaches the shape beneath', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openFile(page, await readFile(triangleHits), 'triangle-hits.mbs.json');
+  const selected = () =>
+    page
+      .locator('.elements button.selected')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')).join(','));
+  // The triangles' boxes are 30 x 20 mm, over a filled rectangle; the outline of tri-open is 0.6 mm wide. Each click
+  // selects something other than the one before.
+  const clicks: [string, number, number, string][] = [
+    ['tri-open', 0.06, 0.1, 'under'],
+    ['tri-filled', 0.5, 0.6, 'tri-filled'],
+    ['tri-filled', 0.06, 0.1, 'under'],
+    ['tri-open', 0.5, 0.995, 'tri-open'],
+    ['tri-filled', 0.94, 0.1, 'under'],
+    ['tri-open', 0.75, 0.5, 'tri-open'],
+  ];
+  for (const [id, x, y, want] of clicks) {
+    const box = await elementBox(page, id);
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+    await expect.poll(selected, `${id} at (${x}, ${y})`).toBe(want);
   }
 });
 

@@ -279,6 +279,28 @@ export function hitTestElement(element: LabelElement, point: Point, toleranceMm:
   const shape = ['rectangle', 'ellipse', 'triangle', 'polygon', 'star'].includes(element.type)
     ? (element as ShapeElement)
     : undefined;
+  // A triangle fills its box, as it prints and as the canvas draws it: a click hits its outline, or inside it when
+  // filled, and a corner of the box outside it misses (story E3-11).
+  if (shape && element.type === 'triangle') {
+    const vertices = [
+      { x: t.width / 2, y: 0 },
+      { x: t.width, y: t.height },
+      { x: 0, y: t.height },
+    ];
+    const reach = Math.max(toleranceMm, strokeWidthMm(shape) / 2);
+    let within = true;
+    for (let index = 0; index < 3; index += 1) {
+      const a = vertices[index],
+        b = vertices[(index + 1) % 3],
+        vx = b.x - a.x,
+        vy = b.y - a.y;
+      const q = Math.max(0, Math.min(1, ((local.x - a.x) * vx + (local.y - a.y) * vy) / (vx * vx + vy * vy || 1)));
+      if (Math.hypot(local.x - a.x - q * vx, local.y - a.y - q * vy) <= reach) return true;
+      // The vertices run clockwise on screen, so a point inside is on the right of every edge.
+      if (vx * (local.y - a.y) - vy * (local.x - a.x) < 0) within = false;
+    }
+    return Boolean(shape.fill) && within;
+  }
   if (shape && !shape.fill) {
     const stroke = Math.max(toleranceMm, strokeWidthMm(shape) / 2);
     if (element.type === 'rectangle')
@@ -288,11 +310,8 @@ export function hitTestElement(element: LabelElement, point: Point, toleranceMm:
         ry = Math.max(0.001, t.height / 2);
       return Math.abs(Math.hypot((local.x - rx) / rx, (local.y - ry) / ry) - 1) * Math.min(rx, ry) <= stroke;
     }
-    if (element.type === 'triangle' || element.type === 'polygon' || element.type === 'star') {
-      const sides =
-        element.type === 'triangle'
-          ? 3
-          : Math.max(3, Math.round((element.type === 'star' ? element.points : element.sides) ?? 5));
+    if (element.type === 'polygon' || element.type === 'star') {
+      const sides = Math.max(3, Math.round((element.type === 'star' ? element.points : element.sides) ?? 5));
       const count = element.type === 'star' ? sides * 2 : sides;
       const center = { x: t.width / 2, y: t.height / 2 };
       const radius = Math.min(t.width, t.height) / 2;

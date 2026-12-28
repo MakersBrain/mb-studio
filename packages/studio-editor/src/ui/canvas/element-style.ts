@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * How the canvas draws an element: its box and CSS paint, the clip of polygons and stars, the SVG outlines of shapes
- * in millimetres, and the SVG path data of paths, including a path in label space for text set along it.
+ * How the canvas draws an element: its box and CSS paint, the clip of polygons and stars, the click area of
+ * triangles, the SVG outlines of shapes in millimetres, and the SVG path data of paths, including a path in label
+ * space for text set along it.
  */
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { shapeOutline, shapePathData, shapeVertices } from '../../core/geometry/shape-geometry.js';
@@ -42,7 +43,7 @@ export const styleFor = (element: LabelElement, offset: Point, preview: Point | 
       ? fillPaint(shape.fill)
       : 'transparent';
   const visual = shape
-    ? `--mb-fill:${background};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-scale:${strokeWidthMm(shape) * pxPerMm};--mb-radius:${(shape.type === 'rectangle' ? fillRadius(shape) : 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
+    ? `--mb-fill:${background};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-scale:${strokeWidthMm(shape) * pxPerMm};--mb-radius:${(shape.type === 'rectangle' ? fillRadius(shape) : 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};${shape.type === 'triangle' ? `clip-path:${triangleClip(shape)};` : ''}`
     : '';
   const left = (box.x + offset.x + delta.x) * pxPerMm;
   const top = (box.y + offset.y + delta.y) * pxPerMm;
@@ -99,6 +100,34 @@ function cornerRadiusMm(element: ShapeElement): number {
 function fillRadius(element: ShapeElement): number {
   const radius = cornerRadiusMm(element);
   return radius > 0 ? radius + strokeWidthMm(element) / 2 : 0;
+}
+/**
+ * The triangle the element of a triangle takes clicks in, as percentages of its box: the triangle it draws, grown by
+ * half its outline's width about its incentre, which meets the outer edges of a mitred outline. A click in a corner of
+ * the box outside it reaches the shape beneath, as in Illustrator, Affinity, Figma and InDesign.
+ */
+export function triangleClip(element: ShapeElement): string {
+  const { width, height } = transformInMm(element.transform);
+  const vertices = [
+    [width / 2, 0],
+    [width, height],
+    [0, height],
+  ];
+  const side = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const [a, b, c] = [side(vertices[1], vertices[2]), side(vertices[2], vertices[0]), side(vertices[0], vertices[1])];
+  const perimeter = a + b + c;
+  const centre = [0, 1].map(
+    (axis) => (a * vertices[0][axis] + b * vertices[1][axis] + c * vertices[2][axis]) / perimeter,
+  );
+  const inradius = (width * height) / perimeter;
+  const grow = inradius > 0 ? (inradius + strokeWidthMm(element) / 2) / inradius : 1;
+  const percent = (value: number, size: number) => `${(size > 0 ? (value / size) * 100 : 0).toFixed(3)}%`;
+  return `polygon(${vertices
+    .map(
+      ([x, y]) =>
+        `${percent(centre[0] + (x - centre[0]) * grow, width)} ${percent(centre[1] + (y - centre[1]) * grow, height)}`,
+    )
+    .join(',')})`;
 }
 /**
  * The outline the canvas draws a triangle, polygon or star with, in its box in millimetres (`outlineViewBox`). A
