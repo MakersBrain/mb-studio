@@ -38,7 +38,7 @@
   } from './preview.js';
   import { sheetRenderer } from './thermal.js';
   import { resourceData } from '@makersbrain/studio-editor/core';
-  import { outputDocument } from '@makersbrain/studio-editor/engine';
+  import { outputDocument, ResourceDataMissingError } from '@makersbrain/studio-editor/engine';
   import { reviewDraft, startDraft, type SheetDraft } from './editing.js';
 
   let {
@@ -422,9 +422,14 @@
           if (signal.aborted) return;
           status = '';
           error =
-            reason instanceof Error
-              ? reason.message
-              : tr('Could not load the printer SDK.', 'Chargement du SDK impossible.');
+            reason instanceof ResourceDataMissingError
+              ? tr(
+                  'Some images or fonts of this design could not be read from this browser. Replace or delete them first.',
+                  'Some images or fonts of this design could not be read from this browser. Replace or delete them first.',
+                )
+              : reason instanceof Error
+                ? reason.message
+                : tr('Could not load the printer SDK.', 'Chargement du SDK impossible.');
         }
       },
       mapped ? 0 : 150,
