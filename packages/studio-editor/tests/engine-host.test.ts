@@ -10,6 +10,7 @@ import {
 import {
   isEngineError,
   type BuildInfo,
+  type Engine,
   type EngineCall,
   type EngineError,
   type EngineMessage,
@@ -18,8 +19,10 @@ import {
   type HostMessage,
   type HostRequest,
   type IsStructuredClone,
+  type JobOptions,
   type MethodOf,
   type MethodTable,
+  type PrintSource,
   type ValidateOptions,
   type ValidationResult,
   type WorkerInlineMethod,
@@ -492,7 +495,8 @@ describe('engine host types', () => {
       | 'planPrint'
     >();
     // The v6 validation (E2-40) is the worker's too, typed as `Engine.validate`, and so are a print's render and plan,
-    // the retain (E2-47), typed as `Engine.retainResources`, and the v6 methods of E3-04, typed as the `Engine`'s.
+    // the retain (E2-47), typed as `Engine.retainResources`, and the v6 methods of E3-04 and E3-05, typed as the
+    // `Engine`'s, with the parts of a v6 print.
     expectTypeOf<Exclude<DocumentMethod, Methods<BrowserSdk>>>().toEqualTypeOf<
       | 'planPages'
       | 'renderPrintPart'
@@ -507,6 +511,14 @@ describe('engine host types', () => {
       | 'materializeZoneBatchV6'
       | 'fields'
       | 'resolveRecord'
+      | 'exportDocument'
+      | 'planSheetV6'
+      | 'importPdf'
+      | 'importLaPoste'
+      | 'projectForPrint'
+      | 'renderPrintPartV6'
+      | 'planPrintPartV6'
+      | 'dropPrintV6'
     >();
     expectTypeOf<DocumentMethods['retainResources']>().toEqualTypeOf<EngineMethods['retainResources']>();
     expectTypeOf<DocumentMethods['renderPage']>().toEqualTypeOf<EngineMethods['renderPage']>();
@@ -516,6 +528,23 @@ describe('engine host types', () => {
     expectTypeOf<DocumentMethods['materializeZoneBatchV6']>().toEqualTypeOf<EngineMethods['materializeZoneBatch']>();
     expectTypeOf<DocumentMethods['fields']>().toEqualTypeOf<EngineMethods['fields']>();
     expectTypeOf<DocumentMethods['resolveRecord']>().toEqualTypeOf<EngineMethods['resolveRecord']>();
+    expectTypeOf<DocumentMethods['exportDocument']>().toEqualTypeOf<EngineMethods['export']>();
+    expectTypeOf<DocumentMethods['planSheetV6']>().toEqualTypeOf<EngineMethods['planSheet']>();
+    expectTypeOf<DocumentMethods['importPdf']>().toEqualTypeOf<EngineMethods['importPdf']>();
+    expectTypeOf<DocumentMethods['importLaPoste']>().toEqualTypeOf<EngineMethods['importLaPoste']>();
+    expectTypeOf<DocumentMethods['projectForPrint']>().toEqualTypeOf<EngineMethods['projectForPrint']>();
+    // A v6 print's parts carry `Engine.planPrint`'s source, model and options (story E3-05).
+    expectTypeOf<DocumentMethods['planPrintPartV6']>().toEqualTypeOf<{
+      args: [job: number, start: number, part: PrintSource, model: string, options: JobOptions];
+      result: ProtocolPlan;
+    }>();
+    expectTypeOf<DocumentMethods['renderPrintPartV6']>().toEqualTypeOf<{
+      args: [job: number, start: number, part: PrintSource];
+      result: number;
+    }>();
+    expectTypeOf<Parameters<Engine['planPrint']>>().toEqualTypeOf<
+      [source: PrintSource, model: string, options: JobOptions, call?: EngineCall]
+    >();
     expectTypeOf<DocumentMethods['validateV6']>().toEqualTypeOf<{
       args: [json: Uint8Array, options: ValidateOptions];
       result: ValidationResult;
@@ -559,6 +588,13 @@ describe('engine host types', () => {
         | 'materializeZoneBatchV6'
         | 'fields'
         | 'resolveRecord'
+        | 'exportDocument'
+        | 'planSheetV6'
+        | 'importPdf'
+        | 'importLaPoste'
+        | 'projectForPrint'
+        | 'renderPrintPartV6'
+        | 'planPrintPartV6'
         ? EngineCall | undefined
         : SdkCall | undefined;
     }>();
@@ -579,6 +615,13 @@ describe('engine host types', () => {
       materializeZoneBatchV6: 2;
       fields: 1;
       resolveRecord: 2 | 3;
+      exportDocument: 2;
+      planSheetV6: 1;
+      importPdf: 2;
+      importLaPoste: 2;
+      projectForPrint: 3;
+      renderPrintPartV6: 3;
+      planPrintPartV6: 5;
     }>();
     expectTypeOf<DocumentMethods['render']['args']>().toEqualTypeOf<
       [document: LabelDocument, options?: { exactThermal?: boolean; record?: number }]

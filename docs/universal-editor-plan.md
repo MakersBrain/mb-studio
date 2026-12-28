@@ -3293,3 +3293,58 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   about 2 GB, and a JPEG whose header claims 65,535 by 65,535 pixels traps
   it in 19 ms. The editor's worker restarts, but a phone may close the tab
   first. X6 is not met for PDFs; this is now story E3-51.
+- 2026-12-28 — E3-05 is done in mb-studio, with E3-06's projection, and
+  the Studio SDK pinned at `e1d7730`, the merge of E3-05's imports (#21)
+  after its exports (#20) and E3-06 (#19); `STUDIO_ERROR_CODES` gains
+  `print.too_large` and `export.unsupported`, and `EngineErrorDetails` the
+  former's `limit`, `bytes` and `limitBytes`. The worker SDK's bridge
+  serves `exportDocument` (`Engine.export`), `planSheetV6`, `importPdf` and
+  `importLaPoste` from the PDF module, and `projectForPrint`, which C2
+  deletes; `planPrintV6` is `Engine.planPrint`, sent in parts of 16
+  documents or records and drawn in the worker with `renderMonoPageV6`,
+  then planned there in one call of the printer module, as E2-45a plans a
+  v5 print. Each rejects only with an `EngineError`; export and the
+  projection get the browser's language and today's date where the request
+  names neither, and a PDF crosses cut at one byte over 16 MiB. Through the
+  worker, the batch and sheet PDFs of the `template` golden with three
+  records equal byte for byte what today's adapter writes there from the v5
+  file (and the SHA-256s of `engine-outputs-today.json`); the 266 E2-02 plan
+  records of the v5 corpus, replayed from the converted goldens, give the
+  recorded plans or errors, and the 18 of the v6 rasters those of
+  `engine-print.json`; the L24A and L16A stamps decode to the pixels
+  `inspectLaPoste` gives, with the same pages, slots and sizes; a `pdf`
+  profile without `dpi` draws at 300 dpi; and `svg` and `cut` give
+  `export.unsupported` with its copy (`tests/engine-v6-outputs.test.ts`, and
+  in Chromium `engine-worker.spec.ts`; Firefox and WebKit are left to CI).
+  Nothing changes for users. Decided here: a print goes through the profile
+  `defaultOutput` names when it is `thermal`, else the first `thermal` one,
+  on that profile's pages at its dpi, and a document without one is
+  `request.invalid_json` with `details.field` `/outputs`; `JobOptions`
+  gains `batch`, as the v5 `PrintJobOptions` has it; `options.copies` apply
+  to every page, and a record's own copies are the caller's, as for
+  `export`; a job of more than one page that is not a batch is the
+  module's to refuse, as today; `JobOptions.raster` is not used, since the
+  pages are drawn mono with the profile's raster settings. The
+  copy of `print.too_large` is the module's, whose `{service}` E3-06's
+  mb-studio half fills with the route names, as it sets the route's limits
+  and sends the result (tasks 2 and 3). Open for E3-21, which moves the
+  callers: `grayPng` stays while the v5 La Poste path does; re-id the
+  imported elements on insert, keep the slot document's title and size,
+  and show "The selected pages contain no occupied postage marks." for
+  `laposte.no_stamps`; `importLaPoste` refuses duplicate or out-of-range
+  `pages`, which `inspectLaPoste` ignored; keep chunking batch exports at
+  100 pages; and `isSheetPlanForRequest` must accept the `grid` and
+  `explicit` layout ids. Batches: `planPrintV6` has no `refusesBatch`
+  check before it draws, so a 200-record batch to `m110` draws 200 pages
+  and then fails with `plan.batch_unsupported`, where a v5 print fails
+  before it draws any; E3-21 needs a check first, or a v6 `batchJobs` that
+  splits by plan size, since today's `batchJobs` with `MAX_PLAN_BYTES`
+  (`output/print/direct.ts:149`) takes v5 documents only. Error codes:
+  `planPrintV6` passes on the printer module's codes as they are, and
+  `request.invalid_json` and `request.too_large` exist in both modules, so
+  E3-21 tells a document without a thermal profile by `details.field`
+  `/outputs`, not by its code alone. Copies: a record index listed again
+  is printed again, so a print can repeat a record's index for its copies;
+  only `export` needs the records grouped by their copies. E6a:
+  `OutputTarget` carries a `profile` and `planPrint` takes none yet, so E6a
+  needs one, `JobOptions.profile` for example.

@@ -117,6 +117,8 @@ import {
   createPrintMethods,
   createPrintPlanner,
   createStudioMethods,
+  createV6PrintMethods,
+  createV6PrintPlanner,
   warmUpPrinterMethods,
   type BrowserSdk,
   type PagePlanner,
@@ -129,6 +131,8 @@ import {
   type SdkBuildInfo,
   type StudioSdkWasm,
   type StudioValidator,
+  type V6PrintMethods,
+  type V6PrintPlanner,
 } from './printer-sdk-adapter.js';
 import type { SdkCall, SheetDiagnostic } from './sdk-types.js';
 import { STUDIO_ERROR_CODES, StudioSdkError } from './studio-errors.js';
@@ -652,8 +656,13 @@ export function serveEngine(
     const planner: PagePlanner = {
       planPages: async (...args) => (await printerPlanner).planPages(...args),
     };
-    // The print renders with the Studio module and plans with the printer module, both here (story E2-45a).
-    const methods: StudioMethodsInWorker = { ...sdk, ...createPrintPlanner(sdk, planner) };
+    // The print renders with the Studio module and plans with the printer module, both here (story E2-45a); so does a
+    // v6 print (story E3-05), with the printer module's own errors.
+    const methods: StudioMethodsInWorker = {
+      ...sdk,
+      ...createPrintPlanner(sdk, planner),
+      ...createV6PrintPlanner(studio, () => printerSide),
+    };
     const handler =
       (method: DocumentMethod) =>
       async ([args, stamps, resources]: [readonly unknown[], WireStamp[], WireResources]): Promise<unknown> => {
@@ -699,8 +708,8 @@ export function serveEngine(
   };
 }
 
-/** What the worker's handlers call: the Studio module's methods and the print. */
-type StudioMethodsInWorker = ReturnType<typeof createStudioMethods> & PrintPlanner;
+/** What the worker's handlers call: the Studio module's methods and the prints. */
+type StudioMethodsInWorker = ReturnType<typeof createStudioMethods> & PrintPlanner & V6PrintPlanner;
 
 /** The side of the engine worker the page uses: a `Worker`, or a port in tests. */
 export interface EngineWorkerEndpoint extends HostEndpoint {
@@ -744,9 +753,9 @@ interface Connection {
 const SHARED_BYTES = new Set<DocumentMethod>(['inspectLaPoste', 'laPosteSlotDocument']);
 
 /**
- * The methods typed as the v6 `Engine`'s (stories E2-40, E2-47 and E3-04): they reject with the `EngineError` the
- * worker answers with, as `engine.ts` types them, and with `engine.cancelled` for a cancelled call, rather than with
- * the v5 adapter's errors.
+ * The methods typed as the v6 `Engine`'s (stories E2-40, E2-47, E3-04 and E3-05): they reject with the `EngineError`
+ * the worker answers with, as `engine.ts` types them, and with `engine.cancelled` for a cancelled call, rather than
+ * with the v5 adapter's errors.
  */
 const ENGINE_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>([
   'validateV6',
@@ -758,7 +767,17 @@ const ENGINE_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>([
   'materializeZoneBatchV6',
   'fields',
   'resolveRecord',
+  'exportDocument',
+  'planSheetV6',
+  'importPdf',
+  'importLaPoste',
+  'projectForPrint',
+  'renderPrintPartV6',
+  'planPrintPartV6',
+  'dropPrintV6',
 ]);
+/** The v6 imports (story E3-05), whose PDF crosses cut at the 16 MiB the PDF module reads (`boundDocument`). */
+const PDF_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>(['importPdf', 'importLaPoste']);
 
 /** The page's counter of each call `onCall` reports, by method. */
 const COUNTED: Partial<Record<DocumentMethod, PrinterSdkCall>> = {
@@ -813,7 +832,7 @@ export function createWorkerSdk(
   worker: EngineWorkerEndpoint,
   page: PageSdk,
   options: WorkerSdkOptions = {},
-): BrowserSdk & StudioValidator {
+): BrowserSdk & StudioValidator & V6PrintMethods {
   return connectWorker(worker, options).withPage(page);
 }
 
@@ -832,7 +851,7 @@ export async function startWorkerSdk(
   worker: EngineWorkerEndpoint,
   instantiate: (posted: PostedModules) => Promise<PageSdk>,
   options: WorkerSdkOptions = {},
-): Promise<BrowserSdk & StudioValidator> {
+): Promise<BrowserSdk & StudioValidator & V6PrintMethods> {
   const connection = connectWorker(worker, options);
   const studio = connection.ready.then(
     (ready) => ({
@@ -934,8 +953,9 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
       ? CALL_PARAMETERS[method as keyof typeof CALL_PARAMETERS]
       : undefined;
     const input = index === undefined ? args : args.slice(0, index);
-    // A v6 document over 16 MiB crosses as its first 16 MiB and one byte, which the module refuses alike.
-    if (method === 'validateV6') input[0] = boundDocument(input[0] as Uint8Array, true);
+    // A v6 document over 16 MiB crosses as its first 16 MiB and one byte, which the module refuses alike; so does the
+    // PDF of a v6 import (story E3-05).
+    if (method === 'validateV6' || PDF_METHODS.has(method)) input[0] = boundDocument(input[0] as Uint8Array, true);
     const { signal } = (index === undefined ? undefined : (args[index] as SdkCall | undefined)) ?? {};
     const engine = ENGINE_METHODS.has(method);
     if (signal?.aborted) throw engine ? cancelledError() : callCancelled();
@@ -1007,6 +1027,9 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
     renderPrintPart: _renderPrintPart,
     planPrintPart: _planPrintPart,
     dropPrint: _dropPrint,
+    renderPrintPartV6: _renderPrintPartV6,
+    planPrintPartV6: _planPrintPartV6,
+    dropPrintV6: _dropPrintV6,
     ...studioMethods
   } = documentMethods;
   // Each print job's calls go to the worker its first call went to (story E2-45a): a worker that stops between two
@@ -1033,10 +1056,31 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
       if (pin?.connection && !pin.connection.stopped) await callIn('dropPrint', [job], pin);
     },
   };
-  const withPage = (page: PageSdk): BrowserSdk & StudioValidator => ({
+  // A v6 print's parts go to one worker the same way (story E3-05), under jobs of their own.
+  const v6Jobs = new Map<number, { connection?: Connection }>();
+  const v6Pinned = (job: number, start?: number) => {
+    let pin = v6Jobs.get(job);
+    if (!pin || start === 0) v6Jobs.set(job, (pin = {}));
+    return pin;
+  };
+  const v6PrintPlanner: V6PrintPlanner = {
+    renderPrintPartV6: (...args) => callIn('renderPrintPartV6', args, v6Pinned(args[0], args[1])),
+    async planPrintPartV6(...args) {
+      const plan = await callIn('planPrintPartV6', args, v6Pinned(args[0], args[1]));
+      v6Jobs.delete(args[0]);
+      return plan;
+    },
+    async dropPrintV6(job) {
+      const pin = v6Jobs.get(job);
+      v6Jobs.delete(job);
+      if (pin?.connection && !pin.connection.stopped) await callIn('dropPrintV6', [job], pin);
+    },
+  };
+  const withPage = (page: PageSdk): BrowserSdk & StudioValidator & V6PrintMethods => ({
     ...studioMethods,
     // The worker renders the pages and plans them.
     ...createPrintMethods(printPlanner),
+    ...createV6PrintMethods(v6PrintPlanner),
     buildInfo: page.buildInfo,
     printerBuildInfo: page.printerBuildInfo,
     // The adapter's methods read only its closure, never `this`, so they are taken as they are.

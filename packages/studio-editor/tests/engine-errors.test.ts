@@ -62,8 +62,11 @@ const shipped = fixture.cases.filter((test) => test.feature === undefined);
 
 const studio = studioNode as unknown as StudioSdkWasm & Record<string, (...args: unknown[]) => unknown>;
 const pdf = pdfNode as unknown as PdfSdkWasm & Record<string, (...args: unknown[]) => unknown>;
-/** The exports of the PDF module (story E2-38); every other export of the fixture is the Studio module's. */
-const PDF_EXPORTS: readonly string[] = ['normalizePdf', 'extractLaPostePdf'];
+/**
+ * The exports of the PDF module (story E2-38), with the v6 imports of story E3-05; every other export of the fixture is
+ * the Studio module's.
+ */
+const PDF_EXPORTS: readonly string[] = ['normalizePdf', 'extractLaPostePdf', 'importPdf', 'importLaPoste'];
 /** The module that exports a case's function. */
 const moduleOf = (test: ErrorCase) => (PDF_EXPORTS.includes(test.export) ? pdf : studio);
 const isPlain = (value: unknown): value is Record<string, unknown> =>
