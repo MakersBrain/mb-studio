@@ -14,6 +14,7 @@
 import { emptyCarry, type V5Carry, type V5ElementCarry } from '../core/v5-carry.js';
 import { readResourceReference, readResources, resourceHashes, type V5Resource } from '../core/v5-resources.js';
 import { fromV4Painted, v4PrintsAsSvg, type V4Painted } from '../core/v5-paint.js';
+import { readLine, withLineBoxes } from '../core/v5-line.js';
 import { readTexts, v4Faces, type V4Text } from '../core/v5-text.js';
 import { rasterHintOf, readV5Media, type V5MediaLayout } from '../core/v5-media.js';
 import type {
@@ -21,6 +22,7 @@ import type {
   DitherSettings,
   LabelDocument,
   LabelElement,
+  LineBox,
   ResourceOrigin,
 } from '../model/model.js';
 import { toMicrometres } from '../model/units.js';
@@ -358,6 +360,20 @@ function pageAndProfile(
 }
 
 /**
+ * Step 9, story E3-52: a line the writer of the time left to the SDK, which drew it along its box's diagonal, as the
+ * line it printed, in a box of no height about the same centre (`readLine`, `core/v5-line.ts`). `boxes` gets the box
+ * the writer of the time wrote for each line whose box had a height, drawn or not, and for each drawn line whose box
+ * had none that today's writer would draw in a box as tall as its stroke, in micrometres and millidegrees as step 5
+ * gave it, so the writer writes it and its drawing as they were stored while the line is unedited. `stored` is the
+ * element as step 4 left it, to tell whether the writer drew it; step 7 keeps the elements in their order, and step 8
+ * places them on the page after this step.
+ */
+function lines(stored: unknown, element: unknown, boxes: Record<string, LineBox>): unknown {
+  if (!isElement(stored) || stored.type !== 'line') return element;
+  return readLine(element as LabelElement, v4PrintsAsSvg(stored as unknown as V4Painted), boxes);
+}
+
+/**
  * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
  * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
  */
@@ -374,6 +390,7 @@ export function readStoredEntry(value: object): {
   keyOrder(stored.elements, carry);
   const elements = paintOrder(stored.elements).map(codeNames);
   const read = resourcesByHash(stored, elements, carry, data);
+  const boxes: Record<string, LineBox> = {};
   const text = texts(
     read.elements.map((element) => paints(units(element, carry), carry)),
     read.fonts,
@@ -383,9 +400,10 @@ export function readStoredEntry(value: object): {
   const { media: _media, elements: _elements, ...rest } = stored as Record<string, unknown>;
   const document = { ...rest, ...read, ...text } as Record<string, unknown>;
   delete document.elements;
-  const placed = pageAndProfile(stored, text.elements, carry);
+  const lined = text.elements.map((element, index) => lines(read.elements[index], element, boxes)) as LabelElement[];
+  const placed = pageAndProfile(stored, lined, carry);
   return {
-    document: { ...document, ...placed } as unknown as LabelDocument,
+    document: withLineBoxes({ ...document, ...placed } as unknown as LabelDocument, boxes),
     carry,
     data,
   };

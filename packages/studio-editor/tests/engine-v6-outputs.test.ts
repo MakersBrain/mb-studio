@@ -51,9 +51,9 @@ import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
  *   `prepareDocumentForOutput` and `exportSheetPdf`, as `scripts/generate_outputs_today_fixture.ts` of the SDK runs
  *   them, and both are the PDFs of `fixtures/engine-outputs-today.json`.
  * - The E2-02 plan records whose documents are the v5 corpus's (`fixtures/thermal-plan/records.json`), replayed from
- *   the converted goldens through the worker's `planPrintV6`, give the recorded plan bytes or error; the 18 records of
- *   `images` and `image-crop-small`, whose goldens print another raster on v6 on purpose, give those of
- *   `fixtures/engine-print.json`.
+ *   the converted goldens through the worker's `planPrintV6`, give the recorded plan bytes or error; the 76 records of
+ *   `images` and `image-crop-small` (E1 question 4), and of `colours`, `elements` and `media-continuous-fit` (story
+ *   E3-52), whose goldens print another raster on v6 on purpose, give those of `fixtures/engine-print.json`.
  * - A La Poste PDF gives through `importLaPoste` the stamps `inspectLaPoste` gives: the same pages, slots and sizes,
  *   and PNGs that decode to the same grey pixels.
  * - A PDF export through a `pdf` profile without `dpi` draws its page at 300 dpi.
@@ -439,9 +439,9 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     return copy(goldens.get(name)!);
   };
 
-  it('covers the 266 records of the corpus and the 18 of the v6 rasters', () => {
+  it('covers the 208 records of the corpus and the 76 of the v6 rasters', () => {
     const v6 = corpus.filter((record) => record.documents.some((id) => v6Raster(id.slice(3))));
-    expect([corpus.length - v6.length, v6.length]).toEqual([266, 18]);
+    expect([corpus.length - v6.length, v6.length]).toEqual([208, 76]);
     expect(v6.every((record) => v6Plans.has(record.name))).toBe(true);
   });
 

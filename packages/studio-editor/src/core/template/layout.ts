@@ -163,6 +163,8 @@ export function emptyLayout(document: LabelDocument): LabelDocument {
       .map((resource) => pick(resource, 'sha256', 'name', 'mediaType', 'byteLength')),
     fonts: fonts.map((font) => structuredClone(pick(font, 'id', 'family', 'weight', 'style', 'source'))),
     ...(template && { template: emptyTemplate(template) }),
+    // The boxes of the file's lines, which keep the layout's unedited lines where they printed (story E3-52).
+    ...(document.lineBoxes && { lineBoxes: structuredClone(document.lineBoxes) }),
   };
 }
 

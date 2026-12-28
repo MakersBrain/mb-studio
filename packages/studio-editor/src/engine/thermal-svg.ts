@@ -27,7 +27,7 @@ export function printsAsSvg(element: ThermalElement): boolean {
  */
 export function thermalSvgResource(
   element: ThermalElement,
-  box: { width: number; height: number; opacity: number } = {
+  box: { width: number; height: number; opacity: number; scale?: number } = {
     width: fromMicrometres(element.transform.width),
     height: fromMicrometres(element.transform.height),
     opacity: fromPermille(element.opacity ?? 1000),
@@ -77,7 +77,9 @@ export function thermalSvgResource(
       : '';
   const pattern = element.fillPattern ? thermalPattern(element) : '';
   const defs = `${gradient}${pattern}`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${n(height)}" width="${n(width)}mm" height="${n(height)}mm"><defs>${defs}</defs>${content}</svg>`;
+  // The size the drawing declares, which the SDK rasterizes it at: its box's, or `box.scale` times it (`drawingScale`).
+  const scale = box.scale ?? 1;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${n(height)}" width="${n(width * scale)}mm" height="${n(height * scale)}mm"><defs>${defs}</defs>${content}</svg>`;
   return svgResource(element, svg);
 }
 

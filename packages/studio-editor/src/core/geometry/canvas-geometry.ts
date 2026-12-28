@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Bounds, PathCommand, PathGenerator, Point } from '../../model/model.js';
 import type { LabelElement, ShapeElement } from '../../model/model.js';
-import { fromThousandths, transformInMm } from '../../model/units.js';
+import { fromMicrometres, fromThousandths, transformInMm } from '../../model/units.js';
 import { strokeWidthMm } from '../paint.js';
+import { NO_HEIGHT } from './line-geometry.js';
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 // Preserve the Canvas scale constant used by pointer calculations and rendering.
@@ -232,8 +233,11 @@ export function hitTestElement(element: LabelElement, point: Point, toleranceMm:
     y: -Math.sin(angle) * dx + Math.cos(angle) * dy + t.height / 2,
   };
   const inside = local.x >= 0 && local.x <= t.width && local.y >= 0 && local.y <= t.height;
-  if (element.type === 'line')
-    return Math.abs(local.y - t.height / 2) <= Math.max(toleranceMm, strokeWidthMm(element) / 2);
+  if (element.type === 'line') {
+    // The segment across the middle of the box (story E3-52), its ends included within the tolerance.
+    const reach = Math.max(toleranceMm, strokeWidthMm(element) / 2);
+    return local.x >= -toleranceMm && local.x <= t.width + toleranceMm && Math.abs(local.y - t.height / 2) <= reach;
+  }
   if (element.type === 'path') {
     const points: Point[] = [];
     let previous: Point | undefined;
@@ -351,8 +355,10 @@ export function resizedBounds(
   const horizontalDelta = east ? delta.x : west ? -delta.x : 0;
   const verticalDelta = south ? delta.y : north ? -delta.y : 0;
   const scale = fromCenter ? 2 : 1;
-  let width = Math.max(0.1, bounds.width + horizontalDelta * scale);
-  let height = Math.max(0.1, bounds.height + verticalDelta * scale);
+  // An axis the handle does not move keeps its size: a level line's box of no height is not raised to 0.1 mm, which
+  // would move the line to the middle of the taller box (story E3-52).
+  let width = horizontalDelta ? Math.max(0.1, bounds.width + horizontalDelta * scale) : bounds.width;
+  let height = verticalDelta ? Math.max(0.1, bounds.height + verticalDelta * scale) : bounds.height;
   if (preserve) {
     const ratio = bounds.width / bounds.height;
     if ((east || west) && (north || south)) {
@@ -404,16 +410,20 @@ export function drawnPlacement(a: Point, b: Point) {
   };
 }
 
-/** Places a line from the first pointer position to the second one. */
+/**
+ * Places a line from the first pointer position to the second one: a box of no height across the segment, which is
+ * where both print routes draw it (story E3-52, `line-geometry.ts`), in millimetres.
+ */
 export function drawnLinePlacement(a: Point, b: Point) {
   const round = (value: number) => Math.round(value * 10) / 10;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.max(0.5, Math.hypot(dx, dy));
   const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const height = fromMicrometres(NO_HEIGHT);
   return {
-    at: { x: round(center.x - length / 2), y: round(center.y - 0.25) },
-    size: { width: round(length), height: 0.5 },
+    at: { x: round(center.x - length / 2), y: round(center.y) - height / 2 },
+    size: { width: round(length), height },
     rotation: (Math.atan2(dy, dx) * 180) / Math.PI,
   };
 }

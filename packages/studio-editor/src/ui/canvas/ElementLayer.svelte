@@ -437,12 +437,21 @@
     outline: 1px dashed var(--mble-border-strong);
     outline-offset: -1px;
   }
-  /* A line's box is a pixel tall: a strip a few screen pixels either side of it, which does not grow with the zoom,
-     takes its clicks too (story E3-11). */
+  /* A line is the segment across the middle of its box, which turns with the box about its centre (story E3-52): its
+     box has no height unless an older file or a typed height gave it one. A strip a few screen pixels either side of
+     the segment, which does not grow with the zoom, takes its clicks, with the outline it draws, and the rest of a box
+     with a height lets them through (story E3-11). */
+  .element.line {
+    pointer-events: none;
+  }
   .element.line::before {
     position: absolute;
-    inset: calc(-3px * var(--inverse-zoom, 1)) 0;
+    left: 0;
+    right: 0;
+    top: calc(50% - 0.5px - 3px * var(--inverse-zoom, 1));
+    height: calc(1px + 6px * var(--inverse-zoom, 1));
     content: '';
+    pointer-events: auto;
   }
   /* A triangle takes clicks in the triangle it draws, not in the corners of its box: its element lets them through to
      a child clipped to the triangle, so the hover mark and the focus ring drawn on the element stay whole (story
@@ -516,14 +525,18 @@
     overflow: visible;
     pointer-events: none;
   }
-  /* A line is its outline, centred on the element's 1px box: it has no fill, and nothing shows without an outline. It
-     is scaled to its width, which a transform keeps exact where a box's height is rounded to whole pixels before the
-     zoom (story E3-11). */
+  /* A line is its outline, a pixel tall, scaled to its width and moved to the middle of its box (story E3-52): it has
+     no fill, and nothing shows without an outline. Its transform keeps both exact, where a box's height and place are
+     rounded to whole pixels before the zoom (story E3-11). */
   .element span.line-preview {
+    position: absolute;
+    left: 0;
+    top: 0;
     height: 1px;
     border: 0;
     background: var(--mb-stroke, transparent);
-    transform: scaleY(var(--mb-stroke-scale, 1));
+    transform: translateY(calc(var(--mb-middle, 0px) - 0.5px)) scaleY(var(--mb-stroke-scale, 1));
+    pointer-events: auto;
   }
   .path-preview {
     display: block;
