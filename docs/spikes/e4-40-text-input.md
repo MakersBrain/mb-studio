@@ -12,7 +12,7 @@ Measured on 2026-12-28 against mb-studio `3d2f412` (`origin/main`), with
 spike S2's text module (mb-printer-sdk `spike/s2-text-layout`, `3398782`,
 on crates.io's parley 0.14.0, opt-level "z") extended for the editor. The
 harness and every raw result are on the kept branch `spike/e4-40-text-input`
-of mb-studio, commit `68cfbef` ([Harness](#harness)).
+of mb-studio, commit `769a753` ([Harness](#harness)).
 
 Results marked **synthetic** come from CDP input commands
 (`Input.insertText`, `Input.imeSetComposition`), Playwright key presses or
@@ -555,7 +555,7 @@ owns the check.
 ## Harness
 
 The harness is on the branch `spike/e4-40-text-input` of mb-studio, commit
-`68cfbef`, folder `spikes/e4-40/`, kept and never merged, as E2-41's is. Its
+`769a753`, folder `spikes/e4-40/`, kept and never merged, as E2-41's is. Its
 `README.md` has the setup, the commands and the owner's steps; `results/`
 holds every run this record cites: `checks-chromium.json`,
 `checks-firefox.json` and `checks-webkit.json`; `bench-chromium.json`
