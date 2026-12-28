@@ -475,6 +475,38 @@ describe('saving a package that was opened', () => {
     expect(await checkWriterRules(await bytesOf(fromBytes), validate)).toBeUndefined();
   });
 
+  it('writes stored, from its checked bytes, a resource another zip tool deflated', async () => {
+    const document = await twoResources();
+    const bytes = resourceBytes(document);
+    // The package as another zip tool might write it: the same entries, the resources deflated too.
+    const other = await writeZip(
+      [
+        { name: 'mimetype', data: encoder.encode(PACKAGE_MIMETYPE) },
+        { name: 'document.json', data: packageDocumentJson(document), compression: 'deflate' },
+        { name: 'meta.json', data: packageMetaJson(document, 'another tool'), compression: 'deflate' },
+        ...[...bytes.keys()]
+          .sort()
+          .map((hash) => ({ name: `resources/${hash}`, data: bytes.get(hash)!, compression: 'deflate' as const })),
+      ],
+      { maxRatio: PACKAGE_LIMITS.ratio },
+    );
+    expect(other.entries.filter((entry) => entry.name.startsWith('resources/')).map((entry) => entry.method)).toEqual([
+      8, 8,
+    ]);
+    for (const mode of ['lazy', 'eager'] as const) {
+      const { opened } = await open(blobSource(other.blob), { mode });
+      const saved = await bytesOf(
+        await writePackage({
+          document: { ...opened.document, title: `Saved after a ${mode} open` },
+          generatorVersion: VERSION,
+          resources: openedPackageResources(opened),
+        }),
+      );
+      expect(await checkWriterRules(saved, validate), mode).toBeUndefined();
+      expect((await open(saved)).blobs, mode).toEqual(bytes);
+    }
+  });
+
   it('copies slices of the Blob the reader opened, even when the source’s blob is replaced afterwards', async () => {
     const document = await twoResources();
     const written = await writePackage({ document, generatorVersion: VERSION });
