@@ -6,8 +6,8 @@
  * `materializeZoneBatchV6`), and `fields` and `resolveRecord`, which the inline host runs synchronously and the worker
  * also answers, for a page without an inline host. Story E3-05 adds `export`, `planSheet` and the pages of `planPrint`
  * over the Studio module (as `exportDocument`, `planSheetV6` and `v6PrintPages`, which the print's planner in
- * `printer-sdk-adapter.ts` plans), `importPdf` and `importLaPoste` over the PDF module, and story E3-06's
- * `projectForPrint`.
+ * `printer-sdk-adapter.ts` plans, with the parts it sends, `printParts`, and the options it plans with, `jobRequest`),
+ * `importPdf` and `importLaPoste` over the PDF module, and story E3-06's `projectForPrint`.
  *
  * Each function of the module takes the document as the UTF-8 bytes of its JSON, which the call cuts to one byte over
  * the 16 MiB of a document (`boundDocument`), so the module refuses a longer one with `request.too_large` without the
@@ -30,6 +30,7 @@ import {
   type DocumentFields,
   type EngineCall,
   type EngineError,
+  type JobOptions,
   type MaterializedRecord,
   type MeasureResult,
   type PrintSource,
@@ -188,6 +189,58 @@ export function v6PrintPages(module: Pick<StudioSdkWasm, 'renderMonoPageV6'>, pa
     if ('documents' in part) for (const document of part.documents) draw(document, [undefined]);
     else draw(part.template, 'indices' in part.records ? part.records.indices : part.records.rows);
     return pages;
+  });
+}
+
+/**
+ * The parts a v6 print sends (story E3-05): at most `size` documents, or records of the template, in each, in order
+ * (`PRINT_PART_DOCUMENTS` of `printer-sdk-adapter.ts`); a source of none is one part of none, which the printer module
+ * refuses as it refuses an empty job.
+ */
+export function printParts(source: PrintSource, size: number): PrintSource[] {
+  const parts: PrintSource[] = [];
+  if ('documents' in source) {
+    for (let index = 0; index < source.documents.length; index += size)
+      parts.push({ documents: source.documents.slice(index, index + size) });
+  } else if ('indices' in source.records) {
+    const { indices } = source.records;
+    for (let index = 0; index < indices.length; index += size)
+      parts.push({ template: source.template, records: { indices: indices.slice(index, index + size) } });
+  } else {
+    const { rows } = source.records;
+    for (let index = 0; index < rows.length; index += size)
+      parts.push({ template: source.template, records: { rows: rows.slice(index, index + size) } });
+  }
+  return parts.length ? parts : [source];
+}
+
+/**
+ * The options JSON of the printer module's `plan` for a v6 print (story E3-05): `JobOptions` as `printRequest`
+ * (`printer-sdk-adapter.ts`) writes a v5 print's, `batch: true` for a batch, and the continuous job where the options
+ * name any of its four fields, its extra feeds 0 and its copies unchained where they are absent (a continuous job
+ * without `cutMode` is the printer module's to refuse). `raster` is not sent: the pages are mono already, drawn with
+ * the profile's raster settings.
+ */
+export function jobRequest(options: JobOptions): string {
+  const continuous = [options.cutMode, options.chainCopies, options.extraFeedBefore, options.extraFeedAfter].some(
+    (value) => value !== undefined,
+  );
+  return JSON.stringify({
+    copies: options.copies,
+    ...(options.density === undefined ? {} : { density: options.density }),
+    streaming: !!options.streaming,
+    lzo: !!options.lzo,
+    ...(continuous
+      ? {
+          continuous: {
+            cutMode: options.cutMode,
+            extraFeedBeforeUm: options.extraFeedBefore ?? 0,
+            extraFeedAfterUm: options.extraFeedAfter ?? 0,
+            chainCopies: !!options.chainCopies,
+          },
+        }
+      : {}),
+    ...(options.batch ? { batch: true } : {}),
   });
 }
 

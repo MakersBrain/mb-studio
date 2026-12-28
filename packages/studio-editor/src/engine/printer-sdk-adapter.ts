@@ -60,7 +60,7 @@ import {
 import { printerCall } from './printer-calls.js';
 import { fromSdkDocument, toSdkDocument, toThermalDocument } from './sdk-document.js';
 import { withStudioErrors } from './studio-errors.js';
-import { createV6Methods, v6PrintPages } from './v6-methods.js';
+import { createV6Methods, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
 import {
   adaptSdkProtocolPlan,
@@ -591,35 +591,13 @@ export function createV6PrintPlanner(
 }
 
 /**
- * The parts a v6 print sends (story E3-05): at most `PRINT_PART_DOCUMENTS` documents, or records of the template, in
- * each, in order; a source of none is one part of none, which the printer module refuses as it refuses an empty job.
- */
-export function printParts(source: PrintSource): PrintSource[] {
-  const parts: PrintSource[] = [];
-  const size = PRINT_PART_DOCUMENTS;
-  if ('documents' in source) {
-    for (let index = 0; index < source.documents.length; index += size)
-      parts.push({ documents: source.documents.slice(index, index + size) });
-  } else if ('indices' in source.records) {
-    const { indices } = source.records;
-    for (let index = 0; index < indices.length; index += size)
-      parts.push({ template: source.template, records: { indices: indices.slice(index, index + size) } });
-  } else {
-    const { rows } = source.records;
-    for (let index = 0; index < rows.length; index += size)
-      parts.push({ template: source.template, records: { rows: rows.slice(index, index + size) } });
-  }
-  return parts.length ? parts : [source];
-}
-
-/**
  * `Engine.planPrint` on the page (story E3-05), as `createPrintMethods` makes the v5 print: the source goes to
- * `planner` in parts (`printParts`), each one call, so that between two of them the print stops once `call.signal`
- * has fired and a call made meanwhile, a preview's, runs before the next part; the last part also plans, in one call
- * of the printer module that runs to its end once started, and a cancelled call's plan is dropped. A job that fails
- * or is cancelled at any part drops the pages kept for it (`dropPrintV6`). It rejects only with an `EngineError`
- * (`engine.cancelled` for a cancelled job, `engine.unknown` for a source that is no `PrintSource`), or a trap in one
- * host.
+ * `planner` in parts of `PRINT_PART_DOCUMENTS` (`printParts`), each one call, so that between two of them the print
+ * stops once `call.signal` has fired and a call made meanwhile, a preview's, runs before the next part; the last part
+ * also plans, in one call of the printer module that runs to its end once started, and a cancelled call's plan is
+ * dropped. A job that fails or is cancelled at any part drops the pages kept for it (`dropPrintV6`). It rejects only
+ * with an `EngineError` (`engine.cancelled` for a cancelled job, `engine.unknown` for a source that is no
+ * `PrintSource`), or a trap in one host.
  */
 export function createV6PrintMethods(planner: V6PrintPlanner): V6PrintMethods {
   let jobs = 0;
@@ -633,7 +611,7 @@ export function createV6PrintMethods(planner: V6PrintPlanner): V6PrintMethods {
       let start = 0;
       try {
         // A source that is no `PrintSource` fails here, as `engine.unknown`.
-        const parts = printParts(source);
+        const parts = printParts(source, PRINT_PART_DOCUMENTS);
         const last = parts.pop()!;
         for (const part of parts) {
           started(call);
@@ -1041,35 +1019,6 @@ function printRequest(options: PrintOptions, batch: boolean): string {
     ...(batch ? { batch: true } : {}),
   });
 }
-/**
- * The options JSON of the printer module's `plan` for a v6 print (story E3-05): `JobOptions` as `printRequest` writes a
- * v5 print's, `batch: true` for a batch, and the continuous job where the options name any of its four fields, its
- * extra feeds 0 and its copies unchained where they are absent (a continuous job without `cutMode` is the printer
- * module's to refuse). `raster` is not sent: the pages are mono already, drawn with the profile's raster settings.
- */
-export function jobRequest(options: JobOptions): string {
-  const continuous = [options.cutMode, options.chainCopies, options.extraFeedBefore, options.extraFeedAfter].some(
-    (value) => value !== undefined,
-  );
-  return JSON.stringify({
-    copies: options.copies,
-    ...(options.density === undefined ? {} : { density: options.density }),
-    streaming: !!options.streaming,
-    lzo: !!options.lzo,
-    ...(continuous
-      ? {
-          continuous: {
-            cutMode: options.cutMode,
-            extraFeedBeforeUm: options.extraFeedBefore ?? 0,
-            extraFeedAfterUm: options.extraFeedAfter ?? 0,
-            chainCopies: !!options.chainCopies,
-          },
-        }
-      : {}),
-    ...(options.batch ? { batch: true } : {}),
-  });
-}
-
 /**
  * Reads the plan that the printer module's `plan` and `statusPlan` return (story E2-37): its writes are bytes already,
  * which the plan keeps as its SDK actions, so that `executePlan` gets the plan the module made.

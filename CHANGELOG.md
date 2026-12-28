@@ -16,9 +16,9 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   thermal profile in the engine worker and plans the pages there in one
   call of the printer module, the page sending the documents or a
   template's records in parts of 16, as a v5 print does
-  (`createV6PrintPlanner`, `createV6PrintMethods`, `printParts`,
-  `jobRequest`). Each rejects only with an `EngineError`. In the `/engine`
-  exports, no type loses or renames a member, but an object written to
+  (`createV6PrintPlanner`, `createV6PrintMethods` and `V6PrintPlanner`).
+  Each rejects only with an `EngineError`. In the `/engine` exports, no
+  type loses or renames a member, but an object written to
   `Engine`, `StudioSdkWasm` or `PdfSdkWasm` must add the new ones: `Engine`
   gains `projectForPrint` (`PrintProjectionRequest`, `PrintLimits`,
   `ProjectedDocument`), which C2 deletes; `ExportRequest` gains `locale`

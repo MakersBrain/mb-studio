@@ -20,10 +20,8 @@ import {
 import {
   createPrinterMethods,
   createPrinterSdk,
-  jobRequest,
   parseBuildInfo,
   PRINT_PART_DOCUMENTS,
-  printParts,
   type PdfSdkWasm,
   type PrinterSdkWasm,
   type SdkMonoPage,
@@ -32,7 +30,7 @@ import {
 } from '../src/engine/printer-sdk-adapter.js';
 import { unknownError } from '../src/engine/host.js';
 import { adaptSdkProtocolPlan } from '../src/engine/sdk-types.js';
-import { hostToday, printProfile } from '../src/engine/v6-methods.js';
+import { hostToday, jobRequest, printParts, printProfile } from '../src/engine/v6-methods.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import { parseDocument } from '../src/formats/files.js';
 import type { StudioDocument } from '../src/model/generated.js';
@@ -468,7 +466,9 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     const rows = Array.from({ length: 40 }, (_, index) => ({ name: `Item ${index}`, price: `${index}.00`, qty: '1' }));
     const source: PrintSource = { template: document, records: { rows } };
     expect(
-      printParts(source).map((part) => ('records' in part && 'rows' in part.records ? part.records.rows.length : 0)),
+      printParts(source, PRINT_PART_DOCUMENTS).map((part) =>
+        'records' in part && 'rows' in part.records ? part.records.rows.length : 0,
+      ),
     ).toEqual([PRINT_PART_DOCUMENTS, PRINT_PART_DOCUMENTS, 40 - 2 * PRINT_PART_DOCUMENTS]);
     // A batch: a job that is not one prints one page.
     const options: JobOptions = { copies: 1, streaming: false, lzo: false, batch: true };
