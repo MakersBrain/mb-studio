@@ -19,6 +19,10 @@ import type { LabelDocument, LabelElement, ResourceOrigin } from '../model/model
 interface StoredElement {
   id: string;
   type: string;
+  /** Millimetres and degrees, before story E3-10 gave the model micrometres and millidegrees. */
+  transform?: { x: number; y: number; width: number; height: number; rotation: number };
+  /** A fraction from 0 to 1, before story E3-10 gave the model permille. */
+  opacity?: number;
   /** The paint order, lowest first; the writer of the time wrote it as `zOrder`. */
   zIndex: number;
   /** The group that lists the element, which repeated the group's `childIds`. */
@@ -141,6 +145,42 @@ function resourcesByHash(
 }
 
 /**
+ * Step 5, story E3-10: the transform in micrometres and millidegrees and the opacity in permille, rounded as the writer
+ * of the time wrote them to v5 (`mm()` for lengths, `Math.round` for millidegrees and permille). The writer also kept
+ * the stored values themselves, unrounded, in the editor state: the opacity, and the transform and the opacity of a
+ * thermal fallback. Where the rounding changes a value the carry keeps it, so the writer writes it as it was stored.
+ * Each value keeps its key's place in the element, and the transform its keys' order.
+ */
+function units(element: unknown, carry: V5Carry): unknown {
+  if (!isElement(element)) return element;
+  const micrometres = (value: number) => Math.sign(value) * Math.floor(Math.abs(value) * 1000 + 0.5) + 0;
+  const thousandths = (value: number) => Math.round(value * 1000) + 0;
+  const result: Record<string, unknown> = { ...element };
+  const { transform, opacity } = element;
+  if (transform && typeof transform === 'object') {
+    const model = Object.fromEntries(
+      Object.entries(transform).map(([key, value]) => [
+        key,
+        typeof value !== 'number' ? value : key === 'rotation' ? thousandths(value) : micrometres(value),
+      ]),
+    );
+    result.transform = model;
+    const stored: Record<string, unknown> = transform;
+    if (Object.entries(model).some(([key, value]) => typeof value === 'number' && value / 1000 !== stored[key]))
+      entryOf(carry, element.id).transform = { value: model as never, exact: structuredClone(transform) };
+  }
+  if (typeof opacity === 'number') {
+    const permille = thousandths(Math.max(0, Math.min(1, opacity)));
+    result.opacity = permille;
+    if (permille / 1000 !== opacity) {
+      const entry = entryOf(carry, element.id);
+      entry.exact = { ...entry.exact, opacity: { value: permille, exact: opacity } };
+    }
+  }
+  return result;
+}
+
+/**
  * Today's model, and the carry to write it with, for an entry stored in the old form (`version: 4`), without changing
  * the entry. Only the input is typed, by the frozen types above: the rest of the entry is taken as stored.
  */
@@ -150,5 +190,9 @@ export function readStoredEntry(value: object): { document: LabelDocument; carry
   if (!Array.isArray(stored.elements)) return { document: stored as LabelDocument, carry };
   keyOrder(stored.elements, carry);
   const elements = paintOrder(stored.elements).map(codeNames);
-  return { document: { ...stored, ...resourcesByHash(stored, elements, carry) } as LabelDocument, carry };
+  const read = resourcesByHash(stored, elements, carry);
+  return {
+    document: { ...stored, ...read, elements: read.elements.map((element) => units(element, carry)) } as LabelDocument,
+    carry,
+  };
 }

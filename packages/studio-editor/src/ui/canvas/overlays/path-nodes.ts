@@ -9,6 +9,7 @@ import { CANVAS_PX_PER_MM } from '../../../core/geometry/canvas-geometry.js';
 import { elementRootOffset } from '../../../core/geometry/zones.js';
 import { insertPathNode } from '../../../core/commands.js';
 import type { LabelElement, Point } from '../../../model/model.js';
+import { transformInMm } from '../../../model/units.js';
 import type { EditorStore } from '../../store.svelte.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
@@ -134,20 +135,17 @@ export function pathPoint(
   const rect = media?.getBoundingClientRect();
   const scale = pxPerMm * editor.view.zoom;
   const offset = elementRootOffset(editor.document, element);
+  const box = transformInMm(element.transform);
   const raw = {
-    x: (event.clientX - (rect?.left ?? 0)) / scale - offset.x - element.transform.x,
-    y: (event.clientY - (rect?.top ?? 0)) / scale - offset.y - element.transform.y,
+    x: (event.clientX - (rect?.left ?? 0)) / scale - offset.x - box.x,
+    y: (event.clientY - (rect?.top ?? 0)) / scale - offset.y - box.y,
   };
-  const angle = (element.transform.rotation * Math.PI) / 180;
-  const dx = raw.x - element.transform.width / 2;
-  const dy = raw.y - element.transform.height / 2;
+  const angle = (box.rotation * Math.PI) / 180;
+  const dx = raw.x - box.width / 2;
+  const dy = raw.y - box.height / 2;
   return {
-    x:
-      (Math.cos(angle) * dx + Math.sin(angle) * dy + element.transform.width / 2) /
-      Math.max(0.1, element.transform.width),
-    y:
-      (-Math.sin(angle) * dx + Math.cos(angle) * dy + element.transform.height / 2) /
-      Math.max(0.1, element.transform.height),
+    x: (Math.cos(angle) * dx + Math.sin(angle) * dy + box.width / 2) / Math.max(0.1, box.width),
+    y: (-Math.sin(angle) * dx + Math.cos(angle) * dy + box.height / 2) / Math.max(0.1, box.height),
   };
 }
 function pointLineDistance(point: Point, start: Point, end: Point): number {

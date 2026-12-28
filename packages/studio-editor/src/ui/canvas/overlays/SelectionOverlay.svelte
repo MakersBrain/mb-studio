@@ -9,6 +9,7 @@
   import { selectionBounds as rootSelectionBounds } from '../../../core/geometry/zones.js';
   import type { Bounds, LabelDocument, LabelElement, Point } from '../../../model/model.js';
   import { isEffectivelyLocked } from '../../../model/model.js';
+  import { fromMillidegrees } from '../../../model/units.js';
   import type { EditorStore } from '../../store.svelte.js';
   import type { CanvasInteractions } from '../interaction.svelte.js';
   interface Props {
@@ -73,7 +74,7 @@
       event,
       elements.map((item) => item.id),
       { x: selectionBounds.x + selectionBounds.width / 2, y: selectionBounds.y + selectionBounds.height / 2 },
-      elements[0].transform.rotation,
+      fromMillidegrees(elements[0].transform.rotation),
     );
     event.stopPropagation();
   }
@@ -101,7 +102,7 @@
 
 {#if selectionBounds && editor.tool !== 'nodes'}<div
     class="selection-box"
-    style={`${boundsStyle(selectionBounds, drag?.kind === 'move' ? dragPreviewDelta : undefined)};${activeLine ? `transform:rotate(${activeLine.transform.rotation}deg);transform-origin:center` : ''};--inverse-zoom:${1 / editor.view.zoom}`}
+    style={`${boundsStyle(selectionBounds, drag?.kind === 'move' ? dragPreviewDelta : undefined)};${activeLine ? `transform:rotate(${fromMillidegrees(activeLine.transform.rotation)}deg);transform-origin:center` : ''};--inverse-zoom:${1 / editor.view.zoom}`}
   >
     {#if selectionHasEllipse}<span class="ellipse-center" aria-label="Ellipse center" title="Ellipse center"
       ></span>{/if}

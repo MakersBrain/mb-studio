@@ -265,6 +265,48 @@ test('selected elements follow the pointer before their move is committed', asyn
   expect(Number(await page.getByLabel('Y (mm)').inputValue())).toBeGreaterThan(initialY);
 });
 
+test('nudges and drags land on whole micrometres, and a hundred nudges each way return to the start', async ({
+  page,
+}) => {
+  // Story E3-10: the model holds micrometres, so the fields show what a saved file holds.
+  await page.goto('/');
+  await drawShape(page, 'Rectangle');
+  await page.getByLabel('X (mm)').fill('12.34');
+  await page.getByLabel('X (mm)').press('Tab');
+  await page.getByLabel('Y (mm)').fill('3.21');
+  await page.getByLabel('Y (mm)').press('Tab');
+  const element = page.locator('.element.rectangle');
+  await element.click();
+  await expect(element).toHaveClass(/selected/);
+  for (let step = 0; step < 100; step++) await page.keyboard.press('ArrowRight');
+  await expect(page.getByLabel('X (mm)')).toHaveValue('22.34');
+  for (let step = 0; step < 100; step++) await page.keyboard.press('ArrowLeft');
+  await expect(page.getByLabel('X (mm)')).toHaveValue('12.34');
+  const saved = async () => {
+    const download = page.waitForEvent('download');
+    await page.getByText('File', { exact: true }).click();
+    await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+    const file = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
+      elements: Array<{ transform: Record<string, number> }>;
+    };
+    return file.elements[0].transform;
+  };
+  expect(await saved()).toMatchObject({ x: 12_340, y: 3_210 });
+  // A drag by a pixel distance that is no whole number of micrometres, without snapping.
+  const box = (await element.boundingBox())!;
+  await page.keyboard.down('Alt');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 23.7, box.y + box.height / 2 + 11.3, { steps: 3 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  const dragged = await saved();
+  expect(Object.values(dragged).every((value) => Number.isInteger(value))).toBe(true);
+  expect(dragged.x).toBeGreaterThan(12_340);
+  // The field rounds to hundredths, as fields.ts does.
+  expect(Number(await page.getByLabel('X (mm)').inputValue())).toBe(Math.round((dragged.x / 1000) * 100) / 100);
+});
+
 test('resizing shows the new size live before the pointer is released', async ({ page }) => {
   await page.goto('/');
   await drawShape(page, 'Rectangle');
@@ -654,10 +696,11 @@ test('selection resize and label alignment controls are available on the canvas'
   expect(resized.right).toBeCloseTo(anchored.right, 3);
   expect(resized.bottom).toBeCloseTo(anchored.bottom, 3);
   await page.getByRole('button', { name: 'Align right', exact: true }).click();
-  expect(Number(await page.getByLabel('X (mm)').inputValue())).toBeCloseTo(
-    50 - Number(await page.getByLabel('Width').inputValue()),
-    4,
-  );
+  // The model holds whole micrometres (story E3-10), so a box 15.155 mm wide at 34.845 mm shows 15.16 and 34.85: compare
+  // the right edge with the label's in the layout values, to within a micrometre (about 0.004 px), instead of adding up
+  // the rounded fields.
+  const labelWidth = await page.locator('.media').evaluate((media) => parseFloat((media as HTMLElement).style.width));
+  expect((await edges()).right).toBeCloseTo(labelWidth, 2);
 });
 
 test('grouping selects the new group for immediate alignment', async ({ page }) => {
@@ -1257,7 +1300,7 @@ test('authoritative SDK renders a zone-local element with one non-origin transla
           type: 'rectangle' as const,
           strokeWidth: 0.2,
           filled: true,
-          transform: { x: 1, y: 2, width: 2, height: 2, rotation: 0 },
+          transform: { x: 1_000, y: 2_000, width: 2_000, height: 2_000, rotation: 0 },
           visible: true,
           locked: false,
           constraints: [{ kind: 'zone' as const, value: 'right' }],

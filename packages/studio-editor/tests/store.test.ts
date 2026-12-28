@@ -9,12 +9,13 @@ import {
   ungroup,
   type LabelElement,
 } from '../src/index.js';
+import { transformFromMm } from '../src/model/units.js';
 
 const shape = (id: string, x: number): LabelElement => ({
   id,
   name: id,
   type: 'rectangle',
-  transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
+  transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
   strokeWidth: 0.2,
@@ -50,7 +51,7 @@ describe('runes editor store', () => {
     editor.select(['a']);
     expect(editor.selectedElements.map((item) => item.id)).toEqual(['a']);
     editor.execute(moveElements(['a'], { x: 1, y: 0 }));
-    expect(editor.selectedElements[0].transform.x).toBe(3);
+    expect(editor.selectedElements[0].transform.x).toBe(3000);
     editor.select(['missing'], true);
     expect([...editor.selection]).toEqual(['a', 'missing']);
     editor.clearSelection();

@@ -10,6 +10,7 @@ import {
   type Resource,
 } from '@makersbrain/studio-editor';
 import { decodePng, imageDocument, pngResource } from '@makersbrain/studio-editor/engine';
+import { transformFromMm, transformInMm } from '@makersbrain/studio-editor/model';
 
 type Renderer = Pick<PrinterSdk, 'exportPng' | 'measure'>;
 
@@ -21,7 +22,8 @@ function logoSize(image: ImageElement, resource: Resource, dpi: number) {
   const w = header.getUint32(16);
   const h = header.getUint32(20);
   if (!w || !h || w * h < 256 * 1024) return;
-  const dots = (mm: number) => Math.round((Math.round(mm * 1000) * dpi) / 25400);
+  // Transforms are whole micrometres (story E3-10), what the SDK reads.
+  const dots = (micrometres: number) => Math.round((micrometres * dpi) / 25400);
   const width = dots(image.transform.width);
   const height = dots(image.transform.height);
   if (width < 1 || height < 1 || width * height >= w * h) return;
@@ -43,7 +45,8 @@ async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
   for (const image of images) {
     if (!image.visible || image.crop || image.invert || parentGroup(doc, image.id) || image.transform.rotation)
       continue;
-    if (image.transform.width > doc.media.width || image.transform.height > doc.media.height) continue;
+    const box = transformInMm(image.transform);
+    if (box.width > doc.media.width || box.height > doc.media.height) continue;
     if (images.some((other) => other !== image && other.resource === image.resource)) continue;
     const resource = doc.resources.find((entry) => entry.sha256 === image.resource);
     if (!resource) continue;
@@ -59,7 +62,12 @@ async function prepareLogos(sdk: Renderer, doc: LabelDocument) {
     Object.assign(logo.media, { width, height, dpi: doc.media.dpi, printableBounds: { x: 0, y: 0, width, height } });
     logo.resources = [resource];
     logo.elements = [
-      { ...image, constraints: undefined, fit: 'stretch', transform: { x, y, width, height, rotation: 0 } },
+      {
+        ...image,
+        constraints: undefined,
+        fit: 'stretch',
+        transform: transformFromMm({ x, y, width, height, rotation: 0 }),
+      },
     ];
     const png = await sdk.exportPng(logo);
     replacements.set(resource.sha256, await pngResource(png, resource.name));

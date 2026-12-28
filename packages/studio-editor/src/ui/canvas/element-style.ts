@@ -7,6 +7,7 @@ import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { shapeVertices } from '../../core/geometry/shape-geometry.js';
 import { elementRootBounds } from '../../core/geometry/zones.js';
 import type { LabelDocument, LabelElement, PathCommand, Point } from '../../model/model.js';
+import { fromPermille, transformInMm } from '../../model/units.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
 type PaintedElement = Extract<
@@ -15,9 +16,13 @@ type PaintedElement = Extract<
 >;
 type PathElement = Extract<LabelElement, { type: 'path' }>;
 
-/** `rank` is the element's place in the paint order, its index in the document's list, below the canvas chrome. */
+/**
+ * `rank` is the element's place in the paint order, its index in the document's list, below the canvas chrome.
+ * `offset` and `preview` are in millimetres.
+ */
 export const styleFor = (element: LabelElement, offset: Point, preview: Point | undefined, rank: number) => {
   const delta = preview ?? { x: 0, y: 0 };
+  const box = transformInMm(element.transform);
   const shape =
     element.type === 'line' ||
     element.type === 'rectangle' ||
@@ -31,7 +36,7 @@ export const styleFor = (element: LabelElement, offset: Point, preview: Point | 
   const visual = shape
     ? `--mb-fill:${shape.filled ? fillPaint(shape) : 'transparent'};--mb-stroke:${shape.strokeColor ?? 'black'};--mb-stroke-width:${shape.strokeWidth}px;--mb-stroke-style:${shape.strokeDash === 'dashed' ? 'dashed' : shape.strokeDash === 'dotted' ? 'dotted' : 'solid'};--mb-stroke-cap:${shape.strokeCap ?? 'butt'};--mb-stroke-join:${shape.strokeJoin ?? 'miter'};--mb-radius:${Math.max(0, ('cornerRadius' in shape ? shape.cornerRadius : 0) ?? 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
     : '';
-  return `${visual}left:${(element.transform.x + offset.x + delta.x) * pxPerMm}px;top:${(element.transform.y + offset.y + delta.y) * pxPerMm}px;width:${element.transform.width * pxPerMm}px;height:${element.transform.height * pxPerMm}px;transform:rotate(${element.transform.rotation}deg);opacity:${element.opacity ?? 1};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
+  return `${visual}left:${(box.x + offset.x + delta.x) * pxPerMm}px;top:${(box.y + offset.y + delta.y) * pxPerMm}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:rotate(${box.rotation}deg);opacity:${fromPermille(element.opacity ?? 1000)};z-index:${rank}${element.type === 'line' ? ';height:1px;transform-origin:50% 50%' : ''}`;
 };
 export function fillPaint(element: PaintedElement): string {
   const pattern = element.fillPattern;

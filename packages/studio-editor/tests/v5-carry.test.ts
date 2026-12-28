@@ -22,23 +22,24 @@ import {
   type LabelElement,
   type V5Carry,
 } from '../src/index.js';
+import { fromPermille, transformFromMm, transformInMm } from '../src/model/units.js';
 
 /**
- * The carry (story E3-07, `core/v5-carry.ts`). Nothing fills it until E3-10, so these tests give it an exact form by
- * hand: the opacity a v5 file held as 0.70000001, which the model reads as 0.7.
+ * The carry (story E3-07, `core/v5-carry.ts`). Most of these tests give it an exact form by hand: the opacity a v5
+ * file's editor state held as 0.70000001, which the model reads as 700 permille (story E3-10).
  */
 const shape = (id: string, x: number): LabelElement => ({
   id,
   name: id,
   type: 'rectangle',
-  transform: { x, y: 1, width: 5, height: 5, rotation: 0 },
+  transform: transformFromMm({ x, y: 1, width: 5, height: 5, rotation: 0 }),
   visible: true,
   locked: false,
   strokeWidth: 0.2,
   filled: false,
-  opacity: 0.7,
+  opacity: 700,
 });
-const exactOpacity = () => ({ exact: { opacity: { value: 0.7, exact: 0.70000001 } } });
+const exactOpacity = () => ({ exact: { opacity: { value: 700, exact: 0.70000001 } } });
 function label() {
   const document = defaultDocument('2026-12-27T00:00:00Z');
   document.elements = [shape('box', 2)];
@@ -64,12 +65,80 @@ describe('the v5 carry', () => {
     const state = (value: ReturnType<typeof toSdkDocument>) =>
       (value.extensions['makersbrain.editor:state'] as { elements: Record<string, unknown> }).elements.box;
     expect(state(toThermalDocument(document, carry))).toEqual(state(toSdkDocument(document, carry)));
-    const edited = { ...document, elements: [{ ...document.elements[0], opacity: 0.5 }] };
+    const edited = { ...document, elements: [{ ...document.elements[0], opacity: 500 }] };
     expect(savedOpacities(edited, carry)).toEqual({ box: 0.5 });
     // Back to the value it was read as, the element saves its original bytes again.
-    expect(savedOpacities({ ...edited, elements: [{ ...edited.elements[0], opacity: 0.7 }] }, carry)).toEqual({
+    expect(savedOpacities({ ...edited, elements: [{ ...edited.elements[0], opacity: 700 }] }, carry)).toEqual({
       box: 0.70000001,
     });
+  });
+
+  it('reads an opacity permille rounds into the exact form, and saves the file as it was read (story E3-10)', () => {
+    const { document } = label();
+    const file = JSON.parse(serializeDocument(document, emptyCarry()));
+    file.extensions['makersbrain.editor:state'].elements.box.opacity = 0.70000001;
+    const text = JSON.stringify(file, null, 2) + '\n';
+    const read = storedDocuments.decode(JSON.parse(text));
+    expect(read.document.elements[0].opacity).toBe(700);
+    expect(read.carry.elements.box).toEqual(exactOpacity());
+    expect(serializeDocument(read.document, read.carry)).toBe(text);
+  });
+
+  it('adds the exact opacity to what the carry already holds for the element, and saves the file as it was read (story E3-10)', () => {
+    const sha256 = 'ab'.repeat(32);
+    const document = defaultDocument('2026-12-28T00:00:00Z');
+    document.resources = [{ sha256, name: 'photo.png', mediaType: 'image/png', byteLength: 1, dataBase64: 'AA==' }];
+    document.elements = [
+      // A dashed rectangle prints as a drawing, so the editor state holds its thermal fallback.
+      { ...shape('box', 2), strokeDash: 'dashed', opacity: 123 } as LabelElement,
+      {
+        id: 'picture',
+        name: 'Picture',
+        type: 'image',
+        resource: sha256,
+        fit: 'contain',
+        dither: { algorithm: 'auto', threshold: 128 },
+        invert: false,
+        constraints: [{ kind: 'aspect' }],
+        transform: transformFromMm({ x: 10, y: 1, width: 5, height: 5, rotation: 0 }),
+        visible: true,
+        locked: false,
+        opacity: 123,
+      },
+    ];
+    // The file a build before E3-10 wrote for opacities of 0.12345: in the editor state, the fallback and the drawing.
+    const opacity = { value: 123, exact: 0.12345 };
+    const written = emptyCarry();
+    written.elements = { box: { exact: { opacity } }, picture: { exact: { opacity } } };
+    const text = serializeDocument(document, written);
+    const file = JSON.parse(text);
+    const state = file.extensions['makersbrain.editor:state'].elements;
+    expect([state.box.opacity, state.box.fallback.opacity, state.picture.opacity]).toEqual([0.12345, 0.12345, 0.12345]);
+
+    // The fallback's key order (E3-09) and the image's resource id (E3-13) are in the carry before the opacity is read.
+    const read = storedDocuments.decode(file);
+    expect(read.document.elements.map((element) => element.opacity)).toEqual([123, 123]);
+    expect(read.carry.elements.box).toEqual({ fallbackKeys: Object.keys(state.box.fallback), exact: { opacity } });
+    expect(read.carry.elements.picture).toEqual({
+      resource: { value: sha256, exact: file.elements[1].resource },
+      exact: { opacity },
+    });
+    expect(serializeDocument(read.document, read.carry)).toBe(text);
+  });
+
+  it('saves opacity 0 and 1 as before: 0 permille written, full opacity left out (story E3-10)', () => {
+    const document = defaultDocument('2026-12-28T00:00:00Z');
+    document.elements = [
+      { ...shape('clear', 2), opacity: 0 },
+      { ...shape('solid', 9), opacity: 1000 },
+      { ...shape('plain', 16), opacity: undefined },
+    ];
+    const file = toSdkDocument(document, emptyCarry());
+    expect(file.elements.map((element) => element.opacityPermille)).toEqual([0, undefined, undefined]);
+    expect(savedOpacities(document, emptyCarry())).toEqual({ clear: 0, solid: 1, plain: undefined });
+    const read = storedDocuments.decode(JSON.parse(JSON.stringify(file)));
+    expect(read.document.elements.map((element) => element.opacity)).toEqual([0, 1000, undefined]);
+    expect(read.carry).toEqual(emptyCarry());
   });
 
   it('compares values as JSON and copies what it writes', () => {
@@ -107,11 +176,15 @@ describe('the v5 carry', () => {
     expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.70000001 });
 
     // An edit of the copy saves what today's editor writes for it; the original keeps its bytes.
-    editor.execute(patchElement(copy, { opacity: 0.4 }));
+    editor.execute(patchElement(copy, { opacity: 400 }));
     expect(savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.4 });
-    // Saved with no carry, the file round-trips the model; with this hand-made one, the model reads the exact form.
+    // Saved with no carry, the file round-trips the model; with this one, reading it back gives the model the same
+    // permille and the carry the exact form again.
     expect(parseDocument(serializeDocument(editor.document, emptyCarry()))).toEqual(editor.document);
-    expect(parseDocument(serializeDocument(editor.document, editor.carry)).elements[0].opacity).toBe(0.70000001);
+    const reread = storedDocuments.decode(JSON.parse(serializeDocument(editor.document, editor.carry)));
+    expect(reread.document).toEqual(editor.document);
+    expect(reread.carry.elements.box).toEqual(exactOpacity());
+    expect(Object.hasOwn(reread.carry.elements, copy)).toBe(false);
   });
 
   it('gives the copies of a duplicated group their sources’ entries, and an inserted element none', () => {
@@ -164,10 +237,19 @@ describe('the v5 carry', () => {
     const read = storedDocuments.decode(stored);
     expect(read.document).toEqual(document);
     expect(read.upgraded).toBeUndefined();
-    // Until E3-10 moves values out of the model, reading fills nothing: the model holds the value, the file the bytes.
+    // A value the model holds exactly needs no exact form: reading fills nothing.
     expect(read.carry).toEqual(emptyCarry());
-    // An entry an earlier build stored holds the model of version 4, whose elements held their paint order.
-    const entry = { ...structuredClone(document), elements: document.elements.map((item) => ({ ...item, zIndex: 0 })) };
+    // An entry an earlier build stored holds the model of version 4, whose elements held their paint order, their
+    // transform in millimetres and degrees and their opacity as a fraction.
+    const entry = {
+      ...structuredClone(document),
+      elements: document.elements.map((item) => ({
+        ...item,
+        zIndex: 0,
+        transform: transformInMm(item.transform),
+        opacity: fromPermille(item.opacity!),
+      })),
+    };
     const legacy = storedDocuments.decode(entry);
     expect(legacy.document).toEqual(document);
     expect(legacy.upgraded).toEqual(toSdkDocument(document, emptyCarry()));

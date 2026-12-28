@@ -24,9 +24,10 @@ export function machineReadableWarnings(element: MachineReadableElement): string
     } catch (error) {
       warnings.push(error instanceof Error ? error.message : String(error));
     }
-    if (element.transform.height < 8)
+    // Transforms are micrometres (story E3-10).
+    if (element.transform.height < 8000)
       warnings.push('Barcode height is under 8 mm; verify scan reliability on the target printer.');
-    if (element.transform.width < 20)
+    if (element.transform.width < 20000)
       warnings.push('Barcode width is under 20 mm; verify bar-width and quiet-zone readability.');
   } else {
     try {
@@ -34,7 +35,7 @@ export function machineReadableWarnings(element: MachineReadableElement): string
     } catch (error) {
       warnings.push(error instanceof Error ? error.message : String(error));
     }
-    if (Math.min(element.transform.width, element.transform.height) < 10)
+    if (Math.min(element.transform.width, element.transform.height) < 10000)
       warnings.push('QR size is under 10 mm; verify scan reliability on the target printer.');
     if ((element.quietZone ?? DEFAULT_QR_QUIET_ZONE) < 2)
       warnings.push('QR quiet zone is under 2 modules; 4 modules is the standard.');

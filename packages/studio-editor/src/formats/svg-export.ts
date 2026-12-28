@@ -12,6 +12,7 @@ import { shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js
 import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
 import { elementRuns, resolveRun, runLines } from '../core/text/text-runs.js';
 import type { Bounds, TextElement, TextRun } from '../model/model.js';
+import { fromMillidegrees, fromPermille } from '../model/units.js';
 
 /** Builds a self-contained, physical-size SVG from an editor document. */
 export function exportSvg(
@@ -63,7 +64,7 @@ function renderElement(
   drawText?: (element: TextElement, box: Bounds) => string,
 ): string {
   const { x, y, width, height } = elementRootBounds(document, element);
-  const transform = `transform="rotate(${n(element.transform.rotation)} ${n(x + width / 2)} ${n(y + height / 2)})" opacity="${n(Math.max(0, Math.min(1, element.opacity ?? 1)))}"`;
+  const transform = `transform="rotate(${n(fromMillidegrees(element.transform.rotation))} ${n(x + width / 2)} ${n(y + height / 2)})" opacity="${n(opacity(element))}"`;
   const stroke =
     element.type === 'line' || 'strokeWidth' in element
       ? `stroke="${escapeXml(element.strokeColor ?? 'black')}" stroke-width="${n(element.strokeWidth)}" stroke-dasharray="${dashArray(element.strokeDash)}" stroke-linecap="${element.strokeCap ?? 'butt'}" stroke-linejoin="${element.strokeJoin ?? 'miter'}"`
@@ -119,7 +120,7 @@ function renderElement(
       ? document.elements.find((item) => item.id === element.textPathId && item.type === 'path')
       : undefined;
     if (textPath?.type === 'path') {
-      return `<text ${preserveSpaces} opacity="${n(Math.max(0, Math.min(1, element.opacity ?? 1)))}" font-family="${escapeXml(element.fontFamily)}" font-size="${n(element.fontSize)}" font-weight="${n(element.fontWeight)}" letter-spacing="${n(element.letterSpacing ?? 0)}"${textDecoration(element)} fill="${escapeXml(element.color ?? 'black')}"><textPath href="#mb-text-path-${escapeXml(textPath.id)}" startOffset="${n(Math.max(0, Math.min(100, element.textPathOffset ?? 0)))}%">${runSpans(element, elementRuns(element))}</textPath></text>`;
+      return `<text ${preserveSpaces} opacity="${n(opacity(element))}" font-family="${escapeXml(element.fontFamily)}" font-size="${n(element.fontSize)}" font-weight="${n(element.fontWeight)}" letter-spacing="${n(element.letterSpacing ?? 0)}"${textDecoration(element)} fill="${escapeXml(element.color ?? 'black')}"><textPath href="#mb-text-path-${escapeXml(textPath.id)}" startOffset="${n(Math.max(0, Math.min(100, element.textPathOffset ?? 0)))}%">${runSpans(element, elementRuns(element))}</textPath></text>`;
     }
     if (drawText) return `<g ${transform}>${drawText(element, { x, y, width, height })}</g>`;
     const anchor =
@@ -237,6 +238,8 @@ function templateAttribute(source: LabelElement | undefined): string {
 function dashArray(dash: 'solid' | 'dashed' | 'dotted' | undefined): string {
   return dash === 'dashed' ? '3 2' : dash === 'dotted' ? '0.6 1.4' : 'none';
 }
+/** The element's opacity as a fraction from 0 to 1; the model holds permille (story E3-10). */
+const opacity = (element: LabelElement) => Math.max(0, Math.min(1, fromPermille(element.opacity ?? 1000)));
 function gradientId(element: LabelElement): string {
   return `mb-gradient-${element.id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
 }
@@ -248,7 +251,7 @@ function textPathDefinition(document: LabelDocument, element: LabelElement): str
   const path = document.elements.find((item) => item.id === element.textPathId && item.type === 'path');
   if (!path || path.type !== 'path') return '';
   const bounds = elementRootBounds(document, path);
-  return `<path id="mb-text-path-${escapeXml(path.id)}" d="${pathData(path, bounds.x, bounds.y, bounds.width, bounds.height)}" fill="none" transform="rotate(${n(path.transform.rotation)} ${n(bounds.x + bounds.width / 2)} ${n(bounds.y + bounds.height / 2)})"/>`;
+  return `<path id="mb-text-path-${escapeXml(path.id)}" d="${pathData(path, bounds.x, bounds.y, bounds.width, bounds.height)}" fill="none" transform="rotate(${n(fromMillidegrees(path.transform.rotation))} ${n(bounds.x + bounds.width / 2)} ${n(bounds.y + bounds.height / 2)})"/>`;
 }
 function gradientDefinition(element: LabelElement): string {
   if (!('fillGradient' in element) || !element.fillGradient || element.fillGradient.stops.length < 2) return '';

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { moveToGroup, removeElements, ungroup } from '../../src/core/commands.js';
 import { defaultDocument, parentGroup, type LabelElement } from '../../src/model/model.js';
 import { elementRootBounds } from '../../src/core/geometry/zones.js';
+import { transformFromMm } from '../../src/model/units.js';
 
 function fixture() {
   const doc = defaultDocument();
@@ -13,7 +14,7 @@ function fixture() {
   const base = (id: string) => ({
     id,
     name: id,
-    transform: { x: 1, y: 2, width: 5, height: 5, rotation: 0 },
+    transform: transformFromMm({ x: 1, y: 2, width: 5, height: 5, rotation: 0 }),
     visible: true,
     locked: false,
   });

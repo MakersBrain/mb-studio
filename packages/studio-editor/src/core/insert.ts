@@ -8,6 +8,7 @@ import {
   type PathElement,
   type Point,
 } from '../model/model.js';
+import { fromMicrometres, transformFromMm } from '../model/units.js';
 import type { EditorPort } from './editor-port.js';
 import { visibleLabelArea } from './view.js';
 import { box3dPathCommands, spiralPathCommands } from './geometry/canvas-geometry.js';
@@ -168,8 +169,8 @@ export function insertPlacement(
     existing.some(
       (item) =>
         item.type === type &&
-        Math.abs(item.transform.x - point.x) < 0.005 &&
-        Math.abs(item.transform.y - point.y) < 0.005,
+        Math.abs(fromMicrometres(item.transform.x) - point.x) < 0.005 &&
+        Math.abs(fromMicrometres(item.transform.y) - point.y) < 0.005,
     );
   let at = clamp({ x: area.x + (area.width - size.width) / 2, y: area.y + (area.height - size.height) / 2 });
   for (let attempt = 0; attempt < 400 && occupied(at); attempt++) {
@@ -186,7 +187,10 @@ const defaultSize = (type: InsertType): InsertSize => ({
   height: type === 'text' ? 7 : 12,
 });
 
-/** Adds a default element of the requested kind at `at` (or a sensible free spot) and selects it. */
+/**
+ * Adds a default element of the requested kind at `at` (or a sensible free spot) and selects it. `at`, `size` and
+ * `rotation` are in millimetres and degrees, as the canvas gives them.
+ */
 export function insertElement(
   editor: EditorPort,
   type: InsertType,
@@ -215,7 +219,13 @@ export function insertElement(
   const base = {
     id: uuid(),
     name: insertLabels[type],
-    transform: { x: at.x, y: at.y, width: size.width, height: size.height, rotation: options.rotation ?? 0 },
+    transform: transformFromMm({
+      x: at.x,
+      y: at.y,
+      width: size.width,
+      height: size.height,
+      rotation: options.rotation ?? 0,
+    }),
     visible: true,
     locked: false,
   };

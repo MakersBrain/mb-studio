@@ -17,6 +17,7 @@ import {
   resizedBounds,
 } from '../../src/core/geometry/canvas-geometry.js';
 import { shapePathData, shapeVertices } from '../../src/core/geometry/shape-geometry.js';
+import { transformFromMm } from '../../src/model/units.js';
 
 const base = { id: 'x', name: 'x', visible: true, locked: false } as const;
 
@@ -73,7 +74,7 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
   const line = {
     ...base,
     type: 'line' as const,
-    transform: { x: 10, y: 10, width: 10, height: 0.5, rotation: 45 },
+    transform: transformFromMm({ x: 10, y: 10, width: 10, height: 0.5, rotation: 45 }),
     strokeWidth: 0.3,
     filled: false,
   };
@@ -82,7 +83,7 @@ it('hit-tests strokes instead of the rectangular bounds, including rotation', ()
   const path = {
     ...base,
     type: 'path' as const,
-    transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    transform: transformFromMm({ x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
     strokeWidth: 0.2,
     filled: false,
     commands: [

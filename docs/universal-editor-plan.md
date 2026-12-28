@@ -2964,6 +2964,55 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   goes offline right after the readers and the PDF import have loaded,
   without waiting for the cache, and the app shows no "ready offline"
   state: its footer says only whether the browser is online.
+- 2026-12-28 — E3-10 is done: the model holds each transform in whole
+  micrometres and millidegrees and each opacity in permille, from 0 to
+  1,000, as v5 and v6 store them. `model/units.ts`, exported from
+  `@makersbrain/studio-editor/model`, converts: out of the model by a
+  division, into it with one rounding half away from zero, the writer's
+  `mm()` (`toMicrometres`, `toMillidegrees`, `toPermille`, `transformInMm`,
+  `transformFromMm`). Geometry, the canvas and the fields still work in
+  millimetres, degrees and fractions and convert at their edges, and each
+  command rounds once: a nudge, drag, resize, rotation, align, distribute,
+  snap or typed value saves the element's v5 transform and opacity the build
+  before saved for it (a run of each command against that build gave the
+  same element fields), and a hundred nudges right then left return an
+  element to its start. `sdk-document.ts` copies the transform and reads the
+  editor state's opacity, a fraction, into permille, keeping a fraction
+  permille rounds as its exact form in the carry (`exact.opacity`,
+  `inPermille`); the editor state's opacity, the thermal fallback, its
+  drawing and `opacityPermille` are written in the old units from `v4Units`
+  (`engine/editor-metadata.ts`). `readStoredEntry` has a fifth step, after
+  E3-13's, that rounds a stored entry's millimetres, degrees and fractions
+  as the writer of the time did and keeps what it rounds in the carry
+  (`transform`, `exact.opacity`), so `check:v5-corpus` stays byte for byte.
+  What differs from the build before: a group's box can differ by a
+  micrometre after one command, because `fitGroupsToChildren` now unions the
+  rounded boxes of its children, so it matches the children saved (a review
+  saw this in 35 of 600 random single commands, and a group resized in the
+  browser saved 46,204 where the build before saved 46,205); over several
+  commands any value can differ by a micrometre, since the build before
+  carried float residue from one command to the next, and node edits of a
+  rotated path by up to about 19 micrometres over a hundred nudges each way,
+  under a sixth of a 203-dpi dot, though neither build returns such a path
+  to its start; where a command left a value between micrometres (a resize,
+  a rotation about the selection's centre, a distribute, a path edit), the
+  thermal fallback in the editor state and its drawing now hold the rounded
+  value, as saving and reopening gave before, so the drawing of a path or
+  dashed shape so edited can differ in a third decimal; a rotation of
+  exactly minus half a millidegree now rounds away from zero, where the
+  writer used `Math.round`; a typed opacity is held in permille, so the
+  editor state saves 0.123 for 0.12345. `transformElements` passes its
+  callback the transform in millimetres and degrees, and
+  `rebasePathCommands` takes and returns the model's. Font sizes, letter
+  spacing, stroke widths, corner radii, crops, media and zones stay in
+  millimetres for their stories. For users: the position and size fields
+  show what they showed after saving and reopening, so a value the build
+  before held between micrometres can show a different last digit (34.845 mm
+  shows 34.85 where the build before could show 34.84 until the file was
+  reopened); the Rotation field shows at most three decimals (263.228, not
+  263.22820319873654); and Distribute orders elements whose positions are
+  equal to the micrometre by their paint order, where the build before could
+  order them by float residue.
 - 2026-12-28 — E3-19 is done: the browser's database `makersbrain-studio` is
   at version 2, which adds the store `blobs` (a `Blob` of each resource's
   bytes, with its media type, keyed by SHA-256) and keeps every store and

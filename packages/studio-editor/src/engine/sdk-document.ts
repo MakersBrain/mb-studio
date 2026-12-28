@@ -24,7 +24,9 @@ import {
   restoreElementMetadata,
   restoreTemplate,
   isRecord,
+  v4Units,
 } from './editor-metadata.js';
+import { fromPermille, toMicrometres, toMillidegrees, toPermille, type Micrometres } from '../model/units.js';
 import { printsAsSvg, thermalSvgResource } from './thermal-svg.js';
 import { thermalQrResource } from './thermal-qr.js';
 import { fromSdkColour, sdkColour } from '../core/colour.js';
@@ -73,8 +75,14 @@ export interface SdkDocument {
   fields: { key: string; label: string }[];
   extensions: Record<string, unknown>;
 }
+/** Millimetres the model still holds (fonts, crops, media, zones) as v5 micrometres; transforms are micrometres. */
 const mm = (value: number) => Math.sign(value) * Math.floor(Math.abs(value) * 1000 + 0.5);
 const fromMm = (value: number) => value / 1000;
+/**
+ * A v5 length as the model's whole micrometres. A file holds integers; another value is rounded as the editor before
+ * story E3-10 rounded it when it read the file into millimetres and saved it again.
+ */
+const micrometres = (value: unknown): Micrometres => toMicrometres(Number(value) / 1000);
 const bounds = (value: Bounds): SdkBounds => ({
   x: mm(value.x),
   y: mm(value.y),
@@ -90,16 +98,27 @@ const fromBounds = (value: SdkBounds): Bounds => ({
 /** The canvas draws text with a CSS line height of 1.2 unless the element sets one. */
 const defaultLineHeight = 1.2;
 const lineHeightPermille = (value: number | undefined) => Math.round((value ?? defaultLineHeight) * 1000);
+/** v5's `opacityPermille` of an opacity as a fraction (`v4Units`): left out when opaque. */
 const opacityPermille = (value: number | undefined) =>
   value !== undefined && value < 1 ? Math.round(Math.max(0, value) * 1000) : undefined;
 /** Leaves a field out when it has no value, so documents only carry what they use. */
 const optional = <T>(key: string, value: T | undefined): Record<string, T> =>
   value === undefined ? {} : { [key]: value };
-const common = (element: LabelElement, document: LabelDocument) => {
+/**
+ * The fields every v5 element has. The transform is in v5's units already (story E3-10); the opacity is written from
+ * the fraction `opacity` the v4 units give (`v4Units`), as the writer before E3-10 wrote it.
+ */
+const common = (element: LabelElement, document: LabelDocument, opacity: number | undefined) => {
   const transform = element.type === 'group' ? { ...element.transform, x: 0, y: 0, rotation: 0 } : element.transform;
   return {
     id: element.id,
-    transform: { ...bounds(transform), rotationMillidegrees: Math.round(transform.rotation * 1000) },
+    transform: {
+      x: transform.x,
+      y: transform.y,
+      width: transform.width,
+      height: transform.height,
+      rotationMillidegrees: transform.rotation,
+    },
     // The list is the paint order (story E3-09): v5's zOrder is the place in it, and groupId the group that lists it.
     zOrder: paintIndex(document, element.id),
     visible: isEffectivelyVisible(document, element),
@@ -113,7 +132,7 @@ const common = (element: LabelElement, document: LabelDocument) => {
             zone: String(element.constraints?.find((item) => item.kind === 'zone')?.value ?? '') || null,
           }
         : null,
-    ...optional('opacityPermille', opacityPermille(element.opacity)),
+    ...optional('opacityPermille', opacityPermille(opacity)),
   };
 };
 /** The canvas always letterboxes SVGs and contain-fit images, so the printer must keep the same ratio instead of stretching artwork to the element box. */
@@ -122,7 +141,9 @@ const rendersContained = (element: LabelElement): boolean =>
 /**
  * Writes SDK document v5; pass the result through `downgradeSdkDocument` for a reader that only knows v4. `carry` holds
  * what the file holds and the model has no place for (story E3-07, `core/v5-carry.ts`): pass the carry kept beside the
- * document, or `emptyCarry()` for a document that has none.
+ * document, or `emptyCarry()` for a document that has none. Transforms are written as the model holds them, in v5's
+ * micrometres and millidegrees; the editor state's opacities, its thermal fallbacks and their drawings in the v4 units
+ * (`v4Units`, story E3-10).
  */
 export function toSdkDocument(document: LabelDocument, carry: V5Carry): SdkDocument {
   return sdkDocument(document, carry, false);
@@ -234,7 +255,11 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
   assertV4Document(document);
   // The resources by id, with the ids, names and origins of the file the carry keeps (story E3-13).
   const written = writeResources(document, carry);
-  const generatedResources = document.elements.filter(printsAsSvg).map(thermalSvgResource);
+  const units = new Map(document.elements.map((element) => [element.id, v4Units(element, carry.elements[element.id])]));
+  const generatedResources = document.elements.filter(printsAsSvg).map((element) => {
+    const { transform, opacity } = units.get(element.id)!;
+    return thermalSvgResource(element, { width: transform.width, height: transform.height, opacity: opacity ?? 1 });
+  });
   const allResources: V5Resource[] = [...written.resources, ...generatedResources];
   const generatedByElement = new Map(
     generatedResources.map((resource) => [resource.id.replace(/^thermal-svg-/, ''), resource]),
@@ -250,7 +275,7 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
   const thermalDither = mergeDither(preservedDither, preferred?.dither);
   const imageRendering = mergeImageRendering(document.extensions?.['makersbrain.render:images'], images);
   const elements = document.elements.map((element) => {
-    const base = common(element, document);
+    const base = common(element, document, units.get(element.id)!.opacity);
     const drawing = generatedByElement.get(element.id);
     if (drawing) {
       // The drawing carries the element's opacity itself, which also keeps it on v4 agents.
@@ -386,6 +411,10 @@ function sdkDocument(document: LabelDocument, carry: V5Carry, thermal: boolean):
     },
   };
 }
+/**
+ * The fields every element has. The transform is read as v5 holds it, in micrometres and millidegrees (story E3-10);
+ * the opacity is read as a fraction, as the editor state holds it, which `inPermille` turns into the model's permille.
+ */
 const sdkCommon = (
   raw: Record<string, unknown>,
   saved: ReturnType<typeof restoreElementMetadata>,
@@ -395,7 +424,13 @@ const sdkCommon = (
   return {
     id: String(raw.id),
     name: saved.name,
-    transform: { ...fromBounds(transform), rotation: fromMm(transform.rotationMillidegrees ?? 0) },
+    transform: {
+      x: micrometres(transform.x),
+      y: micrometres(transform.y),
+      width: micrometres(transform.width),
+      height: micrometres(transform.height),
+      rotation: toMillidegrees(Number(transform.rotationMillidegrees ?? 0) / 1000),
+    },
     visible: saved.visible,
     locked: saved.locked,
     ...(constraints ? { constraints } : {}),
@@ -407,6 +442,20 @@ const sdkCommon = (
     ),
   } as Omit<LabelElement, 'type'>;
 };
+/**
+ * The element with its opacity, read as a fraction, in permille (story E3-10). When permille rounds the fraction, the
+ * carry keeps it as the exact form of the editor state's `opacity`, so the file saves it as it was read.
+ */
+function inPermille(element: LabelElement, carry: V5Carry | undefined): LabelElement {
+  const fraction = element.opacity;
+  if (fraction === undefined) return element;
+  const opacity = toPermille(fraction);
+  if (carry && fromPermille(opacity) !== fraction) {
+    const entry = (carry.elements[element.id] ??= {});
+    entry.exact = { ...entry.exact, opacity: { value: opacity, exact: fraction } };
+  }
+  return { ...element, opacity };
+}
 /**
  * The editor state keeps exact editor values (any CSS colour, unrounded millimetres); the SDK
  * fields keep their printable form. The saved value wins while it still encodes to the SDK
@@ -449,7 +498,9 @@ export function v5PaintOrder<T extends Record<string, unknown>>(elements: readon
  * Since E3-09 the elements are listed in paint order (`v5PaintOrder`), each group's `children` as the file lists them,
  * and the carry keeps the key order of each thermal fallback, which held the `zIndex` and `groupId` the model dropped.
  * Resources go into the model by hash and fonts by source, and their ids into the carry (story E3-13,
- * `core/v5-resources.ts`).
+ * `core/v5-resources.ts`). Since E3-10 the model holds each transform in micrometres and millidegrees, as the file does,
+ * and each opacity in permille, with the fraction the editor state held in the carry when permille rounds it
+ * (`inPermille`).
  */
 export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument {
   if (!value || typeof value !== 'object') throw new Error('Document must be an object');
@@ -486,7 +537,8 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument 
     const pattern = saved.fillPattern ? { fillPattern: saved.fillPattern } : {};
     if (saved.fallback && raw.type === 'svg') {
       redrawn.add(String(raw.resource));
-      // The fallback is a v4 element: its paint order and group come from the list and the groups, as for the others.
+      // The fallback is a v4 element: its paint order and group come from the list and the groups, as for the others,
+      // and its transform from the file's; its opacity, a fraction, stays when the editor state holds none.
       const { zIndex: _zIndex, groupId: _groupId, ...element } = { ...saved.fallback, ...base };
       if (carry) carry.elements[base.id] = { ...carry.elements[base.id], fallbackKeys: Object.keys(saved.fallback) };
       return element;
@@ -587,7 +639,8 @@ export function fromSdkDocument(value: unknown, carry?: V5Carry): LabelDocument 
         ...(complete.resourceOrigins?.[resource.id] ? { origin: complete.resourceOrigins[resource.id] } : {}),
       })),
     complete.fonts,
-    elements,
+    // Read as fractions, as the editor state holds them, opacities are held in permille (story E3-10).
+    elements.map((element) => inPermille(element, carry)),
     carry,
   );
   const zones = sdk.media.zones?.map((zone) => ({

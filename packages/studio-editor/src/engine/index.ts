@@ -15,6 +15,7 @@ export {
   restoreElementMetadata,
   restoreTemplate,
   textRuns,
+  v4Units,
   type EditorMetadata,
   type ShapePaint,
 } from './editor-metadata.js';
