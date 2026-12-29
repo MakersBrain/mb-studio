@@ -33,7 +33,7 @@ import {
   type PackageErrorCode,
 } from '../engine/package/errors.js';
 import { PACKAGE_MIMETYPE } from '../engine/package/reader.js';
-import { outputDocument } from '../engine/sdk-document.js';
+import { outputDocument } from '../engine/output-document.js';
 import { canonicalDocumentJson } from '../model/canonical.js';
 import type { Sha256, StudioDocument } from '../model/generated.js';
 import type { LabelDocument } from '../model/model.js';
@@ -122,10 +122,8 @@ export async function readStudioFile(
   engine: StudioFileEngine,
   data: ResourceData = pageResourceData,
 ): Promise<OpenedStudioFile> {
-  if ((await studioFileKind(file)) === 'flat') {
-    const document = await readFlatFile(file, engine);
-    return { kind: 'flat', document: fromV6Document(adoptFlatResources(document, data)) };
-  }
+  if ((await studioFileKind(file)) === 'flat')
+    return { kind: 'flat', document: flatFileDocument(await readFlatFile(file, engine), data) };
   const info = await engine.packages.openPackage(file);
   try {
     const slices = adoptPackageSlices(info, file, data);
@@ -141,13 +139,29 @@ export async function readStudioFile(
   }
 }
 
-/** `document` without its resources' bytes, which go into `data`: canonical base64 as checked bytes, other text as it is. */
-function adoptFlatResources(document: StudioDocument, data: ResourceData): StudioDocument {
+/**
+ * The editor's model of `document`, a flat file's document, its resources' bytes put into `data`
+ * (`adoptFlatResources`): `checked` where `readFlatFile` read it, whose `validate` checked them, and unchecked for a
+ * document read without the check (`parseDocument`), which the index checks when they are first used.
+ */
+export function flatFileDocument(
+  document: StudioDocument,
+  data: ResourceData = pageResourceData,
+  checked = true,
+): LabelDocument {
+  return fromV6Document(adoptFlatResources(document, data, checked));
+}
+
+/**
+ * `document` without its resources' bytes, which go into `data`: canonical base64 as checked bytes where `checked`,
+ * other text as it is.
+ */
+function adoptFlatResources(document: StudioDocument, data: ResourceData, checked: boolean): StudioDocument {
   if (!document.resources) return document;
   const resources = document.resources.map(({ dataBase64, ...resource }) => {
     if (dataBase64 !== undefined) {
       // `validate` checked the bytes against the hash and length; canonical base64 has one reading, so they are these.
-      const bytes = canonicalBytes(dataBase64);
+      const bytes = checked ? canonicalBytes(dataBase64) : undefined;
       if (bytes) data.putBytes(resource.sha256, bytes, resource.mediaType, true);
       else data.putText(resource.sha256, dataBase64, resource.mediaType);
     }
@@ -313,24 +327,15 @@ export async function writeStudioFile(
   kind: StudioFileKind,
   { engine, generatorVersion, opened, data = pageResourceData }: StudioFileWriteOptions,
 ): Promise<Blob> {
+  if (kind === 'flat') {
+    const bytes = await writeFlatStudioFile(document, data);
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: STUDIO_FILE_MEDIA_TYPES.flat });
+  }
   const file = v6FileDocument(outputDocument(document, data));
   const resources = file.resources ?? [];
   const release = data.pin(resources.map((resource) => resource.sha256));
   try {
-    if (kind === 'flat') {
-      // Text a file held that is not canonical base64 is written back as it was.
-      const withText = resources.map((resource) => {
-        const text = data.rawText(resource.sha256);
-        return text === undefined ? resource : { ...resource, dataBase64: text };
-      });
-      const blobs = new Map<Sha256, Blob>();
-      for (const { sha256 } of resources) {
-        const blob = data.blob(sha256);
-        if (blob) blobs.set(sha256, blob);
-      }
-      const bytes = await writeFlatFile({ ...file, resources: withText }, blobs);
-      return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: STUDIO_FILE_MEDIA_TYPES.flat });
-    }
+    await data.settled(resources.map((resource) => resource.sha256));
     const blobs: Record<Sha256, Blob> = {};
     for (const { sha256, mediaType } of resources) {
       const blob = data.blob(sha256);
@@ -352,6 +357,50 @@ export async function writeStudioFile(
   } finally {
     release();
   }
+}
+
+/**
+ * The flat file of `document`, as `writeStudioFile` writes it, without the engine: the canonical bytes of
+ * `v6FileDocument`, each resource's bytes from `data`, the text a file held where it is not canonical base64 as it was.
+ * Rejects as `writeStudioFile` rejects for a flat file.
+ */
+export async function writeFlatStudioFile(
+  document: LabelDocument,
+  data: ResourceData = pageResourceData,
+): Promise<Uint8Array> {
+  const file = v6FileDocument(outputDocument(document, data));
+  const resources = file.resources ?? [];
+  const release = data.pin(resources.map((resource) => resource.sha256));
+  try {
+    // The bytes of a hash that a damaged copy put first are those that hash to it, once weighed.
+    await data.settled(resources.map((resource) => resource.sha256));
+    const withText = resources.map((resource) => {
+      const text = data.rawText(resource.sha256);
+      return text === undefined ? resource : { ...resource, dataBase64: text };
+    });
+    const blobs = new Map<Sha256, Blob>();
+    for (const { sha256 } of resources) {
+      const blob = data.blob(sha256);
+      if (blob) blobs.set(sha256, blob);
+    }
+    return await writeFlatFile({ ...file, resources: withText }, blobs);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * The bytes the flat file of `document` takes (`writeFlatStudioFile`), counted without writing it: the canonical text
+ * without the resources' bytes, and the length of each one's base64 as `data` gives it, or of its bytes' base64.
+ */
+export function flatFileSize(document: LabelDocument, data: ResourceData = pageResourceData): number {
+  const file = v6FileDocument(outputDocument(document, data));
+  let added = 0;
+  const resources = (file.resources ?? []).map((resource) => {
+    added += data.textLength(resource.sha256) ?? Math.ceil(resource.byteLength / 3) * 4;
+    return { ...resource, dataBase64: '' };
+  });
+  return new TextEncoder().encode(canonicalDocumentJson({ ...file, resources })).byteLength + added;
 }
 
 const isPackageCode = (code: string): code is PackageErrorCode =>

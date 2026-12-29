@@ -12,7 +12,7 @@ import {
   assertGroupInvariants,
   createGroup,
   defaultDocument,
-  fromSdkDocument,
+  parseDocument,
   distributeElements,
   DocumentHistory,
   duplicateElements,
@@ -140,8 +140,8 @@ describe('editor commands and history', () => {
         'utf8',
       ),
     );
-    // The v5 file read as a document: the model holds the page, which the file does not (story E3-14).
-    const read = fromSdkDocument(raw);
+    // The v6 file read as a document (story E3-23).
+    const read = parseDocument(JSON.stringify(raw));
     const target = activePage(read).elements[0].id;
     activePage(read).elements[1].locked = true;
     const history = new DocumentHistory(read);

@@ -1,25 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import fixtureJson from './fixtures/sdk-v5-text.mbs.json';
+import { sdkText } from './helpers/package/sdk.js';
 import {
   defaultProfile,
   activePage,
   defaultDocument,
   fromSdkDocument,
   pageSizeMm,
+  parseDocument,
+  serializeDocument,
   pageZones,
   toSdkDocument,
   type ResourceFile,
   type SdkDocument,
 } from '../src/index.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import type { StudioDocument } from '../src/model/generated.js';
+
+/**
+ * The v5 file the fixture was converted from, as the v5 corpus at the pinned Studio SDK commit holds it, byte for byte
+ * the fixture before story E3-23: the v5 reader and writer, which E3-25 deletes, are tested on it until then.
+ */
+const v5Fixture = JSON.parse(sdkText('tools/convert-v5/fixtures/v5/sdk-v5-text.mbs.json')) as SdkDocument;
 describe('mb-printer-sdk document compatibility', () => {
-  it('reads canonical micrometres and writes them without geometry drift', () => {
-    const fixture = fixtureJson as unknown as SdkDocument;
-    const editor = fromSdkDocument(fixture);
+  // The fixture is the converted golden of mb-printer-sdk's v5 file since story E3-23 (`known-files.test.ts`).
+  it('reads canonical micrometres and writes them without geometry drift', async () => {
+    const fixture = fixtureJson as unknown as StudioDocument;
+    const editor = parseDocument(JSON.stringify(fixture));
     expect(pageSizeMm(editor)).toEqual({ width: 63.5, height: 33.9 });
     expect(activePage(editor).size).toEqual({ width: 63_500, height: 33_900 });
-    // The model holds v5's micrometres and millidegrees as they are (story E3-10).
+    // The model holds v6's micrometres and millidegrees as they are (story E3-10).
     expect(activePage(editor).elements[0].transform).toMatchObject({
       x: 1_250,
       y: 2_500,
@@ -27,11 +38,11 @@ describe('mb-printer-sdk document compatibility', () => {
       height: 8_000,
       rotation: 15_000,
     });
-    const encoded = toSdkDocument(editor, emptyCarry());
-    expect(encoded.media).toEqual(fixture.media);
-    expect(encoded.elements[0].transform).toEqual(fixture.elements[0].transform);
-    expect(encoded.coordinateSystem).toEqual(fixture.coordinateSystem);
-    expect(encoded.extensions['fixture:source']).toBe('mb-printer-sdk');
+    const encoded = JSON.parse(await serializeDocument(editor)) as StudioDocument;
+    expect(encoded.pages[0].size).toEqual(fixture.pages[0].size);
+    expect(encoded.pages[0].elements[0].transform).toEqual(fixture.pages[0].elements[0].transform);
+    expect(encoded.outputs).toEqual(fixture.outputs);
+    expect(encoded.extensions?.['fixture:source']).toBe('mb-printer-sdk');
   });
 });
 describe('image rendering metadata', () => {
@@ -71,7 +82,7 @@ describe('image rendering metadata', () => {
 });
 
 it('preserves external canonical fonts, fields, and render policy without editor metadata', () => {
-  const fixture = structuredClone(fixtureJson) as unknown as SdkDocument;
+  const fixture = structuredClone(v5Fixture);
   fixture.resources = [
     { id: 'font', mediaType: 'font/ttf', sha256: 'hash', dataBase64: 'AA==' },
     { id: 'photo', mediaType: 'image/png', sha256: 'photo-hash', dataBase64: 'AA==' },
@@ -173,7 +184,7 @@ it('preserves external canonical fonts, fields, and render policy without editor
 });
 
 it('ignores malformed editor-private metadata without losing canonical extensions', () => {
-  const fixture = structuredClone(fixtureJson) as unknown as SdkDocument;
+  const fixture = structuredClone(v5Fixture);
   fixture.extensions = { 'makersbrain.editor:state': null, 'fixture:source': 'external' };
   expect(() => fromSdkDocument(fixture)).not.toThrow();
   const encoded = toSdkDocument(fromSdkDocument(fixture), emptyCarry());

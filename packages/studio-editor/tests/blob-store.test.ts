@@ -15,7 +15,6 @@ import {
   createEditorStore,
   defaultDocument,
   documentTexts,
-  parseDocument,
   readStoredAsset,
   serializeDocument,
   storedDocuments,
@@ -41,10 +40,12 @@ import {
   type StudioSdkWasm,
 } from '../src/engine/index.js';
 import { isEngineError } from '../src/engine/engine.js';
+import type { StudioDocument } from '../src/model/generated.js';
 import { readFlatFile } from '../src/formats/flat-file.js';
 import { sdkDir, sdkFile, sdkRef, sdkText } from './helpers/package/sdk.js';
 import { FakeLocks } from './helpers/fake-locks.js';
 import { studioMethods } from './helpers/studio-methods.js';
+import { parseV5Document, serializeV5Document, storedV5Documents } from '../src/formats/v5-file.js';
 
 /**
  * Stories E3-19 and E3-20: the blob store. `EditorDatabase` keeps the bytes of a stored document's resources once, by
@@ -67,7 +68,7 @@ beforeEach(() => {
  * it shares with the other tabs of its origin (`null`, a browser without them).
  */
 function tab(locks: FakeLocks | null = null, data = new ResourceData()) {
-  return { data, database: new EditorDatabase(storedDocuments, { resources: data, locks }) };
+  return { data, database: new EditorDatabase(storedV5Documents, { resources: data, locks }) };
 }
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 const sha256 = async (bytes: Uint8Array<ArrayBuffer>) =>
@@ -156,13 +157,13 @@ const corpusNames = () =>
 const corpusFile = (name: string) => sdkText(`${CORPUS}/${name}`);
 /** What reading the v5 file of `document` gives, as an entry stored with its bytes reads (story E3-07). */
 function asRead(document: LabelDocument) {
-  const { document: read, carry } = storedDocuments.decode(toSdkDocument(document, emptyCarry(), fileTexts));
+  const { document: read, carry } = storedV5Documents.decode(toSdkDocument(document, emptyCarry(), fileTexts));
   return { document: read, carry };
 }
 /** What opening the stored `document` gives: what reading its file gives, with every resource's bytes read. */
 const asOpened = (document: LabelDocument) => ({ ...asRead(document), missing: [] });
 /** The value the editor stores for `document`: its v5 file's, with `null` in place of every resource's bytes. */
-const withoutBytes = (document: LabelDocument) => storedDocuments.encode(document, emptyCarry(), () => null);
+const withoutBytes = (document: LabelDocument) => storedV5Documents.encode(document, emptyCarry(), () => null);
 /**
  * Stores `document` as another tab of the same browser would have, with its bytes in the blob store (or `other` bytes
  * under its image's hash), without this page checking them.
@@ -216,7 +217,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(await other.data.text(file.sha256)).toBe(file.dataBase64);
     // Saved to a file from there, it is the file reading it gives.
     const read = asRead(document);
-    expect(await serializeDocument(opened!.document, opened!.carry, other.data)).toBe(
+    expect(await serializeV5Document(opened!.document, opened!.carry, other.data)).toBe(
       JSON.stringify(toSdkDocument(read.document, read.carry, fileTexts), null, 2) + '\n',
     );
     expect(await other.database.listDocuments()).toEqual([asRead(document)]);
@@ -349,7 +350,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     expect(other.data.has(gone.sha256)).toBe(false);
     expect(other.data.has(kept.sha256)).toBe(true);
     // No file, export or print request is written while an element shows it.
-    await expect(serializeDocument(opened.document, opened.carry, other.data)).rejects.toBeInstanceOf(
+    await expect(serializeV5Document(opened.document, opened.carry, other.data)).rejects.toBeInstanceOf(
       ResourceDataMissingError,
     );
     // An autosave keeps naming the blob, so the design opens the same way again.
@@ -362,7 +363,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
       opened.document,
       activePage(opened.document).elements.filter((item) => item.id !== 'image-1'),
     );
-    const file = JSON.parse(await serializeDocument(edited, opened.carry, other.data)) as { resources: unknown[] };
+    const file = JSON.parse(await serializeV5Document(edited, opened.carry, other.data)) as { resources: unknown[] };
     expect(file.resources).toHaveLength(1);
     await other.database.saveDocument(edited, opened.carry);
     expect(detachedResources(await database.get('documents', document.id))).toEqual([kept.sha256]);
@@ -409,7 +410,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     data.putText(image.sha256, textOf.get(image.sha256)!, 'image/png');
     const [, file] = await Promise.all([
       database.saveDocument(document, emptyCarry()),
-      serializeDocument(document, emptyCarry(), data),
+      serializeV5Document(document, emptyCarry(), data),
     ]);
     expect(await blobBytes(database, image.sha256)).toEqual(someBytes(61, 1 << 20));
     expect((JSON.parse(file) as { resources: { dataBase64: string }[] }).resources[0].dataBase64).toBe(
@@ -595,7 +596,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     // WebKit at times never ends a write that tries a Blob again after refusing one, which holds up every later read
     // and write of its stores: the app's autosaves and a Library panel's saves, through databases of their own.
     const { data, database } = tab();
-    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const library = new EditorDatabase(storedV5Documents, { resources: data, locks: null });
     const image = await resource('once.png', someBytes(57, 4096));
     const document = design('Refused once', [image], [], data);
     const put = IDBObjectStore.prototype.put;
@@ -612,7 +613,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     try {
       await database.autosave(document, emptyCarry());
       await library.saveDocument({ ...document, title: 'Saved from the library' }, emptyCarry());
-      await new EditorDatabase(storedDocuments, { resources: data, locks: null }).saveDocument(
+      await new EditorDatabase(storedV5Documents, { resources: data, locks: null }).saveDocument(
         { ...document, id: 'another', title: 'Saved from the next library' },
         emptyCarry(),
       );
@@ -636,7 +637,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     // As an autosave and a Library save started together, before the page knows that its browser refuses Blobs: the
     // second waits for the first one's try (WebKit at times never ends a write that tries a Blob after a refusal).
     const { data, database } = tab();
-    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const library = new EditorDatabase(storedV5Documents, { resources: data, locks: null });
     const image = await resource('at-once.png', someBytes(59, 4096));
     const document = design('Refused at once', [image], [], data);
     const put = IDBObjectStore.prototype.put;
@@ -675,7 +676,7 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     // The autosave fails, here for want of room, having neither stored nor refused a Blob: the Library save waiting
     // for its try goes on, and tries one.
     const { data, database } = tab();
-    const library = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const library = new EditorDatabase(storedV5Documents, { resources: data, locks: null });
     const document = design('Failed first', [await resource('failed.png', someBytes(65, 4096))], [], data);
     const put = IDBObjectStore.prototype.put;
     let tried = 0;
@@ -726,6 +727,103 @@ describe('the blob store (stories E3-19 and E3-20)', () => {
     await written;
     expect(data.has(image.sha256)).toBe(false);
     expect(await blobKeys(database)).toEqual([image.sha256]);
+  });
+});
+
+/** A tab of the v6 editor, whose database stores the v6 form (`storedDocuments`, story E3-23). */
+function v6Tab(data = new ResourceData()) {
+  return { data, database: new EditorDatabase(storedDocuments, { resources: data, locks: null }) };
+}
+
+describe('the v6 stored form (story E3-23)', () => {
+  it('stores the v6 document without the bytes the blob store keeps, and opens the same document back', async () => {
+    const { data, database } = v6Tab();
+    const image = await resource('logo.png', someBytes(81));
+    const file = await resource('Face.ttf', someBytes(82), 'font/ttf');
+    const document = design('Stored v6', [image, file], [fontOf(file)], data);
+    await database.saveDocument(document, emptyCarry());
+    const stored = (await database.get('documents', document.id)) as StudioDocument;
+    expect(stored).toMatchObject({ format: 'makersbrain.studio', version: 6, title: 'Stored v6' });
+    // The v6 file's document, each resource without `dataBase64`: its bytes are the blob store's.
+    expect(stored.resources!.map((item) => [item.sha256, 'dataBase64' in item])).toEqual([
+      [image.sha256, false],
+      [file.sha256, false],
+    ]);
+    expect(JSON.stringify(stored)).not.toContain(image.dataBase64);
+    expect(storedDocuments.detached(stored).sort()).toEqual([image.sha256, file.sha256].sort());
+    expect(await blobKeys(database)).toEqual([image.sha256, file.sha256].sort());
+    // Opened in another tab, it is the same document, that tab's index holding the store's bytes, and its file is the
+    // same file.
+    const other = v6Tab();
+    const opened = await other.database.getDocument(document.id);
+    const read = { ...document, resources: document.resources.map(({ dataBase64: _, ...rest }) => rest) };
+    expect(opened?.document).toEqual(read);
+    expect(opened?.missing).toEqual([]);
+    expect(await other.data.text(image.sha256)).toBe(image.dataBase64);
+    expect(await serializeDocument(opened!.document, other.data)).toBe(await serializeDocument(document, data));
+    expect((await other.database.listDocuments()).map((item) => item.document)).toEqual([read]);
+    // An autosave is stored the same way.
+    await database.autosave(document, emptyCarry());
+    const draft = (await database.get('autosaves', document.id)) as { document: unknown };
+    expect(draft.document).toEqual(stored);
+    expect((await other.database.latestAutosave())?.document).toEqual(read);
+    // The clean-up of a tab that holds none of them keeps the blobs a stored v6 document names, and deletes them once
+    // none does.
+    await v6Tab().database.collectBlobs();
+    expect(await blobKeys(database)).toEqual([image.sha256, file.sha256].sort());
+    await database.removeDocument(document.id);
+    await database.delete('autosaves', document.id);
+    await v6Tab().database.collectBlobs();
+    expect(await blobKeys(database)).toEqual([]);
+  });
+
+  it('keeps the bytes in the entry where the browser refuses Blobs, and leaves out a resource nothing uses', async () => {
+    const { data, database } = v6Tab();
+    const image = await resource('kept.png', someBytes(83));
+    const unused = await resource('Unused.ttf', someBytes(84), 'font/ttf');
+    // A font file that no text and no font names any more, whose bytes the page lost.
+    const document = design('Refused', [image], [], data);
+    document.resources = [...document.resources, (({ dataBase64: _, ...rest }) => rest)(unused)];
+    const original = IDBObjectStore.prototype.put;
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (value instanceof Blob) throw new DOMException('Blobs are refused here', 'DataCloneError');
+      return original.call(this, value, key);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await database.saveDocument(document, emptyCarry());
+    } finally {
+      put.mockRestore();
+      warn.mockRestore();
+    }
+    const stored = (await database.get('documents', document.id)) as StudioDocument;
+    expect(stored.resources).toEqual([expect.objectContaining({ sha256: image.sha256, dataBase64: image.dataBase64 })]);
+    expect(storedDocuments.detached(stored)).toEqual([]);
+    const opened = await v6Tab().database.getDocument(document.id);
+    expect(opened?.document).toEqual({ ...document, resources: document.resources.slice(0, 1) });
+  });
+
+  it('opens no value of another form, as a v5 entry no build stores after the clear of story E3-24', async () => {
+    const { database } = v6Tab();
+    const v5 = toSdkDocument(design('Stored by v5', []), emptyCarry(), fileTexts);
+    await database.put('documents', 'v5', v5);
+    await database.put('autosaves', 'v5', { document: v5, savedAt: '2030-01-05T00:00:00.000Z' });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await database.listDocuments()).toEqual([]);
+      expect(await database.getDocument('v5')).toBeUndefined();
+      expect(await database.latestAutosave()).toBeUndefined();
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+    expect(() => storedDocuments.decode(v5)).toThrow('Not a stored v6 document.');
+    expect(storedDocuments.detached(v5)).toEqual([]);
   });
 });
 
@@ -1028,10 +1126,10 @@ describe('cleaning up the blob store (stories E3-19 and E3-20)', () => {
     };
     for (const step of steps) {
       const codec: StoredDocumentCodec = {
-        ...storedDocuments,
+        ...storedV5Documents,
         encode(document, carry, data) {
           if (step === 'encoding') start();
-          return storedDocuments.encode(document, carry, data);
+          return storedV5Documents.encode(document, carry, data);
         },
       };
       const data = new ResourceData();
@@ -1142,17 +1240,30 @@ describe('cleaning up the blob store (stories E3-19 and E3-20)', () => {
   });
 });
 
-describe('the database upgrade to version 2 (story E3-19)', () => {
+/**
+ * The upgrades of the browser's database: to version 2, which adds `blobs` (story E3-19), and to version 3, the first
+ * start of the v6 editor, which clears what holds v5 designs or points at them and keeps the rest (story E3-24).
+ */
+describe('the database upgrades (stories E3-19 and E3-24)', () => {
   const versionOne = ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'];
-  /** Opens the database at `version`, created with the stores of version 1 when it does not exist. */
-  const openRaw = (version?: number) =>
+  const versionTwo = [...versionOne, 'blobs'];
+  /** The stores the upgrade to version 3 clears; it keeps the others. */
+  const cleared = ['documents', 'autosaves', 'templates', 'recent', 'blobs'];
+  /**
+   * Opens the database at `version`, created with the stores of version 1, or of version 2 from version 2, when it
+   * does not exist; the connection lets go on `versionchange` where `letsGo`, as a build since E3-19 does.
+   */
+  const openRaw = (version?: number, letsGo = true) =>
     new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('makersbrain-studio', version);
       request.onupgradeneeded = () => {
-        for (const name of versionOne)
+        for (const name of version && version >= 2 ? versionTwo : versionOne)
           if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        if (letsGo) request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
       request.onerror = () => reject(request.error);
     });
   /** Every entry of `store`, key and value, read with the raw API. */
@@ -1245,70 +1356,128 @@ describe('the database upgrade to version 2 (story E3-19)', () => {
     } satisfies Record<string, [IDBValidKey, unknown][]>;
   }
 
-  it('keeps every store and entry of a version 1 database, then reads them', async () => {
-    const seeded = await seeds();
-    const before = await openRaw(1);
-    const transaction = before.transaction(versionOne, 'readwrite');
-    for (const [store, entries] of Object.entries(seeded))
-      for (const [key, value] of entries) transaction.objectStore(store).put(value, key);
+  /** A localStorage of the page, in memory: the Sheets dialog's last template and another key. */
+  function pageStorage() {
+    const values = new Map<string, string>([
+      ['makersbrain.sheets.layout', JSON.stringify({ kind: 'library', id: 'stored' })],
+      ['mb-studio:view', 'editor'],
+    ]);
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    };
+    vi.stubGlobal('localStorage', storage);
+    return values;
+  }
+
+  /** Seeds a database of `version` with `seeded`, the way the build before stored it. */
+  async function seed(version: 1 | 2, seeded: Record<string, [IDBValidKey, unknown][]>) {
+    const before = await openRaw(version);
+    const names = Object.keys(seeded).filter((name) => before.objectStoreNames.contains(name));
+    const transaction = before.transaction(names, 'readwrite');
+    for (const name of names) for (const [key, value] of seeded[name]) transaction.objectStore(name).put(value, key);
     await new Promise((done) => (transaction.oncomplete = done));
     before.close();
+  }
 
-    const database = new EditorDatabase(storedDocuments);
-    await database.getPreferences();
+  it.each([1, 2] as const)(
+    'clears the v5 designs of a version %i database once, keeps every other store and entry, and says so once',
+    async (version) => {
+      const storage = pageStorage();
+      try {
+        const seeded: Record<string, [IDBValidKey, unknown][]> = await seeds();
+        if (version === 2) seeded.blobs = [[(await resource('kept.png', someBytes(72))).sha256, new Blob(['bytes'])]];
+        await seed(version, seeded);
+
+        const database = new EditorDatabase(storedDocuments);
+        expect(await database.formatSwitchNoticePending()).toBe(true);
+        const after = await openRaw();
+        expect(after.version).toBe(3);
+        expect([...after.objectStoreNames].sort()).toEqual([...versionTwo].sort());
+        for (const store of cleared) expect(await rawEntries(after, store), store).toEqual([]);
+        for (const store of ['assets', 'jobs']) {
+          const sorted = [...seeded[store]].sort(([a], [b]) => String(a).localeCompare(String(b)));
+          // Byte for byte, keys in their order.
+          expect(JSON.stringify(await rawEntries(after, store)), store).toBe(JSON.stringify(sorted));
+        }
+        // The preferences, with the asset favourites and recents, and the marker of the clear.
+        const preferences = new Map(await rawEntries(after, 'preferences'));
+        expect(preferences.get('format-switch')).toEqual({ clearedAt: expect.any(String), noticeShown: false });
+        preferences.delete('format-switch');
+        expect([...preferences]).toEqual(
+          [...seeded.preferences].sort(([a], [b]) => String(a).localeCompare(String(b))),
+        );
+        after.close();
+        // The Sheets dialog's last template named a cleared design; every other key stays.
+        expect([...storage.keys()]).toEqual(['mb-studio:view']);
+
+        // What is kept reads as it did, and nothing that was cleared comes back.
+        expect(await database.listDocuments()).toEqual([]);
+        expect(await database.latestAutosave()).toBeUndefined();
+        expect(await database.listRecent()).toEqual([]);
+        const assets = (await database.entries<unknown>('assets')).map((entry) => readStoredAsset(entry.value));
+        expect(assets.filter(Boolean)).toHaveLength(3);
+        expect(await database.getPreferences()).toEqual({ gridSize: 2, showGrid: true, theme: 'dark' });
+        expect((await new JobJournal(database).recover()).map((job) => job.id)).toEqual(['job-1']);
+
+        // The notice shows once: after it shows, neither this page nor the next start shows it again, and the next
+        // start clears nothing.
+        await database.formatSwitchNoticeShown();
+        expect(await database.formatSwitchNoticePending()).toBe(false);
+        await database.saveDocument(design('Made in v6', []), emptyCarry());
+        storage.set('makersbrain.sheets.layout', 'kept now');
+        const next = new EditorDatabase(storedDocuments);
+        expect(await next.formatSwitchNoticePending()).toBe(false);
+        expect((await next.listDocuments()).map((item) => item.document.title)).toEqual(['Made in v6']);
+        expect(storage.get('makersbrain.sheets.layout')).toBe('kept now');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it('shows no notice in a profile no older build used', async () => {
+    const database = new EditorDatabase();
+    expect(await database.formatSwitchNoticePending()).toBe(false);
     const after = await openRaw();
-    expect(after.version).toBe(2);
-    expect([...after.objectStoreNames].sort()).toEqual([...versionOne, 'blobs'].sort());
-    for (const [store, entries] of Object.entries(seeded)) {
-      const kept = await rawEntries(after, store);
-      const sorted = [...entries].sort(([a], [b]) => String(a).localeCompare(String(b)));
-      expect(kept, store).toEqual(sorted);
-      // Byte for byte, keys in their order.
-      expect(JSON.stringify(kept), store).toBe(JSON.stringify(sorted));
-    }
-    expect(await rawEntries(after, 'blobs')).toEqual([]);
+    expect(after.version).toBe(3);
+    expect(await rawEntries(after, 'preferences')).toEqual([]);
     after.close();
-
-    // Every entry still reads as it did.
-    expect((await database.listDocuments()).map((item) => item.document.title).sort()).toEqual([
-      'Images',
-      'Stored by E3-07',
-    ]);
-    expect((await database.latestAutosave())?.document.title).toBe('Stored by E3-07');
-    const assets = (await database.entries<unknown>('assets')).map((entry) => readStoredAsset(entry.value));
-    expect(assets.filter(Boolean)).toHaveLength(3);
-    expect(await database.getPreferences()).toEqual({ gridSize: 2, showGrid: true, theme: 'dark' });
-    expect((await new JobJournal(database).recover()).map((job) => job.id)).toEqual(['job-1']);
-    expect((await database.listRecent()).map((item) => item.id)).toHaveLength(1);
-    expect((await database.entries('templates')).map((entry) => entry.value)).toEqual([
-      { fields: ['name'], records: [{ name: 'Ada' }], currentRecord: 0 },
-    ]);
+    await database.formatSwitchNoticeShown();
+    expect(await database.get('preferences', 'format-switch')).toBeUndefined();
   });
 
-  it('refuses a build that opens version 1 afterwards, which then can change nothing', async () => {
+  it('closes the connection of a tab of the older build, which can open version 2 or 1 no more', async () => {
     const seeded = await seeds();
-    const before = await openRaw(1);
-    const transaction = before.transaction('documents', 'readwrite');
-    for (const [key, value] of seeded.documents) transaction.objectStore('documents').put(value, key);
-    await new Promise((done) => (transaction.oncomplete = done));
-    before.close();
-    await new EditorDatabase(storedDocuments).listDocuments();
-    // A build before E3-19, after a rollback: IndexedDB refuses to open the database at a lower version.
+    await seed(2, { documents: seeded.documents });
+    // A tab of the v5 build has the database open; the upgrade closes its connection (`versionchange`).
+    const older = await openRaw(2);
+    let closed = false;
+    older.onversionchange = () => {
+      older.close();
+      closed = true;
+    };
+    await new EditorDatabase().listDocuments();
+    expect(closed).toBe(true);
+    // Its next open, at the version it knows, fails: it cannot store a v5 design again (story E3-24).
+    await expect(openRaw(2)).rejects.toMatchObject({ name: 'VersionError' });
+    // A build before E3-19, after a rollback, likewise.
     await expect(openRaw(1)).rejects.toMatchObject({ name: 'VersionError' });
     const after = await openRaw();
-    expect(await rawEntries(after, 'documents')).toHaveLength(2);
+    expect(await rawEntries(after, 'documents')).toEqual([]);
     after.close();
   });
 
   it('says while a tab of a build before E3-19 holds version 1 open, and goes on once it closes', async () => {
-    const older = await openRaw(1);
+    const older = await openRaw(1, false);
     const seeded = older.transaction('preferences', 'readwrite');
     seeded.objectStore('preferences').put({ theme: 'dark' }, 'editor');
     await new Promise((done) => (seeded.oncomplete = done));
     const changes: boolean[] = [];
     const stop = EditorDatabase.onBlocked((blocked) => changes.push(blocked));
     try {
-      const database = new EditorDatabase(storedDocuments);
+      const database = new EditorDatabase(storedV5Documents);
       const first = database.getPreferences();
       const second = new EditorDatabase().listRecent();
       let settled = false;
@@ -1335,13 +1504,13 @@ describe('the database upgrade to version 2 (story E3-19)', () => {
   });
 
   it('lets a newer build upgrade the database while this one has it open', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     await database.getPreferences();
     // Without letting go of its connection on `versionchange`, this open would wait for the tab to close.
-    const newer = await openRaw(3);
-    expect(newer.version).toBe(3);
+    const newer = await openRaw(4);
+    expect(newer.version).toBe(4);
     newer.close();
-    // This build cannot open version 3: each call fails, and stores nothing.
+    // This build cannot open version 4: each call fails, and stores nothing.
     await expect(database.getPreferences()).rejects.toMatchObject({ name: 'VersionError' });
   });
 });
@@ -1376,7 +1545,7 @@ describe('a transaction that does not end', () => {
     const changes: boolean[] = [];
     const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
     const data = new ResourceData();
-    const database = new EditorDatabase(storedDocuments, { resources: data, locks: null, stallMs: 50 });
+    const database = new EditorDatabase(storedV5Documents, { resources: data, locks: null, stallMs: 50 });
     await database.getPreferences();
     const document = design('Waiting', [await resource('waiting.png', someBytes(63, 4096))], [], data);
     const put = IDBObjectStore.prototype.put;
@@ -1431,7 +1600,7 @@ describe('a transaction that does not end', () => {
     const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
     try {
       const { data } = tab();
-      const database = new EditorDatabase(storedDocuments, { resources: data, locks: null, stallMs: 1000 });
+      const database = new EditorDatabase(storedV5Documents, { resources: data, locks: null, stallMs: 1000 });
       await database.saveDocument(
         design('Quick', [await resource('quick.png', someBytes(64))], [], data),
         emptyCarry(),
@@ -1446,7 +1615,7 @@ describe('a transaction that does not end', () => {
   it('says once a stalled transaction aborts that the storage responds again', async () => {
     const changes: boolean[] = [];
     const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
-    const database = new EditorDatabase(storedDocuments, { resources: new ResourceData(), locks: null, stallMs: 50 });
+    const database = new EditorDatabase(storedV5Documents, { resources: new ResourceData(), locks: null, stallMs: 50 });
     await database.getPreferences();
     const release = await hold('preferences');
     const begun: IDBTransaction[] = [];
@@ -1478,7 +1647,7 @@ describe('a transaction that does not end', () => {
     const changes: boolean[] = [];
     const stop = EditorDatabase.onStalled((stalled) => changes.push(stalled));
     const databases = [Infinity, 2 ** 31, Number.NaN, -1].map(
-      (stallMs) => new EditorDatabase(storedDocuments, { resources: new ResourceData(), locks: null, stallMs }),
+      (stallMs) => new EditorDatabase(storedV5Documents, { resources: new ResourceData(), locks: null, stallMs }),
     );
     for (const database of databases) await database.getPreferences();
     const release = await hold('preferences');
@@ -1522,9 +1691,9 @@ describe('the corpus through the blob store (stories E3-19 and E3-20)', () => {
       last = database;
       const text = corpusFile(`${name}.mbs.json`);
       const carry = emptyCarry();
-      const document = parseDocument(text, carry, data);
+      const document = parseV5Document(text, carry, data);
       expect(JSON.stringify(document), name).not.toContain('dataBase64');
-      // The file the editor writes, as `serializeDocument` writes it but for a fit-content label's check.
+      // The file the editor writes, as `serializeV5Document` writes it but for a fit-content label's check.
       const fileOf = async (item: LabelDocument, itemCarry: V5Carry, itemData: ResourceData) =>
         JSON.stringify(toSdkDocument(item, itemCarry, await documentTexts(item, itemData)), null, 2) + '\n';
       const file = await fileOf(document, carry, data);
@@ -1537,7 +1706,7 @@ describe('the corpus through the blob store (stories E3-19 and E3-20)', () => {
       // Opened in another tab, it is the document that reading the file gives, and saves as the same file again.
       const other = tab();
       const read = await other.database.getDocument(document.id);
-      const { document: fromFile, carry: fileCarry } = storedDocuments.decode(JSON.parse(file));
+      const { document: fromFile, carry: fileCarry } = storedV5Documents.decode(JSON.parse(file));
       expect(read, name).toEqual({ document: fromFile, carry: fileCarry, missing: [] });
       if (!known.has(name)) expect(await fileOf(read!.document, read!.carry, other.data), name).toBe(text);
     }

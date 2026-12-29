@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import siblingSchema from '../../../../mb-studio-sdk/schema/mb-label-v5.schema.json';
 import siblingV4Schema from '../../../../mb-studio-sdk/schema/mb-label-v4.schema.json';
 import catalogueJson from '../assets/public-catalogue.json';
-import fixtureJson from './fixtures/sdk-v5-text.mbs.json';
+import { sdkText } from './helpers/package/sdk.js';
 import {
   pageZones,
   activePage,
@@ -99,7 +99,9 @@ describe('authoritative sibling JSON Schema', () => {
     doc = groupElements(['a', 'b']).apply(doc);
     expect(validate(toSdkDocument(doc, emptyCarry())), JSON.stringify(validate.errors)).toBe(true);
   });
+  // The v5 file the compatibility fixture was converted from (story E3-23), as the pinned v5 corpus holds it.
   it('accepts the sibling non-empty compatibility fixture', () => {
+    const fixtureJson = JSON.parse(sdkText('tools/convert-v5/fixtures/v5/sdk-v5-text.mbs.json')) as unknown;
     expect(validate(fixtureJson), JSON.stringify(validate.errors)).toBe(true);
   });
 });

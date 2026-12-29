@@ -5,7 +5,6 @@ import { emptyQuery, queryTable, type Condition } from '../src/data/query.js';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { recordsFor, suggestMapping, prepareDraft, starterBindings } from '../src/data/mapping.js';
 import { parseDocument, serializeDocument } from '../src/formats/files.js';
-import { emptyCarry } from '../src/core/v5-carry.js';
 import { createInlineHost } from '../src/engine/inline-host.js';
 
 import type { StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
@@ -70,7 +69,7 @@ describe('data selection', () => {
     expect(draft.document.id).not.toBe(layout.id);
     const filled = await studioMethods(studio).materializeRecord(draft.document, data.records[1]);
     expect(filled.stories).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
-    expect(parseDocument(await serializeDocument(draft.document, emptyCarry())).data).toMatchObject({
+    expect(parseDocument(await serializeDocument(draft.document)).data).toMatchObject({
       quantityField: 'Copies',
       records: data.records,
     });

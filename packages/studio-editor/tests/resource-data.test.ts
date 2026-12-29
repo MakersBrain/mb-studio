@@ -15,7 +15,6 @@ import {
 } from '../src/core/resource-data.js';
 import type { ResourceFile } from '../src/model/model.js';
 import { parseDocument, serializeDocument } from '../src/formats/files.js';
-import { emptyCarry } from '../src/core/v5-carry.js';
 
 /**
  * Story E3-20: the page's index of resource bytes (src/core/resource-data.ts), which every reader asks since the
@@ -153,9 +152,8 @@ describe('the forms of the bytes', () => {
     const damaged = JSON.parse(text) as Value;
     damaged.resources.find((resource) => resource.sha256 === target.sha256)!.dataBase64 = base64(bytes);
     const data = new ResourceData();
-    parseDocument(JSON.stringify(damaged), emptyCarry(), data);
-    const carry = emptyCarry();
-    const saved = await serializeDocument(parseDocument(text, carry, data), carry, data);
+    parseDocument(JSON.stringify(damaged), data);
+    const saved = await serializeDocument(parseDocument(text, data), data);
     const resource = (JSON.parse(saved) as Value).resources.find((item) => item.sha256 === target.sha256)!;
     expect(resource.dataBase64).toBe(target.dataBase64);
   });
