@@ -2,12 +2,13 @@
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
 import { barcodeModules, encodeBarcode } from '../src/core/codes/encoders.js';
-import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { importedSvgElementFromSvg } from '../src/formats/imports.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { activePage, defaultDocument, type BarcodeElement, type LabelDocument } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
 import { setPage } from './helpers/page.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Export SVG draws a barcode's modules across its box's width, as the engine draws that barcode on the canvas and in
@@ -17,7 +18,8 @@ import { setPage } from './helpers/page.js';
  * from its side and did not read as the code, and a Code 128's ran to 73 mm, past the box. The print shop PNG and the
  * data mapping preview draw this SVG.
  */
-const engine = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+// The adapter over the editor's `Engine` in one host (story E3-21b).
+const engine = studioMethods(studioNode as unknown as StudioSdkWasm);
 /** The dpi the engine draws the label at: a 40 mm box is 472 dots, room for the longest barcode below at a dot. */
 const DPI = 300;
 const BOX = { x: 3.7, y: 2, width: 40, height: 12 };
