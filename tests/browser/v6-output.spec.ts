@@ -7,9 +7,9 @@ import { test } from './engine-fixture.js';
  * Story E3-21: the editor previews through the v6 engine (`renderPage`). The thermal preview of three files of the v5
  * corpus (mb-studio-sdk tools/convert-v5/fixtures/v5, at the pinned commit) shows the raster of its thermal record
  * (tools/convert-v5/fixtures/expected/<name>.thermal.json): its `v6` raster where it has one, as `check:v6-corpus`
- * reads it. `elements` has one: since the outputs send v6, its diagonal lines print in the same place with v6's stroke,
- * slightly thinner (story E3-52). A design the engine cannot draw yet says so (`render.unsupported`, task 7): a short
- * badge in the label, and the full message beside it.
+ * reads it. `elements` has one: since the outputs send v6, its diagonal line runs along the same diagonal, drawn turned
+ * with its outline's own width, so with fewer dots (story E3-52, decision 17 of the E3 stories). A design the engine
+ * cannot draw yet says so (`render.unsupported`, task 7): a short badge in the label, and the full message beside it.
  */
 
 /** The canvas shows the raster at its own size when the label is shown at 100% on a screen of this pixel ratio. */

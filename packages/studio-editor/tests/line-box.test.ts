@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import {
   copyElements,
@@ -34,7 +33,7 @@ import { insertElement } from '../src/core/insert.js';
 import { resizeElement, resizeElements } from '../src/core/commands.js';
 import { drawnLinePlacement } from '../src/core/geometry/canvas-geometry.js';
 import { drawingScale } from '../src/core/geometry/line-geometry.js';
-import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 
 /**
  * Story E3-52. A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline: the line of
@@ -479,7 +478,7 @@ const FLAT_LINES = [
 
 describe('a drawn line of no height that another writer saved (story E3-52)', () => {
   /** The outputs' print since E3-21: the page `renderMonoPageV6` draws from the document sent as v6. */
-  const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
+  const sdk = createStudioMethods(studioNode as unknown as StudioSdkWasm);
   const DOT = 25400 / 203;
   const dots = (bytes: string) =>
     [...Buffer.from(bytes, 'hex')].reduce((sum, byte) => sum + byte.toString(2).replaceAll('0', '').length, 0);
