@@ -7,7 +7,7 @@
  * method table is unchanged; the `Engine` object of E3-21b takes them over.
  *
  * - **What is sent.** The template as v6 holds it (`toV6Document`), its resources without their data and its `data`
- *   without its records, which filling a record reads neither of, and the caller's records, raw: the engine computes
+ *   without its records or its columns, which filling a record reads none of, and the caller's records, raw: the engine computes
  *   their derived columns, which the editor computed before it called the v5 module.
  * - **What comes back.** Each document the engine filled, in the model's form (`recordDocument`): the lists a v6 file
  *   leaves out when empty present again (stories, resources, fonts, a closing path command's `values`), each resource
@@ -25,12 +25,16 @@ import { isEngineError, type EngineError } from './engine.js';
 import { structuredMaterializationError, type DocumentMaterializationError } from './materialization.js';
 import { documentBytes } from './v6-methods.js';
 
-/** `template` as the engine fills it: as v6 holds it, without its records and without its resources' data. */
+/**
+ * `template` as the engine fills it: as v6 holds it, without its records and without its resources' data, and with no
+ * columns (`data.fields`), which filling a record does not read and whose count, keys and labels v6 limits (512
+ * columns, keys of 1,024 characters, labels of 256), where the editor does not.
+ */
 export function templateBytes(template: LabelDocument): Uint8Array {
   const document = toV6Document(template);
   if (document.data) {
     const { records: _records, previewRecord: _preview, ...data } = document.data;
-    document.data = data as LabelDocument['data'];
+    document.data = { ...data, fields: [] } as LabelDocument['data'];
   }
   return documentBytes(document as StudioDocument, false);
 }
