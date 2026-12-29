@@ -1249,8 +1249,9 @@ describe('the first page in calls of 8 MiB (E3-23)', () => {
     for (const resource of opened.document.resources) {
       expect(data.checked(resource.sha256)).toBe(true);
       expect(data.blob(resource.sha256)).not.toBe(opened.package!.slices.get(resource.sha256));
+      // Its bytes by hash: an element-wise comparison of 15 MiB takes seconds.
+      expect(sha256Sync((await data.bytes(resource.sha256))!)).toBe(resource.sha256);
     }
-    expect(await bytesOf(opened.document, data)).toEqual(await bytesOf(opened.document, source));
     await engine.packages.closePackage(opened.package!.info.id);
   });
 });
