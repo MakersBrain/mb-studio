@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { canonicalDocument, canonicalJson } from '../../packages/studio-editor/src/model/canonical.js';
 import type { StudioDocument } from '../../packages/studio-editor/src/model/generated.js';
 import { sdkText } from '../../packages/studio-editor/tests/helpers/package/sdk.js';
@@ -373,6 +375,46 @@ test('a design without a thermal output prints on no label printer, while its ba
   expect((await readFile((await download.path())!)).subarray(0, 4).toString()).toBe('%PDF');
 });
 
+test('Print batch is disabled by the thermal rule alone, for a design with records and a printer', async ({ page }) => {
+  test.slow();
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const text = sdkText('fixtures/v6/valid/price-tags-batch.json');
+  const source = JSON.parse(text) as StudioDocument;
+  expect(source.data?.records.length).toBeGreaterThan(0);
+  expect(source.outputs.map((output) => output.kind)).toContain('thermal');
+  const menus = page.getByLabel('Editor menus');
+  const batch = page.getByRole('tabpanel', { name: 'Print labels' });
+  const printBatch = batch.getByRole('button', { name: 'Print batch' });
+  /** Opens `document` as a flat file, then its Batch printing… panel, from the Design workspace. */
+  const openBatch = async (name: string, document: string) => {
+    await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Design' }).first().click();
+    await upload(page, name, Buffer.from(document));
+    await expect(page.locator('footer')).toContainText(`Opened ${source.title}`);
+    await menus.getByText('Print', { exact: true }).click();
+    await menus.getByRole('button', { name: 'Batch printing…' }).click();
+    // Its records, and a printer on a route, which the panel names.
+    await expect(batch.getByText(`${source.data!.records.length} selected`)).toBeVisible();
+    await expect(batch.getByText('Brother QL-1110NWB · MakersBrain local printer service')).toBeVisible();
+  };
+  // A label printer on the default route, chosen in the app bar.
+  const model = page.getByRole('combobox', { name: 'Printer model', exact: true }).first();
+  await model.focus();
+  await model.selectOption('ql-1110nwb');
+  // With its thermal output, the records print on the printer.
+  await openBatch('price-tags.mbs.json', text);
+  await expect(printBatch).toBeEnabled({ timeout: 20000 });
+  await expect(printBatch).not.toHaveAttribute('title', NO_THERMAL_OUTPUT);
+  // The same design without it: the same records and printer, and only the thermal rule disables Print batch.
+  const withoutThermal = { ...source, outputs: source.outputs.filter((output) => output.kind !== 'thermal') };
+  await openBatch('price-tags-sheet.mbs.json', JSON.stringify(withoutThermal));
+  await expect(page.locator('footer')).toContainText(NO_THERMAL_OUTPUT);
+  await expect(printBatch).toBeDisabled();
+  await expect(printBatch).toHaveAttribute('title', NO_THERMAL_OUTPUT);
+  await expect(batch.getByText(NO_THERMAL_OUTPUT)).toBeVisible();
+  await expect(batch.getByRole('button', { name: 'Export batch PDF' })).toBeEnabled();
+});
+
 test(
   'Print label in the Direct print panel is disabled for a design without a thermal output',
   { tag: '@direct-print' },
@@ -547,3 +589,119 @@ test('a v5 file does not open, says why, and leaves the open design as it was', 
   await expect(page.locator('.elements button[data-id]')).toHaveCount(1);
   await expect(page.locator('.elements button[data-id="text-1"]')).toBeVisible();
 });
+
+/** Every blob the editor's database holds, by SHA-256: the SHA-256 of its bytes, read in full, or the read's error. */
+async function storedBlobs(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((done, fail) => {
+      const request = indexedDB.open('makersbrain-studio');
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => fail(request.error);
+    });
+    const transaction = db.transaction('blobs');
+    const keys = transaction.objectStore('blobs').getAllKeys();
+    const values = transaction.objectStore('blobs').getAll();
+    await new Promise((done) => (transaction.oncomplete = done));
+    db.close();
+    const read: Record<string, string> = {};
+    for (const [index, key] of keys.result.entries())
+      read[String(key)] = await (values.result[index] as Blob).arrayBuffer().then(
+        async (bytes) =>
+          Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+            byte.toString(16).padStart(2, '0'),
+          ).join(''),
+        (error: Error) => error.name,
+      );
+    return read;
+  });
+}
+
+for (const profile of ['private', 'on disk'] as const)
+  test(`a package opened from a file keeps its bytes once copied, whatever the file becomes (${profile} profile)`, async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    // Story E3-23: the background copy stores the bytes of an opened package, never the file's slices, which a private
+    // profile (Chromium's Incognito, and Playwright's default context) stores in IndexedDB as references to the file:
+    // once the file changes on disk, the design still reads, exports and saves, from its copies. The profile on disk
+    // starts a second browser.
+    test.setTimeout(240000);
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+    await page.getByLabel('Document title', { exact: true }).fill('Copied');
+    await page.getByLabel('Document title', { exact: true }).press('Enter');
+    await openPanel(page, 'Assets');
+    const image = noisePng(300, 200, 23);
+    const hash = createHash('sha256').update(image).digest('hex');
+    await page
+      .locator('input[type=file][accept*="image"]')
+      .first()
+      .setInputFiles({ name: 'noise.png', mimeType: 'image/png', buffer: image });
+    await expect(page.locator('.element.image')).toHaveCount(1);
+    const download = page.waitForEvent('download');
+    await fileAction(page, 'Save');
+    const bytes = await readFile((await (await download).path())!);
+
+    // Another profile opens it from the origin private file system, through a picker that gives its handle.
+    const folder = profile === 'on disk' ? await mkdtemp(join(tmpdir(), 'mb-studio-profile-')) : undefined;
+    const context: BrowserContext = folder
+      ? await chromium.launchPersistentContext(folder, {
+          baseURL,
+          args: ['--no-sandbox'],
+          ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+        })
+      : await browser.newContext({ baseURL });
+    try {
+      await context.addInitScript(() => {
+        localStorage.setItem('mb-studio:view', 'editor');
+        Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined });
+        Object.defineProperty(window, 'showOpenFilePicker', {
+          configurable: true,
+          value: async () => [await (await navigator.storage.getDirectory()).getFileHandle('Copied.mbs')],
+        });
+      });
+      const opener = await context.newPage();
+      await opener.goto('/');
+      // A new browser, for the profile on disk, compiles the engine without the first browser's cache.
+      await expect(opener.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 60000 });
+      const write = (base64: string) =>
+        opener.evaluate(async (text) => {
+          const handle = await (await navigator.storage.getDirectory()).getFileHandle('Copied.mbs', { create: true });
+          const writable = await handle.createWritable();
+          await writable.write(Uint8Array.from(atob(text), (char) => char.charCodeAt(0)));
+          await writable.close();
+        }, base64);
+      await write(bytes.toString('base64'));
+      await fileAction(opener, 'Open picker');
+      await expect(opener.locator('footer')).toContainText('Opened Copied', { timeout: 20000 });
+      // The copy ends: the database holds the image's bytes.
+      await expect.poll(async () => (await storedBlobs(opener))[hash], { timeout: 20000 }).toBe(hash);
+      const before = await exportFlat(opener);
+      // Another program saves other bytes over the file.
+      await write(Buffer.alloc(bytes.length + 1, 7).toString('base64'));
+      // Every stored blob still reads, and holds its bytes; the design exports as it did, and saves over the file once
+      // the user chooses Replace (question 20).
+      for (const [key, read] of Object.entries(await storedBlobs(opener))) expect(read).toBe(key);
+      expect(await exportFlat(opener)).toBe(before);
+      await fileAction(opener, 'Save');
+      await opener.getByRole('dialog', { name: 'Save' }).getByRole('button', { name: 'Replace' }).click();
+      await expect(opener.locator('footer')).toContainText('Saved');
+      await expect(opener.locator('footer')).not.toContainText('could not be read');
+      const saved = await opener.evaluate(async () =>
+        Array.from(
+          new Uint8Array(
+            await (
+              await (await navigator.storage.getDirectory()).getFileHandle('Copied.mbs')
+            )
+              .getFile()
+              .then((file) => file.slice(0, 4).arrayBuffer()),
+          ),
+        ),
+      );
+      expect(saved).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    } finally {
+      await context.close();
+      if (folder) await rm(folder, { recursive: true, force: true });
+    }
+  });

@@ -468,13 +468,16 @@ async function saveWithImage(page: Page, title: string, image: Buffer) {
   await page.getByRole('button', { name: 'Close Library', exact: true }).click();
 }
 
-test('a slice of a file that changed on disk before its copy commits is the file changed, and blobs go on (E3-23)', async ({
+test('a checked slice of a file that changed on disk is never stored unreadable, and blobs go on (E3-23)', async ({
   page,
 }) => {
-  // Story E3-23: the background copy stores the slices of an opened package. A file another program saves over
-  // meanwhile no longer reads, and the write of its slice fails: that is the file changed, which the copy reports as
-  // `file.changed`, not the browser refusing Blobs, and the page goes on storing them. The origin private file system
-  // stands in for the picked file: a write through its handle makes the File read before it unreadable, as S7 found.
+  // Story E3-23: the editor no longer stores slices of an opened file: the background copy keeps the bytes the engine
+  // worker checked, and a check on the page keeps the bytes it read. The database still guards against a checked slice
+  // of a file another program saved over: Chromium refuses it at its first byte, and Firefox aborts its commit, after
+  // which the write reads it in full. It is then the file changed (`NotReadableError`, which the file paths report as
+  // `file.changed`), or, where the slice still reads its checked bytes in full, they are stored as a copy, once more;
+  // never the browser's AbortError, never an unreadable copy, and the page goes on storing Blobs. The origin private
+  // file system stands in for the picked file.
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   const result = await page.evaluate(async (base) => {
@@ -504,24 +507,40 @@ test('a slice of a file that changed on disk before its copy commits is the file
     await save(new Blob([bytes, new Uint8Array(1)]));
     const database = new EditorDatabase(storedDocuments, { resources: data, locks: null });
     const failure = await database.storeBlobs([sha256]).then(
-      (stored: Map<string, Blob>) => ({ resolved: [...stored.keys()] }),
+      async (stored: Map<string, Blob>) => ({
+        resolved: await Promise.all(
+          [...stored].map(async ([key, blob]) => [key, await hex(new Uint8Array(await blob.arrayBuffer()))]),
+        ),
+      }),
       (error: unknown) => ({ name: (error as Error).name, fileChanged: isFileReadError(error) }),
     );
     // Bytes that read are still stored as a Blob: the page did not stop storing them.
     data.putBytes(otherSha, other, 'application/octet-stream', true);
     const stored = await database.storeBlobs([otherSha]);
     await directory.removeEntry('e3-23-changed.bin');
-    // Chromium would store the slice without an error, and its copy would not read: none is kept.
+    const kept = await database.blob(sha256);
     return {
+      sha256,
       failure,
       blobStored: stored.get(otherSha) instanceof Blob,
-      kept: (await database.blob(sha256)) !== undefined,
+      kept:
+        kept &&
+        (await kept.arrayBuffer().then(
+          (bytes: ArrayBuffer) => hex(new Uint8Array(bytes)),
+          () => 'unreadable',
+        )),
     };
   }, `/@fs${root}`);
   test.skip(!result, 'This browser has no origin private file system with createWritable.');
-  expect(result!.failure).toEqual({ name: 'NotReadableError', fileChanged: true });
+  if ('name' in result!.failure) {
+    expect(result!.failure).toEqual({ name: 'NotReadableError', fileChanged: true });
+    expect(result!.kept).toBeUndefined();
+  } else {
+    // Its checked bytes, read in full, stored as a copy that reads.
+    expect(result!.failure).toEqual({ resolved: [[result!.sha256, result!.sha256]] });
+    expect(result!.kept).toBe(result!.sha256);
+  }
   expect(result!.blobStored).toBe(true);
-  expect(result!.kept).toBe(false);
 });
 
 // The app's service worker, once installed, answers every navigation with the app, which `page.route` does not see:
