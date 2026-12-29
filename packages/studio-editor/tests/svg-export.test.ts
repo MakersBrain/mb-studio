@@ -1,4 +1,6 @@
+import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
+import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { activePage, defaultDocument, type LabelElement } from '../src/model/model.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { importedSvgElementFromSvg } from '../src/formats/imports.js';
@@ -236,6 +238,44 @@ describe('SVG export', () => {
       '<pattern id="mb-pattern-pattern" patternUnits="userSpaceOnUse" x="1" y="6" width="2" height="2"><rect width="2" height="2" fill="#ffffff"/><path d="M0 0L2 0L2 0.2L0 0.2ZM1.8 0.2L2 0.2L2 2L1.8 2Z" fill="#000000"/></pattern>',
     );
     expect(svg).toContain('fill="url(#mb-pattern-pattern)"');
+  });
+
+  it('draws the gradients and patterns of a record the engine fills, as the data mapping preview does', async () => {
+    const document = defaultDocument('2026-12-29T00:00:00Z');
+    activePage(document).elements = [
+      {
+        id: 'card',
+        name: 'Card',
+        type: 'rectangle',
+        transform: transformFromMm({ x: 1, y: 1, width: 10, height: 5, rotation: 0 }),
+        visible: true,
+        locked: false,
+        fill: {
+          type: 'linear',
+          angle: 90_000,
+          stops: [
+            { offset: 0, color: '#000000' },
+            { offset: 1000, color: '#ffffff' },
+          ],
+        },
+        stroke: {
+          paint: { type: 'pattern', pattern: 'dots', foreground: '#000000', background: '#ffffff', scale: 2000 },
+          width: 500,
+        },
+      },
+    ];
+    // DataMapping.svelte draws `exportSvg` of the record the engine fills (story E3-22).
+    const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+    const filled = await methods.materializeRecord(document, {}, { locale: 'en', currentDate: '2026-12-29' });
+    const svg = new TextDecoder().decode(await exportSvg(filled));
+    expect(svg).toContain(
+      '<linearGradient id="mb-gradient-card" gradientUnits="userSpaceOnUse" x1="1" y1="3.5" x2="11" y2="3.5">',
+    );
+    // Dots from the box's top-left corner.
+    expect(svg).toContain(
+      '<pattern id="mb-stroke-pattern-card" patternUnits="userSpaceOnUse" x="1" y="1" width="2" height="2">',
+    );
+    expect(svg).toContain('stroke="url(#mb-stroke-pattern-card)"');
   });
 
   it('draws a gradient background in the page’s bleed box', async () => {
