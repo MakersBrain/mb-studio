@@ -113,7 +113,8 @@ test('a Drive launch validates the name and contents and warns before editing a 
   const previous = mock.data;
   mock.data = '{"random":true}';
   await openStudio(page).click();
-  await expect(page.getByRole('alert')).toContainText('Invalid Studio document');
+  // The flat file reader's refusal, naming the file (story E3-23).
+  await expect(page.getByRole('alert')).toContainText('Template.mbs.json is not a Studio file.');
   mock.data = previous;
   mock.canEdit = false;
   await openStudio(page).click();
@@ -160,7 +161,7 @@ test('offline editor does not initiate Google requests and a denied grant leaves
   expect(mock.requests).toEqual([]);
 });
 
-test('open the example, import a logo, create a canonical v5 copy, reopen and update without leaking tokens', async ({
+test('open the example, import a logo, create a v6 copy, reopen and update without leaking tokens', async ({
   page,
 }) => {
   const mock = await start(page);
@@ -175,14 +176,15 @@ test('open the example, import a logo, create a canonical v5 copy, reopen and up
   await expect(page.locator('footer')).toContainText('Enregistré dans Drive');
   expect(mock.writes).toEqual(['POST']);
   expect(mock.requests.some((request) => request.includes('Workshop template - copie.mbs.json'))).toBe(true);
+  // A v6 flat file since story E3-23.
   const data = JSON.parse(mock.data);
-  expect(data.version).toBe(5);
+  expect(data).toMatchObject({ format: 'makersbrain.studio', version: 6 });
   expect(data.resources[0].mediaType).toBe('image/svg+xml');
   expect(atob(data.resources[0].dataBase64)).toBe(mock.logo);
-  expect(data.elements.at(-1)).toMatchObject({ type: 'svg', resource: data.resources[0].id });
-  const copyId = data.extensions['makersbrain.editor:state'].id;
-  data.extensions['vendor:cache'] = { previousRow: 'private-cache' };
-  data.extensions['makersbrain.editor:state'].template.records = [
+  expect(data.pages[0].elements.at(-1)).toMatchObject({ type: 'svg', resource: data.resources[0].sha256 });
+  const copyId = data.id;
+  data.extensions = { ...data.extensions, 'vendor:cache': { previousRow: 'private-cache' } };
+  data.data.records = [
     {
       qr: '0007',
       name: 'private-123',
@@ -199,8 +201,8 @@ test('open the example, import a logo, create a canonical v5 copy, reopen and up
   await fileAction(page, save);
   await expect(page.locator('footer')).toContainText('Enregistré dans Drive');
   expect(mock.writes).toEqual(['POST', 'PATCH']);
-  expect(JSON.parse(mock.data).name).toBe('Nouvelle étiquette');
-  expect(JSON.parse(mock.data).extensions['makersbrain.editor:state'].id).toBe(copyId);
+  expect(JSON.parse(mock.data).title).toBe('Nouvelle étiquette');
+  expect(JSON.parse(mock.data).id).toBe(copyId);
   expect(mock.data).toContain('private-123');
   expect(mock.data).toContain('private-cache');
   await fileAction(page, 'Créer un modèle Drive sans données');
@@ -208,9 +210,9 @@ test('open the example, import a logo, create a canonical v5 copy, reopen and up
   expect(mock.requests.some((request) => request.includes('Nouvelle étiquette - modèle.mbs.json'))).toBe(true);
   expect(mock.data).not.toContain('private-123');
   expect(mock.data).not.toContain('private-cache');
-  expect(JSON.parse(mock.data).extensions['makersbrain.editor:state'].id).not.toBe(copyId);
+  expect(JSON.parse(mock.data).id).not.toBe(copyId);
   expect(JSON.parse(mock.data).resources[0]).toEqual(data.resources[0]);
-  expect(JSON.parse(mock.data).extensions['makersbrain.editor:state'].template.currentRecord).toBe(0);
+  expect(JSON.parse(mock.data).data.previewRecord ?? 0).toBe(0);
   await fileAction(page, 'Déconnecter Drive');
   await expect(page.locator('footer')).toContainText('Drive déconnecté');
   await expect(page.locator('.save-state')).toHaveText('Saved');
@@ -253,7 +255,8 @@ test('cancellation, invalid files, blocked SVG and expiry preserve local edits',
   expect(mock.requests).toEqual([]);
   mock.data = '{';
   await fileAction(page, open);
-  await expect(page.locator('footer')).toContainText('Étiquette invalide');
+  // The reader's refusal, in its English copy (story E3-23).
+  await expect(page.locator('footer')).toContainText('label.mbs.json is not a valid Studio document.');
   mock.logo = '<svg><script>alert(1)</script></svg>';
   await fileAction(page, 'Importer un logo Drive');
   await expect(page.locator('footer')).toContainText('Logo invalide');
@@ -329,7 +332,7 @@ test('a version that Drive moves without the content is no conflict and no chang
   await expect.poll(() => mock.writes).toEqual(['POST', 'PATCH']);
   await expect(page.locator('.save-state')).toHaveText('Drive enregistré');
   await expect(page.getByRole('button', { name: 'Confirmer le rechargement' })).toHaveCount(0);
-  expect(JSON.parse(mock.data).name).toBe('Deuxième enregistrement');
+  expect(JSON.parse(mock.data).title).toBe('Deuxième enregistrement');
   // The same move between the download and its check still opens the file.
   let release!: () => void;
   mock.hold = new Promise((resolve) => {

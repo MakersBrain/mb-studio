@@ -51,7 +51,10 @@ test('open, edit, save, and reload the installed shell offline', async ({ page, 
   await page.reload();
   await expect(page).toHaveTitle('MakersBrain Studio');
   await expect(page.locator('footer')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Text', exact: true })).toBeVisible();
+  // The tool: the recovered autosave holds the text the tool placed, whose layer is named Text too.
+  await expect(
+    page.getByRole('navigation', { name: 'Drawing tools' }).getByRole('button', { name: 'Text', exact: true }),
+  ).toBeVisible();
 });
 
 test('vector tools expose contextual geometry settings', async ({ page }) => {
@@ -69,18 +72,23 @@ test('vector tools expose contextual geometry settings', async ({ page }) => {
   await expect(page.getByLabel('Min width')).toBeVisible();
 });
 
-test('exports the current label as canonical JSON from the File menu', async ({ page }) => {
+test('exports the current label as a v6 flat file from the File menu', async ({ page }) => {
   await page.goto('/');
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
   const exported = await download;
   expect(exported.suggestedFilename()).toBe('Untitled label.mbs.json');
   const path = await exported.path();
   expect(path).not.toBeNull();
-  const json = JSON.parse(await readFile(path!, 'utf8')) as { version: number; media: { unit: string } };
-  expect(json).toMatchObject({ version: 5, media: { unit: 'micrometre' } });
-  await expect(page.locator('footer')).toContainText('Exported JSON.');
+  const json = JSON.parse(await readFile(path!, 'utf8')) as Record<string, unknown>;
+  // In micrometres, as every v6 length is (story E3-23).
+  expect(json).toMatchObject({
+    format: 'makersbrain.studio',
+    version: 6,
+    pages: [{ size: { width: 50_000, height: 30_000 } }],
+  });
+  await expect(page.locator('footer')).toContainText('Exported flat JSON.');
 });
 
 test('fit-content continuous labels preview and export a finite resolved cut length', async ({ page }) => {
@@ -111,17 +119,18 @@ test('fit-content continuous labels preview and export a finite resolved cut len
     .toBeGreaterThan(initialCut + 30);
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
   const path = await (await download).path();
+  // The roll's settings are the thermal output's in a v6 file (story E3-23).
   const canonical = JSON.parse(await readFile(path!, 'utf8')) as {
-    media: { height: number; continuous: boolean };
-    elements: Array<{ transform: { y: number } }>;
-    extensions: Record<string, { continuousSettings?: { lengthMode?: string } }>;
+    pages: Array<{ size: { height: number }; elements: Array<{ transform: { y: number } }> }>;
+    outputs: Array<{ kind: string; media?: { continuous?: { lengthMode?: string } } }>;
   };
-  expect(canonical.media.continuous).toBe(true);
-  expect(canonical.media.height).toBeGreaterThan(0);
-  expect(canonical.elements[0].transform.y).toBe(40_000);
-  expect(canonical.extensions['makersbrain.editor:state'].continuousSettings?.lengthMode).toBe('fit-content');
+  expect(canonical.pages[0].size.height).toBeGreaterThan(0);
+  expect(canonical.pages[0].elements[0].transform.y).toBe(40_000);
+  expect(canonical.outputs.find((output) => output.kind === 'thermal')?.media?.continuous?.lengthMode).toBe(
+    'fit-content',
+  );
   await openDialog(page, 'Label', 'Media & zones…');
   await page.getByRole('dialog', { name: 'Media & zones' }).getByLabel('Shape').selectOption('rectangle');
   await page.getByRole('button', { name: 'Close Media & zones' }).click();
@@ -176,13 +185,13 @@ test('invalid continuous settings disable output until printer limits make them 
   await dialog.getByLabel('Cut length (mm)').press('Tab');
   await dialog.getByRole('button', { name: 'Close Media & zones' }).click();
   await page.getByText('File', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Export JSON', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Export flat JSON', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Export PNG', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Export PDF', exact: true })).toBeDisabled();
   await page.getByText('File', { exact: true }).click();
   await page.getByLabel('Printer model').selectOption('ql-1110nwb');
   await page.getByText('File', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Export JSON', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Export flat JSON', exact: true })).toBeEnabled();
 });
 
 test('an unqualified printer cannot send a continuous label', async ({ page }) => {
@@ -286,11 +295,11 @@ test('nudges and drags land on whole micrometres, and a hundred nudges each way 
   const saved = async () => {
     const download = page.waitForEvent('download');
     await page.getByText('File', { exact: true }).click();
-    await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+    await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
     const file = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
-      elements: Array<{ transform: Record<string, number> }>;
+      pages: Array<{ elements: Array<{ transform: Record<string, number> }> }>;
     };
-    return file.elements[0].transform;
+    return file.pages[0].elements[0].transform;
   };
   expect(await saved()).toMatchObject({ x: 12_340, y: 3_210 });
   // A drag by a pixel distance that is no whole number of micrometres, without snapping.
@@ -745,11 +754,11 @@ test('assigned elements align and snap in zone root coordinates', async ({ page 
   expect(await assigned.inputValue()).not.toBe('');
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
-    elements: Array<{ constraints?: { zone?: string } }>;
+    pages: Array<{ elements: Array<{ constraints?: { zone?: string } }> }>;
   };
-  expect(saved.elements[0].constraints?.zone).toBe(await assigned.inputValue());
+  expect(saved.pages[0].elements[0].constraints?.zone).toBe(await assigned.inputValue());
   await page.locator('.align-tools select').selectOption({ label: 'Zone 1' });
   await page.getByRole('button', { name: 'Align right', exact: true }).click();
 
@@ -1273,7 +1282,8 @@ test('compiled SDK rejects an unknown canonical field before replacing the docum
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(fixture)),
   });
-  await expect(page.locator('footer')).toContainText('Document validation failed');
+  // The flat file reader's refusal, naming the file (story E3-16).
+  await expect(page.locator('footer')).toContainText('invalid.mbs.json is not a valid Studio document.');
   await expect(page.locator('footer')).not.toContainText('Opened SDK compatibility');
 });
 
@@ -1396,7 +1406,7 @@ test('classic sheet preview and PDF export use the compiled Rust planner', async
   await expect(page.locator('footer')).toContainText('Sheet PDF ready: 1 page.');
 });
 
-test('File System Access open picker validates and opens v4', async ({ page }) => {
+test('File System Access open picker validates and opens a v6 flat file', async ({ page }) => {
   const fixture = await readFile(
     new URL('../../packages/studio-editor/tests/fixtures/sdk-v5-text.mbs.json', import.meta.url),
     'utf8',
@@ -2395,7 +2405,7 @@ test('the header shows an editable document title and the saved state', async ({
   await expect(page.locator('.save-state')).toHaveText('Saved', { timeout: 10000 });
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('Shelf tags.mbs.json');
   await expect(page.locator('.statusbar .label-info')).toContainText('50 × 30 mm · rectangle · 203 dpi');
 });
@@ -2753,14 +2763,14 @@ test('derived columns are computed from a formula and flow to the label and the 
   // Derived definitions survive a save and reopen.
   const saved = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
   const json = JSON.parse(Buffer.concat(await (await (await saved).createReadStream()).toArray()).toString());
-  const state = json.extensions['makersbrain.editor:state'];
-  expect(state.template.derived).toEqual([
+  // The data of a v6 file (story E3-23).
+  expect(json.data.derived).toEqual([
     { name: 'price_short', expression: '{{price | number:0}} €' },
     { name: 'line', expression: '{{name | upper}} · {{price_short}}' },
   ]);
-  expect(state.template.records[0].line).toBe('STRAWBERRY JAM · 5 €');
+  expect(json.data.records[0]).toMatchObject({ name: 'Strawberry jam' });
 });
 
 test('the font menu offers common families and embeds one from the catalogue when it has it', async ({ page }) => {
@@ -2875,71 +2885,93 @@ test('the font menu offers common families and embeds one from the catalogue whe
 });
 
 /**
- * A v5 label holding one text element per entry of `texts`, each in the family and weight the editor state names and
- * the font of `file` when it gives one, with a font of the editor state for each of `files`: Oswald Regular's bytes under
- * the family and weight given.
+ * A label holding one text box per entry of `texts`, each showing a story in the font of `file` when it gives one, else
+ * in a font of the built-in face under the family and weight given (story E3-12), with a font for each of `files`:
+ * Oswald Regular's bytes under the family and weight given. Before story E3-23 this was a v5 label; the converter
+ * gives its form (one font per file, a story per text box) except that it names the built-in face of a text without
+ * a file `Built-in 8x8`, where the editor's reading of the v5 file kept the family, which these tests are about.
  */
 async function textLabel(
   texts: { id: string; family: string; weight: number; file?: string }[],
   files: { id: string; family: string; weight: number }[],
 ) {
   const regular = await readFile(new URL('../../packages/studio-editor/assets/fonts/oswald-400.ttf', import.meta.url));
-  const data = regular.toString('base64');
   const sha256 = createHash('sha256').update(regular).digest('hex');
-  const file = {
-    version: 5,
-    name: 'Text label',
-    media: {
-      width: 80000,
-      height: 50000,
-      unit: 'micrometre',
-      dpi: 203,
-      orientation: 'landscape',
-      printableBounds: { x: 0, y: 0, width: 80000, height: 50000 },
-      shape: 'rectangle',
-      continuous: false,
-      zones: [],
-    },
-    coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
-    elements: texts.map((text, index) => ({
-      id: text.id,
-      transform: { x: 2000, y: 2000 + index * 18000, width: 70000, height: 10000, rotationMillidegrees: 0 },
-      zOrder: index,
-      visible: true,
-      locked: false,
-      groupId: null,
-      constraints: null,
-      type: 'text',
-      text: `Text ${text.id}`,
-      fontResource: text.file ?? null,
-      fontSize: 5000,
-      horizontalAlign: 'left',
-      verticalAlign: 'top',
-      overflow: 'word-wrap',
-      lineHeightPermille: 1200,
+  const builtin = (text: { family: string; weight: number }) =>
+    `builtin-${text.family.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${text.weight}`;
+  const fonts = [
+    ...files.map((font) => ({
+      family: font.family,
+      id: font.id,
+      source: { resource: sha256 },
+      style: 'normal',
+      weight: font.weight,
     })),
-    resources: files.map((font) => ({ id: font.id, mediaType: 'font/ttf', sha256, dataBase64: data })),
-    fields: [],
-    extensions: {
-      'makersbrain.editor:state': {
-        elements: Object.fromEntries(
-          texts.map((text) => [
-            text.id,
-            { name: text.id, visible: true, locked: false, fontFamily: text.family, fontWeight: text.weight },
-          ]),
-        ),
-        fonts: files.map((font) => ({
-          id: font.id,
-          name: `${font.family}.ttf`,
-          mimeType: 'font/ttf',
-          sha256,
-          data,
-          family: font.family,
-          weight: font.weight,
-          style: 'normal',
-        })),
+    ...texts
+      .filter((text) => !text.file)
+      .map((text) => ({
+        family: text.family,
+        id: builtin(text),
+        source: { builtin: 'bitmap-8x8' },
+        style: 'normal',
+        weight: text.weight,
+      })),
+  ];
+  const file = {
+    createdAt: '2026-12-21T12:00:00Z',
+    fonts,
+    format: 'makersbrain.studio',
+    id: 'v5-text-label',
+    modifiedAt: '2026-12-21T12:00:00Z',
+    outputs: [
+      {
+        colour: { space: 'mono', spots: 'process' },
+        dpi: 203,
+        id: 'thermal',
+        kind: 'thermal',
+        name: 'Thermal 80 × 50 mm, 203 dpi',
+        raster: { dither: 'auto', threshold: 128 },
       },
-    },
+    ],
+    pages: [
+      {
+        bleed: 0,
+        elements: texts.map((text, index) => ({
+          id: text.id,
+          inset: 0,
+          locked: false,
+          name: text.id,
+          opacity: 1000,
+          overflow: 'word-wrap',
+          story: text.id,
+          transform: { height: 10000, rotation: 0, width: 70000, x: 2000, y: 2000 + index * 18000 },
+          type: 'text',
+          verticalAlign: 'top',
+          visible: true,
+        })),
+        id: 'page-1',
+        size: { height: 50000, width: 80000 },
+      },
+    ],
+    // One resource per hash: the files are the same bytes.
+    resources: files.length
+      ? [
+          {
+            byteLength: regular.length,
+            dataBase64: regular.toString('base64'),
+            mediaType: 'font/ttf',
+            name: `${files[0].family}.ttf`,
+            sha256,
+          },
+        ]
+      : [],
+    stories: texts.map((text) => ({
+      defaults: { align: 'left', font: text.file ?? builtin(text), lineHeight: 1200, size: 5000 },
+      id: text.id,
+      text: `Text ${text.id}`,
+    })),
+    title: 'Text label',
+    version: 6,
   };
   return Buffer.from(JSON.stringify(file));
 }
@@ -2981,12 +3013,20 @@ test('bold embeds the bundled bold face even where other text names it without a
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // The opened flat file saved again: a v6 font for the embedded bold face, which A's story names. B's story names its
+  // font by id, as v6 does, and keeps it: the built-in face it was opened with.
   const saved = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
-  const state = saved.extensions['makersbrain.editor:state'];
-  const bold = state.fonts.find((item: { family: string; weight: number }) => item.weight === 700);
+  type Font = { id: string; family: string; weight: number; source: { resource?: string; builtin?: string } };
+  const bold = (saved.fonts as Font[]).find((item) => item.weight === 700 && item.source.resource);
   expect(bold).toMatchObject({ family: 'Oswald', weight: 700 });
-  expect(saved.elements.find((item: { id: string }) => item.id === 'a').fontResource).toBe(bold.id);
-  expect(saved.elements.find((item: { id: string }) => item.id === 'b').fontResource).toBe(bold.id);
+  const storyFont = (id: string) =>
+    (saved.stories as { id: string; defaults: { font: string } }[]).find((story) => story.id === id)?.defaults.font;
+  expect(storyFont('a')).toBe(bold!.id);
+  expect((saved.fonts as Font[]).find((item) => item.id === storyFont('b'))).toMatchObject({
+    family: 'Oswald',
+    weight: 700,
+    source: { builtin: 'bitmap-8x8' },
+  });
 });
 
 test('bold without a bold face says what prints and how to embed one', async ({ page }) => {
@@ -3067,13 +3107,15 @@ for (const [pending, reopen] of [
         state.writes = [];
         Object.defineProperty(window, 'showSaveFilePicker', {
           configurable: true,
+          // The person picks a flat file, which the save writes as JSON (story E3-23).
           value: async () => {
             const writes: string[] = [];
             state.writes.push(writes);
             return {
+              name: 'Label.mbs.json',
               createWritable: async () => ({
-                write: async (contents: string) => {
-                  writes.push(contents);
+                write: async (contents: Blob | string) => {
+                  writes.push(typeof contents === 'string' ? contents : await contents.text());
                   if (pending && state.writes.length === 1)
                     await new Promise<void>((resolve) => {
                       state.releaseWrite = resolve;
@@ -3114,8 +3156,8 @@ for (const [pending, reopen] of [
                   const db = request.result;
                   const query = db.transaction('documents').objectStore('documents').getAll();
                   query.onsuccess = () => {
-                    // The library stores each document as its v5 file (story E3-07), whose title is `name`.
-                    resolve(query.result.map((item: { name: string }) => item.name));
+                    // The library stores each document as its v6 document (story E3-23).
+                    resolve(query.result.map((item: { title: string }) => item.title));
                     db.close();
                   };
                   query.onerror = () => reject(query.error);
@@ -3130,8 +3172,8 @@ for (const [pending, reopen] of [
     await expect.poll(async () => (await writes())[1]?.length).toBe(1);
     const contents = await writes();
     expect(contents[0]).toHaveLength(1);
-    expect(JSON.parse(contents[0][0]).name).toBe('Original file');
-    expect(JSON.parse(contents[1][0]).name).toBe(reopen ? 'Original file' : 'Untitled label');
+    expect(JSON.parse(contents[0][0]).title).toBe('Original file');
+    expect(JSON.parse(contents[1][0]).title).toBe(reopen ? 'Original file' : 'Untitled label');
   });
 }
 

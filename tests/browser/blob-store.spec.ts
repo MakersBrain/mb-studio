@@ -10,10 +10,10 @@ import { openPanel } from './panels.js';
 
 /**
  * Story E3-19: the blob store. Version 2 of the browser's database adds the store `blobs`, which keeps each resource's
- * bytes once, by SHA-256, outside the stored documents. A browser profile with the version 1 database that every
- * build before E3-19 wrote upgrades with every store and entry kept, and its documents then open and are stored with
- * their bytes in the blob store; a tab whose upgrade waits for a tab of an older build says so and keeps what is done
- * in it meanwhile; the same image inserted in two designs is one blob. CI's engines job runs this spec in Firefox and
+ * bytes once, by SHA-256, outside the stored documents. Version 3, the v6 build's (story E3-24), clears the stores
+ * that held v5 designs on its upgrade: a browser profile with the version 1 database that every build before E3-19
+ * wrote upgrades with every other store and entry kept; a tab whose upgrade waits for a tab of an older build says so
+ * and keeps what is done in it meanwhile; the same image inserted in two designs is one blob. CI's engines job runs this spec in Firefox and
  * WebKit too. A browser that refuses to store a `Blob` in IndexedDB, as Playwright's WebKit does in its contexts,
  * which are ephemeral like a private window, gets the same upgrade and the same work kept, with every byte in the
  * entries as before E3-19 and an empty blob store: each test asks the browser first (`probeBlobs`) and checks the
@@ -30,7 +30,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const UPDATE_BLOCKED = 'Close the other Studio tabs to finish updating. Your changes here are saved once they close.';
 type Stored = Record<string, unknown> & { id?: string };
 
-/** A corpus file of mb-studio-sdk at the pin, as `npm run check:v5-corpus` reads it. */
+/** A file of the v5 corpus of mb-studio-sdk at the pin: what builds before the v6 build stored. */
 function corpus(name: string): Stored {
   const sdk = process.env.MB_STUDIO_SDK_DIR ?? resolve(root, '../mb-studio-sdk');
   const ref = readFileSync(resolve(root, '.github/studio-sdk-ref'), 'utf8').trim();
@@ -120,17 +120,13 @@ function refusals(page: Page) {
   return warnings;
 }
 
-/** The SHA-256 of each resource and editor state font of a stored v5 file's value whose bytes the blob store keeps. */
+/**
+ * The SHA-256 of each resource of a stored document whose bytes the blob store keeps: since story E3-23 the stored
+ * v6 document leaves out the `dataBase64` of those (`storedDocuments`).
+ */
 function detachedHashes(value: unknown) {
-  const file = value as {
-    resources?: { sha256: string; dataBase64?: unknown }[];
-    extensions?: Record<string, { fonts?: { sha256: string; data?: unknown }[] } | undefined>;
-  };
-  const fonts = file.extensions?.['makersbrain.editor:state']?.fonts ?? [];
-  return [
-    ...(file.resources ?? []).filter((item) => item.dataBase64 === null),
-    ...fonts.filter((font) => font.data === null),
-  ].map((item) => item.sha256);
+  const file = value as { resources?: { sha256: string; dataBase64?: unknown }[] };
+  return (file.resources ?? []).filter((item) => item.dataBase64 === undefined).map((item) => item.sha256);
 }
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -161,14 +157,16 @@ async function dump(page: Page) {
   });
 }
 
-test('a browser profile with a version 1 database upgrades with every store and entry kept', async ({ page }) => {
+test('a browser profile with a version 1 database upgrades to version 3, its v5 designs cleared and the rest kept', async ({
+  page,
+}) => {
   test.slow();
   // A page of the app's origin that does not run the app, so that only the upgrade touches the database.
   await page.route('**/e3-19-blank', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Blank</title>' }),
   );
   await page.goto('/e3-19-blank');
-  const probe = await probeBlobs(page);
+  await probeBlobs(page);
   const warnings = refusals(page);
   // What builds before E3-19 stored: the model, before E3-07 (the corpus's `.editor.json`, exactly what such a build
   // stored), and the v5 file's value with its bytes, from E3-07 (`text` has two fonts of the editor state).
@@ -243,57 +241,19 @@ test('a browser profile with a version 1 database upgrades with every store and 
     }, `/@fs${root}`);
   }).toPass({ timeout: 30000 });
   const after = await dump(page);
-  expect(after.version).toBe(2);
+  expect(after.version).toBe(3);
   expect(Object.keys(after.stores).sort()).toEqual([...Object.keys(seeded), 'blobs'].sort());
-  for (const store of Object.keys(seeded)) {
+  // Story E3-24: the stores that held v5 designs or pointed at them are empty; every other entry is kept.
+  for (const store of ['documents', 'autosaves', 'templates', 'recent', 'blobs'])
+    expect(after.stores[store]).toEqual([]);
+  for (const store of ['assets', 'jobs']) {
     expect(after.stores[store], store).toEqual(before.stores[store]);
     // Byte for byte, keys in their order.
     expect(JSON.stringify(after.stores[store]), store).toBe(JSON.stringify(before.stores[store]));
   }
-  expect(after.stores.blobs).toEqual([]);
-
-  // The app then recovers the autosave, lists both documents on Home, and stores what it writes with its bytes in the
-  // blob store: the autosave of `text`, whose two fonts are one file.
-  await page.evaluate(() => localStorage.setItem('mb-studio:view', 'home'));
-  await page.goto('/');
-  await expect(page.locator('footer')).toContainText('Recovered autosave', { timeout: 60000 });
-  const recent = page.getByRole('region', { name: 'Recent' });
-  await expect(recent.getByRole('button', { name: /^Images/ })).toBeVisible();
-  await expect(recent.getByRole('button', { name: /^Text/ })).toBeVisible();
-  const fontHashes = [
-    ...new Set(
-      (
-        (file.extensions as Record<string, { fonts: { sha256: string }[] }>)['makersbrain.editor:state'].fonts ?? []
-      ).map((font) => font.sha256),
-    ),
-  ];
-  expect(fontHashes.length).toBeGreaterThan(0);
-  await recent.getByRole('button', { name: /^Text/ }).click();
-  await expect(page.locator('footer')).toContainText('Opened Text from this browser.');
-  type Autosave = { savedAt: string; document: { resources: { sha256: string; dataBase64: unknown }[] } };
-  const autosave = async () => (await dump(page)).stores.autosaves.find(([key]) => key === fileId)![1] as Autosave;
-  if (probe.stored) {
-    await expect
-      .poll(async () => (await dump(page)).stores.blobs.map(([key]) => key), { timeout: 15000 })
-      .toEqual(expect.arrayContaining(fontHashes));
-    const stored = await autosave();
-    const detached = stored.document.resources.filter((item) => item.dataBase64 === null).map((item) => item.sha256);
-    expect(detached).toEqual(expect.arrayContaining(fontHashes));
-    expect(warnings).toEqual([]);
-  } else {
-    // The browser refuses Blobs: the autosave written once Text is open keeps every byte in its entry, as before E3-19.
-    await expect.poll(async () => (await autosave()).savedAt, { timeout: 15000 }).not.toBe(savedAt);
-    const stored = await autosave();
-    expect(detachedHashes(stored.document)).toEqual([]);
-    for (const hash of fontHashes)
-      expect(typeof stored.document.resources.find((item) => item.sha256 === hash)?.dataBase64, hash).toBe('string');
-    expect((await dump(page)).stores.blobs).toEqual([]);
-    expect(warnings.length).toBeGreaterThan(0);
-  }
-  // Nothing the upgrade kept was lost on the way: the other stores still hold their entries.
-  const final = await dump(page);
-  for (const store of ['templates', 'jobs'])
-    expect(JSON.stringify(final.stores[store]), store).toBe(JSON.stringify(before.stores[store]));
+  expect(after.stores.preferences.filter(([key]) => key !== 'format-switch')).toEqual(before.stores.preferences);
+  expect(after.stores.preferences.find(([key]) => key === 'format-switch')?.[1]).toMatchObject({ noticeShown: false });
+  expect(warnings).toEqual([]);
 });
 
 test('a tab whose upgrade waits for a tab of an older build says so, and keeps what is done in it', async ({
@@ -351,36 +311,34 @@ test('a tab whose upgrade waits for a tab of an older build says so, and keeps w
   await dialog.dismiss();
   expect(page.isClosed()).toBe(false);
 
-  // The older tab closes: the upgrade goes on, and the draft it stored does not replace the work done here.
+  // The older tab closes: the upgrade goes on and clears the draft it stored, a v5 design (story E3-24), and Home
+  // says so; the work done here stays, and Resume goes back to it.
   await older.close();
-  await expect(page.locator('footer')).toContainText(
-    /Kept the changes made here; the autosave from .+ was not opened/,
-    {
-      timeout: 60000,
-    },
-  );
+  const notice = page.getByRole('status').filter({ hasText: 'Studio now uses a new file format.' });
+  await expect(notice).toBeVisible({ timeout: 60000 });
+  await notice.getByRole('button', { name: 'OK' }).click();
+  await page.locator('.resume').filter({ hasText: 'Work done while waiting' }).click();
   await expect(title).toHaveValue('Work done while waiting');
   await expect(page.locator('.element.image')).toHaveCount(1);
   // The work is autosaved, with its image in the blob store where the browser stores Blobs and in the entry where it
-  // refuses them, and the older tab's draft is still stored.
+  // refuses them; the older tab's draft is gone.
   await expect
     .poll(
       async () =>
         (await dump(page)).stores.autosaves
-          .map(([, value]) => (value as { document: { name?: string; title?: string } }).document)
-          .map((document) => document.name ?? document.title)
+          .map(([, value]) => (value as { document: { title?: string } }).document.title)
           .sort(),
       { timeout: 15000 },
     )
-    .toEqual([draft.title, 'Work done while waiting'].sort());
+    .toEqual(['Work done while waiting']);
   const { version, stores } = await dump(page);
-  expect(version).toBe(2);
+  expect(version).toBe(3);
   const work = stores.autosaves
     .map(
       ([, value]) =>
         (value as { document: Stored & { resources: { sha256: string; dataBase64: unknown }[] } }).document,
     )
-    .find((document) => (document.name ?? document.title) === 'Work done while waiting')!;
+    .find((document) => document.title === 'Work done while waiting')!;
   if (probe.stored) {
     expect(stores.blobs).toHaveLength(1);
     expect(stores.blobs.map(([key]) => key)).toEqual([sha256(image)]);
@@ -429,11 +387,12 @@ test('inserting the same image in two designs stores one blob', async ({ page })
     await page.getByRole('button', { name: 'Close Library', exact: true }).click();
   }
   const { stores } = await dump(page);
+  // Stored as v6 documents since story E3-23, without the bytes the blob store keeps.
   const documents = stores.documents.map(
-    ([, value]) => value as { name: string; resources: { sha256: string; dataBase64: unknown }[] },
+    ([, value]) => value as { title: string; resources: { sha256: string; dataBase64?: unknown }[] },
   );
-  expect(documents.map((item) => item.name).sort()).toEqual(['First design', 'Second design']);
-  const named = documents.map((item) => item.resources.filter((r) => r.dataBase64 === null).map((r) => r.sha256));
+  expect(documents.map((item) => item.title).sort()).toEqual(['First design', 'Second design']);
+  const named = documents.map((item) => detachedHashes(item));
   if (probe.stored) {
     expect(named[0]).toHaveLength(1);
     expect(named[1]).toEqual(named[0]);
@@ -445,7 +404,7 @@ test('inserting the same image in two designs stores one blob', async ({ page })
     // The browser refuses Blobs: each design keeps the image's bytes in its entry, as before E3-19.
     expect(named).toEqual([[], []]);
     for (const item of documents)
-      expect(item.resources.find((r) => r.sha256 === sha256(image))?.dataBase64, item.name).toBe(
+      expect(item.resources.find((r) => r.sha256 === sha256(image))?.dataBase64, item.title).toBe(
         image.toString('base64'),
       );
     expect(stores.blobs).toEqual([]);
@@ -543,8 +502,8 @@ test.describe('the blobs the tabs hold (E3-20)', () => {
     await page.getByLabel('Document title', { exact: true }).press('Enter');
     const autosaved = async () =>
       (await dump(page)).stores.autosaves.find(([key]) => key === id)?.[1] as
-        { document: { name?: string; resources: { sha256: string; dataBase64: unknown }[] } } | undefined;
-    await expect.poll(async () => (await autosaved())?.document.name, { timeout: 15000 }).toBe('Still open');
+        { document: { title?: string; resources: { sha256: string; dataBase64: unknown }[] } } | undefined;
+    await expect.poll(async () => (await autosaved())?.document.title, { timeout: 15000 }).toBe('Still open');
     const stored = (await autosaved())!.document;
     expect(detachedHashes(stored)).toEqual(probe.stored ? [hash] : []);
     if (!probe.stored) expect(stored.resources[0].dataBase64).toBe(image.toString('base64'));
@@ -643,7 +602,7 @@ test.describe('the blobs the tabs hold (E3-20)', () => {
     await output('Thermal preview');
     await expect(footer).toContainText(/Replace or delete them first\.|Thermal preview:/);
     await expect(footer).toContainText(refusal);
-    for (const name of ['Export JSON', 'Export PNG', 'Export PDF', 'Export print PNG', 'Export SVG']) {
+    for (const name of ['Export flat JSON', 'Export PNG', 'Export PDF', 'Export print PNG', 'Export SVG']) {
       await output(name);
       await expect(footer).toContainText(refusal);
     }
@@ -655,11 +614,12 @@ test.describe('the blobs the tabs hold (E3-20)', () => {
     await page.keyboard.press('Delete');
     await expect(page.locator('.element.image')).toHaveCount(0);
     const json = page.waitForEvent('download');
-    await output('Export JSON');
+    await output('Export flat JSON');
     const file = JSON.parse(Buffer.concat(await (await (await json).createReadStream()).toArray()).toString()) as {
-      resources: unknown[];
+      resources?: unknown[];
     };
-    expect(file.resources).toEqual([]);
+    // A v6 file without resources leaves the list out.
+    expect(file.resources ?? []).toEqual([]);
     const svg = page.waitForEvent('download');
     await output('Export SVG');
     expect((await svg).suggestedFilename()).toBe('label.svg');

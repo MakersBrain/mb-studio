@@ -2,13 +2,16 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
-/** An 80 by 40 mm label holding a triangle `tri-open`, opened after the 50 by 30 mm label the page starts with. */
-const triangleHits = new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url);
+/**
+ * An 80 by 40 mm label holding a triangle `tri-open`, opened after the 50 by 30 mm label the page starts with: the v5
+ * fixture of the editor's tests, converted to v6 once (story E3-23).
+ */
+const triangleHits = new URL('../fixtures/v6/triangle-hits.mbs.json', import.meta.url);
 /**
  * A continuous roll 50 mm wide whose length fits its content, a rectangle `roll-mark`: stored 44.67 mm long, the length
  * its preview measures.
  */
-const continuousFit = new URL('../../packages/studio-editor/tests/fixtures/continuous-fit.mbs.json', import.meta.url);
+const continuousFit = new URL('../fixtures/v6/continuous-fit.mbs.json', import.meta.url);
 
 /** Opens the page and prepares the preview of the label it starts with: the thermal preview shows it. */
 async function startWithPreview(page: Page) {
@@ -115,8 +118,8 @@ test('an empty label switched to fit its content is as long as its margins, and 
   expect(box.width / box.height).toBeCloseTo(50 / 4, 1);
 });
 
-test('Show cut line draws the trim line, takes no undo step, and is saved with the file', async ({ page }) => {
-  // Story E3-14: a view setting, which the file's editor state keeps as it did when the media held it.
+test('Show cut line draws the trim line, takes no undo step, and is not saved with the file', async ({ page }) => {
+  // Story E3-14: a view setting. A v6 file has no editor state to keep it in (story E3-23).
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
@@ -134,11 +137,10 @@ test('Show cut line draws the trim line, takes no undo step, and is saved with t
   await expect(undo).toBeDisabled();
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
-  const file = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
-    extensions: Record<string, { mediaLayout?: { showCutLine?: boolean } }>;
-  };
-  expect(file.extensions['makersbrain.editor:state'].mediaLayout?.showCutLine).toBe(true);
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
+  const text = await readFile((await (await download).path())!, 'utf8');
+  expect(JSON.parse(text)).toMatchObject({ format: 'makersbrain.studio', version: 6 });
+  expect(text).not.toContain('showCutLine');
   // A change to the page itself still is one.
   await page.getByLabel('Editor menus').getByText('Label', { exact: true }).click();
   await page.getByRole('button', { name: 'Media & zones…' }).click();
@@ -147,8 +149,9 @@ test('Show cut line draws the trim line, takes no undo step, and is saved with t
   await expect(undo).toBeEnabled();
 });
 
-test('Show cut line alone marks the label unsaved, and the autosave keeps it', async ({ page }) => {
-  // Story E3-14: switching it changes no document, but the saved file holds it, as the editor state always has.
+test('Show cut line alone marks the label unsaved, and the autosave does not keep it', async ({ page }) => {
+  // Story E3-14: switching it changes no document. Since story E3-23 the browser keeps the v6 document, which has no
+  // place for it, so the recovered design shows no trim line.
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   await expect(page.locator('.save-state')).toHaveText('Saved', { timeout: 10000 });
@@ -161,5 +164,5 @@ test('Show cut line alone marks the label unsaved, and the autosave keeps it', a
   await expect(page.locator('.save-state')).toHaveText('Saved', { timeout: 10000 });
   await page.reload();
   await expect(page.locator('footer')).toContainText('Recovered autosave', { timeout: 20000 });
-  await expect(page.getByLabel('Trim line')).toBeVisible();
+  await expect(page.getByLabel('Trim line')).toHaveCount(0);
 });

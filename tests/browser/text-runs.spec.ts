@@ -3,43 +3,57 @@ import { expect, test, type Page } from '@playwright/test';
 
 type Align = 'left' | 'center' | 'right';
 
-/** A v5 label with one text box per alignment, each holding two styled runs that fit on one line. */
+/**
+ * A label with one text box per alignment, each showing a story of two styled runs that fit on one line: the v5 label
+ * this spec opened before story E3-23, converted to v6 once, its boxes and stories built from `aligns` as the converter
+ * wrote them for left, center and right.
+ */
 function runsDocument(aligns: Align[]) {
   return {
-    version: 5,
-    name: 'Styled runs',
-    media: {
-      width: 100000,
-      height: 40000,
-      unit: 'micrometre',
-      dpi: 203,
-      orientation: 'landscape',
-      printableBounds: { x: 0, y: 0, width: 100000, height: 40000 },
-      shape: 'rectangle',
-      continuous: false,
-      zones: [],
-    },
-    coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
-    elements: aligns.map((align, index) => ({
-      type: 'text',
+    createdAt: '2026-12-21T12:00:00Z',
+    fonts: [
+      { family: 'Built-in 8x8', id: 'bitmap-8x8', source: { builtin: 'bitmap-8x8' }, style: 'normal', weight: 400 },
+    ],
+    format: 'makersbrain.studio',
+    id: 'v5-ce8e4521b1283be5f031ca9eb2c6b2d4',
+    modifiedAt: '2026-12-21T12:00:00Z',
+    outputs: [
+      {
+        colour: { space: 'mono', spots: 'process' },
+        dpi: 203,
+        id: 'thermal',
+        kind: 'thermal',
+        name: 'Thermal 100 × 40 mm, 203 dpi',
+        raster: { dither: 'auto', threshold: 128 },
+      },
+    ],
+    pages: [
+      {
+        bleed: 0,
+        elements: aligns.map((align, index) => ({
+          id: `runs-${align}`,
+          inset: 0,
+          locked: false,
+          opacity: 1000,
+          overflow: 'word-wrap',
+          story: `runs-${align}`,
+          transform: { height: 10000, rotation: 0, width: 90000, x: 2000, y: 2000 + index * 12000 },
+          type: 'text',
+          verticalAlign: 'top',
+          visible: true,
+        })),
+        id: 'page-1',
+        size: { height: 40000, width: 100000 },
+      },
+    ],
+    stories: aligns.map((align) => ({
+      defaults: { align, font: 'bitmap-8x8', lineHeight: 1200, size: 4000 },
       id: `runs-${align}`,
-      zOrder: index,
-      visible: true,
-      locked: false,
-      groupId: null,
-      constraints: null,
-      transform: { x: 2000, y: 2000 + index * 12000, width: 90000, height: 10000, rotationMillidegrees: 0 },
+      runs: [{ text: 'Hello ' }, { color: '#c0392b', text: 'world', underline: true }],
       text: 'Hello world',
-      fontResource: null,
-      fontSize: 4000,
-      horizontalAlign: align,
-      verticalAlign: 'top',
-      overflow: 'word-wrap',
-      runs: [{ text: 'Hello ' }, { text: 'world', color: '#c0392b', underline: true }],
     })),
-    resources: [],
-    fields: [],
-    extensions: {},
+    title: 'Styled runs',
+    version: 6,
   };
 }
 

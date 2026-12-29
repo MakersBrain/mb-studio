@@ -1,0 +1,214 @@
+{
+  "createdAt": "2026-12-28T00:00:00Z",
+  "format": "makersbrain.studio",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "modifiedAt": "2026-12-28T00:00:00Z",
+  "outputs": [
+    {
+      "colour": {
+        "space": "mono",
+        "spots": "process"
+      },
+      "dpi": 203,
+      "id": "thermal",
+      "kind": "thermal",
+      "name": "Thermal 60 × 30 mm, 203 dpi",
+      "raster": {
+        "dither": "auto",
+        "threshold": 128
+      }
+    }
+  ],
+  "pages": [
+    {
+      "bleed": 0,
+      "elements": [
+        {
+          "cornerRadius": 0,
+          "fill": {
+            "color": "#000000",
+            "type": "solid"
+          },
+          "id": "filled-rectangle",
+          "locked": false,
+          "name": "filled-rectangle",
+          "opacity": 1000,
+          "transform": {
+            "height": 6000,
+            "rotation": 0,
+            "width": 14000,
+            "x": 2000,
+            "y": 2000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "cornerRadius": 0,
+          "id": "rectangle-0-5",
+          "locked": false,
+          "name": "rectangle-0-5",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 500
+          },
+          "transform": {
+            "height": 8000,
+            "rotation": 0,
+            "width": 14000,
+            "x": 2000,
+            "y": 11000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "cornerRadius": 0,
+          "id": "rectangle-1-0",
+          "locked": false,
+          "name": "rectangle-1-0",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 1000
+          },
+          "transform": {
+            "height": 8000,
+            "rotation": 0,
+            "width": 14000,
+            "x": 20000,
+            "y": 11000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "id": "ellipse-0-5",
+          "locked": false,
+          "name": "ellipse-0-5",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 500
+          },
+          "transform": {
+            "height": 8000,
+            "rotation": 0,
+            "width": 14000,
+            "x": 2000,
+            "y": 21000
+          },
+          "type": "ellipse",
+          "visible": true
+        },
+        {
+          "id": "ellipse-1-0",
+          "locked": false,
+          "name": "ellipse-1-0",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 1000
+          },
+          "transform": {
+            "height": 8000,
+            "rotation": 0,
+            "width": 14000,
+            "x": 20000,
+            "y": 21000
+          },
+          "type": "ellipse",
+          "visible": true
+        },
+        {
+          "id": "line-0-5",
+          "locked": false,
+          "name": "line-0-5",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 500
+          },
+          "transform": {
+            "height": 2,
+            "rotation": 4086,
+            "width": 14036,
+            "x": 39982,
+            "y": 12499
+          },
+          "type": "line",
+          "visible": true
+        },
+        {
+          "id": "line-1-0",
+          "locked": false,
+          "name": "line-1-0",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 1000
+          },
+          "transform": {
+            "height": 2,
+            "rotation": 4086,
+            "width": 14036,
+            "x": 39982,
+            "y": 22499
+          },
+          "type": "line",
+          "visible": true
+        }
+      ],
+      "id": "page-1",
+      "safeArea": {
+        "height": 30000,
+        "width": 60000,
+        "x": 0,
+        "y": 0
+      },
+      "size": {
+        "height": 30000,
+        "width": 60000
+      }
+    }
+  ],
+  "title": "Untitled label",
+  "version": 6
+}
