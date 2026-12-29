@@ -29,7 +29,9 @@ import type { PrintRoute } from '../src/output/print-types.js';
 import { executeHeldBatch } from '../src/output/print/batch.js';
 import { createResourceSender, createResourceStore } from '../src/engine/resource-store.js';
 import { PRINT_PART_DOCUMENTS } from '../src/engine/module-engine.js';
-import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
+import { toSdkDocument } from '../src/engine/sdk-document.js';
+import { fromV6Document } from '../src/core/v6-document.js';
+import type { StudioDocument } from '../src/model/generated.js';
 import { createWorkerSdk, serveEngine, type EngineWorkerEndpoint, type PageSdk } from '../src/engine/worker-sdk.js';
 import { activePage, defaultDocument, type LabelDocument, type ResourceFile } from '../src/model/model.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
@@ -51,6 +53,11 @@ const FIXTURE = JSON.parse(
     'utf8',
   ),
 ) as { resources: { sha256: string; dataBase64: string }[] };
+/**
+ * The most bytes a call may post, or enter WebAssembly with, once the worker keeps the artwork (178 KB): 8 KB. It was 4
+ * KB until story E3-23, when the fixture became the label's converted golden, whose model writes a few bytes more.
+ */
+const WITHOUT_ARTWORK = 8_192;
 const wasm = studioNode as unknown as StudioSdkWasm;
 const printerModule = printerNode as unknown as PrinterSdkWasm;
 /** The page's side: its printer module, and the Studio build. */
@@ -66,8 +73,10 @@ type FileDocument = Omit<LabelDocument, 'resources'> & { resources: ResourceFile
  * as a `Blob` (`the page's index of bytes`, below).
  */
 const label = (): FileDocument => {
-  const texts = new Map<string, string>();
-  const document = fromSdkDocument(structuredClone(FIXTURE), emptyCarry(), texts);
+  // The fixture is v6 since story E3-23: each resource holds its base64 itself.
+  const value = structuredClone(FIXTURE) as unknown as StudioDocument;
+  const texts = new Map((value.resources ?? []).map((item) => [item.sha256, item.dataBase64!]));
+  const document = fromV6Document(value);
   return {
     ...document,
     resources: document.resources.map((item) => ({ ...item, dataBase64: texts.get(item.sha256)! })),
@@ -237,7 +246,7 @@ const encoded = (bytes: Uint8Array) => ({
 });
 
 describe('resources sent to the engine worker once', () => {
-  it("posts the product label's artwork once, and each later call in at most 4 KB, with the same output", async () => {
+  it("posts the product label's artwork once, and each later call in at most 8 KB, with the same output", async () => {
     const { sdk, traffic } = connect();
     const inline = createPrinterSdk(wasm, printerModule);
     const document = label();
@@ -268,9 +277,9 @@ describe('resources sent to the engine worker once', () => {
       if (name === 'materializeRecord') (worker as LabelDocument).id = (page as LabelDocument).id;
       expect(worker, name).toEqual(page);
       expect(traffic.sent, name).toHaveLength(1);
-      expect(traffic.sent[0], name).toBeLessThanOrEqual(4_096);
+      expect(traffic.sent[0], name).toBeLessThanOrEqual(WITHOUT_ARTWORK);
       // A materialized record comes back without the artwork too, and the page writes it back.
-      if (name === 'materializeRecord') expect(traffic.received[0], name).toBeLessThanOrEqual(4_096);
+      if (name === 'materializeRecord') expect(traffic.received[0], name).toBeLessThanOrEqual(WITHOUT_ARTWORK);
     }
     // Takes 3.6 to 5.2 s on CI; the default limit is 5 s.
   }, 60_000);
@@ -306,8 +315,8 @@ describe('resources sent to the engine worker once', () => {
       const [worker, page] = await Promise.all([call(sdk), call(inline)]);
       if (name === 'materializeRecord') (worker as LabelDocument).id = (page as LabelDocument).id;
       expect(worker, name).toEqual(page);
-      expect(traffic.sent[0], name).toBeLessThanOrEqual(4_096);
-      expect(traffic.received[0], name).toBeLessThanOrEqual(4_096);
+      expect(traffic.sent[0], name).toBeLessThanOrEqual(WITHOUT_ARTWORK);
+      expect(traffic.received[0], name).toBeLessThanOrEqual(WITHOUT_ARTWORK);
     }
     // A materialized record holds no bytes either: the page's index keeps the template's.
     const materialized = await sdk.materializeRecord(document, record(2), OPTIONS);
@@ -317,7 +326,7 @@ describe('resources sent to the engine worker once', () => {
     resourceData.clear();
   }, 60_000);
 
-  it("puts the product label's artwork into the module once, and each later call enters WebAssembly with at most 4 KB", async () => {
+  it("puts the product label's artwork into the module once, and each later call enters WebAssembly with at most 8 KB", async () => {
     const module = spied();
     const { sdk } = connect(module);
     const page = spied();
@@ -348,10 +357,10 @@ describe('resources sent to the engine worker once', () => {
       expect(worker, name).toEqual(own);
       // On the page, each module call takes the whole document, 181,742 characters of it, but for filling a record,
       // which reads no resource: since story E3-22 `materialize` takes the template without the artwork on either side.
-      if (name === 'materializeRecord') expect(Math.max(...jsonIn(page)), name).toBeLessThanOrEqual(4_096);
+      if (name === 'materializeRecord') expect(Math.max(...jsonIn(page)), name).toBeLessThanOrEqual(WITHOUT_ARTWORK);
       else expect(Math.max(...jsonIn(page)), name).toBeGreaterThan(178_304);
       expect(jsonIn(module).length, name).toBeGreaterThan(0);
-      expect(Math.max(...jsonIn(module)), name).toBeLessThanOrEqual(4_096);
+      expect(Math.max(...jsonIn(module)), name).toBeLessThanOrEqual(WITHOUT_ARTWORK);
       expect(module.putResource, name).not.toHaveBeenCalled();
     }
   }, 60_000);
@@ -431,12 +440,12 @@ describe('resources sent to the engine worker once', () => {
     expect(await checked(sdk, document)).toEqual({ valid: true, errors: [] });
     // The call without the artwork, then the call again with it.
     expect(traffic.sent).toHaveLength(2);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
     expect(traffic.sent[1]).toBeGreaterThan(178_304);
     expect(module.validateDocument).toHaveBeenCalledTimes(2);
     traffic.sent.length = 0;
     await checked(sdk, document);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
   });
 
   it('sends every resource with the first call to a worker that replaces one that crashed, with no retry', async () => {
@@ -468,7 +477,7 @@ describe('resources sent to the engine worker once', () => {
     traffic.sent.length = 0;
     await checked(sdk, document);
     expect(traffic.sent).toHaveLength(1);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
   });
 
   it('fails with an unknown error when the worker still lacks a resource after the retry', async () => {
@@ -514,7 +523,7 @@ describe('resources sent to the engine worker once', () => {
     expect(await checked(sdk, document)).toEqual(expected);
     traffic.sent.length = 0;
     expect(await checked(sdk, document)).toEqual(expected);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
     expect(module.putResource).toHaveBeenCalledOnce();
     expect(module.putResource.mock.calls[0].slice(0, 2)).toEqual([sha256, 'font/ttf']);
     expect(module.putResource.mock.calls[0][2]).toEqual(bytes);
@@ -602,7 +611,7 @@ describe('resources sent to the engine worker once', () => {
     expect(await checked(sdk, document)).toEqual(expected);
     traffic.sent.length = 0;
     expect(await checked(sdk, document)).toEqual(expected);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
     // Put once and refused, as only bytes of canonical base64 are put; the data reaches the module each time.
     expect(module.putResource).toHaveBeenCalledOnce();
     expect(module.validateDocument.mock.calls[1][0]).toBe(module.validateDocument.mock.calls[0][0]);
@@ -666,7 +675,7 @@ describe('resources sent again', () => {
     traffic.sent.length = 0;
     await checked(sdk, document);
     expect(traffic.sent).toHaveLength(1);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
   });
 
   it('retries with the arguments as they were when the call was made', async () => {
@@ -740,7 +749,7 @@ describe('resources sent again', () => {
       FIXTURE.resources[0].dataBase64,
     ]);
     expect({ ...materialized, id: '' }).toEqual({ ...inline, id: '' });
-    expect(traffic.received[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.received[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
   });
 });
 
@@ -942,7 +951,7 @@ describe('cancelled calls and resources (E2-30)', () => {
     traffic.sent.length = 0;
     await sdk.measure!(document);
     expect(traffic.sent).toHaveLength(1);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
   });
 
   it('keeps the call on the page and its signal on the retry of a call the worker could not resolve', async () => {
@@ -1054,7 +1063,8 @@ function smallPng(grey: number, size: number) {
 /** The product label with its one image replaced by `image`. */
 function labelWith(image: { data: string; sha256: string }): LabelDocument {
   const document = rehash(label(), image.sha256);
-  document.resources = [{ ...document.resources[0], dataBase64: image.data }];
+  // With its own length, which a v6 file holds and its check compares with the bytes (story E3-23).
+  document.resources = [{ ...document.resources[0], byteLength: base64ByteLength(image.data), dataBase64: image.data }];
   return document;
 }
 
@@ -1149,12 +1159,12 @@ describe('retaining only the open documents resources (E2-47)', () => {
     );
     traffic.sent.length = 0;
     await checked(sdk, document);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
     // Kept: the next call still names it.
     await sdk.engine.retainResources([artwork.sha256]);
     traffic.sent.length = 0;
     await checked(sdk, document);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    expect(traffic.sent[0]).toBeLessThanOrEqual(WITHOUT_ARTWORK);
     expect(module.putResource).toHaveBeenCalledOnce();
     // Dropped: the next call puts it again, with no retry.
     await sdk.engine.retainResources([]);
@@ -1234,12 +1244,12 @@ describe('retaining only the open documents resources (E2-47)', () => {
     const source = () => open;
     retainer.open(source);
     await checked(sdk, open.document);
-    // The open path: `replacing`, then the file's check (`validateCanonical`), then the replace.
+    // The open path: `replacing`, then the file's check (`validate`, story E3-23), then the replace.
     const leaving = retainer.replacing(source);
-    const file = new File([await serializeDocument(labelWith(b), emptyCarry())], 'next.mbs.json', {
+    const file = new File([await serializeDocument(labelWith(b))], 'next.mbs.json', {
       type: 'application/json',
     });
-    const opened = await openDocument(file, sdk);
+    const opened = await openDocument(file, sdk.engine);
     open.session = 2;
     open.document = opened.document;
     leaving();
@@ -1252,7 +1262,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
     expect(module.retainResources.mock.calls.at(-1)).toEqual([JSON.stringify([b.sha256])]);
     // An open that fails keeps the current document again: its next call puts its resources again, once.
     const failing = retainer.replacing(source);
-    await expect(openDocument(new File(['{'], 'broken.mbs.json'), sdk)).rejects.toThrow();
+    await expect(openDocument(new File(['{'], 'broken.mbs.json'), sdk.engine)).rejects.toThrow();
     failing();
     await checked(sdk, open.document);
     await checked(sdk, open.document);

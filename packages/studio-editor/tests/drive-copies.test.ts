@@ -42,7 +42,7 @@ function fixture() {
     ),
     inspectFile: vi.fn(),
     openSpreadsheet: vi.fn(),
-    open: vi.fn(async () => new File([await serializeDocument(original, emptyCarry())], file.name)),
+    open: vi.fn(async () => new File([await serializeDocument(original)], file.name)),
     create: vi.fn(async (_parent: string, _name: string, _data: Blob) => copy),
     update: vi.fn(async (target: DriveFile, _data: Blob) => target),
   } satisfies GoogleDriveService;
@@ -50,8 +50,7 @@ function fixture() {
   const session = createDriveSession(service, {
     editor,
     files: {
-      open: async (source) => ({ document: parseDocument(await source!.text()), carry: emptyCarry() }),
-      save: vi.fn(),
+      read: async (source) => ({ kind: 'flat', document: parseDocument(await source.text()), carry: emptyCarry() }),
     },
     prepare: async (document: LabelDocument) => ({ document }),
     status: vi.fn(),
@@ -166,7 +165,7 @@ function engineFixture(withLibrary = false) {
     openSpreadsheet: vi.fn(),
     open: vi.fn(async () => {
       order.push('download');
-      return new File([await serializeDocument(next, emptyCarry())], 'next.mbs.json');
+      return new File([await serializeDocument(next)], 'next.mbs.json');
     }),
     create: vi.fn(),
     update: vi.fn(),
@@ -174,17 +173,17 @@ function engineFixture(withLibrary = false) {
   } satisfies GoogleDriveService;
   libraryFiles.read = async () => {
     order.push('download');
-    return new File([await serializeDocument(next, emptyCarry())], 'next.mbs.json');
+    return new File([await serializeDocument(next)], 'next.mbs.json');
   };
   const editor = createEditorStore(defaultDocument());
-  const check = vi.fn(async (source?: File) => {
+  const check = vi.fn(async (source: File) => {
     order.push('check');
-    return { document: parseDocument(await source!.text()), carry: emptyCarry() };
+    return { kind: 'flat' as const, document: parseDocument(await source.text()), carry: emptyCarry() };
   });
   const status = vi.fn();
   const session = createDriveSession(service, {
     editor,
-    files: { open: check, save: vi.fn() },
+    files: { read: check },
     prepare: async (document: LabelDocument) => ({ document }),
     status,
     replacing: () => {

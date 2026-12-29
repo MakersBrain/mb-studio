@@ -4,7 +4,7 @@
 // shape trees in coverage.ts instead.
 //
 // The predicates read each file as JSON, and the editor's view of it from the SDK's committed
-// `<name>.editor.json`: the in-memory model as `parseDocument` read the file when E1-11 wrote the corpus. Since
+// `<name>.editor.json`: the in-memory model as `parseV5Document` read the file when E1-11 wrote the corpus. Since
 // story E3-07 the in-memory model changes on purpose (E3-07 to E3-15), so the types below describe that record,
 // not `model.ts`, and no predicate imports the model.
 import { sdkColour } from '../../packages/studio-editor/src/core/colour.js';

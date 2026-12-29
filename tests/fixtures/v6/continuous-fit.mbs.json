@@ -1,0 +1,77 @@
+{
+  "createdAt": "2026-12-28T00:00:00Z",
+  "format": "makersbrain.studio",
+  "id": "00000000-0000-4000-8000-000000000002",
+  "modifiedAt": "2026-12-28T00:00:00Z",
+  "outputs": [
+    {
+      "colour": {
+        "space": "mono",
+        "spots": "process"
+      },
+      "dpi": 203,
+      "id": "thermal",
+      "kind": "thermal",
+      "media": {
+        "continuous": {
+          "batchLength": "per-record",
+          "fixedLength": 30000,
+          "leadingMargin": 2000,
+          "lengthMode": "fit-content",
+          "trailingMargin": 2000
+        }
+      },
+      "name": "Thermal 50 × 44.667 mm, 203 dpi",
+      "raster": {
+        "dither": "auto",
+        "threshold": 128
+      }
+    }
+  ],
+  "pages": [
+    {
+      "bleed": 0,
+      "elements": [
+        {
+          "cornerRadius": 0,
+          "id": "roll-mark",
+          "locked": false,
+          "name": "roll-mark",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 300
+          },
+          "transform": {
+            "height": 2700,
+            "rotation": 0,
+            "width": 5400,
+            "x": 1400,
+            "y": 40000
+          },
+          "type": "rectangle",
+          "visible": true
+        }
+      ],
+      "id": "page-1",
+      "safeArea": {
+        "height": 30000,
+        "width": 50000,
+        "x": 0,
+        "y": 0
+      },
+      "size": {
+        "height": 44667,
+        "width": 50000
+      }
+    }
+  ],
+  "title": "Fit-content roll",
+  "version": 6
+}

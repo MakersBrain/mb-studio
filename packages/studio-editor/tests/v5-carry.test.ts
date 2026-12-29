@@ -12,12 +12,9 @@ import {
   emptyCarry,
   exactValue,
   groupElements,
-  parseDocument,
   pasteElements,
   patchElement,
   removeElements,
-  serializeDocument,
-  storedDocuments,
   toSdkDocument,
   toThermalDocument,
   type LabelDocument,
@@ -28,6 +25,7 @@ import {
 import { fromMicrometres, fromPermille, transformFromMm, transformInMm } from '../src/model/units.js';
 import { adoptResource, adoptTexts } from '../src/core/resource-data.js';
 import { storedDefault } from './helpers/stored.js';
+import { parseV5Document, serializeV5Document, storedV5Documents } from '../src/formats/v5-file.js';
 
 /**
  * The carry (story E3-07, `core/v5-carry.ts`). Most of these tests give it an exact form by hand: the opacity a v5
@@ -53,7 +51,7 @@ function label() {
 }
 /** The opacity each element's editor state holds in the v5 file `document` saves as with `carry`. */
 async function savedOpacities(document: LabelDocument, carry: V5Carry) {
-  const file = JSON.parse(await serializeDocument(document, carry)) as {
+  const file = JSON.parse(await serializeV5Document(document, carry)) as {
     extensions: { 'makersbrain.editor:state': { elements: Record<string, { opacity?: number }> } };
   };
   return Object.fromEntries(
@@ -80,13 +78,13 @@ describe('the v5 carry', () => {
 
   it('reads an opacity permille rounds into the exact form, and saves the file as it was read (story E3-10)', async () => {
     const { document } = label();
-    const file = JSON.parse(await serializeDocument(document, emptyCarry()));
+    const file = JSON.parse(await serializeV5Document(document, emptyCarry()));
     file.extensions['makersbrain.editor:state'].elements.box.opacity = 0.70000001;
     const text = JSON.stringify(file, null, 2) + '\n';
-    const read = storedDocuments.decode(JSON.parse(text));
+    const read = storedV5Documents.decode(JSON.parse(text));
     expect(activePage(read.document).elements[0].opacity).toBe(700);
     expect(read.carry.elements.box).toEqual(exactOpacity());
-    expect(await serializeDocument(read.document, read.carry)).toBe(text);
+    expect(await serializeV5Document(read.document, read.carry)).toBe(text);
   });
 
   it('adds the exact opacity to what the carry already holds for the element, and saves the file as it was read (story E3-10)', async () => {
@@ -120,7 +118,7 @@ describe('the v5 carry', () => {
     const opacity = { value: 123, exact: 0.12345 };
     const written = emptyCarry();
     written.elements = { box: { exact: { opacity } }, picture: { exact: { opacity } } };
-    const text = await serializeDocument(document, written);
+    const text = await serializeV5Document(document, written);
     const file = JSON.parse(text);
     const state = file.extensions['makersbrain.editor:state'].elements;
     expect([state.box.opacity, state.box.fallback.opacity, state.picture.opacity]).toEqual([0.12345, 0.12345, 0.12345]);
@@ -128,7 +126,7 @@ describe('the v5 carry', () => {
     // The fallback's key order (E3-09) and the image's resource id (E3-13) are in the carry before the opacity is read.
     // The model holds no bytes (story E3-20): the reader gives them, which the database keeps in the page's index.
     const texts = new Map<string, string>();
-    const read = storedDocuments.decode(file, texts);
+    const read = storedV5Documents.decode(file, texts);
     adoptTexts(read.document, texts);
     expect(activePage(read.document).elements.map((element) => element.opacity)).toEqual([123, 123]);
     expect(read.carry.elements.box).toEqual({ fallbackKeys: Object.keys(state.box.fallback), exact: { opacity } });
@@ -136,7 +134,7 @@ describe('the v5 carry', () => {
       resource: { value: sha256, exact: file.elements[1].resource },
       exact: { opacity },
     });
-    expect(await serializeDocument(read.document, read.carry)).toBe(text);
+    expect(await serializeV5Document(read.document, read.carry)).toBe(text);
   });
 
   it('saves opacity 0 and 1 as before: 0 permille written, full opacity left out (story E3-10)', async () => {
@@ -149,7 +147,7 @@ describe('the v5 carry', () => {
     const file = toSdkDocument(document, emptyCarry());
     expect(file.elements.map((element) => element.opacityPermille)).toEqual([0, undefined, undefined]);
     expect(await savedOpacities(document, emptyCarry())).toEqual({ clear: 0, solid: 1, plain: undefined });
-    const read = storedDocuments.decode(JSON.parse(JSON.stringify(file)));
+    const read = storedV5Documents.decode(JSON.parse(JSON.stringify(file)));
     expect(activePage(read.document).elements.map((element) => element.opacity)).toEqual([0, 1000, undefined]);
     expect(read.carry).toEqual(emptyCarry());
   });
@@ -193,8 +191,8 @@ describe('the v5 carry', () => {
     expect(await savedOpacities(editor.document, editor.carry)).toEqual({ box: 0.70000001, [copy]: 0.4 });
     // Saved with no carry, the file round-trips the model; with this one, reading it back gives the model the same
     // permille and the carry the exact form again.
-    expect(parseDocument(await serializeDocument(editor.document, emptyCarry()))).toEqual(editor.document);
-    const reread = storedDocuments.decode(JSON.parse(await serializeDocument(editor.document, editor.carry)));
+    expect(parseV5Document(await serializeV5Document(editor.document, emptyCarry()))).toEqual(editor.document);
+    const reread = storedV5Documents.decode(JSON.parse(await serializeV5Document(editor.document, editor.carry)));
     expect(reread.document).toEqual(editor.document);
     expect(reread.carry.elements.box).toEqual(exactOpacity());
     expect(Object.hasOwn(reread.carry.elements, copy)).toBe(false);
@@ -245,9 +243,9 @@ describe('the v5 carry', () => {
 
   it('stores the v5 file of a document, which reading back gives a carry of its own', () => {
     const { document, carry } = label();
-    expect(storedDocuments.encode(document, carry, () => null)).toEqual(toSdkDocument(document, carry));
-    const stored = storedDocuments.encode(document, emptyCarry(), () => null);
-    const read = storedDocuments.decode(stored);
+    expect(storedV5Documents.encode(document, carry, () => null)).toEqual(toSdkDocument(document, carry));
+    const stored = storedV5Documents.encode(document, emptyCarry(), () => null);
+    const read = storedV5Documents.decode(stored);
     expect(read.document).toEqual(document);
     expect(read.upgraded).toBeUndefined();
     // A value the model holds exactly needs no exact form: reading fills nothing.
@@ -272,7 +270,7 @@ describe('the v5 carry', () => {
         };
       }),
     };
-    const legacy = storedDocuments.decode(entry);
+    const legacy = storedV5Documents.decode(entry);
     expect(legacy.document).toEqual(document);
     expect(legacy.upgraded).toEqual(toSdkDocument(document, emptyCarry()));
   });

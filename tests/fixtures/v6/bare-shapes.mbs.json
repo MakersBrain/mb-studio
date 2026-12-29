@@ -1,0 +1,233 @@
+{
+  "createdAt": "2026-12-28T00:00:00Z",
+  "format": "makersbrain.studio",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "modifiedAt": "2026-12-28T00:00:00Z",
+  "outputs": [
+    {
+      "colour": {
+        "space": "mono",
+        "spots": "process"
+      },
+      "dpi": 203,
+      "id": "thermal",
+      "kind": "thermal",
+      "name": "Thermal 50 × 30 mm, 203 dpi",
+      "raster": {
+        "dither": "auto",
+        "threshold": 128
+      }
+    }
+  ],
+  "pages": [
+    {
+      "bleed": 0,
+      "elements": [
+        {
+          "cornerRadius": 0,
+          "id": "bare-rectangle",
+          "locked": false,
+          "name": "bare-rectangle",
+          "opacity": 1000,
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 1000,
+            "y": 2000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "id": "bare-ellipse",
+          "locked": false,
+          "name": "bare-ellipse",
+          "opacity": 1000,
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 11000,
+            "y": 2000
+          },
+          "type": "ellipse",
+          "visible": true
+        },
+        {
+          "id": "bare-triangle",
+          "locked": false,
+          "name": "bare-triangle",
+          "opacity": 1000,
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 21000,
+            "y": 2000
+          },
+          "type": "triangle",
+          "visible": true
+        },
+        {
+          "id": "bare-polygon",
+          "locked": false,
+          "name": "bare-polygon",
+          "opacity": 1000,
+          "randomAmount": 0,
+          "randomSeed": 1,
+          "rounded": 0,
+          "sides": 6,
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 31000,
+            "y": 2000
+          },
+          "type": "polygon",
+          "visible": true
+        },
+        {
+          "id": "bare-line",
+          "locked": false,
+          "name": "bare-line",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 0
+          },
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 41000,
+            "y": 2000
+          },
+          "type": "line",
+          "visible": true
+        },
+        {
+          "id": "outlined-triangle",
+          "locked": false,
+          "name": "outlined-triangle",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 500
+          },
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 1000,
+            "y": 16000
+          },
+          "type": "triangle",
+          "visible": true
+        },
+        {
+          "cornerRadius": 0,
+          "id": "outlined-rectangle",
+          "locked": false,
+          "name": "outlined-rectangle",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 500
+          },
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 11000,
+            "y": 16000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "id": "outlined-ellipse",
+          "locked": false,
+          "name": "outlined-ellipse",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 500
+          },
+          "transform": {
+            "height": 10000,
+            "rotation": 0,
+            "width": 8000,
+            "x": 21000,
+            "y": 16000
+          },
+          "type": "ellipse",
+          "visible": true
+        },
+        {
+          "id": "outlined-line",
+          "locked": false,
+          "name": "outlined-line",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 500
+          },
+          "transform": {
+            "height": 2,
+            "rotation": 51340,
+            "width": 12806,
+            "x": 28597,
+            "y": 20999
+          },
+          "type": "line",
+          "visible": true
+        }
+      ],
+      "id": "page-1",
+      "safeArea": {
+        "height": 30000,
+        "width": 50000,
+        "x": 0,
+        "y": 0
+      },
+      "size": {
+        "height": 30000,
+        "width": 50000
+      }
+    }
+  ],
+  "title": "Untitled label",
+  "version": 6
+}

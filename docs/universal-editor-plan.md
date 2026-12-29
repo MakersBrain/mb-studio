@@ -5006,3 +5006,76 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   Not run here: Firefox and WebKit, whose engine worker spec renders the
   `elements` page in CI's engines job, and the visual baselines, which
   show no barcode.
+- 2026-12-29 — E3-23's switch and E3-24 are in mb-studio (part 2 of 2, branch
+  `feat/e3-23-switch`, part 1 merged in): the editor opens and saves v6 only.
+  Open, Upload and Home's Open a file read a `.mbs` or a `.mbs.json` by its
+  first bytes; a package stays open per document session
+  (`apps/pwa/src/app/document-files.ts`), its resources are checked in worker
+  calls of 8 MiB at most and copied into the blob store in the background, it
+  opens again from the same file where its worker stopped (the user never sees
+  `package.closed`), and from the saved file after a save over it, or after an
+  Upload saved over its own file. Save builds the file before any picker
+  opens, writes a new design as a `.mbs` and a flat file back to its name or
+  handle while it fits in 16 MiB, else asks to save a `.mbs`, and aborts a
+  failed write. A handle whose file has another `lastModified` and another
+  fingerprint (size and SHA-256 of a flat file, or of a package's central
+  directory) asks Save as…, Replace or Cancel (E3 decision 20); a time alone
+  moved saves. Nothing prints a design without a thermal output on a label
+  printer: the header's Print, the Print menu's current label, Direct print,
+  Review's Print batch and the Cloud printers dialog are disabled with the
+  reason, and the direct, local service and cloud routes refuse it before they
+  journal or send (`assertThermalOutput`, decision 21); Batch printing…, Label
+  sheet… and the exports stay. The status line says what the editor cannot
+  show yet. The copy stores the bytes the engine worker checked, never the
+  file's slices, which Chromium's private windows keep in IndexedDB as
+  references to the file (E3-23 task 1 amended); the first page's are kept the
+  same way at the open, in calls of 8 MiB, and a slice the page checks keeps
+  the bytes it read. A blob that no longer reads (Chromium says
+  `NotReadableError` and Firefox `AbortError`, both at its first byte), or no
+  longer reads in full after a failed commit, is `file.changed` and leaves the
+  page storing blobs; where every blob it tried reads, the write tries once
+  more with copies of those, and a commit refused for its quota, or that tried
+  none, is not read or tried again. The reads of a picked file's bytes (the
+  package reader's source in the engine worker, `readStudioFile`'s and a
+  save's, `fileFingerprint`'s, the package writer's, and `ResourceData`'s
+  check and reads of a file's slice) give Firefox's `AbortError` as a
+  `NotReadableError` (`readFileBytes`, `/core`), so a changed file says
+  `file.changed` in every browser; only the save picker's and a writable's
+  `AbortError` are a save cancelled (`SaveCancelledError`), which says
+  nothing. A save takes the fingerprint of what it writes before the write,
+  links the file before the browser's storage answers, and, over the package's
+  own file, stops the copy and opens the package again from the saved file
+  before the design is stored, so that neither reads the file it replaced. A
+  storage failure says "Saved. Autosave unavailable: {message}". Measured in
+  Chromium under a load average of 67 to 109, as the PSS of the browser's
+  processes over the idle editor, the previous build's in brackets: a 36 MB
+  package whose three images are on the first page opens in 0.3 to 1.3 s and
+  is copied by 0.8 to 1.3 s, at a peak of +273 to +280 MiB (+115 to +240); a
+  300 MB package with 24 of its 25 images on a second page is copied by 6.8 s
+  in a private context and 19.1 s in a profile on disk (7.5 and 6.3 s), at a
+  peak of +765 and +456 MiB (+275 and +135), settling at +765 and +117 MiB
+  (+226 and +111). A private window keeps the copies in memory, so its memory
+  grows with the package; no limit is set. The page's blobs are let go only
+  after a save or a removal (`collectBlobs`): a private window that opens
+  three packages in turn keeps the blobs of all three until then, as the
+  design replaced still names them in its autosave. **Export JSON** is
+  **Export flat JSON**. `serializeDocument`, `parseDocument`,
+  `parseDocumentStrict` and `storedDocuments` are v6; the v5 forms are in
+  `formats/v5-file.ts` for the tests and tools that read v5 until E3-25, and
+  `outputDocument` is in `engine/output-document.ts`. Drive stays flat-only
+  (v6, 8 MiB) until E3-28. The four known files are their converted goldens
+  (`known-files.test.ts`), and CI runs `check:v6-corpus` in place of
+  `check:v5-corpus`. E3-24: the database opens at version 3, whose upgrade
+  clears `documents`, `autosaves`, `templates`, `recent`, `blobs` and the
+  `makersbrain.sheets.layout` key, keeps the rest, and writes the
+  `format-switch` marker; Home shows the notice once at the next start of the
+  editor (`format-switch.spec.ts`). Nothing is migrated, converted or
+  exported: the owner said no file needs migrating, so the clear runs at the
+  first start of the v6 build. Once this is on Pages, reverting it gives the
+  old build a version-3 database it cannot open, so the only way out is
+  forward. Show cut line and a v5 file's orientation are no longer kept.
+  E3-06's mb-studio half (local-api and cloud through `projectForPrint`,
+  `v4-downgrade.ts`) is still not on main, and E3-25 needs it. Contracts
+  freeze with this PR (task 10): the merge commit is to be named here once it
+  merges, and the one-line mb-studio-sdk change to `VERSIONING.md` is prepared
+  on a local branch, `docs/e3-23-contracts-follow-versioning`, not pushed.

@@ -9,9 +9,11 @@ import { test } from './engine-fixture.js';
 import { openPanel } from './panels.js';
 
 /**
- * Story E3-07: the browser stores documents as the value of their v5 file. Entries a build before E3-07 stored, the
- * in-memory model itself, still open, list and print, and are stored in the new form once read. The entries are the
- * corpus's `<name>.editor.json` files, committed in mb-studio-sdk: exactly what such a build stored for each file.
+ * Stories E3-07 and E3-23: the browser stores each document as the value of its file, a v6 flat file's since E3-23
+ * (`storedDocuments`). A library label, an autosave and a Sheets template stored that way open, list and print. The
+ * entries are the corpus files in the v6 form the converter gives them, committed in mb-studio-sdk. What a build before
+ * the switch stored, v5, is cleared when the v6 build first opens the database (story E3-24,
+ * tests/browser/format-switch.spec.ts).
  */
 test.skip(!!process.env.PLAYWRIGHT_BASE_URL, 'The hosted origin must never trust the test dialog.');
 
@@ -22,33 +24,30 @@ const dialog = readFileSync(resolve(import.meta.dirname, '../../integrations/goo
 type Stored = Record<string, unknown> & { version?: number; id?: string; title?: string };
 
 /**
- * The in-memory model a build before E3-07 stored for the corpus file `name`: its `.editor.json`, read as
- * `npm run check:v5-corpus` reads the corpus, from the sibling mb-studio-sdk at the commit `.github/studio-sdk-ref` pins.
+ * The v6 form of the corpus file `name`, as the converter gives it (tools/convert-v5/fixtures/expected), from the
+ * sibling mb-studio-sdk at the commit `.github/studio-sdk-ref` pins. Its resources hold their bytes, as a stored
+ * document does where the blob store keeps none of them.
  */
-function storedBefore(name: string): Stored {
+function converted(name: string): Stored {
   const sdk = process.env.MB_STUDIO_SDK_DIR ?? resolve(root, '../mb-studio-sdk');
   const ref = readFileSync(resolve(root, '.github/studio-sdk-ref'), 'utf8').trim();
-  const text = execFileSync('git', ['-C', sdk, 'show', `${ref}:tools/convert-v5/fixtures/v5/${name}.editor.json`], {
+  const text = execFileSync('git', ['-C', sdk, 'show', `${ref}:tools/convert-v5/fixtures/expected/${name}.mbs.json`], {
     encoding: 'utf8',
   });
   return JSON.parse(text) as Stored;
 }
-/** A library label (40 mm round, which the M110 prints), an autosave and a Sheets template, as stored before E3-07. */
-const library = storedBefore('media-round');
-const draft = storedBefore('text');
-const template = storedBefore('template');
+/** A library label (40 mm round, which the M110 prints), an autosave and a Sheets template, stored as v6 documents. */
+const library = converted('media-round');
+const draft = converted('text');
+const template = converted('template');
 
-/** Stores the three entries as the editor stored them until E3-07: the model, and `{ document, savedAt }`. */
-async function seedOldEntries(page: Page) {
+/** Stores the three entries as the editor stores them: the document, and `{ document, savedAt }`. */
+async function seedEntries(page: Page) {
   await page.evaluate(
     async ({ library, draft, template }) => {
-      // The app has opened the database by now, at its current version (2 since E3-19, which adds `blobs`).
+      // The app has opened the database by now, at its current version (3 since E3-24).
       const db = await new Promise<IDBDatabase>((done, fail) => {
         const request = indexedDB.open('makersbrain-studio');
-        request.onupgradeneeded = () => {
-          for (const name of ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs'])
-            if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
-        };
         request.onsuccess = () => done(request.result);
         request.onerror = () => fail(request.error);
       });
@@ -87,8 +86,9 @@ async function stored(page: Page, store: 'documents' | 'autosaves', key: string)
     { store, key },
   );
 }
-/** Whether `value` is a v5 file's value named `name`, as E3-07 stores a document. */
-const isFile = (value: Stored | undefined, name: string) => value?.version === 5 && value.name === name;
+/** Whether `value` is a v6 document titled `title`, as the editor stores a document since E3-23. */
+const isFile = (value: Stored | undefined, title: string) =>
+  value?.format === 'makersbrain.studio' && value.version === 6 && value.title === title;
 
 /** A USB printer that takes every transfer, counting them (as tests/browser/google-sheets.spec.ts does). */
 async function mockUsb(context: BrowserContext) {
@@ -121,7 +121,7 @@ async function mockUsb(context: BrowserContext) {
   });
 }
 
-test('a library label, an autosave and a Sheets template stored before E3-07 open, list and print', async ({
+test('a library label, an autosave and a Sheets template stored as v6 documents open, list and print', async ({
   page,
   context,
   baseURL,
@@ -130,8 +130,8 @@ test('a library label, an autosave and a Sheets template stored before E3-07 ope
   await mockUsb(context);
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-  await seedOldEntries(page);
-  expect((await stored(page, 'documents', library.id!)).version).toBe(4);
+  await seedEntries(page);
+  expect(isFile(await stored(page, 'documents', library.id!), 'Round media')).toBe(true);
 
   // The autosave is recovered, and the library lists both documents on Home.
   await page.evaluate(() => localStorage.setItem('mb-studio:view', 'home'));
@@ -140,7 +140,7 @@ test('a library label, an autosave and a Sheets template stored before E3-07 ope
   const recent = page.getByRole('region', { name: 'Recent' });
   await expect(recent.getByRole('button', { name: /^Round media/ })).toBeVisible();
   await expect(recent.getByRole('button', { name: /^Template/ })).toBeVisible();
-  // Reading them stored them in the new form.
+  // They stay stored as v6 documents.
   await expect
     .poll(async () => isFile(await stored(page, 'autosaves', draft.id!).then((v) => v?.document as Stored), 'Text'))
     .toBe(true);
@@ -161,7 +161,7 @@ test('a library label, an autosave and a Sheets template stored before E3-07 ope
   await expect(page.locator('.printer-card .message')).toContainText(/Sent \d+ bytes/, { timeout: 15000 });
   expect(await writes()).toBeGreaterThan(before);
 
-  // The Sheets template, chosen in Sheets before E3-07, still reviews and prints its rows.
+  // The Sheets template, chosen in Sheets, reviews and prints its rows.
   const transfer = JSON.stringify({
     origin: baseURL,
     language: 'en',
@@ -193,8 +193,8 @@ test('a library label, an autosave and a Sheets template stored before E3-07 ope
   await expect(review.getByRole('heading', { name: '1 label' })).toBeVisible();
   await expect(review.getByRole('group', { name: 'Preview settings' }).getByRole('strong')).toHaveText('Template');
   await expect(review.getByLabel('Preview of row 2')).toBeVisible();
-  // The corpus template is 60 mm across, wider than the M110 and M110S Review prints on, before E3-07 as after it:
-  // Review says so and sends nothing, and the label prints as a PDF at its size. The library label printed above.
+  // The corpus template is 60 mm across, wider than the M110 and M110S Review prints on: Review says so and sends
+  // nothing, and the label prints as a PDF at its size. The library label printed above.
   await expect(review.getByText('60 × 22 mm does not fit the selected M110 / M120.', { exact: false })).toBeVisible();
   const download = review.waitForEvent('download');
   await review.getByRole('button', { name: 'Export PDF' }).click();

@@ -38,6 +38,9 @@
 import type { Resource, ResourceFile } from '../model/model.js';
 
 const SHA256 = /^[0-9a-f]{64}$/;
+/** The bytes of `entry`'s blob: a slice of an opened file reads as `readFileBytes` says, Firefox's refusal included. */
+const readOf = (entry: { blob?: Blob; file?: true }): Promise<ArrayBuffer> =>
+  entry.file ? readFileBytes(entry.blob!) : entry.blob!.arrayBuffer();
 
 interface Entry {
   mediaType: string;
@@ -45,6 +48,11 @@ interface Entry {
   text?: string;
   /** Whether the bytes hash to the SHA-256 they are kept under; undefined until checked. Text is never checked. */
   checked?: boolean;
+  /**
+   * Whether `blob` is a slice of a file the user opened (story E3-23), which a change on disk makes unreadable and
+   * some browsers store in IndexedDB as a reference to the file, not a copy: a check keeps the bytes it read instead.
+   */
+  file?: true;
   checking?: Promise<boolean>;
   /** For text, whether its bytes, read leniently, hash to the SHA-256: asked once other text for it comes. */
   matching?: Promise<boolean>;
@@ -79,28 +87,30 @@ export class ResourceData {
   }
   /**
    * Keeps `blob`, the bytes of `sha256`, `checked` where they are known to hash to it: bytes hashed by the caller, or
-   * read back from the blob store after a check. A checked entry is kept as it is.
+   * read back from the blob store after a check. A checked entry is kept as it is. `file` says that `blob` is a slice
+   * of a file the user opened, which a check replaces by the bytes it reads (`check`).
    */
-  put(sha256: string, blob: Blob, checked = false): void {
+  put(sha256: string, blob: Blob, checked = false, file = false): void {
     const entry = this.#entries.get(sha256);
     if (entry && entry.blob === blob) {
       if (checked) entry.checked = true;
       return;
     }
     if (entry && (entry.checked === true || (!checked && entry.checked !== false))) return;
-    this.#set(sha256, { mediaType: blob.type, blob, ...(checked ? { checked } : {}) });
+    this.#set(sha256, { mediaType: blob.type, blob, ...(checked ? { checked } : {}), ...(file && { file }) });
   }
   /**
    * Moves the bytes of `sha256` to `blob`, which holds them elsewhere (story E3-23): the blob store's copy of a resource
    * of an opened package, which the index held as a slice of the file, or the same resource in the package saved over
    * that file, whose old `File` the browser no longer reads. Only a blob of the same size as the one kept moves, and
    * `checked` says whether `blob` is checked: the blob store's copy is, the saved file's slice is not until it is
-   * checked again. Returns whether the entry moved; one of text, or of a blob of another size, stays.
+   * checked again. Returns whether the entry moved; one of text, or of a blob of another size, stays. `file` says, as
+   * for `put`, that `blob` is a slice of a file the user opened.
    */
-  rebase(sha256: string, blob: Blob, checked: boolean): boolean {
+  rebase(sha256: string, blob: Blob, checked: boolean, file = false): boolean {
     const entry = this.#entries.get(sha256);
     if (!entry?.blob || entry.blob === blob || entry.blob.size !== blob.size) return false;
-    this.#set(sha256, { mediaType: entry.mediaType, blob, ...(checked ? { checked } : {}) });
+    this.#set(sha256, { mediaType: entry.mediaType, blob, ...(checked ? { checked } : {}), ...(file && { file }) });
     return true;
   }
   /** Keeps `bytes` under `sha256` as a `Blob` of `mediaType` (`put`). */
@@ -174,6 +184,13 @@ export class ResourceData {
     this.#fresh.add(sha256);
     this.#notify(previous ? { added: [], removed: [], replaced: [sha256] } : { added: [sha256], removed: [] });
   }
+  /**
+   * Waits until other text put for each of `hashes` has been weighed (`putText`), so that `blob` and `rawText` give
+   * the bytes that won: a writer of files reads them after this.
+   */
+  async settled(hashes: Iterable<string>): Promise<void> {
+    await Promise.all([...hashes].map((sha256) => this.#settled(sha256)));
+  }
   /** The bytes of `sha256` as a `Blob`; undefined where the index holds none, or holds text that is not canonical. */
   blob(sha256: string): Blob | undefined {
     return this.#entries.get(sha256)?.blob;
@@ -201,8 +218,17 @@ export class ResourceData {
     const subtle = globalThis.crypto?.subtle;
     if (!subtle || !SHA256.test(sha256)) return Promise.resolve(false);
     return (entry.checking ??= (async () => {
-      const ok = (await sha256Hex(new Uint8Array(await entry.blob!.arrayBuffer()), subtle)) === sha256;
+      const bytes = new Uint8Array(await readOf(entry));
+      const ok = (await sha256Hex(bytes, subtle)) === sha256;
       entry.checked = ok;
+      // A slice of an opened file gives way to the bytes just read, which no change on disk breaks, and which the blob
+      // store copies rather than refers to (story E3-23).
+      if (ok && entry.file && this.#entries.get(sha256) === entry)
+        this.#set(sha256, {
+          mediaType: entry.mediaType,
+          blob: new Blob([bytes], { type: entry.blob!.type }),
+          checked: true,
+        });
       return ok;
     })());
   }
@@ -211,7 +237,7 @@ export class ResourceData {
     const entry = await this.#settled(sha256);
     if (!entry) return undefined;
     if (entry.text !== undefined) return entry.text;
-    return base64Of(new Uint8Array(await entry.blob!.arrayBuffer()));
+    return base64Of(new Uint8Array(await readOf(entry)));
   }
   /**
    * The length of the base64 `text` gives for `sha256` as a JSON string holds it, quotes left out, read without the
@@ -227,7 +253,7 @@ export class ResourceData {
   async bytes(sha256: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
     const entry = await this.#settled(sha256);
     if (!entry) return undefined;
-    if (entry.blob) return new Uint8Array(await entry.blob.arrayBuffer());
+    if (entry.blob) return new Uint8Array(await readOf(entry));
     return lenientBytes(entry.text!);
   }
   /**
@@ -432,6 +458,27 @@ function lenientBytes(text: string): Uint8Array<ArrayBuffer> | undefined {
     return bytes;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * `error` as a failed read of a picked file's bytes rejects with it (story E3-23): Firefox rejects every failed read of
+ * a `Blob` with `AbortError`, where Chromium says `NotReadableError`, which `isFileReadError` takes as `file.changed`,
+ * so Firefox's is a `NotReadableError` too. Only a read of a file's bytes says so: the save picker's and a writable's
+ * `AbortError` are a save cancelled (`SaveCancelledError`, formats/files.ts).
+ */
+export function fileReadError(error: unknown): unknown {
+  return error instanceof DOMException && error.name === 'AbortError'
+    ? new DOMException(error.message, 'NotReadableError')
+    : error;
+}
+
+/** The bytes of `blob`, a picked file or a slice of one; a read that fails rejects as `fileReadError` says. */
+export async function readFileBytes(blob: Blob): Promise<ArrayBuffer> {
+  try {
+    return await blob.arrayBuffer();
+  } catch (error) {
+    throw fileReadError(error);
   }
 }
 

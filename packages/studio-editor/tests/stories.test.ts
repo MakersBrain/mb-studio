@@ -25,8 +25,9 @@ import {
   type TextElement,
 } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
-import { parseDocument, serializeDocument, toSdkDocument } from '../src/index.js';
+import { toSdkDocument } from '../src/index.js';
 import { withElements } from './helpers/text.js';
+import { parseV5Document, serializeV5Document } from '../src/formats/v5-file.js';
 
 const base = (id: string) => ({
   id,
@@ -251,12 +252,12 @@ describe('text read from a v5 file', () => {
   };
 
   it('holds micrometres, permille and hex, and saves the fields the file held while they are unchanged', async () => {
-    const file = JSON.parse(await serializeDocument(withElements(defaultDocument(), [v4]), emptyCarry()));
+    const file = JSON.parse(await serializeV5Document(withElements(defaultDocument(), [v4]), emptyCarry()));
     // A letter spacing finer than a micrometre, as the editor state of a file saved before E3-12 can hold it.
     file.extensions['makersbrain.editor:state'].elements.t.letterSpacing = 0.1234;
     const text = JSON.stringify(file);
     const carry = emptyCarry();
-    const read = parseDocument(text, carry);
+    const read = parseV5Document(text, carry);
     expect(read.stories[0]).toEqual({
       id: 't',
       defaults: {
@@ -270,12 +271,12 @@ describe('text read from a v5 file', () => {
       text: 'Navy',
     });
     const state = (saved: string) => JSON.parse(saved).extensions['makersbrain.editor:state'].elements.t;
-    expect(state(await serializeDocument(read, carry))).toMatchObject({ letterSpacing: 0.1234, lineHeight: 1.25 });
+    expect(state(await serializeV5Document(read, carry))).toMatchObject({ letterSpacing: 0.1234, lineHeight: 1.25 });
     // Changed, a field is written from the story; the others keep the file's.
     const recoloured = editStory('t', (story) => boxStyle(story, { color: '#ff0000' })).apply(read);
-    expect(state(await serializeDocument(recoloured, carry))).toMatchObject({ letterSpacing: 0.1234 });
+    expect(state(await serializeV5Document(recoloured, carry))).toMatchObject({ letterSpacing: 0.1234 });
     const spaced = editStory('t', (story) => boxStyle(story, { letterSpacing: 200 })).apply(read);
-    expect(state(await serializeDocument(spaced, carry))).toMatchObject({ letterSpacing: 0.2, lineHeight: 1.25 });
+    expect(state(await serializeV5Document(spaced, carry))).toMatchObject({ letterSpacing: 0.2, lineHeight: 1.25 });
   });
 
   it("keeps a run's CSS colour when another field of the run changes", async () => {
@@ -283,13 +284,15 @@ describe('text read from a v5 file', () => {
       { text: 'Na', color: '#0000ff', fontSize: 2 },
       { text: 'vy', fontSize: 2 },
     ];
-    const file = JSON.parse(await serializeDocument(withElements(defaultDocument(), [{ ...v4, runs }]), emptyCarry()));
+    const file = JSON.parse(
+      await serializeV5Document(withElements(defaultDocument(), [{ ...v4, runs }]), emptyCarry()),
+    );
     const saved = file.extensions['makersbrain.editor:state'].elements.t;
     saved.runs[0].color = 'rgb(0, 0, 255)';
     const carry = emptyCarry();
-    const read = parseDocument(JSON.stringify(file), carry);
+    const read = parseV5Document(JSON.stringify(file), carry);
     const state = async (document: LabelDocument) =>
-      JSON.parse(await serializeDocument(document, carry)).extensions['makersbrain.editor:state'].elements.t;
+      JSON.parse(await serializeV5Document(document, carry)).extensions['makersbrain.editor:state'].elements.t;
     expect((await state(read)).runs[0]).toEqual({ text: 'Na', fontSize: 2, color: 'rgb(0, 0, 255)' });
     // The first run's size changes: its colour keeps the file's text, and the other run is written as before.
     const resized = editStory('t', (story) => ({
@@ -320,7 +323,7 @@ describe('text read from a v5 file', () => {
     const document = withElements(defaultDocument(), [path, { ...v4, textPathId: 'curve', textPathOffset: 12.5 }]);
     expect(activePage(document).elements[1]).toMatchObject({ path: { element: 'curve', offset: 125 } });
     const carry = emptyCarry();
-    const text = await serializeDocument(document, carry);
+    const text = await serializeV5Document(document, carry);
     expect(JSON.parse(text).extensions['makersbrain.editor:state'].elements.t).toMatchObject({
       textPathId: 'curve',
       textPathOffset: 12.5,

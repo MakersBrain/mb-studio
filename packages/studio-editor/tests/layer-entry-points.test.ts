@@ -42,12 +42,14 @@ const INTERNAL = [
   'output/cloud-print/schema.ts',
   'sources/asset-catalog/schema.ts',
   'model/generated.ts',
-  // The defaults generated beside the v6 types, and the flat file reader and writer of E3-16 that use them: unused
-  // until E3-23 opens and saves v6 files, and E5-08 wraps them as the `mbs-json` adapter.
+  // The defaults generated beside the v6 types, and the flat file reader and writer of E3-16 that use them, which
+  // E3-23's open and save reach through `formats/studio-file.ts` until E5-08 wraps them as the `mbs-json` adapter.
   'model/generated-defaults.ts',
   'model/canonical.ts',
   'formats/flat-file.ts',
-  // The frozen reader of what a build before E3-07 stored, which only `storedDocuments` (formats/files.ts) uses.
+  // The v5 file and stored forms the editor wrote until E3-23, which tests and tools read until E3-25 deletes them.
+  'formats/v5-file.ts',
+  // The frozen reader of what a build before E3-07 stored, which only `storedV5Documents` (formats/v5-file.ts) uses.
   'formats/stored-model.ts',
   // Stories E3-19 and E3-20: the resources whose bytes a stored document leaves to the blob store, the blob store's
   // checks, and the leases that keep blobs other tabs use out of its clean-up, which only `EditorDatabase` uses.

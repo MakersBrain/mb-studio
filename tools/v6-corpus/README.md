@@ -60,5 +60,5 @@ the editor's modules, so that the browser test of the thermal preview
 (`tests/browser/v6-output.spec.ts`) compares three files of the v5 corpus
 with the same records.
 
-CI runs it beside `check:v5-corpus` until E3-23 makes it replace that
-check.
+CI runs it in place of `check:v5-corpus` since E3-23, which made the
+editor read and write v6.

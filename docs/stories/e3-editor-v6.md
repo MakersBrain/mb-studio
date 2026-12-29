@@ -1857,7 +1857,13 @@ file tells me why it does not open.
      types (`labelFileTypes`, `files.ts:54`). After a package opens, its
      resources are copied into the blob store in the background, as slices
      of the opened file (S7, "Consequences for the plan"), which saving and
-     working offline need.
+     working offline need. Amended on 2026-12-29, by the third review of
+     part 2: Chromium's private windows, and Playwright's default context,
+     store a slice of a file in IndexedDB as a reference to the file, which
+     no longer reads once the file changes on disk. The copy stores the
+     bytes the engine worker checked instead, read in calls of 8 MiB at
+     most, each call's bytes stored before the next, and the first page's
+     are kept the same way at the open.
   2. A v6 file can hold what the editor cannot show before E3-33 to E3-39:
      `fixtures/v6/valid/leaflet-a5.json` and `shape-sampler-sheets.json`
      have two pages, and `sticker-print-and-cut.json` has `cut` and `pdf`
@@ -1865,15 +1871,44 @@ file tells me why it does not open.
      page, keeps the other pages and profiles untouched and saves them back,
      and says so in the status line. A profile without `dpi` counts as 300
      dpi wherever the editor needs a resolution (E3-14). Until E3-38 asks
-     to add a thermal output, **Print** is disabled for a design without
-     one, with the reason as its title and in the status line; Export
-     works.
+     to add a thermal output, nothing prints a design without one on a
+     label printer (owner decision of 2026-12-29, taken by an agent,
+     question 21). These controls are disabled, each with the reason as
+     its title:
+     - the app bar's **Print**;
+     - the Print menu's "Print current label via …";
+     - the Direct print panel's **Print label**;
+     - Review's **Print batch** (from Batch printing… or the workspace's
+       **Review**, a working copy's included);
+     - the Cloud printers dialog's "Print current label" or "Queue current
+       label".
+
+     The panels with the last two also show the reason beside the button,
+     and the status line says it when the design opens. Each print route
+     refuses such a document with the same sentence before it records or
+     sends anything. Export works, the batch PDF included. **Label
+     sheet…** stays open, because its PDF is printed on an office printer,
+     not a label printer.
   3. Save follows question 2: a new design saves as a package; a design
      opened from a flat file saves back to it while it fits in 16 MiB,
      and Studio offers a package when it no longer fits. `studioFileName`
      and `isStudioFileName` (`files.ts:40-51`) know both extensions, the
      picker offers both types, and the download fallback uses the
-     package's media type or `application/json` (`files.ts:87`).
+     package's media type or `application/json` (`files.ts:87`). Save
+     writes over the file a design came from or was last saved to only
+     while that file is as Studio left it (owner decision of 2026-12-29,
+     taken by an agent, question 20). Where the file's `lastModified` and
+     its content have both changed since, because another program, tab,
+     device or person saved over it, Save writes nothing and asks. **Save
+     as…** opens the save picker in the file's folder, suggesting "{name}
+     copy", and the design saves to the new file from then on. **Replace**
+     writes over the file. **Cancel** writes nothing and leaves the design
+     unsaved and linked to the file, so the next Save asks again. A file
+     whose time moved and whose content did not, as sync clients and
+     network drives leave it, saves without asking. A file the browser can
+     no longer find opens the save picker with its own name. A flat file
+     grown past 16 MiB gets the grown-file question instead. Browsers
+     without the File System Access API download, and never ask.
   4. The **Export JSON** button (`App.svelte:657`, `exportJson` at
      `:307-319`) becomes **Export flat JSON** (plan 5.1, "Export > Flat
      JSON"), refused over 16 MiB, and so do its working-copy forms: the
@@ -1919,8 +1954,17 @@ file tells me why it does not open.
   - `leaflet-a5.json`, `shape-sampler-sheets.json` and
     `sticker-print-and-cut.json` open on their first page with the status
     line below, and save back with their other pages and profiles
-    byte-identical in the canonical form; **Print** is disabled for
-    `sticker-print-and-cut.json`.
+    byte-identical in the canonical form; every label printer print of
+    task 2 is disabled for `sticker-print-and-cut.json`, with the reason
+    as its title, while **Export batch PDF** and the label sheet's
+    **Export sheet PDF** work; each print route refuses that design with
+    the same sentence, records no job and sends nothing.
+  - Saving over a file whose time and content changed since the open or
+    the last save asks the question below, and writes nothing until it is
+    answered. **Replace** writes over the file. **Save as…** suggests
+    "{name} copy" and writes a new file, which the next Save writes to
+    without asking. **Cancel** and Escape write nothing, and the next Save
+    asks again. A file whose time alone changed saves without asking.
   - Opening any v5 file shows the old-format message of E3-16 and leaves
     the open design as it was.
   - The browser suite passes with the converted fixtures, and
@@ -1950,6 +1994,14 @@ file tells me why it does not open.
     without a thermal output, "This design has no thermal output. Its
     other outputs are kept and saved with it. It cannot be printed on a
     label printer yet."
+  - A file changed since it was opened or saved, titled "Save": "{name}
+    has changed since you opened or last saved it here. Replace it with
+    this design and lose those changes, or save this design as a new
+    file?" with "Save as…", "Replace" and "Cancel"; the copy's suggested
+    name "{name} copy".
+  - A file that no longer reads while it opens, while its resources are
+    copied or while Save reads them reuses E3-28's string: "The file
+    changed while loading. Open it again." (`file.changed`).
 
 ### E3-24 Clear the browser's v5 documents
 
@@ -2700,11 +2752,13 @@ no longer mixed (D4, W1).
   4. Every edit of the Output part is a document command with undo, as the
      Page part's are, so E6a can build on it.
   5. Every design prints on a label printer today. A design whose outputs
-     have no thermal profile asks first when it is printed (question 11):
-     **Add and print** adds a thermal profile from the selected printer as
-     one undo step, makes it the default and prints; **Cancel** changes
-     nothing. **Print** is enabled again for such a design, and E3-23's
-     status line about it goes.
+     have no thermal profile asks first when it is printed from any
+     control E3-23 disables (question 11): **Add and print** adds a
+     thermal profile from the selected printer as one undo step, makes it
+     the default and prints; **Cancel** changes nothing. The controls
+     E3-23 disabled are enabled again for such a design, and E3-23's
+     status line and the panels' lines about it go. The print routes keep
+     refusing a document that reaches them without a thermal output.
 - **Acceptance criteria:**
   - Every field round-trips through save and open, and the thermal output
     of each corpus file prints the same dots after opening and saving the
@@ -2713,6 +2767,9 @@ no longer mixed (D4, W1).
     print. Printing it without one asks; **Cancel** leaves the document
     byte-identical and unsaved, **Add and print** adds the profile and
     prints.
+  - **Print batch** and the Cloud printers dialog's print ask the same
+    question for such a design; **Add and print** adds the profile once
+    and prints the batch or the label.
   - Undo reverts each Output edit.
 - **Test level:** unit, browser, emulator.
 - **Size:** L.
@@ -3416,7 +3473,7 @@ French it replaces is given, so the batch can start from it.
 | E3-19 | Close the other Studio tabs to finish updating. Your changes here are saved once they close. / Kept the changes made here; the autosave from {time} was not opened | |
 | E3-20 | Some images or fonts of {title} could not be read from this browser. Replace or delete them before printing or exporting. / Some images or fonts of this design could not be read from this browser. Replace or delete them first. | |
 | E3-21 | This design is valid, but part of it cannot be previewed or printed until a later update draws it. / Preview not available yet | |
-| E3-23 | MakersBrain Studio design / MakersBrain Studio flat file / Export flat JSON / Export flat JSON with records / Exported flat JSON. / the two 16 MiB messages / Showing page 1 of {n}. The other pages are kept and saved with the design. / This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet. | (English only today: "Export JSON", "Export JSON with records", `App.svelte:645`, `:785`) |
+| E3-23 | MakersBrain Studio design / MakersBrain Studio flat file / Export flat JSON / Export flat JSON with records / Exported flat JSON. / the two 16 MiB messages / Showing page 1 of {n}. The other pages are kept and saved with the design. / This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet. / Save (dialog title) / {name} has changed since you opened or last saved it here. Replace it with this design and lose those changes, or save this design as a new file? / Save as… / Replace / {name} copy | (English only today: "Export JSON", "Export JSON with records", `App.svelte:645`, `:785`) |
 | E3-24 | Studio now uses a new file format. ... Your assets and settings are still here. | |
 | E3-28 | Choose a .mbs or .mbs.json file in Drive. | Choisissez un fichier .mbs.json dans Drive. (`session.svelte.ts:169`) |
 | E3-28 | Invalid Studio document. Choose a Studio file (.mbs or .mbs.json). | Étiquette invalide. Choisissez un fichier Studio (.mbs.json). (`:191`) |
@@ -3676,6 +3733,32 @@ is decided (U6, group 2, decision 5; E3-44).
     rotated part prints. Recommended by the review: accept all four and
     name them.
 
+20. **What does Save do when the file a design came from has changed since
+    (E3-23, task 3)?** PR #153 compares the `lastModified` of the File
+    System Access handle a design was opened from or last saved to with
+    the value it had then. If the two differ, `saveDocument`
+    (`packages/studio-editor/src/formats/files.ts:226-232`) opens the save
+    picker with the file's name and gives no reason. A user who accepts
+    the name and confirms the system's replace prompt overwrites the other
+    program's changes anyway. A sync client that touches the file after
+    each write would open the picker on every Save. Firefox and Safari
+    have no File System Access, so Save downloads there and never takes
+    this path. The options were:
+    - (a) keep the silent picker;
+    - (b) explain the change in a dialog with **Save as…**, **Replace** and
+      **Cancel**;
+    - (c) refuse with a message.
+
+21. **Which print controls does E3-23 disable for a design without a
+    thermal output (E3-23, task 2)?** The PR disables three controls, each
+    titled with the story's sentence:
+    - the app bar's **Print**;
+    - the Print menu's "Print current label via …";
+    - the Direct print panel's **Print label**.
+
+    **Batch printing…** and **Label sheet…** stay open. Must they be
+    disabled now, with the same title?
+
 ## Decisions on the open questions
 
 The product owner accepted every recommended answer on 2026-12-27. Each
@@ -3692,6 +3775,11 @@ The same day an agent took question 19, raised by the review of
 mb-studio-sdk #47 (E3-21b, task 6): accepted as recommended, with the
 review line's figures corrected and each change named in shared
 criterion 2 and the CHANGELOG.
+
+The same day an agent took questions 20 and 21, raised by E3-23's second
+pull request (#153) and its review: 20 with a question and a content
+check in place of the pull request's silent save picker, 21 widened to
+Review's batch print, the Cloud printers dialog and the print routes.
 
 1. **The way to v6 (E3-07 to E3-15, E3-23, E3-24).** Decided: the
    in-memory model converges on `main` in nine steps with no behaviour
@@ -3880,3 +3968,73 @@ criterion 2 and the CHANGELOG.
     figures; the re-pin updates the edited review line's 374 dots in
     `tests/line-box.test.ts` to 390; mb-printer-cli's next re-pin names
     the same changes for the v5 labels it prints.
+
+20. **Save asks before it writes over a file changed since it was opened
+    or saved (E3-23, task 3).** Decided: neither the pull request's silent
+    save picker nor a refusal, but a question.
+
+    Where the file a design came from or was last saved to has another
+    `lastModified` and other content than Studio left it with, Save writes
+    nothing and asks, titled "Save": "{name} has changed since you opened
+    or last saved it here. Replace it with this design and lose those
+    changes, or save this design as a new file?" with **Save as…**
+    (focused), **Replace** and **Cancel**.
+    - **Save as…** opens the save picker in the file's folder, suggesting
+      "{name} copy", and the design saves to the new file from then on.
+    - **Replace** writes over the file.
+    - **Cancel**, Escape and a picker closed without a choice write
+      nothing, and leave the design unsaved and linked to the file, so the
+      next Save asks again.
+
+    A file whose time moved and whose content did not, as sync clients and
+    network drives leave it, saves without asking. A file the browser can
+    no longer find opens the save picker with its own name. A flat file
+    grown past 16 MiB gets only the grown-file question.
+
+    Reason: a picker with the file's own name and no reason looks like an
+    ordinary Save as, and the system's replace prompt says nothing of the
+    other program's changes, so a confirm made by habit loses them.
+    Editors that notice an outside change say so and offer both
+    overwriting and keeping both (macOS document apps, VS Code), and Figma
+    and Canva never meet the problem because they merge in the cloud.
+    Refusing would leave a user who knows the change does not matter only
+    that same picker and prompt. Comparing content as well as time stops
+    the question for sync clients that touch a file after each write,
+    which with the time alone would ask at every Save. Browsers without
+    the File System Access API download, and never ask.
+
+    Conditions: the copy goes into E3-23's English copy and Appendix C;
+    "The file changed while loading. Open it again." stays for a read that
+    fails; the content fingerprint is the size and a SHA-256 of a flat
+    file whole or of a package's central directory, compared only when the
+    time has moved.
+
+21. **Nothing prints a design without a thermal output on a label printer
+    until E3-38 (E3-23, task 2; E3-38, task 5).** Decided: **Batch
+    printing…** and **Label sheet…** stay open.
+    - Review's **Print batch** and the Cloud printers dialog's print are
+      disabled with the story's sentence, as the app bar's **Print** is,
+      and show it beside the button.
+    - **Export batch PDF** and the label sheet stay.
+    - Each print route refuses such a document with the same sentence
+      before it records a job or sends anything.
+    - E3-38's question covers every one of these controls.
+
+    Reason: at the pull request's head, Print batch sends such a design
+    through the local service or cloud print as the v5 form of its default
+    profile, a 70 × 70 mm sticker or an A5 page at 300 dpi planned for the
+    label printer. Through direct printing it reaches the engine, which
+    refuses it as "The request is not JSON of the form the label engine
+    reads." after a job is recorded. The Cloud printers dialog sends the
+    current design the same way, and was not disabled. The label sheet
+    exports through a temporary label-sheet profile and reaches no label
+    printer, so the story's sentence would be false on it, and
+    `shape-sampler-sheets.json` is a design made for label sheets.
+    Disabling the Batch printing… entry would hide Export batch PDF and
+    still leave the Print tab reachable from the workspace's Review
+    button. Editors grey out the command that cannot run and keep the
+    window that holds the others, and E6a-08 turns the entry into Print…,
+    which lists the design's outputs.
+
+    Conditions: the routes' refusal stays after E3-38 as a safety net; no
+    new copy.

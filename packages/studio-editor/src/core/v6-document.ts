@@ -24,6 +24,7 @@
  * `rotation`) are values v6 accepts. The document given is not changed; what changes is copied.
  */
 import type { StudioDocument } from '../model/generated.js';
+import { portableOrigins } from './resources.js';
 import type {
   GroupElement,
   Id,
@@ -157,9 +158,10 @@ export function fromV6Document(document: StudioDocument): LabelDocument {
 
 /**
  * The v6 file's document of the open design (story E3-23): `toV6Document`, without the empty `name` of an element or a
- * resource that `fromV6Document` fills, which v6 reads as no name. The empty lists the model holds are left to the
- * canonical writer, which leaves out every empty optional list (`model/canonical.ts`). What the flat and package
- * writers write.
+ * resource that `fromV6Document` fills, which v6 reads as no name, and with each resource's origin portable: a file
+ * never names the Drive account or connection an asset came from (`portableOrigins`). The empty lists the model holds
+ * are left to the canonical writer, which leaves out every empty optional list (`model/canonical.ts`). What the flat
+ * and package writers write, and the browser stores.
  */
 export function v6FileDocument(document: LabelDocument): StudioDocument {
   const unnamed = <T extends { name?: string }>(item: T): T => {
@@ -167,7 +169,7 @@ export function v6FileDocument(document: LabelDocument): StudioDocument {
     const { name: _name, ...rest } = item;
     return rest as T;
   };
-  const v6 = toV6Document(document);
+  const v6 = toV6Document(portableOrigins(document));
   return {
     ...v6,
     pages: v6.pages.map((page) => ({ ...page, elements: page.elements.map(unnamed) })),

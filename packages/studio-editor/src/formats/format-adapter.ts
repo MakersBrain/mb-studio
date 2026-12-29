@@ -33,10 +33,14 @@
  * `apps/pwa/src/App.svelte`; `google-drive/` and `google-sheets/` are in `apps/pwa/src/integrations/`; any other path
  * not starting with `apps/` is in `packages/studio-editor/src/`.
  *
- * - `mbs-json` (flat `.mbs.json`, `editable`, open and export): `serializeDocument` and `parseDocument`
- *   (`formats/files.ts:15-26`, `:27-29`; `parseDocument` has no caller outside the tests), and the paths built on
- *   them: `parseDocumentStrict` (`:33-38`), `openDocument` (`:55-65`) and `saveDocument` (`:66-83`).
- * - `mbs` (the zip package of plan 5.1 and E1-07, `editable`, open and export): nothing reads or writes it yet.
+ * - `mbs-json` (flat `.mbs.json`, `editable`, open and export): the v6 flat file reader and writer
+ *   (`readFlatFile` and `writeFlatFile`, `formats/flat-file.ts`, story E3-16), which the editor opens and saves
+ *   through since story E3-23 (`readStudioFile` and `writeStudioFile`, `formats/studio-file.ts`), and the paths built
+ *   on them in `formats/files.ts`: `serializeDocument`, `parseDocument`, `parseDocumentStrict`, `openDocument` and
+ *   `saveDocument`.
+ * - `mbs` (the zip package of plan 5.1 and E1-07, `editable`, open and export): the package reader and writer in the
+ *   engine worker (`engine/package-host.ts`, stories E3-17 and E3-18), which the same paths of
+ *   `formats/studio-file.ts` and `formats/files.ts` open and save through since story E3-23.
  * - `image` (`placed`, import): `importAsset` (`formats/imports.ts:78`) for PNG, JPEG, WebP, GIF, BMP and AVIF.
  *   Today it re-encodes every raster type but PNG and JPEG as PNG (`:114-117`); plan 5.2 keeps the original bytes.
  * - `svg` (`editable`, import and export): `importAsset`'s SVG branch (`formats/imports.ts:105-111`, with

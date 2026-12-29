@@ -444,15 +444,15 @@ describe('createApp', () => {
     });
     const template = defaultDocument();
     const carry = emptyCarry();
-    vi.spyOn(app.files, 'open').mockImplementation(async () => {
+    vi.spyOn(app.files, 'read').mockImplementation(async () => {
       order.push('read');
-      return { document: template, carry };
+      return { kind: 'flat', document: template, carry };
     });
     expect(await fakes.driveAssets!.open(new File(['{}'], 'template.mbs.json'))).toEqual({ document: template, carry });
     expect(order).toEqual(['replacing original', 'read', 'ended']);
     // A file that fails its check ends it too.
     order.length = 0;
-    vi.mocked(app.files.open).mockRejectedValueOnce(new Error('Invalid Studio document.'));
+    vi.mocked(app.files.read).mockRejectedValueOnce(new Error('Invalid Studio document.'));
     await expect(fakes.driveAssets!.open(new File(['{'], 'broken.mbs.json'))).rejects.toThrow();
     expect(order).toEqual(['replacing original', 'ended']);
     app.dispose();

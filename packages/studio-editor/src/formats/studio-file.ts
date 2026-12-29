@@ -8,11 +8,16 @@
  *   against their hashes and lengths. A package opens lazily: the first page's resources are read and checked in the
  *   engine worker, as the reader's `firstPage` reads them (S7, "Lazy open from disk"), and only then does the index
  *   take each resource the package stores (method 0) as a slice of the opened file, unread, so that a refused open
- *   leaves nothing in it; one another zip tool deflated is read whole.
+ *   leaves nothing in it, and the first page's as the checked bytes the worker gives.
  * - **After a package opens**, `copyPackageResources` checks the rest of its resources in the engine worker, in the
- *   background, then copies the index's checked bytes into the blob store (`EditorDatabase.storeBlobs`) and moves the
- *   index to the store's copies, which a save, a Drive save and offline use need (S7, "Consequences for the plan").
- *   Until then, and where the browser refuses to store Blobs, the design reads the opened file.
+ *   background, takes the checked bytes the worker gives for each in place of its slice, and copies them into the
+ *   blob store (`EditorDatabase.storeBlobs`), moving the index to the store's copies, which a save, a Drive save and
+ *   offline use need (S7, "Consequences for the plan"). The bytes are the worker's, not the file's: some browsers keep
+ *   a slice in IndexedDB as a reference to the file (Chromium's private windows), which a change on disk breaks, so
+ *   the design must no longer need the file once its bytes are checked. The check reads at most 8 MiB a call
+ *   (`PACKAGE_CHECK_BYTES`), and each call's bytes are stored before the next, so that the page holds one call's bytes
+ *   at most and a preview's render waits one call at most, as between a batch export's chunks (E2-30); it stops
+ *   between calls once the design is replaced. Until a resource is checked, the design reads it from the opened file.
  * - **Save** (`writeStudioFile`) writes the open design as either kind: `v6FileDocument` of the document, with the
  *   index's bytes of each resource. A package copies from the open package only the resources the index still holds
  *   as its slices, which the worker checked or checks first, and takes the rest from the index. A flat file over
@@ -24,11 +29,16 @@
  *
  * Nothing here shows anything: the app gives the messages (`studioFileErrorText`, `openedFileNotices`).
  */
-import { canonicalBytes, resourceData as pageResourceData, type ResourceData } from '../core/resource-data.js';
+import {
+  canonicalBytes,
+  readFileBytes,
+  resourceData as pageResourceData,
+  type ResourceData,
+} from '../core/resource-data.js';
 import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
 import type { EditorEngine } from '../engine/editor-engine.js';
-import { isEngineError, type EngineError } from '../engine/engine.js';
-import { fileChangedError, isFileReadError, type OpenedPackageInfo } from '../engine/package-host.js';
+import { crashedError, isEngineError, type EngineError } from '../engine/engine.js';
+import { PACKAGE_CLOSED, fileChangedError, isFileReadError, type OpenedPackageInfo } from '../engine/package-host.js';
 import {
   PACKAGE_NOTICES,
   PACKAGE_REFUSALS,
@@ -37,7 +47,7 @@ import {
   type PackageErrorCode,
 } from '../engine/package/errors.js';
 import { PACKAGE_MIMETYPE } from '../engine/package/reader.js';
-import { outputDocument } from '../engine/sdk-document.js';
+import { outputDocument } from '../engine/output-document.js';
 import { canonicalDocumentJson } from '../model/canonical.js';
 import type { Sha256, StudioDocument } from '../model/generated.js';
 import type { LabelDocument } from '../model/model.js';
@@ -89,7 +99,7 @@ const ZIP_SIGNATURES = [
  * A zip that is no package is refused by the package reader, and anything else by the flat reader.
  */
 export async function studioFileKind(file: Blob): Promise<StudioFileKind> {
-  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const head = new Uint8Array(await readFileBytes(file.slice(0, 4)));
   return ZIP_SIGNATURES.some((signature) => signature.every((byte, index) => head[index] === byte))
     ? 'package'
     : 'flat';
@@ -126,18 +136,50 @@ export async function readStudioFile(
   engine: StudioFileEngine,
   data: ResourceData = pageResourceData,
 ): Promise<OpenedStudioFile> {
-  if ((await studioFileKind(file)) === 'flat') {
-    const document = await readFlatFile(file, engine);
-    return { kind: 'flat', document: fromV6Document(adoptFlatResources(document, data)) };
+  try {
+    return await readFile(file, engine, data);
+  } catch (error) {
+    // Every read of the file, the first bytes that choose the reader among them, refuses a file that changed on disk
+    // since it was picked as the copy and the saves do; Firefox's `AbortError` for it is a `NotReadableError` by then
+    // (`readFileBytes`).
+    throw isFileReadError(error) ? fileChangedError() : error;
   }
+}
+
+async function readFile(file: Blob, engine: StudioFileEngine, data: ResourceData): Promise<OpenedStudioFile> {
+  if ((await studioFileKind(file)) === 'flat')
+    return { kind: 'flat', document: flatFileDocument(await readFlatFile(file, engine), data) };
+  try {
+    return await openPackageFile(file, engine, data);
+  } catch (error) {
+    if (!isEngineError(error) || error.code !== PACKAGE_CLOSED) throw error;
+  }
+  // The worker that opened the package stopped during the open: the open runs again in the next one, and a worker
+  // that stops again says so as any stopped call does, never that the package closed.
+  try {
+    return await openPackageFile(file, engine, data);
+  } catch (error) {
+    throw isEngineError(error) && error.code === PACKAGE_CLOSED ? crashedError() : error;
+  }
+}
+
+async function openPackageFile(file: Blob, engine: StudioFileEngine, data: ResourceData): Promise<OpenedStudioFile> {
   const info = await engine.packages.openPackage(file);
   try {
     // The first page's resources, read and checked now in the worker, as the reader's `firstPage` reads them: a
-    // refusal refuses the open before the index takes anything, and the canvas shows the page at once.
-    await engine.packages.checkPackageResources(info.id, info.firstPage);
+    // refusal refuses the open before the index takes anything, and the canvas shows the page at once, from the
+    // checked bytes the worker gives, which no longer depend on the file. They come in calls of 8 MiB at most, as the
+    // background check's, each call's bytes kept as Blobs at once, so that the page's heap holds one call's.
+    const resources = info.document.resources ?? [];
+    const firstPage: Blob[] = [];
+    for (let at = 0; at < info.firstPage.length;) {
+      const batch = checkBatch(info.firstPage.slice(at), resources);
+      firstPage.push(...ownBlobs(batch, await engine.packages.checkPackageResources(info.id, batch), resources));
+      at += batch.length;
+    }
     const slices = adoptPackageSlices(info, file, data);
     const opened: OpenedPackageFile = { info, file, slices };
-    await adoptChecked(opened, info.firstPage, engine, data);
+    adoptChecked(opened, info.firstPage, firstPage, data);
     return { kind: 'package', document: fromV6Document(info.document), package: opened };
   } catch (error) {
     await engine.packages.closePackage(info.id).catch(() => {});
@@ -146,14 +188,30 @@ export async function readStudioFile(
 }
 
 /**
- * `document` without its resources' bytes, which go into `data` checked: `validate` checked them against their hashes
- * and lengths, and accepts only canonical base64 (the module decodes it strictly), which has one reading.
+ * The editor's model of `document`, a flat file's document, its resources' bytes put into `data`
+ * (`adoptFlatResources`): `checked` where `readFlatFile` read it, whose `validate` checked them, and unchecked for a
+ * document read without the check (`parseDocument`), which the index checks when they are first used.
  */
-function adoptFlatResources(document: StudioDocument, data: ResourceData): StudioDocument {
+export function flatFileDocument(
+  document: StudioDocument,
+  data: ResourceData = pageResourceData,
+  checked = true,
+): LabelDocument {
+  return fromV6Document(adoptFlatResources(document, data, checked));
+}
+
+/**
+ * `document` without its resources' bytes, which go into `data`: checked bytes where `checked`, as `validate` checked
+ * them against their hashes and lengths and accepts only canonical base64 (the module decodes it strictly), which has
+ * one reading; else the text as it is, which the index checks when it is first used.
+ */
+function adoptFlatResources(document: StudioDocument, data: ResourceData, checked: boolean): StudioDocument {
   if (!document.resources) return document;
   const resources = document.resources.map(({ dataBase64, ...resource }) => {
-    const bytes = dataBase64 === undefined ? undefined : canonicalBytes(dataBase64);
+    if (dataBase64 === undefined) return resource;
+    const bytes = checked ? canonicalBytes(dataBase64) : undefined;
     if (bytes) data.putBytes(resource.sha256, bytes, resource.mediaType, true);
+    else if (!checked) data.putText(resource.sha256, dataBase64, resource.mediaType);
     return resource;
   });
   return { ...document, resources };
@@ -167,39 +225,40 @@ function adoptPackageSlices(info: OpenedPackageInfo, file: Blob, data: ResourceD
     if (!span) continue;
     const resource = resources[item];
     const slice = file.slice(span[0], span[1], resource.mediaType);
-    data.put(resource.sha256, slice);
+    data.put(resource.sha256, slice, false, true);
     slices.set(resource.sha256, slice);
   }
   return slices;
 }
 
-/**
- * Marks checked in `data` the resources `items` of `opened` that the engine worker has just checked: a stored one's
- * slice, which replaces whatever bytes the index holds for the hash unchecked, as those a refused open of a damaged
- * copy left, and a deflated one's bytes, read from the worker. Text the index holds, which only a v5 file leaves,
- * stays.
- */
-async function adoptChecked(
-  opened: OpenedPackageFile,
+/** The checked `bytes` of the resources `items`, which the engine worker gave, as Blobs of their media types. */
+function ownBlobs(
   items: readonly number[],
-  engine: StudioFileEngine,
-  data: ResourceData,
-) {
+  bytes: readonly Uint8Array[],
+  resources: readonly { mediaType: string }[],
+): Blob[] {
+  return items.map(
+    (item, index) => new Blob([bytes[index] as Uint8Array<ArrayBuffer>], { type: resources[item].mediaType }),
+  );
+}
+
+/**
+ * Puts into `data`, checked, the Blobs `blobs` of the resources `items` of `opened`, made of the bytes the engine
+ * worker has just checked (`checkPackageResources`, `ownBlobs`): in place of the slice of the file the index holds,
+ * and of whatever bytes it holds for the hash unchecked, as those a refused open of a damaged copy left. The design
+ * then no longer reads the file for them: a slice of a file that changed on disk no longer reads, and some browsers
+ * store a slice in IndexedDB as a reference to the file, not a copy (Chromium's private windows, S7). Text the index
+ * holds, which only a v5 file leaves, stays.
+ */
+function adoptChecked(opened: OpenedPackageFile, items: readonly number[], blobs: readonly Blob[], data: ResourceData) {
   const resources = opened.info.document.resources ?? [];
-  for (const item of items) {
-    const resource = resources[item];
-    const slice = opened.slices.get(resource.sha256);
-    if (slice) {
-      if (
-        data.blob(resource.sha256) === slice ||
-        (!data.checked(resource.sha256) && data.rawText(resource.sha256) === undefined)
-      )
-        data.put(resource.sha256, slice, true);
-    } else if (!data.checked(resource.sha256)) {
-      const bytes = await engine.packages.readPackageResource(opened.info.id, item);
-      data.putBytes(resource.sha256, bytes, resource.mediaType, true);
-    }
-  }
+  items.forEach((item, index) => {
+    const { sha256 } = resources[item];
+    const slice = opened.slices.get(sha256);
+    if (slice && data.blob(sha256) === slice) data.rebase(sha256, blobs[index], true);
+    else if (!data.checked(sha256) && (!slice || data.rawText(sha256) === undefined))
+      data.put(sha256, blobs[index], true);
+  });
 }
 
 /** What `copyPackageResources` did. */
@@ -214,7 +273,7 @@ export interface PackageCopy {
 export interface PackageCopyOptions {
   engine: StudioFileEngine;
   data?: ResourceData;
-  /** The browser's database; without one, the resources are checked and stay slices of the file. */
+  /** The browser's database; without one, the resources are checked and stay in the index, as Blobs of their own. */
   database?: Pick<EditorDatabase, 'storeBlobs'>;
   /** Stops the copy between its steps, once the design is replaced. */
   signal?: AbortSignal;
@@ -249,34 +308,59 @@ async function copyResources(
     .sort((a, b) => (a.span?.[0] ?? Infinity) - (b.span?.[0] ?? Infinity) || a.item - b.item)
     .map(({ item }) => item);
   const refused: { sha256: Sha256; error: EngineError }[] = [];
-  const checked: number[] = [];
-  while (pending.length && !signal?.aborted) {
-    try {
-      await engine.packages.checkPackageResources(opened.info.id, pending);
-      checked.push(...pending.splice(0));
-    } catch (error) {
-      // The worker checks in order: those before the refused one passed, the rest are tried again.
-      const failed = isEngineError(error) ? refusedItem(error, byEntry) : undefined;
-      const at = failed === undefined ? -1 : pending.indexOf(failed);
-      if (at < 0) throw error;
-      checked.push(...pending.splice(0, at));
-      pending.shift();
-      refused.push({ sha256: resources[failed!].sha256, error: error as EngineError });
+  const stored: Sha256[] = [];
+  /** Moves the checked bytes of `hashes` to the blob store, and the index to its copies; none once replaced. */
+  const store = async (hashes: readonly Sha256[]) => {
+    if (!database || signal?.aborted || !hashes.length) return;
+    const blobs = await database.storeBlobs(hashes);
+    for (const [sha256, blob] of blobs) {
+      if (data.blob(sha256) !== blob) data.rebase(sha256, blob, true);
+      if (data.blob(sha256) === blob && !stored.includes(sha256)) stored.push(sha256);
     }
+  };
+  const checkedOf = (items: readonly number[]) =>
+    items.map((item) => resources[item].sha256).filter((sha256) => data.checked(sha256));
+  // The bytes the index holds checked already first, the first page's that the open kept in memory among them.
+  await store(checkedOf(resources.map((_, item) => item)));
+  while (pending.length && !signal?.aborted) {
+    const batch = checkBatch(pending, resources);
+    let bytes: Uint8Array[];
+    try {
+      bytes = await engine.packages.checkPackageResources(opened.info.id, batch);
+    } catch (error) {
+      // The worker checks in order: those before the refused one passed, and are checked again, for their bytes, with
+      // the rest.
+      const failed = isEngineError(error) ? refusedItem(error, byEntry) : undefined;
+      const at = failed === undefined ? -1 : batch.indexOf(failed);
+      if (at < 0) throw error;
+      pending.splice(at, 1);
+      refused.push({ sha256: resources[failed!].sha256, error: error as EngineError });
+      continue;
+    }
+    pending.splice(0, batch.length);
+    if (signal?.aborted) break;
+    adoptChecked(opened, batch, ownBlobs(batch, bytes, resources), data);
+    // Stored at once, so that the page holds the bytes of one call in memory at most, not the whole package's.
+    await store(checkedOf(batch));
   }
-  if (signal?.aborted) return { stored: [], refused };
-  await adoptChecked(opened, checked, engine, data);
+  if (signal?.aborted) return { stored, refused };
   // The index's view of a refused resource's bytes, settled on the page, so that it never goes to the blob store.
   for (const { sha256 } of refused) await data.check(sha256);
-  if (!database || signal?.aborted) return { stored: [], refused };
-  const hashes = resources.map((resource) => resource.sha256).filter((sha256) => data.checked(sha256));
-  const blobs = await database.storeBlobs(hashes);
-  const stored: Sha256[] = [];
-  for (const [sha256, blob] of blobs) {
-    if (data.blob(sha256) !== blob) data.rebase(sha256, blob, true);
-    if (data.blob(sha256) === blob) stored.push(sha256);
-  }
+  // Those the page checked meanwhile, as an autosave does.
+  await store(checkedOf(resources.map((_, item) => item)).filter((sha256) => !stored.includes(sha256)));
   return { stored, refused };
+}
+
+/** The most bytes one call of the background check reads, as the module's comment says: the reader's longest read. */
+const PACKAGE_CHECK_BYTES = 8 * 1024 * 1024;
+
+/** The first resources of `pending` whose bytes come to `PACKAGE_CHECK_BYTES` at most, or the first one alone. */
+function checkBatch(pending: readonly number[], resources: readonly { byteLength: number }[]): number[] {
+  let bytes = resources[pending[0]].byteLength;
+  let end = 1;
+  while (end < pending.length && bytes + resources[pending[end]].byteLength <= PACKAGE_CHECK_BYTES)
+    bytes += resources[pending[end++]].byteLength;
+  return pending.slice(0, end);
 }
 
 /** The resource a refusal of step 8 names: by its index in `resources`, or by its entry's index in the zip. */
@@ -287,15 +371,29 @@ function refusedItem(error: EngineError, byEntry: ReadonlyMap<number, number>): 
 }
 
 /**
- * Opens `file`, the package just saved over the one `previous` was opened from through the same file handle, whose old
- * `File` the browser no longer reads (S7), and moves each slice of the old file the index still holds to the same
- * resource in the new one, unchecked until `copyPackageResources` checks it. Lets `previous` go.
+ * Opens `file` in place of `previous`: the package just saved over the file `previous` was opened from, whose old
+ * `File` the browser no longer reads (S7), or `previous`'s own file once the worker that held it stopped. Moves each
+ * slice of the old file the index still holds to the same resource in the new one, unchecked until
+ * `copyPackageResources` checks it, and lets `previous` go. Rejects with `file.changed` where `file` no longer reads.
  */
 export async function reopenPackage(
   previous: OpenedPackageFile,
   file: Blob,
   engine: StudioFileEngine,
   data: ResourceData = pageResourceData,
+): Promise<OpenedPackageFile> {
+  try {
+    return await reopen(previous, file, engine, data);
+  } catch (error) {
+    throw isFileReadError(error) ? fileChangedError() : error;
+  }
+}
+
+async function reopen(
+  previous: OpenedPackageFile,
+  file: Blob,
+  engine: StudioFileEngine,
+  data: ResourceData,
 ): Promise<OpenedPackageFile> {
   const info = await engine.packages.openPackage(file);
   await engine.packages.closePackage(previous.info.id).catch(() => {});
@@ -307,8 +405,8 @@ export async function reopenPackage(
     const slice = file.slice(span[0], span[1], resource.mediaType);
     slices.set(resource.sha256, slice);
     const old = previous.slices.get(resource.sha256);
-    if (old && data.blob(resource.sha256) === old) data.rebase(resource.sha256, slice, false);
-    else if (!data.has(resource.sha256)) data.put(resource.sha256, slice);
+    if (old && data.blob(resource.sha256) === old) data.rebase(resource.sha256, slice, false, true);
+    else if (!data.has(resource.sha256)) data.put(resource.sha256, slice, false, true);
   }
   return { info, file, slices };
 }
@@ -347,25 +445,15 @@ async function writeFile(
   kind: StudioFileKind,
   { engine, generatorVersion, opened, data = pageResourceData }: StudioFileWriteOptions,
 ): Promise<Blob> {
+  if (kind === 'flat') {
+    const bytes = await writeFlatStudioFile(document, data);
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: STUDIO_FILE_MEDIA_TYPES.flat });
+  }
   const file = v6FileDocument(outputDocument(document, data));
   const resources = file.resources ?? [];
   const release = data.pin(resources.map((resource) => resource.sha256));
   try {
-    if (kind === 'flat') {
-      // Text that is not canonical base64, which only a v5 file or a design stored before the switch leaves in the
-      // index, is written back as it was; a v6 file's bytes are always canonical.
-      const withText = resources.map((resource) => {
-        const text = data.rawText(resource.sha256);
-        return text === undefined ? resource : { ...resource, dataBase64: text };
-      });
-      const blobs = new Map<Sha256, Blob>();
-      for (const { sha256 } of resources) {
-        const blob = data.blob(sha256);
-        if (blob) blobs.set(sha256, blob);
-      }
-      const bytes = await writeFlatFile({ ...file, resources: withText }, blobs);
-      return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: STUDIO_FILE_MEDIA_TYPES.flat });
-    }
+    await data.settled(resources.map((resource) => resource.sha256));
     const blobs: Record<Sha256, Blob> = {};
     for (const { sha256, mediaType } of resources) {
       const blob = data.blob(sha256);
@@ -383,7 +471,7 @@ async function writeFile(
           .map(({ sha256 }) => sha256)
           .filter((sha256) => opened.slices.has(sha256) && data.blob(sha256) === opened.slices.get(sha256))
       : [];
-    if (opened && fromOpened.length) await opened.file.slice(0, 1).arrayBuffer();
+    if (opened && fromOpened.length) await readFileBytes(opened.file.slice(0, 1));
     const json = new TextEncoder().encode(canonicalDocumentJson(file));
     const written = await engine.packages.writePackage(json, {
       generatorVersion,
@@ -396,6 +484,53 @@ async function writeFile(
   } finally {
     release();
   }
+}
+
+/**
+ * The flat file of `document`, as `writeStudioFile` writes it, without the engine: the canonical bytes of
+ * `v6FileDocument`, each resource's bytes from `data`, and the text the index holds unchecked, for a document read
+ * without the check (`flatFileDocument`), as it was. Rejects as `writeStudioFile` rejects for a flat file, with
+ * `file.changed` where bytes are still slices of an opened file the browser no longer reads.
+ */
+export async function writeFlatStudioFile(
+  document: LabelDocument,
+  data: ResourceData = pageResourceData,
+): Promise<Uint8Array> {
+  const file = v6FileDocument(outputDocument(document, data));
+  const resources = file.resources ?? [];
+  const release = data.pin(resources.map((resource) => resource.sha256));
+  try {
+    // The bytes of a hash that a damaged copy put first are those that hash to it, once weighed.
+    await data.settled(resources.map((resource) => resource.sha256));
+    const withText = resources.map((resource) => {
+      const text = data.rawText(resource.sha256);
+      return text === undefined ? resource : { ...resource, dataBase64: text };
+    });
+    const blobs = new Map<Sha256, Blob>();
+    for (const { sha256 } of resources) {
+      const blob = data.blob(sha256);
+      if (blob) blobs.set(sha256, blob);
+    }
+    return await writeFlatFile({ ...file, resources: withText }, blobs);
+  } catch (error) {
+    throw isFileReadError(error) ? fileChangedError() : error;
+  } finally {
+    release();
+  }
+}
+
+/**
+ * The bytes the flat file of `document` takes (`writeFlatStudioFile`), counted without writing it: the canonical text
+ * without the resources' bytes, and the length of each one's base64 as `data` gives it, or of its bytes' base64.
+ */
+export function flatFileSize(document: LabelDocument, data: ResourceData = pageResourceData): number {
+  const file = v6FileDocument(outputDocument(document, data));
+  let added = 0;
+  const resources = (file.resources ?? []).map((resource) => {
+    added += data.textLength(resource.sha256) ?? Math.ceil(resource.byteLength / 3) * 4;
+    return { ...resource, dataBase64: '' };
+  });
+  return new TextEncoder().encode(canonicalDocumentJson({ ...file, resources })).byteLength + added;
 }
 
 const isPackageCode = (code: string): code is PackageErrorCode =>
@@ -420,6 +555,15 @@ export const hasThermalOutput = (document: Pick<LabelDocument, 'outputs'>): bool
 /** Why **Print** is disabled for a design without a thermal output, as its title and in the status line. */
 export const NO_THERMAL_OUTPUT =
   'This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet.';
+
+/**
+ * Refuses a document without a thermal output with `NO_THERMAL_OUTPUT` (story E3-23, question 21): each print route
+ * calls it before it records a job or sends anything, so that a control that misses such a design fails plainly
+ * rather than putting its page on a label printer.
+ */
+export function assertThermalOutput(document: Pick<LabelDocument, 'outputs'>): void {
+  if (!hasThermalOutput(document)) throw new Error(NO_THERMAL_OUTPUT);
+}
 
 /** What the status line says of a design the editor shows only part of: more than one page. */
 export const morePagesNotice = (pages: number) =>

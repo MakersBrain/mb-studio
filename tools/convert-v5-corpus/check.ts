@@ -4,16 +4,18 @@
 // runs it from the command line; packages/studio-editor/tests/pure/v5-corpus.test.ts proves it fails on one byte.
 //
 // For every corpus file <name> committed in mb-studio-sdk at tools/convert-v5/fixtures/v5:
-// - <name>.mbs.json is opened with `parseDocument`, as the editor opens a file, into a new carry, and saved with
-//   `serializeDocument` and that carry. A file the editor wrote, the fourteen synthetic ones, must come back
-//   byte for byte. The four known files of Appendix A were not written by the editor: each must equal its copy
-//   in this repository, save back to an equal document, and keep their bytes from the second save on.
+// - <name>.mbs.json is opened with `parseV5Document`, as the editor opened a file until E3-23, into a new carry, and
+//   saved with `serializeV5Document` and that carry. A file the editor wrote, the fourteen synthetic ones, must come
+//   back byte for byte. The four known files of Appendix A were not written by the editor: each must equal its copy
+//   in this repository while that copy is v5, save back to an equal document, and keep their bytes from the second
+//   save on. E3-23 wrote each copy over with its converted golden, which packages/studio-editor/tests/known-files.test.ts
+//   compares.
 // - <name>.thermal-input.json must equal `toThermalDocument` of the document as opened, with the same carry,
 //   byte for byte: what the editor sends to the SDK to print, preview, export or measure it.
-// - <name>.editor.json is the in-memory model as `parseDocument` read the file when E1-11 wrote the corpus, which
+// - <name>.editor.json is the in-memory model as `parseV5Document` read the file when E1-11 wrote the corpus, which
 //   E3-07 to E3-15 change on purpose: it is not compared with today's model. It is exactly what a build before
 //   E3-07 stored in IndexedDB for that file, so `checkStoredEntries` converts it as the browser converts such an
-//   entry when it reads it (`storedDocuments.decode`) and compares the result with <name>.mbs.json: whatever the
+//   entry when it reads it (`storedV5Documents.decode`) and compares the result with <name>.mbs.json: whatever the
 //   model becomes, an entry stored before E3-07 must still become the file it was. The SDK keeps the file as the
 //   converter's parity input (E1-13), and checklist.ts reads it as the record of what each file holds.
 // The coverage of the v5 schema, the editor state and the render extensions, and the checklist of Appendix B,
@@ -22,7 +24,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { parseDocument, serializeDocument, storedDocuments } from '../../packages/studio-editor/src/formats/files.js';
+import {
+  parseV5Document,
+  serializeV5Document,
+  storedV5Documents,
+} from '../../packages/studio-editor/src/formats/v5-file.js';
 import type { StoredDocumentCodec } from '../../packages/studio-editor/src/persistence/database.js';
 import {
   activePage,
@@ -229,7 +235,7 @@ function save(document: LabelDocument, carry: V5Carry, data: ResourceData): Prom
     !isResolvedLabelDocument(document)
       ? resolveContinuousDocument(document, boxMeasurement(document)).document
       : document;
-  return serializeDocument(ready, carry, data);
+  return serializeV5Document(ready, carry, data);
 }
 /**
  * Opens a file as the editor does, with the carry the open fills, its bytes in `data`: each file is checked in an
@@ -237,7 +243,7 @@ function save(document: LabelDocument, carry: V5Carry, data: ResourceData): Prom
  */
 function open(text: string, data: ResourceData) {
   const carry = emptyCarry();
-  return { document: parseDocument(text, carry, data), carry };
+  return { document: parseV5Document(text, carry, data), carry };
 }
 
 /** The corpus names: every `<name>.mbs.json` of the committed corpus. */
@@ -268,7 +274,8 @@ export async function checkFiles(corpus: CommittedCorpus): Promise<string[]> {
     const { document, carry } = opened;
     const again = await save(document, carry, data);
     if (known) {
-      if (readFileSync(new URL(known, root), 'utf8') !== text)
+      const copy = readFileSync(new URL(known, root), 'utf8');
+      if ((JSON.parse(copy) as { version?: unknown }).version !== 6 && copy !== text)
         problems.push(`${name}: ${known} differs from ${name}.mbs.json in ${corpus.source}`);
       // Opens and saves back to an equal document, then keeps the bytes of that save.
       const reopened = open(again, data);
@@ -304,7 +311,7 @@ export async function checkFiles(corpus: CommittedCorpus): Promise<string[]> {
  * An entry always holds an id and times, which the editor invents for a file without them: the corpus recorded
  * the two known files without, and `INVENTED` stands in for them. Empty when every entry converts.
  */
-export function checkStoredEntries(corpus: CommittedCorpus, codec: StoredDocumentCodec = storedDocuments): string[] {
+export function checkStoredEntries(corpus: CommittedCorpus, codec: StoredDocumentCodec = storedV5Documents): string[] {
   const problems: string[] = [];
   for (const name of corpusNames(corpus)) {
     const recorded = corpus.files.get(`${name}.editor.json`);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test, type Page } from '@playwright/test';
+import { sdkText } from '../../packages/studio-editor/tests/helpers/package/sdk.js';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -91,6 +92,31 @@ test('standalone PWA submits and polls one cloud label without persisting its to
     ),
   ).toEqual(['mb-cloud-print-printer', 'mb-cloud-print-tenant', 'mb-cloud-print-url']);
   expect(await page.evaluate(() => Object.values(localStorage).includes('session-token'))).toBe(false);
+});
+
+test('the Cloud printers dialog does not print a design without a thermal output, and says why', async ({ page }) => {
+  // Story E3-23, question 21: the sentence the app bar's Print has as its title.
+  const noThermal =
+    'This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet.';
+  const submissions: { body: string; key: string | null }[] = [];
+  await mockCloud(page, true, submissions);
+  await connect(page);
+  const dialog = page.getByRole('dialog', { name: 'Cloud printers' });
+  const print = dialog.getByRole('button', { name: 'Print current label' });
+  await expect(print).toBeEnabled();
+  await page.getByRole('button', { name: 'Close Cloud printers' }).click();
+  await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
+    name: 'sticker.mbs.json',
+    mimeType: '',
+    buffer: Buffer.from(sdkText('fixtures/v6/valid/sticker-print-and-cut.json')),
+  });
+  await expect(page.locator('footer')).toContainText(noThermal, { timeout: 20000 });
+  await page.locator('.menubar').getByText('Print', { exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud printers…' }).click();
+  await expect(print).toBeDisabled();
+  await expect(print).toHaveAttribute('title', noThermal);
+  await expect(dialog.getByText(noThermal)).toBeVisible();
+  expect(submissions).toEqual([]);
 });
 
 test('offline cloud printer queues only current labels and disables multi-label workflows', async ({ page }) => {

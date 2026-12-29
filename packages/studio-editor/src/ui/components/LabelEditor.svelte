@@ -176,7 +176,7 @@
         : `Added a text box in ${result.family}.`;
     }
     const carry = content.carry ? cloneCarry(content.carry) : emptyCarry();
-    const document = templateDocument(content.document, item.title, carry);
+    const document = templateDocument(content.document, item.title);
     // A host that opens templates itself gets the document alone, and opens it without its carry (story E3-07).
     if (onOpenTemplate) onOpenTemplate(document);
     else editor.replace(document, carry);

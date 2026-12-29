@@ -10,7 +10,6 @@ import {
   fromSdkDocument,
   pageShape,
   registrationMarks,
-  serializeDocument,
   toSdkDocument,
   updatePageSetup,
   withPageElements,
@@ -28,6 +27,7 @@ import { resolveContinuousDocument } from '../src/output/continuous-media.js';
 import type { EditorStore } from '../src/ui/store.svelte.js';
 import { transformFromMm } from '../src/model/units.js';
 import { setPage } from './helpers/page.js';
+import { serializeV5Document } from '../src/formats/v5-file.js';
 
 type EditorState = { mediaLayout?: Record<string, unknown>; continuousSettings?: Record<string, unknown> };
 const stateOf = (document: LabelDocument, carry = emptyCarry()) =>
@@ -223,7 +223,7 @@ describe('Show cut line (story E3-14)', () => {
     expect(editor.document).toBe(document);
     expect(editor.canUndo).toBe(false);
     // The file still keeps it, in its editor state, as it did when the media held it.
-    const saved = JSON.parse(await serializeDocument(editor.document, editor.carry));
+    const saved = JSON.parse(await serializeV5Document(editor.document, editor.carry));
     expect(saved.extensions['makersbrain.editor:state'].mediaLayout.showCutLine).toBe(true);
     const read = emptyCarry();
     const reopened = fromSdkDocument(saved, read);
@@ -271,7 +271,7 @@ describe('the page setup, undo and the carry (story E3-14)', () => {
     });
   const printer = (editor: EditorStore, width: number, height: number) =>
     media(editor, { width, height, shape: 'continuous', rollDefaults: true });
-  const saved = async (editor: EditorStore) => await serializeDocument(editor.document, editor.carry);
+  const saved = async (editor: EditorStore) => await serializeV5Document(editor.document, editor.carry);
   const savedState = async (editor: EditorStore) =>
     (JSON.parse(await saved(editor)) as File).extensions['makersbrain.editor:state'] as EditorState;
   const length = (editor: EditorStore) => resolveContinuousDocument(editor.document).resolvedLengthMm;

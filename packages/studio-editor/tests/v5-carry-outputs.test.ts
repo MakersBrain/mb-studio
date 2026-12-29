@@ -3,16 +3,11 @@
 import 'fake-indexeddb/auto';
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import { expect, it, vi } from 'vitest';
-import { createDriveSession } from '../../../apps/pwa/src/integrations/google-drive/session.svelte.js';
-import type { DriveFile, GoogleDriveService } from '../../../apps/pwa/src/integrations/google-drive/index.js';
 import {
   activePage,
-  createEditorStore,
   defaultDocument,
   DirectPrintRoute,
-  parseDocument,
   sdkPlanExecutor,
-  serializeDocument,
   type DirectTransport,
   type JobJournal,
   type LabelDocument,
@@ -20,21 +15,13 @@ import {
   type PrinterSdk,
 } from '../src/index.js';
 import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
+import { serializeV5Document } from '../src/formats/v5-file.js';
 
 /**
- * Story E3-07: the carry kept beside the document reaches what the editor writes. The carry is empty until E3-10
+ * Story E3-07: the carry kept beside the document reaches what the editor writes in v5. The carry is empty until E3-10
  * fills it, so these tests give it a marker no model field holds, which only the carry can put in the editor state.
+ * Since story E3-23 files and Drive saves are v6, which keep no carry; the print journal still does until E3-25.
  */
-vi.mock('../../../apps/pwa/src/integrations/google-drive/library.svelte.js', () => ({
-  personalLibrary: () => ({
-    current: undefined,
-    signal: new AbortController().signal,
-    read: async () => {
-      throw new Error('No library in this test.');
-    },
-    reset: () => {},
-  }),
-}));
 
 const MARKER = 'carry-sentinel';
 /** A label with one element, and a carry whose entry for it writes `MARKER` into the editor state. */
@@ -63,8 +50,8 @@ const markerOf = (value: unknown) =>
 
 it('writes the carry into the file saved and into nothing written without it', async () => {
   const { document, carry } = marked();
-  expect(markerOf(JSON.parse(await serializeDocument(document, carry)))).toBe(MARKER);
-  expect(markerOf(JSON.parse(await serializeDocument(document, emptyCarry())))).toBeUndefined();
+  expect(markerOf(JSON.parse(await serializeV5Document(document, carry)))).toBe(MARKER);
+  expect(markerOf(JSON.parse(await serializeV5Document(document, emptyCarry())))).toBeUndefined();
 });
 
 it('writes the carry into the print journal of a direct print', async () => {
@@ -112,36 +99,4 @@ it('writes the carry into the print journal of a direct print', async () => {
   const [snapshot] = snapshots as { kind: string; request: { document: unknown } }[];
   expect(snapshot.kind).toBe('direct-print');
   expect(markerOf(snapshot.request.document)).toBe(MARKER);
-});
-
-it('writes the carry of the open document into the file a Drive save uploads', async () => {
-  const { document, carry } = marked();
-  const file = { id: 'drive-label', name: 'label.mbs.json', version: '1' };
-  const service = {
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-    pickFile: vi.fn(async (): Promise<DriveFile | null> => file),
-    inspectFile: vi.fn(),
-    openSpreadsheet: vi.fn(),
-    open: vi.fn(async () => new File([await serializeDocument(document, emptyCarry())], file.name)),
-    create: vi.fn(async (_parent: string, _name: string, _data: Blob) => file),
-    update: vi.fn(async (target: DriveFile, _data: Blob) => target),
-  } satisfies GoogleDriveService;
-  const editor = createEditorStore(defaultDocument());
-  const session = createDriveSession(service, {
-    editor,
-    // Opening reads the carry beside the document, as E3-10 will fill it.
-    files: {
-      open: async (source) => ({ document: parseDocument(await source!.text()), carry: structuredClone(carry) }),
-      save: vi.fn(),
-    },
-    prepare: async (prepared: LabelDocument) => ({ document: prepared }),
-    status: vi.fn(),
-  });
-  await session.open();
-  expect(editor.carry).toEqual(carry);
-  await session.save('save');
-  const [target, data] = service.update.mock.calls[0];
-  expect(target.id).toBe(file.id);
-  expect(markerOf(JSON.parse(await data.text()))).toBe(MARKER);
 });

@@ -9,6 +9,7 @@ import {
   importAsset,
   isStudioFileName,
   serializeDocument,
+  StudioFileOpenError,
   studioFileName,
   uuid,
   type DataSource,
@@ -19,6 +20,7 @@ import { transformFromMm } from '@makersbrain/studio-editor/model';
 import { maxDataFileBytes } from '@makersbrain/studio-editor/data';
 import { openDataFile } from '../../data/files.js';
 import type { DocumentSessionDependencies } from '../../app/document-session.svelte.js';
+import type { DocumentFileService } from '../../app/document-files.js';
 import { maxTemplateBytes } from '../google-sheets/preview.js';
 import { libraryText, tr } from '../../locale.js';
 import type { DriveLaunch } from './launch.js';
@@ -34,7 +36,15 @@ import {
   type GoogleDriveService,
 } from './index.js';
 
-type Dependencies = Pick<DocumentSessionDependencies, 'editor' | 'files' | 'prepare' | 'status' | 'replacing'>;
+type Dependencies = Pick<DocumentSessionDependencies, 'editor' | 'prepare' | 'status' | 'replacing'> & {
+  /** Drive reads a file whole (story E3-23): it keeps no package open. */
+  files: Pick<DocumentFileService, 'read'>;
+};
+/**
+ * A Studio file's refusal of a file read from Drive, naming it (story E3-23): the old-format message of E3-16 among
+ * them; undefined for any other error, which keeps Drive's own message.
+ */
+const refusal = (error: unknown) => (error instanceof StudioFileOpenError && error.refused ? error.message : undefined);
 type Link = {
   session: number;
   file: DriveFile;
@@ -148,8 +158,10 @@ export function createDriveSession(
       const file = await service.pickFile('label', signal);
       if (!file) return;
       const data = await service.open(file, maxTemplateBytes, signal);
-      const opened = await files.open(data).catch(() => {
-        throw new DriveError(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
+      const opened = await files.read(data).catch((error: unknown) => {
+        throw new DriveError(
+          refusal(error) ?? tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'),
+        );
       });
       const layout = emptyLayout(opened.document);
       return { document: layout, carry: emptyLayoutCarry(layout, opened.carry) };
@@ -167,7 +179,7 @@ export function createDriveSession(
         connected = true;
         const selected = await service.inspectFile(launch.id);
         if (
-          !isStudioFileName(selected.name) ||
+          !isStudioFileName(selected.name, 'flat') ||
           !['application/json', 'application/octet-stream', 'text/plain'].includes(selected.mimeType)
         )
           throw new DriveError(
@@ -189,11 +201,12 @@ export function createDriveSession(
       // The current label leaves the engine before the file's check puts the new one's resources (story E2-47).
       const leaving = replacing?.();
       try {
-        const opened = await files.open(data).catch(() => {
+        const opened = await files.read(data).catch((error: unknown) => {
           throw new DriveError(
-            launch
-              ? libraryText('Invalid Studio document.', 'Document Studio invalide.')
-              : 'Étiquette invalide. Choisissez un fichier Studio (.mbs.json).',
+            refusal(error) ??
+              (launch
+                ? libraryText('Invalid Studio document.', 'Document Studio invalide.')
+                : 'Étiquette invalide. Choisissez un fichier Studio (.mbs.json).'),
           );
         });
         if (libraryFile) await checkEmbedded(opened.document);
@@ -237,7 +250,7 @@ export function createDriveSession(
       // The current label leaves the engine before the file's check puts the new one's resources (story E2-47).
       const leaving = replacing?.();
       try {
-        const { document, carry } = await files.open(data);
+        const { document, carry } = await files.read(data);
         await checkEmbedded(document);
         if (!current() || signal.aborted || before !== editor.document) return;
         if (
@@ -275,7 +288,6 @@ export function createDriveSession(
   function save(mode: 'save' | 'copy' | 'template', chooseFolder = false) {
     return run(async (current) => {
       const document = editor.document;
-      const carry = editor.carry;
       const existing = mode === 'save' ? target() : undefined;
       if (existing?.readOnly) throw new DriveError(libraryText('Save a copy.', 'Enregistrez une copie.'));
       const destination = !existing && !chooseFolder && library?.current ? library : undefined;
@@ -296,11 +308,10 @@ export function createDriveSession(
       if ((!existing && !destination && !parent) || !current()) return;
       const id = mode === 'copy' ? uuid() : (existing?.documentId ?? document.id);
       const source = mode === 'template' ? emptyLayout(document) : { ...document, id };
-      // A template keeps only the resource ids it names (story E3-13).
-      const written = mode === 'template' ? emptyLayoutCarry(source, carry) : carry;
       const prepared = await prepare(source);
       if (!current()) return;
-      const data = new Blob([await serializeDocument(prepared.document, written)], { type: 'application/json' });
+      // A v6 flat file (story E3-23), until E3-28 saves packages to Drive.
+      const data = new Blob([await serializeDocument(prepared.document)], { type: 'application/json' });
       if (destination || existing?.libraryFile) {
         if (data.size > labelLimit)
           throw new DriveError(
@@ -310,7 +321,7 @@ export function createDriveSession(
         if (!current() || signal?.aborted) return;
       }
       const suffix = mode === 'template' ? ' - modèle' : mode === 'copy' ? ' - copie' : '';
-      const name = studioFileName(document.title, suffix);
+      const name = studioFileName(document.title, suffix, 'flat');
       const saved = existing
         ? await service.update(existing.file, data)
         : destination
