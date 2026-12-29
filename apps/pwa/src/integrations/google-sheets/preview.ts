@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { tr } from '../../locale.js';
 import { continuousSettings, documentDpi, pageShape, pageSizeMm } from '@makersbrain/studio-editor';
+import { templateOptions } from '@makersbrain/studio-editor/engine';
 import type {
   DocumentMaterializer,
   LabelDocument,
@@ -125,11 +126,13 @@ export async function preparePreviews(
     );
   }
   const rows = [];
+  // Every row in one locale and on one date, those of every output (decision 18), read on the page.
+  const filling = templateOptions();
   for (const { row, record } of review.printable) {
     signal.throwIfAborted();
     try {
       // The engine computes the row's derived columns as it fills it (story E3-22).
-      rows.push(await sdk.materializeRecord(template, record));
+      rows.push(await sdk.materializeRecord(template, record, filling));
     } catch {
       throw rowError(row);
     }

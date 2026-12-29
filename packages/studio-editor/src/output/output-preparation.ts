@@ -12,6 +12,7 @@ import {
 } from './continuous-media.js';
 import type { DocumentMaterializer } from '../engine/materialization.js';
 import { outputDocument } from '../engine/sdk-document.js';
+import { templateOptions } from '../engine/template-hosts.js';
 import { pageShape, type LabelDocument } from '../model/model.js';
 
 export interface OutputPreparationServices {
@@ -63,7 +64,8 @@ export async function prepareDocumentForOutput(
   let materialized = false;
   if (selected.record) {
     if (!services.materializer) throw new Error('Template output requires the document materializer.');
-    document = await services.materializer.materializeRecord(source, selected.record, undefined, {
+    // In the locale and on the date the canvas shows the record with, read on the page (decision 18).
+    document = await services.materializer.materializeRecord(source, selected.record, templateOptions(), {
       signal: options.signal,
     });
     materialized = true;

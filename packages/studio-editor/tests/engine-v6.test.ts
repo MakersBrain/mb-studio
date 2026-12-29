@@ -22,7 +22,7 @@ import {
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
 import { createResourceSender, createResourceStore } from '../src/engine/resource-store.js';
-import { hostToday } from '../src/engine/v6-methods.js';
+import { hostToday } from '../src/engine/template-hosts.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import type { StudioDocument } from '../src/model/generated.js';
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';

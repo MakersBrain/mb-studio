@@ -30,7 +30,8 @@ import {
 } from '../src/engine/printer-sdk-adapter.js';
 import { unknownError } from '../src/engine/host.js';
 import { adaptSdkProtocolPlan } from '../src/engine/sdk-types.js';
-import { hostToday, jobRequest, printParts, printProfile } from '../src/engine/v6-methods.js';
+import { jobRequest, printParts, printProfile } from '../src/engine/v6-methods.js';
+import { hostToday } from '../src/engine/template-hosts.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import { parseDocument } from '../src/formats/files.js';
 import type { StudioDocument } from '../src/model/generated.js';

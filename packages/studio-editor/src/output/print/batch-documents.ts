@@ -3,6 +3,7 @@ import type { EngineCall } from '../../engine/engine.js';
 import type { DocumentMaterializer } from '../../engine/materialization.js';
 import { holdResources } from '../../engine/resource-retainer.js';
 import { outputDocument } from '../../engine/sdk-document.js';
+import { templateOptions } from '../../engine/template-hosts.js';
 import type { LabelDocument } from '../../model/model.js';
 import { reviewQuantities } from './quantities.js';
 
@@ -60,9 +61,8 @@ async function materializeHeld(
   // The SDK receives each record separately. Exclude all other rows from
   // editor metadata to avoid copying the entire dataset into every request.
   const layout = { ...document, data: { ...template, records: [], previewRecord: 0 } };
-  const now = new Date();
-  const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const options = { currentDate, locale: globalThis.navigator?.language };
+  // One locale and date for the whole batch, those of every record (decision 18), read once as it starts.
+  const options = templateOptions();
   const resolve = (index: number) => template.records[index];
   const pages: BatchPage[] = [];
   const encoder = new TextEncoder();

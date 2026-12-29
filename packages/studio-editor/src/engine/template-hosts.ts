@@ -33,6 +33,28 @@ export function evaluationContextJson(context: EvaluationContext): string {
   return JSON.stringify({ record: context.record, locale: context.locale, currentDate });
 }
 
+/** Today's date in the host's time zone, `YYYY-MM-DD`; the module itself would take `1970-01-01`. */
+export function hostToday(now = new Date()): string {
+  const pad = (value: number, length: number) => value.toString().padStart(length, '0');
+  return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1, 2)}-${pad(now.getDate(), 2)}`;
+}
+
+/** The host's language (`navigator.language`), else `en`. */
+export function hostLocale(): string {
+  return globalThis.navigator?.language || 'en';
+}
+
+/**
+ * The locale and date every record is filled with and every template evaluated against (decision 18 of the E3
+ * stories, story E3-22): the browser's language, else `en`, and today's date in the browser's time zone. The outputs
+ * get them from the adapter (`materializeOptions`) and the engine worker (`dated`); the canvas and the panels pass
+ * them to `evaluate`, `explain` and `resolveRecord`, so that a derived column, and `{{@date}}`, show what every output
+ * prints. The engine's own defaults, `en` and `1970-01-01`, stay for a caller that passes neither.
+ */
+export function templateOptions(now = new Date()): { locale: string; currentDate: string } {
+  return { locale: hostLocale(), currentDate: hostToday(now) };
+}
+
 /** `now`'s UTC date, `YYYY-MM-DD`, or `undefined` for an absent or invalid date. */
 const today = (now: Date | undefined) =>
   now && Number.isFinite(now.getTime()) ? now.toISOString().slice(0, 10) : undefined;

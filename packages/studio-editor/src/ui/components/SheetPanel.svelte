@@ -6,6 +6,7 @@
   import type { DocumentMaterializer } from '../../engine/materialization.js';
   import type { DocumentMeasurer } from '../../output/continuous-media.js';
   import { prepareDocumentForOutput } from '../../output/output-preparation.js';
+  import { templateOptions } from '../../engine/template-hosts.js';
   import { sheetLayoutPresets } from '../../output/sheets/catalogue.js';
   import { presetToDefinition, sheetPlanInput } from '../../output/sheets/normalize.js';
   import {
@@ -168,12 +169,14 @@
     const pageCount = plan.pageCount;
     const layout = definition();
     const options = { firstSlot, dpi: 300 };
-    // Each record filled by the engine, which computes its derived columns (story E3-22).
+    // Each record filled by the engine, which computes its derived columns (story E3-22), all in one locale and on one
+    // date, those the canvas shows them with (decision 18).
+    const filling = templateOptions();
     const sources =
       mode === 'copies'
         ? sheetCopies()
         : await Promise.all(
-            (document.data?.records ?? []).map((record) => materializer.materializeRecord(document, record)),
+            (document.data?.records ?? []).map((record) => materializer.materializeRecord(document, record, filling)),
           );
     const documents = await Promise.all(
       sources.map(async (source) => (await prepareDocumentForOutput(source, { materializer, measurer })).document),

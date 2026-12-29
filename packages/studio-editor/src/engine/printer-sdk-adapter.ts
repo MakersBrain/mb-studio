@@ -76,6 +76,7 @@ import { printerCall } from './printer-calls.js';
 import { toSdkDocument, ownTexts } from './sdk-document.js';
 import { combinedDocument, combinedRuns, engineDocument, outputProfile, sheetProfile } from './engine-document.js';
 import { recordDocument, recordError, templateBytes } from './v6-records.js';
+import { templateOptions } from './template-hosts.js';
 import { StudioSdkError, withStudioErrors } from './studio-errors.js';
 import { createV6Methods, documentBytes, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
@@ -1269,12 +1270,12 @@ function pageMeasurement(value: unknown, page: string): DocumentMeasurement {
   };
 }
 
+/** `options` with the locale and date every record is filled with (`templateOptions`) where it names none. */
 function materializeOptions(options?: MaterializeOptions | ZoneBatchOptions) {
-  const now = new Date();
-  const currentDate = `${now.getFullYear().toString().padStart(4, '0')}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
+  const host = templateOptions();
   return {
-    locale: options?.locale ?? globalThis.navigator?.language ?? 'en',
-    currentDate: options?.currentDate ?? currentDate,
+    locale: options?.locale ?? host.locale,
+    currentDate: options?.currentDate ?? host.currentDate,
     ...('zoneIds' in (options ?? {}) ? { zoneIds: (options as ZoneBatchOptions).zoneIds } : {}),
   };
 }

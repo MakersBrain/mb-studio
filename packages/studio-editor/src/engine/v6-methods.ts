@@ -42,7 +42,7 @@ import {
   type RgbaImage,
 } from './engine.js';
 import { cancelledError, isTrap, unknownError } from './host.js';
-import { evaluationContextJson } from './template-hosts.js';
+import { evaluationContextJson, templateOptions } from './template-hosts.js';
 import type { ZoneBatchPlan } from './materialization.js';
 import type { PdfCallOptions, PdfSdkWasm, SdkMonoPage, StudioSdkWasm, StudioValidator } from './printer-sdk-adapter.js';
 import type { SheetPlan } from './sdk-types.js';
@@ -83,15 +83,6 @@ export function documentBytes(document: StudioDocument, resourceData = true): Ui
         resources: document.resources?.map(({ dataBase64: _data, ...resource }) => resource),
       };
   return boundDocument(encoder.encode(JSON.stringify(sent)), false);
-}
-
-/**
- * Today's date in the host's time zone, `YYYY-MM-DD`, which the worker passes as `currentDate` where a call that fills
- * records gives none, as today's v5 batches do; the module itself would take `1970-01-01`.
- */
-export function hostToday(now = new Date()): string {
-  const pad = (value: number, length: number) => value.toString().padStart(length, '0');
-  return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1, 2)}-${pad(now.getDate(), 2)}`;
 }
 
 /** What `run` returns, or the `EngineError` it threw, a trap as it is, and `engine.unknown` for anything else. */
@@ -160,19 +151,12 @@ export function v6ResolveRecord(
 }
 
 /**
- * The locale a call that fills records takes when it names none: the browser's language, as the v5 adapter's
- * `materializeOptions` and the batch's records take it, else `en`.
- */
-export function hostLocale(): string {
-  return globalThis.navigator?.language || 'en';
-}
-
-/**
- * `request` with the host's language (`hostLocale`) and today's date in its time zone (`hostToday`) where it names
- * none, as the v5 adapter fills a record's: what the worker sends a function that fills records.
+ * `request` with the host's language and today's date in its time zone (`templateOptions`, decision 18 of the E3
+ * stories) where it names none, as the adapter fills a record's: what the worker sends a function that fills records.
  */
 export function dated<T extends { locale?: string; currentDate?: string }>(request: T): T {
-  return { ...request, locale: request.locale ?? hostLocale(), currentDate: request.currentDate ?? hostToday() };
+  const host = templateOptions();
+  return { ...request, locale: request.locale ?? host.locale, currentDate: request.currentDate ?? host.currentDate };
 }
 
 /**
@@ -284,8 +268,8 @@ export function jobRequest(options: JobOptions): string {
 /**
  * The v6 methods over `module`, for the engine worker (and a host that holds the module itself, `createPrinterSdk`).
  * A call that fills records (`renderPage`, `materialize`, `materializeZoneBatchV6`, `exportDocument` and
- * `projectForPrint`) without `locale` gets the host's language (`hostLocale`), and without `currentDate` today's date
- * in the host's time zone (`hostToday`), as the v5 adapter fills them; the module's own defaults, `en` and
+ * `projectForPrint`) without `locale` gets the host's language, and without `currentDate` today's date in the host's
+ * time zone (`templateOptions`), as the adapter fills them; the module's own defaults, `en` and
  * `1970-01-01`, are never reached through the worker. `resolveRecord` keeps those defaults, as the TypeScript
  * `resolveRecord` does.
  *
