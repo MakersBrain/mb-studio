@@ -1224,10 +1224,14 @@ questions
   changes nothing. Every re-baselined QR code must decode from its printed
   dots, the dots backend draws paths without anti-aliasing as v5 draws native
   shapes, and the guide and release notes name the causes.
-- **Lines are written with no height.** The scene follows E3-52, and E3-52 is
-  amended: the editor writes every line it edits with a box of no height,
-  drawn lines included. The schema's `line` description gives the height rule
-  as a reading of older data.
+- **A line is the segment through the middle of its box.** The scene, the
+  projection and the canvas draw every v6 line there, whatever its cap, dash
+  or height, and E3-52 is amended: the editor writes every line it edits with
+  a box of no height, drawn lines included. v5's diagonal is read only where
+  v5 becomes v6 or the editor's model (`printed_line`, `diagonalLine`).
+  Changed on 2026-12-29 by an owner decision taken by an agent, after E4-05's
+  review found that the 2026-12-28 wording read a solid line in a box with a
+  height as its diagonal, from E3-52's reading of v5 files.
 - **The Studio design in a PDF is opt-in.** "Include the Studio design" is an
   option on Export PDF and on `pdf` outputs, off by default, because the
   package carries full font files and every data record. System print, label
@@ -4356,6 +4360,244 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   in Layers, though the file keeps it; the crop fields keep a typed crop
   within the image; a copy saved without its records (`emptyLayout`) loses
   the label a file gave a computed column, which no screen shows.
+- 2026-12-28 — E4-47 landed in mb-studio-sdk (MakersBrain/mb-studio-sdk#22,
+  `e81de47`): CI's `rust-tests` installs Ghostscript, poppler-utils and qpdf
+  with apt and sets `MB_STUDIO_REQUIRE_PDF_TOOLS`, so a PDF test there fails
+  rather than skips when a tool is missing. `mb-studio-render`'s
+  `tests/pdf_support` finds and runs the tools and reads Ghostscript's `tiffsep`
+  plates and poppler's grey render, and `tests/pdf_tools.rs` checks each tool on
+  a page written by hand, with a spot colour that overprints in one place and
+  knocks out in another. Locally, a PDF test without its tools skips and names
+  `nix shell nixpkgs#ghostscript nixpkgs#poppler-utils nixpkgs#qpdf -c cargo
+  test --workspace --all-features --locked`. Nothing changes for users. Left
+  open: the story and decision 13 name `nixpkgs#poppler_utils`, which current
+  nixpkgs refuses. E4-02's `tiffsep` test can start.
+- 2026-12-28 — E4-03 is done (MakersBrain/mb-studio-sdk#25, `9f3ccaf`):
+  mb-studio-sdk's `npm-wasm-runtime` job now runs `scripts/check_wasm_size.py`
+  after the build. It fails when a WebAssembly module is over its raw or brotli
+  ceiling in `scripts/wasm-size-ceilings.json`, or when the build makes a module
+  that has no ceiling. It writes a `::warning::` when the Studio module passes 2
+  MB brotli, spike S3's trigger for a small inline module. The Studio module
+  keeps E2-05's 6.1 MB raw and 2.0 MB brotli, so the trigger fires only with the
+  failure until a story raises that ceiling. The PDF module's ceiling is its
+  size at `e81de47` plus 10 % (3,831,030 raw, 1,459,086 brotli). Today the
+  Studio module is 3,451,438 raw and 975,047 brotli, and the PDF module
+  3,482,754 and 1,326,441. No module carries two copies of the font readers yet:
+  E4-02 measures that share when krilla lands. Nothing changes for users.
+- 2026-12-28 — E4-20 is done in mb-printer-sdk (MakersBrain/mb-printer-sdk#60,
+  `ff4f6df`): mb-printer-core's `raster::prepare` turns colour, grey and one-bit
+  `PrinterPage`s into packed pages, colour through v5's `rec709_luma` over white
+  (the shared `fixtures/grey-vector.json`), each page dithered with the output's
+  `raster` and each region with its own setting inside its rectangle only, every
+  mode's dots unchanged; mb-printer-wasm exports `prepare(pages, raster)`,
+  typed, with two new error codes (`prepare.invalid_page`,
+  `prepare.pages_too_large`), and `plan` still takes mono pages only. One call
+  takes at most 1,000 pages, 128 MiB of pixels, 100 million pixels a page and
+  10,000 regions, and its regions dither at most the dots of its grey and colour
+  pages plus the largest page's, all checked before any dithering. For all 397
+  E2-02 records the grey page prepared with the document's setting is the
+  recorded page. `page-plans.json` gains a `prepared` list beside its unchanged
+  cases. The printer module grows by about 19.9 KB raw and 7.1 KB brotli. CI
+  cleans the published crates before building their archives, so a cached core
+  of the same version is never verified against. Nothing changes for users until
+  E4-21 re-pins `.github/printer-sdk-ref`.
+- 2026-12-28 — E4-01 is done (MakersBrain/mb-studio-sdk#27, `b3a36b1`).
+  `mb-studio-render` has a `text-layout` feature that adds parley 0.14 with
+  `std` only, without `system` or `complex-scripts`, and the Studio module's
+  `studio` feature turns it on. The workspace patches `parley` alone to the
+  MakersBrain fork at 29fd529, and the fork's other crates come from its own
+  workspace. `tests/soft_hyphen.rs` checks linebender/parley#999 and the
+  first-opportunity fix on spike S2's corpus at 8 to 17 mm. Both tests fail with
+  crates.io's parley, and the corpus test also fails with #999 alone. The
+  `wasm-release` profile builds parley, parley_engine, harfrust, read-fonts and
+  icu_segmenter at opt-level 3. The read-fonts table also reaches hayro's
+  read-fonts 0.39, which adds about 11 KB raw and 2 KB brotli to the PDF module.
+  The Studio module carries none of it until code calls parley (3,450,962
+  bytes raw and 974,588 brotli, from 3,451,406 and 974,800); a probe that lays
+  out one paragraph adds about 1.26 MB raw and 379 KB brotli. While the fork is
+  patched in, CI and the release test the crate archive with every feature but
+  `text-layout`. Building the archive with it stops with a message that names
+  the fork, and the release notes say so. The gate is the cfg `mb_studio_forks`,
+  which `build.rs` sets only for the workspace member that `.cargo/config.toml`
+  names. Cargo reads that file only inside the checkout, so
+  `build_wasm_packages.sh` runs cargo from the SDK root, and the entry is forced
+  over an exported value. Docker builds of the Studio module now fetch the fork
+  from GitHub on every build, because only the cargo registry is cached. The
+  dependency inventory lists every git dependency with its repository and
+  commit. The lock moves smallvec to 1.16 and icu4x to 2.4, which the fork
+  needs. skrifa is not pulled in. mb-printer-cli, built with
+  `v5` and `import-pdf`, resolves the same lock as before and builds.
+- 2026-12-28 — E4-04 is done (MakersBrain/mb-studio-sdk#26, `233df9d`):
+  mb-studio-render builds the scene of one page (`scene::build_page`, with
+  `model`, through an output profile that need not be the document's;
+  `build_page_by_id` takes its id). The page's items are in paint order in
+  micrometres, one group per element placement: the unit every backend
+  composites once at the element's alpha, its opacity multiplied down its v6
+  groups as v5 truncates it (decision 9); a v6 group is never composited. Shapes
+  keep their kind, a 3D box is drawn as the canvas draws it, images keep their
+  crop and raster hint, and paints are resolved with their alpha and spot
+  channel, any background paint included. Every page, zone batch pages included,
+  is held to its profile's `printableBounds`. A page holds at most 10,000
+  placements (`scene.limit`), and computed coordinates are whole nanometres, so
+  a scene's JSON form reads back exactly. Polygons and stars, placed SVGs,
+  codes, text and text on a path are typed `scene.*_pending` errors until E4-05,
+  E4-07, E4-08, E4-11/12 and E4-13. `fixtures/scene/` holds the scenes of the 18
+  goldens and the five valid documents. Nothing changes for users; no backend
+  draws the scene yet.
+- 2026-12-28 — E4-02 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#29,
+  `37bd124`): mb-studio-render's new `pdf` feature takes krilla 0.8.2 from the
+  MakersBrain fork (`makersbrain/overprint`, `cff03cf`, which adds
+  `Surface::push_overprint`) through the workspace `[patch.crates-io]`, and the
+  Studio module turns it on; `tests/separations.rs` reads the overprint back
+  from Ghostscript `tiffsep` plates and fails without the switch. The crate
+  archive is tested without `pdf`, and turning `pdf` on there stops with a
+  message that names the fork. No code calls krilla yet, so the Studio module
+  grows only by 295 bytes brotli (974,901, from 974,606), from features krilla
+  turns on in crates the module already has; a probe that writes one page adds
+  about 293 KB brotli. Nothing changes for users. Left open: the owner's offer
+  of `push_overprint` upstream, and the amendment to Appendix B's krilla row.
+- 2026-12-28 — E4-16 is done (MakersBrain/mb-studio-sdk#30, `ac64f59`):
+  `tests/thermal_identity.rs` holds the 18 goldens' pages to their
+  `.thermal.json` (the `v6` raster where one exists, read from the records), and
+  replays the 284 records with v6 documents through
+  `mb_printer_core::page::plan_pages`, 266 against `records.json` (127 errors)
+  and 18 against `engine-print.json` (6 errors; the story's 140 should be 133);
+  it records the current path in `fixtures/engine-scene.json`
+  (`UPDATE_SCENE_RECORDS=1`) and adds an empty `fixtures/rebaseline-e4.json`.
+  E3-52's SDK half (MakersBrain/mb-studio-sdk#34), which landed second, reran
+  `UPDATE_SCENE_RECORDS=1` once, so the split is now 208/76. Nothing changes for
+  users.
+- 2026-12-28 — E4-04's follow-up is done in mb-studio-sdk
+  (MakersBrain/mb-studio-sdk#31, `babf78a`): every length and coordinate of a
+  page scene is a whole number of nanometres within `scene::MAX_COORDINATE`
+  (10^12 µm, now public), past which the page is refused with
+  `scene.out_of_range`, whose documentation and message say a valid document
+  reaches it only through a path. An element's alpha comes through its 32
+  nearest groups, as v5's `effective_opacity` and mb-studio's `effectiveOpacity`
+  read it (owner decision of 2026-12-28, taken by an agent). Each group's
+  visibility, lock and zone is worked out once per page, so 4,999 nested groups
+  build in under 10 ms rather than 1.9 s. Tests now hold clone order against a
+  branching clone tree, a cloneOf loop, an unknown page with an unknown profile,
+  and a cycle of groups. No scene fixture, thermal record, golden or wasm module
+  changes. Nothing changes for users.
+- 2026-12-28 — E4-08 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#33,
+  `2928e05`): the page scene draws barcodes and QR codes, each as an inner group
+  with `code` (`scene::Code`), `Geometry::Modules` on whole dots at the scene's
+  dpi, the barcode's human-readable line as BitmapText in v5 dots, and the npm
+  QR matrix everywhere; `scene.code_pending` is replaced by `scene.barcode`,
+  `scene.qr` and `scene.qr_too_small`. The 8 scene fixtures with codes change;
+  no thermal record or golden changes; the Studio module is -33 bytes raw, +197
+  brotli, and the PDF module keeps its bytes. Nothing changes for users.
+- 2026-12-29 — An owner decision, taken by an agent on the product owner's
+  behalf: every v6 line is the segment through the middle of its box,
+  whatever its cap, dash or height, as the projection and the canvas already
+  draw it; E4-05's scene drops the diagonal it drew for a solid, butt-capped
+  line in a box with a height, and the schema's `line` description says so.
+  v5's diagonal stays where v5 becomes v6 or the model (`printed_line`,
+  `diagonalLine`). No file, golden or thermal record changes; E4-05's shape
+  sampler cell `line-diagonal` becomes `line-solid-tall`.
+- 2026-12-29 — E4-09 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#32,
+  `3228858`): `mb-studio-render`'s `layout` module, behind `text-layout`, lays
+  out a v6 story's paragraphs with the parley fork, from the document's font
+  resources (store or hash-checked `dataBase64`; TrueType, OpenType, WOFF,
+  WOFF2, a collection's first face alone), with no system fonts; a WOFF file
+  whose headers claim more than 50 MiB is refused before it is decompressed. It
+  returns lines, clusters in visual order (E4-40's flags plus `MISSING`), and
+  glyphs and glyph runs in micrometres with UTF-8 and UTF-16 ranges, gives each
+  justified line's word spacing and the character a soft hyphen draws, and keeps
+  a bounded paragraph cache per engine, so a keystroke lays out one paragraph.
+  S2's 200 frames keep S2's lines, widths and scales bit for bit
+  (`fixtures/layout/`); 34 heights differ by at most 0.0234 µm. Nothing calls it
+  yet, so nothing changes for users; the Studio module shifts by 555 bytes raw
+  and the PDF module keeps its bytes. Still open: the layout's error codes join
+  `fixtures/engine-errors.json` with E4-14; the bitmap face is refused
+  (`layout.bitmap_pending`) until E4-11; v5's `sfnt_bytes` has the same WOFF
+  bomb and can call `crate::woff::declared_sfnt_size`.
+- 2026-12-29 — mb-studio-sdk (MakersBrain/mb-studio-sdk#37, `55a3c03`): a placed
+  SVG no longer makes a native build read a local file. v5's `decode_svg` parsed
+  placed SVGs with usvg's default options, whose image resolver reads an
+  `<image>` or `<feImage>` path without a scheme from the file system (v5's text
+  check refused only web and `file:` references), so mb-printer-cli or any
+  native caller printing an untrusted document could draw a local file into the
+  print. It now parses them with the crate-private
+  `svg_options::safe_svg_options()`, which resolves data URLs only;
+  `tests/v5_svg_references.rs` holds it. No output, record, golden or fixture
+  changes; the PDF module keeps its bytes. Nothing changes for users of the
+  editor (WebAssembly has no file system); native callers are fixed once they
+  take the SDK. Since then, E4-07's scene parses placed SVGs with
+  `safe_svg_options` too (MakersBrain/mb-studio-sdk#35), and mb-printer-cli
+  takes the fix with its pin bump (MakersBrain/mb-printer-cli#12).
+- 2026-12-29 — mb-studio-sdk (MakersBrain/mb-studio-sdk#38, `040947a`): v5's
+  `sfnt_bytes` reads a WOFF or WOFF2 face's headers with E4-09's
+  `declared_sfnt_size` before wuff decompresses it, and refuses a face that
+  claims more than `max_decoded_resource_bytes` (8 MiB) as too large, so a small
+  crafted font can no longer stop the editor's wasm preview and print or exhaust
+  mb-printer-cli's memory; `tests/v5_woff.rs` covers four such files. No thermal
+  output changes; `rebaseline-e4.json` stays empty; the Studio module grows
+  1,855 bytes raw (it now carries the header check), the PDF module keeps its
+  bytes. Such a font is now refused with the existing "decoded face is too
+  large" error. Left open: convert-v5's `describe` still calls wuff without the
+  check (one-time tool).
+- 2026-12-29 — E4-07 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#35,
+  `58d8af2`): the scene draws images and placed SVGs. An image keeps its crop
+  exactly, in thousandths of its source pixels (`Image::source`), and its fit as
+  written, `cover` included (`Image::target`), with its alpha and raster hint;
+  `scene::ImageCache` decodes each PNG or JPEG once per resource hash with
+  straight alpha, and an image over 25 megapixels is refused from its header. A
+  placed SVG becomes vector items from its usvg tree (paths, `Paint::Axial` and
+  `Paint::Elliptical`, `Clip::Union` and `Clip::Intersection`, a nested group's
+  `opacity` for the SVG's own group opacity, embedded PNG and JPEG images in
+  `PageScene::embedded`), never a raster; text, filters, masks, blend modes,
+  patterns and embedded GIF and WebP images are drawn without and listed in
+  `PageScene::leftOut`; external references stay refused and no file is read.
+  The scene module needs `v5` beside `model`. The scenes of the ten pages with
+  images or placed SVGs change; no thermal record, golden or output changes; the
+  Studio module grows 510 bytes raw. Nothing changes for users.
+- 2026-12-29 — mb-printer-cli's Studio SDK pin moves to 040947a
+  (MakersBrain/mb-printer-cli#12, `735e2c2`), taking mb-studio-sdk#37 (a v5
+  placed SVG reads no local file) and #38 (v5 refuses a WOFF or WOFF2 face whose
+  headers claim too much, before decompressing); `Cargo.lock` and the 108 plan
+  records are unchanged. A release tag is the owner's.
+- 2026-12-29 — Three owner decisions on E4-10 (mb-studio-sdk #39), taken by
+  an agent on the product owner's behalf: shrink-to-fit never wraps (a
+  wrapping shrink would be a later `overflow` value); the search stays a
+  bisection without a closed-form first probe, revisited if E4-14's or
+  E4-32's timings show it; and shrink-to-fit fits a story's size, not its
+  line boxes, leading counting only between lines and no line dropped, so
+  a one-line label bound by its height keeps the size v5 prints and the
+  canvas shows. No fixture, golden or thermal record changes.
+- 2026-12-29 — E4-05 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#36,
+  `f0d45ee`): the scene draws every shape kind with the canvas's geometry:
+  polygons and stars with `shapeVertices`' corners, shared with the projection's
+  drawings (`scene.shape_pending` is gone); a rectangle's radius at most half
+  its shorter side; every line through the middle of its box, whatever its cap,
+  dash or height (decision 4, as changed on 2026-12-29); 0-wide outlines are
+  left out, and a shape with neither fill nor outline draws nothing.
+  `Shape::outline()` and `Shape::fill_rule()` give backends the path to fill and
+  stroke, at the outline's miter limit (`scene::DEFAULT_MITER_LIMIT`, 4).
+  `$defs/line` has a description. `fixtures/v6/sampler/shape-sampler.mbs.json`
+  is the shape sampler, and its scene is a fixture. Nothing changes for users.
+  Open: the within-1-px check waits for E4-18 and E4-37; mb-studio regenerates
+  its model types at the next re-pin; the canvas's rounded polygon and star
+  fill, double translucent fill, unevenly scaled path outlines, and line caps
+  and dashes differ from the scene.
+- 2026-12-29 — E4-10 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#39,
+  `444492b`). `layout::layout_frame` fits a story in its text frame: the content
+  box is the box less the inset, clamped at 0; `word-wrap` and `auto-height`
+  wrap; `no-wrap`, `clip` and `shrink-to-fit` lay out one line per paragraph,
+  and shrink-to-fit never wraps (decision 14); every mode but `auto-height`
+  keeps the first line and each after it whose baseline is in the box and is
+  clipped, and `verticalAlign` places them; shrink-to-fit bisects the permille
+  in at most 11 layouts, with no closed-form probe (decision 15). A 5,000-word
+  story of 50 paragraphs shrinks into A6 in 28 to 29 ms natively; a story fits
+  by its text height, not its line boxes, and drops no line (decision 16), so a
+  one-line label bound by its height keeps the size v5 prints and the canvas
+  shows; a fixed-scale layout serves the editor's fallback, and
+  `FrameLayout::metrics` gives `TextMetrics`. No output changes, and
+  `rebaseline-e4.json` stays empty. Left open: line feeds in a text without
+  runs, and styled frames bound by height, for E4-22's list; the overflow notice
+  for an empty frame (E4-38); the `scale` field on `TextFrameRequest` (E4-14);
+  clipping every mode but `auto-height` in the scene (E4-12 task 6).
 - 2026-12-29 — Two owner decisions on E3-21, taken by an agent on the
   product owner's behalf (decisions 16 and 17 of the E3 stories). E3-21 is
   split: E3-21b, which merges before E3-23, moves the `Engine` object, La
@@ -4367,6 +4609,24 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   longer (`media-continuous-fit` 23.271 mm for 23.146 mm), an older drawn
   line of no height with its outline, and an out-of-range crop clamped. No
   golden or thermal record changes.
+- 2026-12-29 — E4-06 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#41,
+  `32fe1ef`): mb-studio-render's scene lays out every gradient and pattern on
+  the page as mb-studio's canvas does. A document `linear` gradient becomes a
+  `Paint::Axial` between two page points and a `radial` one a
+  `Paint::Elliptical`, both padded. Every kind but a path uses the canvas's CSS
+  reading of its box (and the background its bleed box); a path uses SVG's
+  objectBoundingBox reading in the box its geometry spans, with a radial
+  gradient as the inscribed ellipse. A pattern holds a `Tile` (origin, side
+  clamped to 0.5–20 mm, foreground marks over the background) in place of its
+  scale. Outlines are laid out like fills, so a gradient or pattern outline is
+  drawn as such where the canvas shows one colour (E3-11's limit). Stops keep
+  their alpha and run in offset order, and colours are mixed with straight
+  alpha. Dashes stay the canvas's 3/2 and 0.6/1.4 mm whatever the width.
+  `Paint::Linear` and `Paint::Radial` are gone. The shape sampler gains a page
+  `paints` with 64 cases, held to the CSS and SVG rules by
+  `tests/scene_paints.rs`. Nothing changes for users; no backend draws the scene
+  yet. When thermal printing moves to the scene (E4-22), gradients and patterns
+  print as the canvas lays them out (decision 17, cause `paint-layout`).
 - 2026-12-29 — E3-21's output half is done in mb-studio, with the Studio
   SDK pinned at the merge of its mb-studio-sdk half
   (MakersBrain/mb-studio-sdk#40, `499590d`, after E4-08, E4-09, #37, #38,
@@ -4446,3 +4706,15 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   (`/preview.ppm`) equals the rows of the plan sent. Not run here: Firefox,
   WebKit and the visual baselines; `editor.spec.ts`'s asset drag test fails
   here on main too.
+- 2026-12-29 — Two owner decisions on E4-06 (mb-studio-sdk #41), taken by
+  an agent on the product owner's behalf (E4 decisions 17 and 18). From
+  E4-22 gradients and patterns print as the canvas lays them out: the
+  re-baseline's fifth cause, `paint-layout`, on `shapes-drawn` (no record
+  added), with straight-alpha mixing kept and mb-printer-cli unchanged
+  until C2. A gradient's `angle` keeps both of the canvas's readings (CSS
+  for shapes and the page background, SVG's unit square for paths), which
+  the schema is to describe, with the radial gradient and the pattern's
+  tile, in an mb-studio-sdk follow-up to #41. A new story, E4-50, draws every gradient and pattern on the canvas
+  with that layout and fixes the SVG export, the print shop PNG and the
+  mapping preview meanwhile; E4-35 brings the agent and the cloud to it.
+  No fixture, golden or thermal record changes now.
