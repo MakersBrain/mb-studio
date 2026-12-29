@@ -336,6 +336,177 @@ test('a print renders and plans in the worker, as in one host, and the inline st
   expect(result.inline).toEqual(withholdModule ? undefined : { resources: 0, build: true });
 });
 
+// Story E3-22: the canvas evaluates its texts with the engine, in the inline host, or where the page has none in the
+// worker, whose answer it shows when it comes.
+test("the canvas shows each record's evaluated text, from the worker where the page has no inline host", async ({
+  page,
+  withholdModule,
+}) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await page.evaluate(() => window.__mbPerf!.reset());
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+  await textField.fill('{{name | upper}} {{price | number:2}}');
+  await textField.press('Tab');
+  await openPanel(page, 'Records');
+  const panel = page.locator('#sidebar-panel-data');
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\nTea,3\n') });
+  const text = page.locator('.element.text span.text-body');
+  await expect(text).toHaveText('JAM 4.50');
+  await panel.getByRole('button', { name: 'Preview record 2' }).click();
+  await expect(text).toHaveText('TEA 3.00');
+  // The data panel's record preview (folded), from the same engine.
+  await expect(panel.getByText('Text: TEA 3.00', { exact: true })).toBeAttached();
+  const worker = await page.evaluate(() => [...window.__mbPerf!.worker]);
+  if (withholdModule) expect(worker).toContain('evaluate');
+  else expect(worker).not.toContain('evaluate');
+});
+
+// Decision 18 of the E3 stories: the canvas and the panels evaluate in the browser's language and on today's date in
+// its time zone, as every output fills a record, so a derived column shows on the canvas what prints.
+test.describe('in a browser set to French on 2026-12-29', () => {
+  test.use({ locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+
+  test("the canvas, the data panel, the data sheet and the thermal preview show a derived column in the browser's language and on today's date", async ({
+    page,
+  }) => {
+    // The page's clock only: the page reads the locale and date and sends them to the worker with every call.
+    await page.clock.setFixedTime(new Date('2026-12-29T10:00:00Z'));
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+    const expected = '4,50 2026-12-29';
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+    await textField.fill('{{line}}');
+    await textField.press('Tab');
+    await openPanel(page, 'Records');
+    const panel = page.locator('#sidebar-panel-data');
+    await panel
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\n') });
+    await panel.getByRole('button', { name: 'Add derived column' }).click();
+    const form = panel.getByRole('form', { name: 'Derived column' });
+    await form.getByLabel('Column name').fill('line');
+    await form.getByLabel('Formula').fill('{{price | number:2}} {{@date}}');
+    await expect(form.locator('.preview')).toHaveText(`= ${expected}`);
+    await form.getByRole('button', { name: 'Add column' }).click();
+    await expect(page.locator('.element.text span.text-body')).toHaveText(expected);
+    const sheet = panel.getByRole('table', { name: 'Data records' });
+    await expect(sheet.locator('td.derived').first()).toHaveText(expected);
+    await expect(panel.locator('dd', { hasText: expected })).toBeAttached();
+    const download = page.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Export CSV' }).click();
+    const csv = Buffer.concat(await (await (await download).createReadStream()).toArray()).toString();
+    // The CSV quotes the value, whose decimal comma would otherwise split it.
+    expect(csv).toContain(`Jam,4.5,"${expected}"`);
+    // The thermal preview, which the engine fills in the worker, prints what the canvas shows: the same raster as the
+    // text written out.
+    const preview = page.locator('canvas[aria-label="Exact thermal SDK preview"]');
+    const shown = () =>
+      preview.evaluate((node) => {
+        const canvas = node as HTMLCanvasElement;
+        const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+        let ink = 0;
+        let hash = 0;
+        for (let at = 0; at < data.length; at += 4) {
+          if (data[at] < 128) ink++;
+          hash = (Math.imul(hash, 31) + data[at]) | 0;
+        }
+        return { width: canvas.width, height: canvas.height, ink, hash };
+      });
+    const renders = () => page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length);
+    await page.evaluate(() => window.__mbPerf!.reset());
+    await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+    await expect(preview).toBeAttached({ timeout: 30000 });
+    await expect.poll(renders, { timeout: 30000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const derived = await shown();
+    expect(derived.ink).toBeGreaterThan(0);
+    // The text, still selected, written out in Properties.
+    await openPanel(page, 'Properties');
+    await page.evaluate(() => window.__mbPerf!.reset());
+    await textField.fill(expected);
+    await textField.press('Tab');
+    await expect.poll(renders, { timeout: 30000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(await shown()).toEqual(derived);
+  });
+
+  test("the canvas, the data panel, the template syntax reference and the data mapping evaluate a text in the browser's language and on today's date", async ({
+    page,
+  }) => {
+    // A little after midnight in Paris, while it is still 2026-12-28 in UTC.
+    await page.clock.setFixedTime(new Date('2026-12-28T23:30:00Z'));
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+    await textField.fill('{{@date}} {{price | number:2}}');
+    await textField.press('Tab');
+    await openPanel(page, 'Records');
+    const panel = page.locator('#sidebar-panel-data');
+    await panel
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\n') });
+    await expect(page.locator('.element.text span.text-body')).toHaveText('2026-12-29 4,50');
+    await expect(panel.getByText('Text: 2026-12-29 4,50', { exact: true })).toBeAttached();
+    // The template syntax reference, against the record the canvas shows.
+    await page.locator('summary', { hasText: 'Help' }).click();
+    await page.getByRole('button', { name: 'Template syntax…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Template syntax' });
+    await expect(dialog.locator('output')).toHaveText('EUR 4,50');
+    await dialog.getByLabel('Expression').fill('{{@date}}');
+    await expect(dialog.locator('output')).toHaveText('2026-12-29');
+    await page.keyboard.press('Escape');
+    // The data mapping's preview of a row of another file on the label.
+    await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Data', exact: true }).click();
+    await page
+      .locator('input[aria-label="Data file"]')
+      .setInputFiles({ name: 'more.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nTea,3\n') });
+    await page.getByRole('button', { name: 'Select 1 match', exact: true }).click();
+    await page.getByRole('button', { name: 'Map 1 row', exact: true }).click();
+    const picture = page.getByRole('img', { name: 'Mapped label' });
+    await expect(picture).toBeVisible({ timeout: 20000 });
+    const svg = await picture.evaluate(async (node) => (await fetch((node as HTMLImageElement).src)).text());
+    expect(svg).toContain('2026-12-29 3,00');
+  });
+});
+
+// The review of E3-22: where the engine refuses the design, the CSV export and the data view's mapping show its
+// message.
+test("the CSV export and the data mapping show the engine's message for a formula it refuses", async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openPanel(page, 'Records');
+  const panel = page.locator('#sidebar-panel-data');
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\n') });
+  await panel.getByRole('button', { name: 'Add derived column' }).click();
+  const form = panel.getByRole('form', { name: 'Derived column' });
+  await form.getByLabel('Column name').fill('long');
+  // Longer than a derived column's formula may be.
+  await form.getByLabel('Formula').fill(`{{price}}${' '.repeat(5000)}`);
+  await form.getByRole('button', { name: 'Add column' }).click();
+  const message = 'The label document is invalid.';
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Export CSV' }).click();
+  await expect(panel.getByRole('alert')).toHaveText(message);
+  expect(downloads).toBe(0);
+  await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Data', exact: true }).click();
+  await page
+    .locator('input[aria-label="Data file"]')
+    .setInputFiles({ name: 'more.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nTea,3\n') });
+  await page.getByRole('button', { name: 'Select 1 match', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose template', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(message);
+});
+
 // In a time zone west of UTC, where a `now` late in the evening is on the next day in UTC: the inline host sends `now`
 // as its UTC date, as the TypeScript evaluator reads it, never its local one.
 test.describe('west of UTC', () => {
@@ -1493,11 +1664,12 @@ test("a superseded preview's preparation never materializes its record in the wo
     posted: window.__mbPerf!.materialize,
     worker: [...window.__mbPerf!.worker],
   }));
-  // Two materializations were asked for, and only the second ran, after the batch, before its render.
+  // Two materializations were asked for, and only the second ran, after the batch, before its render: in the module's
+  // v6 `materialize` since story E3-22.
   expect(log.posted).toBe(2);
-  expect(log.worker.filter((name) => name === 'materializeRecord')).toEqual(['materializeRecord']);
-  expect(log.worker.lastIndexOf('exportDocument')).toBeLessThan(log.worker.indexOf('materializeRecord'));
-  expect(log.worker.indexOf('materializeRecord')).toBeLessThan(log.worker.indexOf('renderPage'));
+  expect(log.worker.filter((name) => name === 'materialize')).toEqual(['materialize']);
+  expect(log.worker.lastIndexOf('exportDocument')).toBeLessThan(log.worker.indexOf('materialize'));
+  expect(log.worker.indexOf('materialize')).toBeLessThan(log.worker.indexOf('renderPage'));
 });
 
 test('a 300-record batch export reports rising progress, stops within one chunk, and lets a preview in', async ({
@@ -1738,7 +1910,8 @@ test('each resource goes to the worker and its module once: a later call of the 
     expect(json.length, name).toBeGreaterThan(0);
     expect(Math.max(...json), name).toBeLessThanOrEqual(4_096);
   }
-  const batch = result.batchModule.filter(({ name }) => name === 'materializeRecord');
+  // Each record filled by the module's v6 `materialize` since story E3-22.
+  const batch = result.batchModule.filter(({ name }) => name === 'materialize');
   expect(batch).toHaveLength(1_000);
   expect(result.batchModule.some(({ name }) => name === 'putResource')).toBe(false);
   expect(Math.max(...batch.map(({ json }) => json))).toBeLessThanOrEqual(4_096);
@@ -1770,7 +1943,7 @@ test("a worker killed during a preview's preparation fails it once, and the next
   await panel.getByRole('button', { name: 'Load sample CSV' }).click();
   await expect(panel.getByText('3 records · 3 columns')).toBeVisible();
   await expect(page.locator('.element.selected')).toHaveCount(1);
-  await expect.poll(() => page.evaluate(() => window.__mbPerf!.worker.includes('materializeRecord'))).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__mbPerf!.worker.includes('materialize'))).toBe(true);
   await page.waitForTimeout(500);
   const alert = page.getByRole('alert').filter({ hasText: 'Fit preview unavailable' });
   await expect(alert).toHaveCount(0);
@@ -1783,7 +1956,7 @@ test("a worker killed during a preview's preparation fails it once, and the next
       if (text !== (shown.at(-1) ?? '')) shown.push(text);
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
     window.__mbPerf!.reset();
-    window.__mbPerf!.crashOn = 'materializeRecord';
+    window.__mbPerf!.crashOn = 'materialize';
   });
 
   await nudge(page, 1, 0);
@@ -1795,7 +1968,7 @@ test("a worker killed during a preview's preparation fails it once, and the next
   const result = await page.evaluate(() => ({
     shown: (window as unknown as { __shown: string[] }).__shown,
     workers: window.__mbPerf!.workers,
-    materialized: window.__mbPerf!.worker.filter((name) => name === 'materializeRecord').length,
+    materialized: window.__mbPerf!.worker.filter((name) => name === 'materialize').length,
     crashOn: window.__mbPerf!.crashOn,
   }));
   // The error showed once, and went with the next preview, which a new worker prepared.

@@ -4718,3 +4718,38 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   with that layout and fixes the SVG export, the print shop PNG and the
   mapping preview meanwhile; E4-35 brings the agent and the cloud to it.
   No fixture, golden or thermal record changes now.
+- 2026-12-29 — E3-22 is done in mb-studio: the canvas, the data panel,
+  the template syntax panel, the data sheet and the data mapping evaluate
+  expressions, compute derived columns and list fields with the engine
+  (`ui/data/template-engine.svelte.ts`), synchronously in the inline host,
+  or in the engine worker, whose method table gains `evaluate`, where the
+  page has none; the services give the hosts
+  (`StudioPrintingServices.templates`, `TemplateHosts`). The adapter's
+  materializer fills records with the v6 `materialize`, `planZoneBatchV6`
+  and `materializeZoneBatchV6` (`engine/v6-records.ts`), the records raw
+  and the template without its records or columns, so no output resolves
+  records in TypeScript; a filled record keeps the template's story ids,
+  so `documentLayoutFingerprint` counts the stories, and each fit-content
+  record is measured for its own text; its method names and the worker's
+  table are unchanged, for E3-21b. Every record is filled, and every
+  template evaluated, with `templateOptions` (decision 18, task 6). Sheets
+  lists template fields with the engine (`describeLayout` and
+  `mappedLayout` are asynchronous), and `suggestMapping` takes the inputs.
+  The template, derived and placeholder tests run against the engine too,
+  and the `template` golden's batch, with zones and without, gives through
+  the engine the pages, rasters and plans the v5 functions gave. What
+  changes for users: texts show their expressions as written until the
+  worker answers where the page has no inline host (shared criterion 2);
+  and, by decision 18, the single-label outputs and the sheet panel
+  compute a derived column in the browser's language and on today's date,
+  as the batch did, where they used English and 1970-01-01, and the canvas
+  and the panels compute it, and `{{@date}}`, in the same locale and on
+  the same date; and a derived column whose formula fails stops an output
+  with "A template expression could not be evaluated.". Left open: the
+  mb-studio-sdk `docs/engine-api.md` line that lists `Engine.evaluate` as
+  inline only; the TypeScript evaluator stays for the v5 save path until
+  E3-25 and in the root and `/core` exports until E3-26. Not run here:
+  Firefox, WebKit, the visual baselines and the emulator, which the story
+  does not name; `editor.spec.ts`'s asset drag test fails here on main
+  too, and `local-api-process.spec.ts` needs cargo, which the web shell
+  lacks.

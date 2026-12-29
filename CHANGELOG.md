@@ -6,6 +6,82 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Templates evaluated by the engine** (story E3-22). The canvas, the
+  data panel, the template syntax panel, the data sheet and the data
+  mapping evaluate `{{...}}` expressions, compute derived columns and list
+  a design's fields with the engine (`ui/data/template-engine.svelte.ts`):
+  synchronously in the page's inline host, or in the engine worker where
+  the page has none, whose method table gains `evaluate`
+  (`WorkerInlineMethod` is `'evaluate' | 'fields' | 'resolveRecord'`). The
+  worker's answers are kept per call, under a digest for a long call such
+  as a document's fields; a failure of the worker's own (a worker that
+  stopped, a cancelled or undescribed call) is asked again, up to three
+  times in a row, and once more after the worker answers another call. The
+  services give the hosts as
+  `StudioPrintingServices.templates` (`TemplateHosts`, `/engine`); a host
+  that gives none gets its printing SDK as the worker host where that SDK
+  answers the three calls, as one of `createPrinterSdk` or
+  `createWorkerSdk` does. An error a panel shows keeps its text, which the
+  engine's lenient `resolveRecord` gives (`explainTemplate`, with
+  `derivedDocument` and `fieldsDocument`, `/engine`; `fieldsDocument`
+  leaves out the records, the resources and the columns, which `fields`
+  does not read, so that a design whose image the browser could not read
+  back, or with more columns than v6 holds, still lists its fields;
+  `evaluationContextJson` moves there from `engine/inline-host.ts`, and
+  `/engine` still exports it). The outputs fill records with the engine's
+  v6 `materialize`, `planZoneBatchV6` and `materializeZoneBatchV6`, which
+  the adapter's materializer calls instead of the v5 functions, on the
+  template without its records or columns: the records go raw, and the
+  engine computes their derived columns, which the single-label outputs,
+  the batch, the sheet panel and the Sheets print no longer compute in
+  TypeScript; the Sheets inventory mode, which computed none, now computes
+  every one. A filled
+  record keeps the template's story ids, so `documentLayoutFingerprint`
+  now counts the stories, and each fit-content record is measured for its
+  own text. Every record is filled, and every template evaluated, in one
+  locale and on one date, by decision 18 of the E3 stories:
+  `templateOptions` (`/engine`) gives the browser's language and today's
+  date in its time zone, which the adapter's defaults, the outputs, the
+  canvas and the panels all take. Sheets' `describeLayout` and
+  `mappedLayout` ask the engine's `fields` and become asynchronous; the
+  picker shows an engine error with the engine's message. `resolveRecords`
+  of the template engine rejects without an engine where there are
+  derived columns. Breaking changes: `suggestMapping` (`/data`) takes the
+  layout's inputs, as the engine lists them, instead of the layout; and
+  `materializeSheetJob` and `SheetJobSelection` move from `/output` to
+  `/core` (`core/template/materialize.ts`), where `materializeZonePages`
+  moves from `core/geometry/zones.ts` too. The root entry keeps all three,
+  as it keeps the TypeScript evaluator, until E3-26, and the v5 save path
+  keeps that evaluator until E3-25. `DERIVED_NAME`, `SAMPLE_CSV`,
+  `allFieldNames` and `validateDerivedField`, which evaluate nothing, move
+  to `core/template/context.ts`, and `/core` gains `expressionSpans`,
+  `mergeStory` and `TEMPLATE_LIMIT` (`core/template/expressions.ts`). What
+  users see change:
+  - By decision 18, the single-label outputs (the preview, Export PNG and
+    PDF, and a print of the previewed record) and the sheet panel's
+    records compute a derived column in the browser's language and on
+    today's date, as the batch print did and as each label's own
+    expressions already were, where they used English and 1970-01-01; and
+    the canvas, the data panel, the data sheet and the data mapping use
+    the same locale and date, so `{{@date}}` shows today's date on the
+    canvas, where it showed 1970-01-01. A derived column that uses
+    `{{@date}}`, or rounds a number with `number:` or `decimals:` in a
+    browser set to French, changes there; the Sheets print and the data
+    mapping preview take today's date in the browser's time zone, where
+    they took it in UTC, and the data mapping preview takes the browser's
+    language, where it took English.
+  - A derived column whose formula fails stops a batch, a sheet or an
+    export with "A template expression could not be evaluated.", where it
+    gave the TypeScript evaluator's text (such as "unknown field:
+    missing").
+  - In a browser whose engine worker cannot post the module to the page,
+    the canvas and the panels show each text's expressions as written for
+    the few milliseconds until the worker answers.
+  - Where the engine cannot list a layout's fields, the Data view shows the
+    engine's message in place of the column mapping, and a CSV export of
+    derived columns the engine cannot compute writes no file and shows the
+    engine's message, where they gave no placeholders and empty columns.
+
 - **Preview, export and print through the v6 engine** (story E3-21). The
   thermal preview, the measurement of fit-content rolls, Export PNG and
   PDF, the batch PDF, the sheet PDF and the pages a print sends now send

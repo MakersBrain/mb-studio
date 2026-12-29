@@ -344,8 +344,10 @@ describe('resources sent to the engine worker once', () => {
       const [worker, own] = await Promise.all([call(sdk), call(inline)]);
       if (name === 'materializeRecord') (worker as LabelDocument).id = (own as LabelDocument).id;
       expect(worker, name).toEqual(own);
-      // On the page, each module call takes the whole document, 181,742 characters of it.
-      expect(Math.max(...jsonIn(page)), name).toBeGreaterThan(178_304);
+      // On the page, each module call takes the whole document, 181,742 characters of it, but for filling a record,
+      // which reads no resource: since story E3-22 `materialize` takes the template without the artwork on either side.
+      if (name === 'materializeRecord') expect(Math.max(...jsonIn(page)), name).toBeLessThanOrEqual(4_096);
+      else expect(Math.max(...jsonIn(page)), name).toBeGreaterThan(178_304);
       expect(jsonIn(module).length, name).toBeGreaterThan(0);
       expect(Math.max(...jsonIn(module)), name).toBeLessThanOrEqual(4_096);
       expect(module.putResource, name).not.toHaveBeenCalled();
@@ -380,7 +382,7 @@ describe('resources sent to the engine worker once', () => {
     await expect(materializeBatchPages(document, sdk, [])).rejects.toThrow('Batch too large.');
     traffic.sent.length = 0;
     traffic.received.length = 0;
-    module.materializeRecord.mockClear();
+    module.materialize.mockClear();
     const layout = { ...document, data: { ...document.data!, records: [] } };
     const pages: { document: LabelDocument; copies: number }[] = [];
     for (const row of document.data!.records)
@@ -393,7 +395,7 @@ describe('resources sent to the engine worker once', () => {
     const total = sum(traffic.sent) + sum(traffic.received) - pdfs;
     // About 546 MB before E2-31: the artwork in and out of each materialization, and in again for the export.
     expect(total).toBeLessThanOrEqual(15_000_000);
-    expect(module.materializeRecord).toHaveBeenCalledTimes(1_000);
+    expect(module.materialize).toHaveBeenCalledTimes(1_000);
     // The module was given each chunk's labels as the pages of one document (story E3-21), without their artwork,
     // which it read from its store, where it went once.
     const exported = module.exportDocument.mock.calls.map(([bytes, request]) => ({
@@ -716,15 +718,15 @@ describe('resources sent again', () => {
   });
 
   it('writes back a resource the module returns twice, at its own path and another', async () => {
+    // The engine's record lists the template's resource twice (story E3-22: v6 names a resource by its hash alone).
     const twice = (json: string) => {
-      const document = JSON.parse(json) as { resources: Record<string, unknown>[] };
-      document.resources.push({ ...document.resources[0], id: 'res-copy' });
-      return JSON.stringify(document);
+      const [filled] = JSON.parse(json) as { document: { resources: Record<string, unknown>[] } }[];
+      filled.document.resources.push({ ...filled.document.resources[0] });
+      return JSON.stringify([filled]);
     };
     const module = spied({
       ...wasm,
-      materializeRecord: (document: string, record: string, options: string) =>
-        twice(wasm.materializeRecord(document, record, options)),
+      materialize: (document: Uint8Array, request: string) => twice(wasm.materialize(document, request)),
     });
     const { sdk, traffic } = connect(module);
     const document = label();
@@ -732,7 +734,7 @@ describe('resources sent again', () => {
     traffic.received.length = 0;
     const materialized = await sdk.materializeRecord(document, record(1), OPTIONS);
     const inline = await createPrinterSdk(module, printerModule).materializeRecord(document, record(1), OPTIONS);
-    // The model keeps the bytes the module returns under two ids once (W6), written back.
+    // The model keeps the bytes the module returns twice once (W6), written back.
     expect(materialized.resources.map((item) => (item as ResourceFile).dataBase64)).toEqual([
       FIXTURE.resources[0].dataBase64,
     ]);
@@ -1325,7 +1327,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
       },
     };
     await materializeBatchPages(document, sdk, []);
-    expect(module.materializeRecord).toHaveBeenCalledTimes(3);
+    expect(module.materialize).toHaveBeenCalledTimes(3);
     expect(module.putResource).toHaveBeenCalledOnce();
   }, 20_000);
 

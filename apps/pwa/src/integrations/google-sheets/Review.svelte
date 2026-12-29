@@ -19,7 +19,6 @@
     emptyLayoutCarry,
     exportBatchPdf,
     fieldKeys,
-    resolveRecord,
     storedDocuments,
     withThermalFallback,
     type LabelDocument,
@@ -177,7 +176,7 @@
           const stored = await database.getDocument(ref.id);
           if (!stored || stored.document.id !== ref.id) throw new Error();
           for (const resource of stored.document.resources) sources[resource.sha256] = ref.id;
-          useMapped(stored.document, stored.carry);
+          await useMapped(stored.document, stored.carry);
         } catch {
           libraryMessage = tr(
             'Template unavailable in this browser. Choose it again in Sheets.',
@@ -250,14 +249,19 @@
     }
   }
 
-  function useMapped(doc: LabelDocument, carry: V5Carry) {
+  async function useMapped(doc: LabelDocument, carry: V5Carry) {
     if (!ref) return;
+    // The engine lists the template's fields (story E3-22): a selection cancelled meanwhile keeps none of it.
+    const request = generation;
     try {
-      local = mappedLayout(doc, ref);
+      const layout = await mappedLayout(doc, ref);
+      if (request !== generation) return;
+      local = layout;
       carries[local.id] = emptyLayoutCarry(local, carry);
       templateId = local.id;
     } catch (reason) {
-      libraryMessage = reason instanceof Error ? reason.message : tr('Invalid template.', 'Modèle invalide.');
+      if (request === generation)
+        libraryMessage = reason instanceof Error ? reason.message : tr('Invalid template.', 'Modèle invalide.');
     }
   }
 
@@ -314,7 +318,7 @@
       }
       const { document, carry } = await readLayout(file);
       if (request !== generation) return;
-      if (ref) return useMapped(document, carry);
+      if (ref) return await useMapped(document, carry);
       if (!validMedia(document)) {
         libraryMessage = invalidMediaMessage();
         return;
@@ -408,7 +412,6 @@
           if (signal.aborted) return;
           const renderer = { ...sdk, renderForPrint: sheetRenderer(sdk, input.printable.length) };
           const result = await preparePreviews(ready, input, renderer, signal, printer, {
-            resolve: mapped ? resolveRecord : undefined,
             prepareText: withThermalFallback,
             onPreview(preview, completed) {
               previews = { ...previews, [preview.row]: preview };

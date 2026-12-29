@@ -42,6 +42,19 @@ describe("the Sheets editor's services", () => {
     expect(resolve({ materializer: other }, sdk).printing).toEqual({ sdk, materializer: other });
   });
 
+  it('give the engine hosts that evaluate the templates where EditLabels passes them (E3-22)', () => {
+    const hosts = { worker: sdk as never };
+    const services = editLabelServices(
+      () => sdk,
+      () => hosts,
+    );
+    expect(resolveServices(servicesFromProps({}), services).printing).toEqual({
+      sdk,
+      materializer: sdk,
+      templates: hosts,
+    });
+  });
+
   it('follow the SDK as it loads, where the editor tracks them', () => {
     // A deep state proxies the SDK it holds, so compare by value.
     const state = reactiveValue({ sdk: undefined as BrowserSdk | undefined });

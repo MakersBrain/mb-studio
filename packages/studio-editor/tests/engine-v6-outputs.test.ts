@@ -9,7 +9,6 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as pdfNode from '@makersbrain/studio-sdk/pdf/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pdfWrapper } from './helpers/pdf-wrapper.js';
-import { resolvedRecords } from '../src/core/template/derived.js';
 import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
 import {
   engineErrorMessage,
@@ -31,7 +30,8 @@ import {
 } from '../src/engine/printer-sdk-adapter.js';
 import { unknownError } from '../src/engine/host.js';
 import { adaptSdkProtocolPlan } from '../src/engine/sdk-types.js';
-import { hostToday, jobRequest, printParts, printProfile } from '../src/engine/v6-methods.js';
+import { jobRequest, printParts, printProfile } from '../src/engine/v6-methods.js';
+import { hostToday } from '../src/engine/template-hosts.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import { parseDocument } from '../src/formats/files.js';
 import type { StudioDocument } from '../src/model/generated.js';
@@ -300,9 +300,9 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
       worker,
       pages.map((page) => ({ document: page.document, copies: 1 })),
     );
-    // SheetPanel in records mode.
+    // SheetPanel in records mode: each record as the data holds it, which the engine fills (story E3-22).
     const sources = await Promise.all(
-      resolvedRecords(document.data).map((record) => worker.materializeRecord(document, record)),
+      document.data!.records.map((record) => worker.materializeRecord(document, record)),
     );
     const prepared = await Promise.all(
       sources.map(

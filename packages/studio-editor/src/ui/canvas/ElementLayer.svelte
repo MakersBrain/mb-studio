@@ -10,7 +10,7 @@
   import { colourHex } from '../../core/colour.js';
   import { strokeWidthMm } from '../../core/paint.js';
   import { elementRootBounds, elementRootOffset } from '../../core/geometry/zones.js';
-  import { currentResolvedRecord } from '../../core/template/derived.js';
+  import { getTemplateEngine } from '../data/template-engine.svelte.js';
   import { fontFiles } from '../../core/resources.js';
   import { resourceData } from '../../core/resource-data.js';
   import { screenToLabel } from '../../core/view.js';
@@ -184,8 +184,16 @@
   /** The list is the paint order, bottom first (story E3-09). */
   const sortedElements = $derived(activePage(displayDocument).elements);
   const movedIds = $derived(drag?.kind === 'move' ? new Set(drag.ids) : undefined);
-  const currentRecord = $derived(currentResolvedRecord(editor.document.data));
-  const { merged, displayRuns, runsFit, textStyle, registerFonts } = createTextFit({ record: () => currentRecord });
+  // The engine evaluates the record's derived columns and the texts' expressions (story E3-22).
+  const templates = getTemplateEngine();
+  const currentRecord = $derived(templates.previewRecord(editor.document.data));
+  const { merged, displayRuns, runsFit, textStyle, registerFonts } = createTextFit({
+    record: () => currentRecord,
+    evaluate: (source, context) => {
+      const result = templates.evaluate(source, context);
+      return result && 'value' in result ? result.value : undefined;
+    },
+  });
   let fontGeneration = $state(0);
   $effect(() => {
     const fonts = fontFiles(editor.document);

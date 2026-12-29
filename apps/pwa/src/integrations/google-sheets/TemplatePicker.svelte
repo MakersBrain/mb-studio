@@ -54,7 +54,8 @@
         // The list reads no bytes (stories E3-19 and E3-20): the one chosen is read as stored, with its bytes.
         const listed = library.find(({ document }) => document.id === browserId);
         const stored = listed && (await db.getDocument(listed.document.id));
-        if (stored) choice = { ref: describeLayout(stored.document), layout: stored.document, carry: stored.carry };
+        if (stored)
+          choice = { ref: await describeLayout(stored.document), layout: stored.document, carry: stored.carry };
         else if (listed) error = tr('Browser library unavailable.', 'Bibliothèque indisponible.');
         return;
       }
@@ -65,13 +66,13 @@
         const file = await drive.pickFile('label');
         if (!file || stopped) return;
         const { document: layout, carry } = await readLayout(await drive.open(file, maxTemplateBytes));
-        choice = { ref: describeLayout(layout, file.id), layout, carry };
+        choice = { ref: await describeLayout(layout, file.id), layout, carry };
       } else {
         const file = fileInput.files?.[0];
         fileInput.value = '';
         if (!file) return;
         const { document: layout, carry } = await readLayout(file);
-        choice = { ref: describeLayout(layout), layout, carry, save: true };
+        choice = { ref: await describeLayout(layout), layout, carry, save: true };
       }
     } catch (reason) {
       error = reason instanceof Error && !(reason instanceof DriveError) ? reason.message : driveMessage(reason);

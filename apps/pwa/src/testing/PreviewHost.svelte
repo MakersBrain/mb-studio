@@ -16,7 +16,8 @@
     type PrinterDefinition,
     type PrinterSdk,
   } from '@makersbrain/studio-editor';
-  import { loadPrinterSdk } from '../app/printer-sdk.js';
+  import type { BrowserSdk } from '@makersbrain/studio-editor/engine';
+  import { loadPrinterSdk, templateHosts } from '../app/printer-sdk.js';
 
   const document = defaultDocument();
   activePage(document).elements = [
@@ -52,6 +53,9 @@
     printing: {
       get sdk() {
         return sdk;
+      },
+      get templates() {
+        return templateHosts(sdk as BrowserSdk | undefined);
       },
       get printers() {
         return printers;

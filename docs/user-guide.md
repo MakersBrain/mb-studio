@@ -367,7 +367,9 @@ Derived columns compute a value from the other columns with the same
 formula may use an earlier derived column, and they behave like any other
 field on the label, in field mapping, in batch output and in the CSV export
 (which can leave them out). The sheet shows them read-only with a formula
-editor.
+editor. `{{@date}}` is the day of the print, in your computer's time zone, and
+`number:` and `decimals:` write a decimal comma when your browser is set to
+French, in a derived column as anywhere else on the label.
 
 ## Artwork for a print shop
 

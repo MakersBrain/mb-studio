@@ -4,8 +4,7 @@ import { toMicrometres, transformFromMm } from '../model/units.js';
 import { FontTable } from '../core/text/faces.js';
 import { newText } from '../core/text/stories.js';
 import { emptyLayout } from '../core/template/layout.js';
-import { documentInputs } from '../core/template/placeholders.js';
-import { DERIVED_NAME } from '../core/template/derived.js';
+import { DERIVED_NAME } from '../core/template/context.js';
 import type { V5Carry } from '../core/v5-carry.js';
 import type { DataTable } from './source.js';
 
@@ -28,8 +27,12 @@ export interface FieldMapping {
   quantity: string;
   fixed: number;
 }
-export function suggestMapping(doc: LabelDocument, fields: string[], previous?: FieldMapping): FieldMapping {
-  const inputs = documentInputs(doc).fields;
+/**
+ * The mapping of a layout's data inputs, `inputs` (the engine's `fields`, story E3-22), to the table's `fields`: the
+ * previous source of each input where it is still a field, else the field of the input's name, or of the one field
+ * that differs from it only in case.
+ */
+export function suggestMapping(inputs: readonly string[], fields: string[], previous?: FieldMapping): FieldMapping {
   const bindings = inputs.map((name) => {
     const saved = previous?.bindings.find((item) => item.name === name);
     if (saved) return { ...saved, source: fields.includes(saved.source) ? saved.source : '' };

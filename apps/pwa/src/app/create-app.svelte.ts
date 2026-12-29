@@ -29,7 +29,13 @@ import { EditorDatabase, storageStalledNotice } from '@makersbrain/studio-editor
 import { createDriveAssetSource } from '../integrations/google-drive/asset-source.js';
 import { configuredDrive } from '../integrations/google-drive/index.js';
 import { createDriveSession } from '../integrations/google-drive/session.svelte.js';
-import { engineDocumentsChanged, loadPrinterSdk, openEngineDocument, replacingEngineDocument } from './printer-sdk.js';
+import {
+  engineDocumentsChanged,
+  loadPrinterSdk,
+  openEngineDocument,
+  replacingEngineDocument,
+  templateHosts,
+} from './printer-sdk.js';
 import { createDocumentFileService } from './document-files.js';
 import { createDocumentSession } from './document-session.svelte.js';
 import { createPreferencePersistence } from './preference-persistence.svelte.js';
@@ -258,6 +264,10 @@ export function createApp(config: AppConfig) {
       },
       get materializer() {
         return sdk;
+      },
+      // The engine evaluates the editor's templates once the SDK has loaded (story E3-22).
+      get templates() {
+        return templateHosts(sdk);
       },
       get printers() {
         return printers;
