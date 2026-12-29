@@ -60,8 +60,8 @@
     return run(async (signal) => {
       const asset = await library.asset(file, signal);
       if (asset.link) requireConfirmation(tr('Insert this URL?', 'Insérer cette adresse ?') + '\n' + asset.link.url);
-      await placeAsset(editor, asset, signal, at, text);
-      report(tr('Added to label', 'Ajouté à l’étiquette') + ' · ' + file.name);
+      if (await placeAsset(editor, asset, signal, at, text))
+        report(tr('Added to label', 'Ajouté à l’étiquette') + ' · ' + file.name);
     });
   }
   function keep(file: LibraryFile) {
@@ -195,14 +195,15 @@
           >{tr('Use template', 'Utiliser le modèle')}</button
         >
       {:else}
-        <button class="primary" onclick={() => use(file)}
+        <!-- Nothing is placed while the editor's Proof shows (story E3-44). -->
+        <button class="primary" disabled={editor.readOnly} onclick={() => use(file)}
           >{file.kind === 'fonts'
             ? tr('Add font', 'Ajouter la police')
             : file.kind === 'links'
               ? tr('Insert QR', 'Insérer un QR')
               : tr('Insert', 'Insérer')}</button
         >
-        {#if file.kind === 'links'}<button onclick={() => use(file, undefined, true)}
+        {#if file.kind === 'links'}<button disabled={editor.readOnly} onclick={() => use(file, undefined, true)}
             >{tr('Insert text', 'Insérer le texte')}</button
           >
         {:else}<button onclick={() => keep(file)}>{tr('Keep a local copy', 'Conserver une copie locale')}</button>{/if}

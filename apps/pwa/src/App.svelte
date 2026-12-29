@@ -493,9 +493,24 @@
     status =
       'Reconnect through Direct browser print to start a new explicit hardware job; the interrupted job was not replayed.';
   }
-  function applyPrinterMedia(media: { width: number; height: number; shape: 'rectangle' | 'round' | 'continuous' }) {
-    // The Proof allows no edits (story E3-44), so the media is not set while it shows.
-    if (editor.readOnly) return;
+  type PrinterMedia = { width: number; height: number; shape: 'rectangle' | 'round' | 'continuous' };
+  /**
+   * The media a printer reported while the Proof held edits back (story E3-44), for the editor it was reported to: set
+   * once the Proof lets them through, as it would have been.
+   */
+  let heldMedia = $state.raw<{ editor: typeof editor; media: PrinterMedia }>();
+  $effect(() => {
+    const held = heldMedia;
+    if (held && (held.editor !== editor || !editor.readOnly)) {
+      heldMedia = undefined;
+      if (held.editor === editor) untrack(() => applyPrinterMedia(held.media));
+    }
+  });
+  function applyPrinterMedia(media: PrinterMedia) {
+    if (editor.readOnly) {
+      heldMedia = { editor, media };
+      return;
+    }
     editor.execute(
       updatePageSetup(
         { width: media.width, height: media.height, shape: media.shape, rollDefaults: true },

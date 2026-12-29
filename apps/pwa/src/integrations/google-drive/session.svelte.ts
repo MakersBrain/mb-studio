@@ -411,10 +411,7 @@ export function createDriveSession(
         }).catch(() => {
           throw new DriveError('Logo invalide ou non autorisé.');
         });
-        if (current()) {
-          placeLogo(editor, resource);
-          status('Logo Drive ajouté.');
-        }
+        if (current() && placeLogo(editor, resource)) status('Logo Drive ajouté.');
       });
     },
   };
@@ -422,7 +419,9 @@ export function createDriveSession(
 
 export type DriveSession = ReturnType<typeof createDriveSession>;
 
-function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][number]) {
+/** Places the logo, unless the editor's Proof holds edits back (story E3-44); returns whether it did. */
+function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][number]): boolean {
+  if (editor.readOnly) return false;
   const media = pageSizeMm(editor.document);
   const size = Math.min(20, media.width * 0.8, media.height * 0.8);
   const base = {
@@ -443,4 +442,5 @@ function placeLogo(editor: EditorStore, resource: LabelDocument['resources'][num
     apply: (doc) => element.apply(addResource(resource).apply(doc)),
   });
   editor.select([base.id]);
+  return true;
 }
