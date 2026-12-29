@@ -28,7 +28,7 @@ import { canonicalDocument } from '../model/canonical.js';
 import type { Sha256, StudioDocument } from '../model/generated.js';
 import { isEngineError, type EngineError, type ValidationResult } from './engine.js';
 import { unknownError } from './host.js';
-import { isPackageError, type PackageError } from './package/errors.js';
+import { PackageError, isPackageError } from './package/errors.js';
 import { openPackage, type OpenedPackage } from './package/reader.js';
 import { blobSource } from './package/source.js';
 import { openedPackageResources, writePackage, type PackageResourceSources } from './package/writer.js';
@@ -165,8 +165,6 @@ export function createPackageMethods(
           return { valid: true, document: canonicalDocument(JSON.parse(decoder.decode(json)) as StudioDocument) };
         },
       });
-      const id = newId(++count);
-      open.set(id, pkg);
       const entries = new Map(
         pkg
           .entries()
@@ -174,8 +172,10 @@ export function createPackageMethods(
           .map((entry) => [entry.hash, entry]),
       );
       const resources = (pkg.document.resources ?? []).map((resource, item): PackageResourceInfo => {
-        // Step 6 found an entry for every resource of the document, or refused the open.
-        const entry = entries.get(resource.sha256)!;
+        // The lazy reader refuses a resource without an entry only when it reads it (step 8): the open refuses it
+        // here, as the eager reader does, whatever page uses it.
+        const entry = entries.get(resource.sha256);
+        if (!entry) throw new PackageError('package.missing_resource', item);
         return {
           item,
           sha256: resource.sha256,
@@ -184,6 +184,8 @@ export function createPackageMethods(
           ...(entry.method === 0 && { span: [entry.dataStart, entry.dataStart + entry.compressed] as const }),
         };
       });
+      const id = newId(++count);
+      open.set(id, pkg);
       return { id, document: pkg.document, resources, firstPage: pkg.pageResources(0) };
     }),
     readPackageResource: guarded(async (id: string, item: number) => opened(id).readResource(item)),
