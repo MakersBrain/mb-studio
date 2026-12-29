@@ -6,6 +6,76 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The editor's other engine calls go through the v6 `Engine`** (story
+  E3-21b). The editor reaches the engine through one object, the editor's
+  `Engine` (`createEditorEngine`, `EditorEngine`, `/engine`;
+  `createLocalEngine` builds it on one host, as `createPrinterSdk` does),
+  over the engine worker's method table, which now names each method as
+  the `Engine` does (`renderPage`, `export` and `materialize` on the wire,
+  where they were `render`, `exportPdf` and `materializeRecord`), and the
+  page's inline host. The adapter's methods stay the call sites' API and
+  call it: the Sheets preview checks a template with the engine's
+  `validate` of the v6 document, as a package holds it; the asset import
+  reads a PDF's first page with `importPdf`; the La Poste panel reads the
+  stamps with `importLaPoste`, keeps up to 8 on the page, imports a slot
+  again at 203 dpi where it no longer keeps it, and gives each slot a
+  label that holds the stamp's PNG as the PDF module wrote it, with no v4
+  document built; the sheet plan goes through `planSheet` with the
+  label-sheet profile's imposition; and a print plans through `planPrint`
+  with the v6 document, a batch the printer module refuses still refused
+  from blank pages first. Every call that fills records takes the page's
+  language and date (`templateOptions`) where it names neither, once per
+  print job. A La Poste PDF of 64 KiB or more goes to the engine worker
+  once, by its SHA-256, as a document's bytes do. Breaking changes on
+  `/engine`: `createStudioMethods` takes the editor's `Engine` and a
+  canonical validator (`createCanonicalValidator`) in place of the module,
+  and `createPrintMethods` the `Engine`'s `planPrint`; a `BrowserSdk`
+  gains `engine`; `PrinterSdkOptions` keeps `loadPdf`, and its other
+  members move to `AdapterOptions`, which `WorkerSdkOptions` extends; and
+  `StudioValidator`, `V6PrintMethods`, `V6PrintPlanner`,
+  `createV6PrintMethods`, `createV6PrintPlanner`, `PageRenderer`,
+  `PrintPlanner`, `createPrintPlanner`, `PRINT_PART_DOCUMENTS`,
+  `SdkPdfPage` and `SdkLaPosteStamp` are gone. mb-studio-sdk is pinned at
+  946573c, the merge of MakersBrain/mb-studio-sdk#47, and
+  `STUDIO_ERROR_CODES` gains `measureText`'s `layout.font_unreadable`,
+  `layout.font_too_large`, `layout.out_of_range` and
+  `layout.bitmap_pending`, which E4-15 wires into the editor.
+  `npm run check:v6-corpus` replays the plan records through the editor's
+  print from the goldens and from the v5 files as the editor opens them.
+  What users see change:
+  - Rotated elements print whole (story E3-21b, decisions 17 and 19 of the
+    E3 stories), through mb-studio-sdk's v5 renderer, pinned past its fix
+    (MakersBrain/mb-studio-sdk#47). They only gain dots, in the thermal
+    preview, Export PNG and PDF, the batch and sheet PDFs, prints and the
+    fit-content measure, for unedited v5 files as for edited ones. What a
+    rotated element's drawing held beyond the label's edge before it was
+    turned now prints: a steep diagonal line near the left or right edge
+    prints the end nearest it, which it lost once edited since story E3-52
+    and unedited since E3-21 (the 12 by 12 mm line of the E3-52 review,
+    0.3 mm wide at (2, 2) mm, prints 390 dots from (1.876, 1.876) mm at
+    203 dpi, where it printed 374 from (2.252, 2.377) mm), and a rotated
+    text, image or code across an edge prints what turns onto the label.
+    The ends of a rotated line and the corners of a rotated triangle's
+    outline from 4 to 8 dots wide (0.5 to 1 mm at 203 dpi), by shape,
+    length and angle, and a rotated rectangle outline wider than its box's
+    shorter side, print as the same element prints unturned, where some
+    angles cut them. A rotated element whose drawing starts in the label's
+    first column or row prints that column or row: a 20 by 2.1 mm bar at
+    the left edge turned 90 degrees prints 2,720 dots, as it does 1 mm to
+    the right, where it printed 2,703. A fit-content roll whose lowest ink
+    is such an element can come out longer, never shorter. A page whose
+    rotated element needs a layer of more than 100 million pixels, such as
+    an A3 page at 600 dpi with a background turned 45 degrees, is refused
+    as too large, where it printed with its corners blank. No corpus label
+    prints differently, and no thermal record changes.
+  - A PDF page imported as an image is the PDF module's grey PNG: the same
+    pixels as before, in other bytes, so it is stored as a new image where
+    the same page imported before is kept.
+  - Where the engine runs on the page, a PDF or La Poste import whose PDF
+    module cannot load shows "The engine failed with an error it did not
+    describe.", as through the engine worker, where it showed the
+    browser's text.
+
 - **Templates evaluated by the engine** (story E3-22). The canvas, the
   data panel, the template syntax panel, the data sheet and the data
   mapping evaluate `{{...}}` expressions, compute derived columns and list
