@@ -17,7 +17,7 @@ import {
   type OpenedPackageFile,
   type StudioFileKind,
 } from '@makersbrain/studio-editor';
-import { PACKAGE_CLOSED, crashedError, isEngineError } from '@makersbrain/studio-editor/engine';
+import { PACKAGE_CLOSED, crashedError, isEngineError, isFileReadError } from '@makersbrain/studio-editor/engine';
 import type { DocumentFileHandle, DocumentFileService } from './document-files.js';
 import { debounced } from './persistence-timer.js';
 
@@ -84,6 +84,16 @@ export function createDocumentSession({
   let linked: LinkedFile | undefined;
   /** Stops the background copy of the linked package's resources (S7) once the design is replaced. */
   let copying: AbortController | undefined;
+  /**
+   * Settles once a save that wrote over the linked package's file has opened the package again from the saved file
+   * (story E3-23). Until then the link and the page's index name the old file, which no longer reads: a save, and an
+   * autosave, wait for it.
+   */
+  let reopening: Promise<void> | undefined;
+  /** How many times a save has begun opening the package again (`reopening`). */
+  let reopens = 0;
+  /** The document session of each document given to the autosave: a replaced design's autosave says nothing. */
+  const autosaved = new WeakMap<LabelDocument, number>();
   /** The name of the flat file the last save found grown past 16 MiB, while the editor asks what to do. */
   let grownFlatFile = $state<string | undefined>();
   /** The name of the file the last save found changed since it was opened or saved, while the editor asks. */
@@ -99,9 +109,34 @@ export function createDocumentSession({
    */
   const initial = untrack(() => editor.document);
   const report = (label: string) => (error: unknown) => status(`${label}: ${message(error)}`);
-  const autosave = createAutosaver(database, 1500, report('Autosave unavailable'), 5000, (document) => {
-    savedDocument = document;
-  });
+  const autosave = createAutosaver(
+    {
+      async autosave(document, carry) {
+        const session = autosaved.get(document);
+        for (let again = false; ; again = true) {
+          while (reopening) await reopening;
+          const began = reopens;
+          try {
+            return await database.autosave(document, carry);
+          } catch (error) {
+            // A save wrote over the package's file while this autosave read it: it tries once more, from the saved
+            // file, once the package has opened again from it.
+            if (!again && reopens !== began && isFileReadError(error)) continue;
+            // The status line is the new design's once another replaced this one: its autosave says nothing.
+            throw session === undefined || session === editor.documentSession ? error : new ReplacedAutosave(error);
+          }
+        }
+      },
+    },
+    1500,
+    (error) => {
+      if (!(error instanceof ReplacedAutosave)) report('Autosave unavailable')(error);
+    },
+    5000,
+    (document) => {
+      savedDocument = document;
+    },
+  );
   const templateSaver = debounced(1500, (id: string, template: NonNullable<LabelDocument['data']>) =>
     database.saveTemplate(id, template).catch(report('Records not saved')),
   );
@@ -110,7 +145,10 @@ export function createDocumentSession({
     const document = editor.document;
     // Show cut line is a view setting (story E3-14) that v6 files and the stored form no longer keep (story E3-23):
     // switching it neither autosaves nor marks the design unsaved.
-    untrack(() => autosave(document, { ...editor.carry, document: { ...editor.carry.document } }));
+    untrack(() => {
+      autosaved.set(document, editor.documentSession);
+      autosave(document, { ...editor.carry, document: { ...editor.carry.document } });
+    });
   });
   $effect(() => {
     if (!armed) return;
@@ -175,6 +213,9 @@ export function createDocumentSession({
     const document = editor.document;
     const carry = editor.carry;
     const session = editor.documentSession;
+    // A save while an earlier one opens the package again from the file it wrote waits for that: until then the link
+    // names the old file, which no longer reads, and this save would refuse it as changed.
+    while (reopening) await reopening;
     const file = linked?.session === session ? linked : undefined;
     const writing = kind ?? file?.kind ?? 'package';
     const same = file?.kind === writing;
@@ -232,28 +273,40 @@ export function createDocumentSession({
       let current = next;
       // A package that fails to open again keeps the link, and the design is stored all the same: the error is said.
       let reopenFailed: { error: unknown } | undefined;
-      if (
-        saved.kind === 'package' &&
-        saved.handle &&
-        opened &&
-        (saved.handle === file?.handle || !(await stillReads(opened.file)))
-      ) {
-        if (linked === next) {
-          copying?.abort();
-          copying = undefined;
+      let left = false;
+      // Saves and autosaves wait until this is settled (`reopening`).
+      let settle!: () => void;
+      const gate = (reopening = new Promise<void>((done) => (settle = done)));
+      reopens++;
+      try {
+        if (
+          saved.kind === 'package' &&
+          saved.handle &&
+          opened &&
+          (saved.handle === file?.handle || !(await stillReads(opened.file)))
+        ) {
+          if (linked === next) {
+            copying?.abort();
+            copying = undefined;
+          }
+          const handle = saved.handle;
+          const reopened = await Promise.resolve()
+            .then(async () => files.reopen(opened, await handle.getFile()))
+            .catch((error: unknown) => void (reopenFailed = { error }));
+          // Replaced or saved again meanwhile: the package opened again goes.
+          if (linked !== next || editor.documentSession !== session) {
+            if (reopened) files.close(reopened);
+            left = true;
+          } else if (reopened) current = linked = { ...next, package: reopened };
         }
-        const handle = saved.handle;
-        const reopened = await Promise.resolve()
-          .then(async () => files.reopen(opened, await handle.getFile()))
-          .catch((error: unknown) => void (reopenFailed = { error }));
-        // Replaced or saved again meanwhile: the package opened again goes; a replaced design is stored all the same,
-        // and one saved again is the later save's to store.
-        if (linked !== next || editor.documentSession !== session) {
-          if (reopened) files.close(reopened);
-          if (editor.documentSession !== session) await database.saveDocument(document, carry);
-          return;
-        }
-        if (reopened) current = linked = { ...next, package: reopened };
+      } finally {
+        if (reopening === gate) reopening = undefined;
+        settle();
+      }
+      // A replaced design is stored all the same, and one saved again is the later save's to store.
+      if (left) {
+        if (editor.documentSession !== session) await database.saveDocument(document, carry);
+        return;
       }
       // A failure of the storage is said beside "Saved": the file holds the design.
       const stored = await database.saveDocument(document, carry).then(
@@ -273,8 +326,8 @@ export function createDocumentSession({
         changedFile = file.name;
         return;
       }
-      // The save picker closed without a choice, or the browser stopped the write: nothing was written, and there is
-      // nothing to say. Any other AbortError is said.
+      // The save picker closed without a choice: nothing was written, and there is nothing to say. Any other AbortError
+      // is said, a write the browser stopped as "Stopped. Nothing was written." (`SaveStoppedError`).
       if (error instanceof SaveCancelledError) return;
       status(message(error));
     }
@@ -378,6 +431,10 @@ export function createDocumentSession({
   };
 }
 const message = fileErrorMessage;
+/** The failure of an autosave of a design another replaced since, which the status line does not say. */
+class ReplacedAutosave {
+  constructor(readonly error: unknown) {}
+}
 /** Whether the browser still reads `file`: one picked before a save over it no longer does. */
 const stillReads = (file: Blob) =>
   file
