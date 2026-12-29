@@ -6,6 +6,56 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Templates evaluated by the engine** (story E3-22). The canvas, the
+  data panel, the template syntax panel, the data sheet and the data
+  mapping evaluate `{{...}}` expressions, compute derived columns and list
+  a design's fields with the engine (`ui/data/template-engine.svelte.ts`):
+  synchronously in the page's inline host, or in the engine worker where
+  the page has none, whose method table gains `evaluate` (`WorkerInlineMethod`
+  is `'evaluate' | 'fields' | 'resolveRecord'`). The services give the hosts
+  as `StudioPrintingServices.templates` (`TemplateHosts`, `/engine`); a host
+  that gives none gets its printing SDK as the worker host where that SDK
+  answers the three calls, as one of `createPrinterSdk` or
+  `createWorkerSdk` does. An error a panel shows keeps its text, which the
+  engine's lenient `resolveRecord` gives (`explainTemplate`, with
+  `derivedDocument` and `fieldsDocument`, `/engine`, which leaves out the
+  records and the resources that `fields` does not read, so that a design
+  whose image the browser could not read back still lists its fields;
+  `evaluationContextJson` moves there from `engine/inline-host.ts`, and
+  `/engine` still exports it). The outputs fill records with the engine's
+  v6 `materialize`, `planZoneBatchV6` and `materializeZoneBatchV6`, which
+  the adapter's materializer calls instead of the v5 functions: the
+  records go raw, and the engine computes their derived columns, which the
+  single-label outputs, the batch, the sheet panel and the Sheets preview
+  no longer compute in TypeScript. A filled record keeps the template's
+  story ids, so `documentLayoutFingerprint` now counts the stories, and
+  each fit-content record is measured for its own text. Sheets'
+  `describeLayout` and
+  `mappedLayout` ask the engine's `fields` and become asynchronous.
+  `suggestMapping` (`/data`) takes the layout's inputs, as the engine lists
+  them, instead of the layout, a breaking change. `materializeSheetJob` and
+  `SheetJobSelection` move from `/output` to `/core`
+  (`core/template/materialize.ts`), where `materializeZonePages` moves from
+  `core/geometry/zones.ts` too; the root entry keeps all three, as it keeps
+  the TypeScript evaluator, until E3-26, and the v5 save path keeps that
+  evaluator until E3-25. `DERIVED_NAME`, `SAMPLE_CSV`, `allFieldNames` and
+  `validateDerivedField`, which evaluate nothing, move to
+  `core/template/context.ts`, and `/core` gains `expressionSpans`,
+  `mergeStory` and `TEMPLATE_LIMIT` (`core/template/expressions.ts`). What
+  users see change: the single-label outputs (the preview, Export PNG and
+  PDF, and a print of the previewed record) and the sheet panel's records
+  compute a derived column in the browser's language and on today's date,
+  as the batch print did and as each label's own expressions already were,
+  where they used English and 1970-01-01, so a derived column that formats
+  a number or a date in a browser not in English, or uses `{{@date}}`,
+  prints as the batch printed it; a derived column whose formula fails
+  stops a batch, a sheet or an export with "A template expression could
+  not be evaluated.", where it gave the TypeScript evaluator's text (such
+  as "unknown field: missing"); and in a browser whose engine worker
+  cannot post the module to the page, the canvas and the panels show each
+  text's expressions as written for the few milliseconds until the worker
+  answers.
+
 - **Preview, export and print through the v6 engine** (story E3-21). The
   thermal preview, the measurement of fit-content rolls, Export PNG and
   PDF, the batch PDF, the sheet PDF and the pages a print sends now send
