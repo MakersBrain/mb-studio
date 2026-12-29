@@ -311,26 +311,29 @@ test('a tab whose upgrade waits for a tab of an older build says so, and keeps w
   await dialog.dismiss();
   expect(page.isClosed()).toBe(false);
 
-  // The older tab closes: the upgrade goes on and clears the draft it stored, a v5 design (story E3-24), and Home
-  // says so; the work done here stays, and Resume goes back to it.
+  // The older tab closes: the upgrade goes on and clears the draft it stored, a v5 design (story E3-24). The work done
+  // here stays open, and is autosaved, with its image in the blob store where the browser stores Blobs and in the
+  // entry where it refuses them; the older tab's draft is gone.
   await older.close();
-  const notice = page.getByRole('status').filter({ hasText: 'Studio now uses a new file format.' });
-  await expect(notice).toBeVisible({ timeout: 60000 });
-  await notice.getByRole('button', { name: 'OK' }).click();
-  await page.locator('.resume').filter({ hasText: 'Work done while waiting' }).click();
-  await expect(title).toHaveValue('Work done while waiting');
-  await expect(page.locator('.element.image')).toHaveCount(1);
-  // The work is autosaved, with its image in the blob store where the browser stores Blobs and in the entry where it
-  // refuses them; the older tab's draft is gone.
   await expect
     .poll(
       async () =>
         (await dump(page)).stores.autosaves
           .map(([, value]) => (value as { document: { title?: string } }).document.title)
           .sort(),
-      { timeout: 15000 },
+      { timeout: 60000 },
     )
     .toEqual(['Work done while waiting']);
+  await expect(title).toHaveValue('Work done while waiting');
+  // Home, opened next, says what the clear removed, and Resume goes back to the work.
+  await page.getByLabel('Editor menus').getByText('File', { exact: true }).click();
+  await page.getByLabel('Editor menus').getByRole('button', { name: 'New', exact: true }).click();
+  const notice = page.getByRole('status').filter({ hasText: 'Studio now uses a new file format.' });
+  await expect(notice).toBeVisible({ timeout: 20000 });
+  await notice.getByRole('button', { name: 'OK' }).click();
+  await page.locator('.resume').filter({ hasText: 'Work done while waiting' }).click();
+  await expect(title).toHaveValue('Work done while waiting');
+  await expect(page.locator('.element.image')).toHaveCount(1);
   const { version, stores } = await dump(page);
   expect(version).toBe(3);
   const work = stores.autosaves
