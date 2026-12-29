@@ -223,9 +223,9 @@ describe('the canvas’s page background', () => {
     expect([pageSizeMm(document).height, pageSizeMm(resolved).height]).toEqual([30, 80]);
     const shown = pageBackgroundPaint(document, pageSizeMm(resolved).height, 'page-bg');
     const page = activePage(resolved);
-    expect(shown?.server?.server).toEqual(
-      svgPaintServer(layOutPaint(gradient, backgroundLayout(page.size, page.bleed ?? 0))),
-    );
+    const printed = layOutPaint(gradient, backgroundLayout(page.size, page.bleed ?? 0));
+    if (printed.type === 'solid') throw new Error('A gradient of two stops is laid out as a gradient');
+    expect(shown?.server?.server).toEqual(svgPaintServer(printed));
     // Up at 0, as CSS reads the bleed box: from its bottom edge, 81 mm down, to its top, 1 mm above the page.
     expect(shown).toEqual({
       paint: 'url(#page-bg)',
