@@ -21,7 +21,7 @@ import { ResourceData, canonicalBytes } from '../src/core/resource-data.js';
 import { fromV6Document, v6FileDocument } from '../src/core/v6-document.js';
 import { createLocalEngine, type EditorEngine } from '../src/engine/editor-engine.js';
 import { crashedError, isEngineError, type EngineError } from '../src/engine/engine.js';
-import { PACKAGE_CLOSED, fileChangedError, packageClosedError } from '../src/engine/package-host.js';
+import { PACKAGE_CLOSED, fileChangedError, isFileReadError, packageClosedError } from '../src/engine/package-host.js';
 import { crc32 } from '../src/engine/zip/crc32.js';
 import { openPackage } from '../src/engine/package/reader.js';
 import { blobSource } from '../src/engine/package/source.js';
@@ -1185,6 +1185,154 @@ describe('a package whose worker stopped during the open (E3-23)', () => {
     expect(await refusal(readStudioFile(file, twice.engine, empty))).toEqual(crashedError());
     expect(twice.closedIds).toEqual(twice.openedIds);
     expect(empty.hashes()).toEqual([]);
+  });
+});
+
+describe("the second review's cases (E3-23)", () => {
+  const folder = mkdtempSync(join(tmpdir(), 'studio-file-b-'));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+  const overwrite = (path: string, bytes: Uint8Array) => {
+    writeFileSync(path, bytes);
+    const later = new Date(Date.now() + 5000);
+    utimesSync(path, later, later);
+  };
+  const packageBytes = async (design: (data: ResourceData) => LabelDocument) => {
+    const source = new ResourceData();
+    return new Uint8Array(
+      await (
+        await writeStudioFile(design(source), 'package', { engine, generatorVersion: GENERATOR, data: source })
+      ).arrayBuffer(),
+    );
+  };
+
+  it('refuses with file.changed an open whose file changed after it was picked, flat or package', async () => {
+    const flat = sdkFile(GOLDENS[0]);
+    const pkg = await packageBytes(studioDesign);
+    for (const [name, bytes] of [
+      ['picked.mbs.json', flat],
+      ['picked.mbs', pkg],
+    ] as const) {
+      const path = join(folder, name);
+      writeFileSync(path, bytes);
+      const picked = await openAsBlob(path);
+      overwrite(path, bytes);
+      const data = new ResourceData();
+      expect(await refusal(readStudioFile(picked, engine, data)), name).toEqual(fileChangedError());
+      expect(data.hashes()).toEqual([]);
+    }
+  });
+
+  it('maps a file that went away (NotFoundError) to file.changed, in the worker and on the page', async () => {
+    class GoneBlob extends Blob {
+      override slice(): Blob {
+        return {
+          size: 1,
+          arrayBuffer: () => Promise.reject(new DOMException('The file is gone.', 'NotFoundError')),
+        } as unknown as Blob;
+      }
+    }
+    const gone = new GoneBlob([new Uint8Array(64)]);
+    expect(isFileReadError(new DOMException('x', 'NotFoundError'))).toBe(true);
+    expect(isFileReadError(new DOMException('x', 'NotReadableError'))).toBe(true);
+    expect(isFileReadError(new DOMException('x', 'AbortError'))).toBe(false);
+    expect(isFileReadError(new TypeError('x'))).toBe(false);
+    expect(await refusal(engine.packages.openPackage(gone))).toEqual(fileChangedError());
+    expect(await refusal(readStudioFile(gone, engine, new ResourceData()))).toEqual(fileChangedError());
+  });
+
+  it('keeps no open package for an open it refuses', async () => {
+    const id = '00000000-0000-4000-8000-000000000023';
+    const uuid = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(id);
+    try {
+      const missing = new Blob([sdkFile('fixtures/package/invalid/resource-missing.mbs')]);
+      expect((await refusal(engine.packages.openPackage(missing))).code).toBe('package.missing_resource');
+      expect(uuid).not.toHaveBeenCalled();
+      expect((await refusal(engine.packages.checkPackageResources(id, [0]))).code).toBe(PACKAGE_CLOSED);
+    } finally {
+      uuid.mockRestore();
+    }
+  });
+
+  it('opens a package again from the file a save wrote over the one it came from, and copies from there', async () => {
+    const bytes = await packageBytes(twoPages);
+    const path = join(folder, 'uploaded.mbs');
+    writeFileSync(path, bytes);
+    const data = new ResourceData();
+    const opened = await readStudioFile(await openAsBlob(path), engine, data);
+    // Saved over the same file, as the save picker may be pointed at the file an Upload read.
+    const saved = await writeStudioFile(opened.document, 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      opened: opened.package,
+      data,
+    });
+    overwrite(path, new Uint8Array(await saved.arrayBuffer()));
+    const stale = await opened
+      .package!.file.slice(0, 1)
+      .arrayBuffer()
+      .then(
+        () => 'reads',
+        (error: unknown) => (error as Error).name,
+      );
+    expect(stale).toBe('NotReadableError');
+    expect(await refusal(copyPackageResources(opened.package!, { engine, data }))).toEqual(fileChangedError());
+    const next = await reopenPackage(opened.package!, await openAsBlob(path), engine, data);
+    const copy = await copyPackageResources(next, { engine, data });
+    expect(copy.refused).toEqual([]);
+    expect(data.checked(LOGO.sha256)).toBe(true);
+    expect(await sha256Hex((await data.bytes(LOGO.sha256))!)).toBe(LOGO.sha256);
+    // A reopen from a file that no longer reads says file.changed, not the browser's own error.
+    const gone = await openAsBlob(path);
+    overwrite(path, bytes);
+    expect(await refusal(reopenPackage(next, gone, engine, data))).toEqual(fileChangedError());
+    await engine.packages.closePackage(next.info.id);
+    // As where the browser's own read error reaches the page.
+    const raw: StudioFileEngine = {
+      ...engine,
+      packages: {
+        ...engine.packages,
+        openPackage: () => Promise.reject(new DOMException('The file could not be read.', 'NotReadableError')),
+      },
+    };
+    expect(await refusal(reopenPackage(next, gone, raw, data))).toEqual(fileChangedError());
+  });
+
+  it('stores nothing once the design is replaced after the check, before the copy into the store', async () => {
+    const source = new ResourceData();
+    const good = new Uint8Array(
+      await (
+        await writeStudioFile(withOffPage(source, 2), 'package', { engine, generatorVersion: GENERATOR, data: source })
+      ).arrayBuffer(),
+    );
+    const probe = await readStudioFile(new Blob([good]), engine, new ResourceData());
+    const offPage = probe.package!.info.resources.find(
+      (resource) => !probe.package!.info.firstPage.includes(resource.item),
+    )!;
+    await engine.packages.closePackage(probe.package!.info.id);
+    const damaged = good.slice();
+    damaged[offPage.span![0] + 10] ^= 0xff;
+    const controller = new AbortController();
+    // The design is replaced while the page checks the refused resource's bytes, after the worker's check.
+    class Replacing extends ResourceData {
+      override async check(sha256: string) {
+        const checked = await super.check(sha256);
+        controller.abort();
+        return checked;
+      }
+    }
+    const data = new Replacing();
+    const opened = await readStudioFile(new Blob([damaged]), engine, data);
+    const storeBlobs = vi.fn(async () => new Map<string, Blob>());
+    const copy = await copyPackageResources(opened.package!, {
+      engine,
+      data,
+      database: { storeBlobs },
+      signal: controller.signal,
+    });
+    expect(controller.signal.aborted).toBe(true);
+    expect(copy.stored).toEqual([]);
+    expect(storeBlobs).not.toHaveBeenCalled();
+    await engine.packages.closePackage(opened.package!.info.id);
   });
 });
 

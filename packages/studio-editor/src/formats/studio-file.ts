@@ -128,6 +128,16 @@ export async function readStudioFile(
   engine: StudioFileEngine,
   data: ResourceData = pageResourceData,
 ): Promise<OpenedStudioFile> {
+  try {
+    return await readFile(file, engine, data);
+  } catch (error) {
+    // Every read of the file, the first bytes that choose the reader among them, refuses a file that changed on disk
+    // since it was picked as the copy and the saves do.
+    throw isFileReadError(error) ? fileChangedError() : error;
+  }
+}
+
+async function readFile(file: Blob, engine: StudioFileEngine, data: ResourceData): Promise<OpenedStudioFile> {
   if ((await studioFileKind(file)) === 'flat')
     return { kind: 'flat', document: flatFileDocument(await readFlatFile(file, engine), data) };
   try {
@@ -331,15 +341,29 @@ function refusedItem(error: EngineError, byEntry: ReadonlyMap<number, number>): 
 }
 
 /**
- * Opens `file`, the package just saved over the one `previous` was opened from through the same file handle, whose old
- * `File` the browser no longer reads (S7), and moves each slice of the old file the index still holds to the same
- * resource in the new one, unchecked until `copyPackageResources` checks it. Lets `previous` go.
+ * Opens `file` in place of `previous`: the package just saved over the file `previous` was opened from, whose old
+ * `File` the browser no longer reads (S7), or `previous`'s own file once the worker that held it stopped. Moves each
+ * slice of the old file the index still holds to the same resource in the new one, unchecked until
+ * `copyPackageResources` checks it, and lets `previous` go. Rejects with `file.changed` where `file` no longer reads.
  */
 export async function reopenPackage(
   previous: OpenedPackageFile,
   file: Blob,
   engine: StudioFileEngine,
   data: ResourceData = pageResourceData,
+): Promise<OpenedPackageFile> {
+  try {
+    return await reopen(previous, file, engine, data);
+  } catch (error) {
+    throw isFileReadError(error) ? fileChangedError() : error;
+  }
+}
+
+async function reopen(
+  previous: OpenedPackageFile,
+  file: Blob,
+  engine: StudioFileEngine,
+  data: ResourceData,
 ): Promise<OpenedPackageFile> {
   const info = await engine.packages.openPackage(file);
   await engine.packages.closePackage(previous.info.id).catch(() => {});
