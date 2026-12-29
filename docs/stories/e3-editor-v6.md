@@ -1577,7 +1577,8 @@ editor still saves v5.
 - **Size:** L.
 - **Depends on:** E3-15, E3-16, E3-05.
 - **English copy:** the message of task 7's code, which this story writes
-  (E3-04 left it open).
+  (E3-04 left it open), and the short badge the thermal preview shows for
+  it in the label, "Preview not available yet".
 
 ### E3-22 Evaluate templates in the engine
 
@@ -3219,6 +3220,7 @@ French it replaces is given, so the batch can start from it.
 | E3-17 | Could not open {name}: and the contract's fixed messages / This browser cannot open Studio designs (.mbs) safely. Update it, or open a .mbs.json file. | |
 | E3-19 | Close the other Studio tabs to finish updating. Your changes here are saved once they close. / Kept the changes made here; the autosave from {time} was not opened | |
 | E3-20 | Some images or fonts of {title} could not be read from this browser. Replace or delete them before printing or exporting. / Some images or fonts of this design could not be read from this browser. Replace or delete them first. | |
+| E3-21 | This design is valid, but part of it cannot be previewed or printed until a later update draws it. / Preview not available yet | |
 | E3-23 | MakersBrain Studio design / MakersBrain Studio flat file / Export flat JSON / Export flat JSON with records / Exported flat JSON. / the two 16 MiB messages / Showing page 1 of {n}. The other pages are kept and saved with the design. / This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet. | (English only today: "Export JSON", "Export JSON with records", `App.svelte:645`, `:785`) |
 | E3-24 | Studio now uses a new file format. ... Your assets and settings are still here. | |
 | E3-28 | Choose a .mbs or .mbs.json file in Drive. | Choisissez un fichier .mbs.json dans Drive. (`session.svelte.ts:169`) |

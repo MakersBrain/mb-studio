@@ -23,18 +23,25 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   profile built from the sheet preference on that copy, which is never
   saved (`sheetProfile`). Export PNG uses the print profile's dpi, and the
   batch PDF no longer measures each label's JSON against a 4 MiB budget:
-  it sends 100 pages a call. What users see change: a diagonal line of a
-  v5 file prints through the middle of its box, as an edited one already
-  did (story E3-52); an image crop a v5 file held outside v6's range
-  prints clamped, as the converter writes it; a fit-content roll is
-  measured with the line the model holds; and a valid design the engine
-  cannot draw yet, such as justified text, shows "This design is valid,
-  but part of it cannot be previewed or printed until a later update
-  draws it." in the thermal preview, the code `render.unsupported` of
-  mb-studio-sdk, which `STUDIO_ERROR_CODES` lists.
-  `npm run check:v6-corpus` opens the 18 converted goldens of
-  mb-studio-sdk at the pinned commit and checks their rasters and 284
-  plans byte for byte.
+  it sends at most 100 labels a call, fewer where their combined pages,
+  elements or resources would pass what the engine reads of one document
+  (200, 10,000 and 1,000, `V6_DOCUMENT_LIMITS`, `combinedRuns`), and the
+  sheet PDF goes in runs of whole sheets within them, the later runs from
+  slot 0, joined with pdf-lib. What users see change: a diagonal
+  line of a v5 file prints in the same place with v6's stroke, slightly
+  thinner, as an edited one already did (story E3-52; `elements` prints
+  64,170 dots where it printed 64,192); an image crop a v5 file held
+  outside v6's range prints clamped, as the converter writes it; a
+  fit-content roll is measured with the line the model holds; and a valid
+  design the engine cannot draw yet, such as justified text, shows a
+  "Preview not available yet" badge in the thermal preview's label and,
+  above the label and below the quantity review's preview, "This design is
+  valid, but part of it cannot be previewed or printed until a later
+  update draws it.", the code `render.unsupported` of mb-studio-sdk, which
+  `STUDIO_ERROR_CODES` lists. `npm run check:v6-corpus` opens the 18
+  converted goldens of mb-studio-sdk at the pinned commit and checks their
+  rasters and 284 plans byte for byte, the plans through the editor's own
+  print of the v5 files too.
 
 - **Constraints, data and the document's v6 fields** (story E3-15). In
   the model, a breaking change: an element's `constraints` is v6's

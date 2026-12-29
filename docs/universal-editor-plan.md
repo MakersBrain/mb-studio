@@ -4355,7 +4355,25 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   `tests/browser/v6-output.spec.ts` compares the preview of `groups`,
   `text` and `elements` with their records and shows the justified-text
   message through a test host (`?test-host=preview`), since no control
-  justifies text. Left for a
+  justifies text. What users see change: a diagonal line of a v5 file
+  prints in the same place with v6's stroke, slightly thinner, as an
+  edited one already did (E3-52; `colours` prints 28,193 dots for 28,220,
+  `elements` 64,170 for 64,192, `media-continuous-fit` 3,175 for 3,185);
+  an image crop a v5 file held outside v6's range prints clamped; and a
+  valid design the engine cannot draw yet shows a "Preview not available
+  yet" badge in the label, titled with `render.unsupported`'s message,
+  which the canvas shows in full above the label (outside the chrome the
+  thermal preview hides) and the quantity review below its preview. A
+  batch or sheet PDF sends its labels as one combined document, which the
+  engine reads within `DocumentLimits::default()` (200 pages, 10,000
+  elements, 1,000 resources, named once as `V6_DOCUMENT_LIMITS`): the
+  batch PDF closes a call at 100 labels or a limit, and the sheet PDF goes
+  in runs of whole sheets within them (`combinedRuns`), the first from the
+  chosen slot and the later ones from slot 0, joined with pdf-lib, which
+  loads only for a second run; 201 and 1,000 labels on a 24-slot sheet
+  export as 9 and 42 sheets, which v6 refused at 201. `check:v6-corpus`
+  replays the 284 plan records through the editor's own print too (the
+  adapter's `planPrint`, the v5 files opened as today). Left for a
   follow-up (E3-21b, proposed): the `Engine` object in place of
   `validateV6` and `StudioValidator`, batches through `materialize` and
   the zone methods, La Poste through `importLaPoste`, PDF import through
