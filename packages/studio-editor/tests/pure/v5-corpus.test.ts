@@ -305,16 +305,17 @@ describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
 });
 
 describe('a fit-content label with a line the SDK drew along its box’s diagonal (story E3-52)', () => {
-  it('keeps its length unedited where the module measures it, for the preview, the print and the exports', async () => {
+  it('is measured with the line the model holds, edited or not, since the outputs send v6 (story E3-21)', async () => {
     const text = committed.files.get('media-continuous-fit.mbs.json')!;
     const document = parseDocument(text, emptyCarry());
     expect(Object.keys(document.lineBoxes ?? {})).toHaveLength(1);
     const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
     const length = async (value: typeof document) =>
       (await prepareDocumentForOutput(value, { measurer: sdk })).resolvedLengthMm;
-    // The length the editor before E3-52 measured, and its Export JSON wrote.
-    expect(await length(document)).toBe(23.146);
-    // Once the line is edited, the label is measured with the line the model holds: 0.125 mm longer.
+    // The editor before E3-21 measured the unedited line in its file's box, 23.146 mm, as its Export JSON wrote. v6
+    // has no place for that box (the to-v6 step leaves it out), so the label is measured with the line the model
+    // holds, as the golden's v6 raster draws it: 0.125 mm longer, edited or not.
+    expect(await length(document)).toBe(23.271);
     const { lineBoxes: _boxes, ...edited } = document;
     expect(await length(edited)).toBe(23.271);
   });

@@ -199,7 +199,8 @@ describe('materialization for review, PDF and print', () => {
     expect(pages.map(({ copies }) => copies)).toEqual([1, 1, 1]);
   });
 
-  it('keeps large artwork in separate SDK requests while preserving page counts and order', async () => {
+  // Story E3-21: no budget of document bytes splits a batch any more, since resources cross to the engine by hash.
+  it('sends large artwork in one request of up to 100 labels while preserving page counts and order', async () => {
     const sdk = materializer();
     const pages = await materializeBatchPages(dataLabel(), sdk, [], 'copies');
     const payload = 'A'.repeat(2 * 1024 * 1024);
@@ -210,7 +211,7 @@ describe('materialization for review, PDF and print', () => {
       return pdf.save();
     });
     const result = await PDFDocument.load(await exportBatchPdf({ exportPdf }, pages));
-    expect(exportPdf).toHaveBeenCalledTimes(2);
+    expect(exportPdf).toHaveBeenCalledTimes(1);
     expect(result.getPages().map((page) => page.getWidth())).toEqual([18, 18, 18, 18, 72, 72]);
   });
 });

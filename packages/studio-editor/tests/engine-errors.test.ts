@@ -399,12 +399,14 @@ describe('through the engine worker (E2-36)', () => {
       id: MARKER,
       paperWidthUm: 210_000,
       paperHeightUm: 297_000,
-      slots: [{ xUm: 0, yUm: 0, widthUm: 50_000, heightUm: 30_000 }],
+      // A slot past the paper's right edge. Since story E3-21 the sheet goes through the v6 export, whose label-sheet
+      // profile the schema checks first: its dpi is one the schema allows.
+      slots: [{ xUm: 200_000, yUm: 0, widthUm: 50_000, heightUm: 30_000 }],
     };
-    const error = await failure(sdk.exportSheetPdf([], layout, { firstSlot: 0, dpi: 0 }));
-    expectStudioError(error, 'sheet.invalid_dpi');
+    const error = await failure(sdk.exportSheetPdf([defaultDocument()], layout, { firstSlot: 0, dpi: 300 }));
+    expectStudioError(error, 'sheet.slot_outside_paper');
     expect(events).toContainEqual(
-      expect.objectContaining({ operation: 'export', outcome: 'failed', errorCode: 'sheet.invalid_dpi' }),
+      expect.objectContaining({ operation: 'export', outcome: 'failed', errorCode: 'sheet.slot_outside_paper' }),
     );
   });
 

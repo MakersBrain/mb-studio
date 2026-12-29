@@ -22,6 +22,8 @@ export {
 export * from './batch-jobs.js';
 export * from './engine.js';
 export * from './inline-host.js';
+// The v6 document the outputs send to the engine (story E3-21).
+export * from './engine-document.js';
 export * from './materialization.js';
 // The .mbs package reader of story E3-17 and writer of story E3-18, which only the engine worker runs.
 export * from './package/errors.js';

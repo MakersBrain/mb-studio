@@ -41,9 +41,12 @@ import { setPage } from './helpers/page.js';
  */
 
 const BUILD = { name: 'mb-printer-wasm', version: '0.1.0', commit: 'c0ffee', dirty: false, protocolSourceCommit: 'p1' };
+/** What the v6 `measure` returns for the default document's page (story E3-21). */
 const MEASUREMENT = {
   layoutVersion: 'layout-v1',
-  elements: [{ instanceId: 'e1', sourceElementId: 'e1', bounds: { x: 1_000, y: 2_000, width: 3_000, height: 4_000 } }],
+  pages: [
+    { page: 'page-1', elements: [{ element: 'e1', bounds: { x: 1_000, y: 2_000, width: 3_000, height: 4_000 } }] },
+  ],
 };
 const SHEET_PLAN = {
   pageCount: 1,
@@ -67,7 +70,22 @@ function fakeWasm(): FakeWasm {
     buildInfo: vi.fn(() => JSON.stringify(BUILD)),
     putResource: vi.fn(),
     evaluate: vi.fn(() => ''),
-    measureDocument: vi.fn(() => JSON.stringify(MEASUREMENT)),
+    measureDocument: vi.fn(() => '{}'),
+    // The v6 functions the outputs call since story E3-21.
+    measure: vi.fn(() => JSON.stringify(MEASUREMENT)),
+    renderPage: vi.fn(() => ({
+      kind: 'rgba',
+      width: 1,
+      height: 1,
+      dpi: 203,
+      pixels: new Uint8Array([0, 0, 0, 255]),
+      media: { widthUm: 125, heightUm: 125, continuous: false },
+    })),
+    exportDocument: vi.fn((_document: Uint8Array, request: string) =>
+      (JSON.parse(request) as { format: string }).format === 'png'
+        ? new Uint8Array([137, 80, 78, 71])
+        : new Uint8Array([37, 80, 68, 70]),
+    ),
     materializeRecord: vi.fn((document: string) => document),
     planZoneBatch: vi.fn(() => '{}'),
     materializeZoneBatch: vi.fn(() => '[]'),
@@ -76,7 +94,7 @@ function fakeWasm(): FakeWasm {
     renderBatchPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
     planSheet: vi.fn(() => JSON.stringify(SHEET_PLAN)),
     buildSheetPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
-    renderMonoPage: vi.fn(() => ({
+    renderMonoPageV6: vi.fn(() => ({
       kind: 'mono',
       width: 8,
       height: 1,
@@ -143,9 +161,9 @@ describe('createWorkerSdk and serveEngine', () => {
     expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
     const materialized = await sdk.materializeRecord(document, { name: 'Ada' });
     expect(materialized.title).toBe(document.title);
-    expect(worker.renderPng).toHaveBeenCalledTimes(1);
-    expect(worker.renderBatchPdf).toHaveBeenCalledTimes(1);
-    expect(worker.measureDocument).toHaveBeenCalledTimes(1);
+    // The PNG and the PDF, each through the v6 export (story E3-21).
+    expect(worker.exportDocument).toHaveBeenCalledTimes(2);
+    expect(worker.measure).toHaveBeenCalledTimes(1);
     expect(worker.validateDocument).toHaveBeenCalledTimes(1);
     expect(worker.materializeRecord).toHaveBeenCalledTimes(1);
 
@@ -154,7 +172,7 @@ describe('createWorkerSdk and serveEngine', () => {
     // The worker's one call is its warm-up's, before it posted its printer module (E2-45a).
     expect(worker.printerCapabilities).toHaveBeenCalledTimes(1);
     expect(sdk.buildInfo).toEqual(BUILD);
-    for (const name of ['renderPng', 'renderBatchPdf', 'measureDocument', 'validateDocument', 'materializeRecord'])
+    for (const name of ['exportDocument', 'measure', 'validateDocument', 'materializeRecord'])
       expect(page[name as keyof FakeWasm], name).not.toHaveBeenCalled();
     expect(typeof sdk.executePlan).toBe('function');
     expect(typeof sdk.statusPlan).toBe('function');
@@ -167,7 +185,7 @@ describe('createWorkerSdk and serveEngine', () => {
     const { sdk, worker, page } = connect();
     const [printer] = await sdk.printerDefinitions();
     const pixels = Uint8Array.of(0b1010_0000);
-    worker.renderMonoPage.mockImplementation((): SdkMonoPage => ({
+    worker.renderMonoPageV6.mockImplementation((): SdkMonoPage => ({
       kind: 'mono',
       width: 8,
       height: 1,
@@ -189,8 +207,8 @@ describe('createWorkerSdk and serveEngine', () => {
     const plan = await sdk.plan(document, printer, { copies: 1 });
     expect(plan).toMatchObject({ protocol: 'brother', totalBytes: 2 });
     expect(plan.actions[0]).toMatchObject({ type: 'write', data: Uint8Array.of(0x1b, 0x40) });
-    expect(worker.renderMonoPage).toHaveBeenCalledTimes(1);
-    expect(page.renderMonoPage).not.toHaveBeenCalled();
+    expect(worker.renderMonoPageV6).toHaveBeenCalledTimes(1);
+    expect(page.renderMonoPageV6).not.toHaveBeenCalled();
     expect(worker.plan).toHaveBeenCalledTimes(1);
     expect(page.plan).not.toHaveBeenCalled();
     expect(worker.plan.mock.calls[0][0]).toBe('m110s');
@@ -212,7 +230,7 @@ describe('createWorkerSdk and serveEngine', () => {
 
     const brother = { ...printer, protocols: ['brother'] };
     await sdk.planBatch!([document, defaultDocument()], brother, { copies: 1 });
-    expect(worker.renderMonoPage).toHaveBeenCalledTimes(3);
+    expect(worker.renderMonoPageV6).toHaveBeenCalledTimes(3);
     expect(planned[1]).toHaveLength(2);
     expect(JSON.parse(worker.plan.mock.calls[1][2] as string)).toMatchObject({ batch: true });
     expect(page.plan).not.toHaveBeenCalled();
@@ -227,8 +245,8 @@ describe('createWorkerSdk and serveEngine', () => {
     worker.plan.mockClear();
     const documents = Array.from({ length: 40 }, () => defaultDocument());
     let preview: Promise<unknown> | undefined;
-    worker.renderPng.mockImplementation(() => (methods.push('preview'), new Uint8Array([137, 80, 78, 71])));
-    worker.renderMonoPage.mockImplementation(() => {
+    worker.exportDocument.mockImplementation(() => (methods.push('preview'), new Uint8Array([137, 80, 78, 71])));
+    worker.renderMonoPageV6.mockImplementation(() => {
       // A preview asked for while the first part renders runs before the next part.
       preview ??= sdk.exportPng(defaultDocument());
       methods.push('render');
@@ -282,7 +300,7 @@ describe('createWorkerSdk and serveEngine', () => {
       pixels: new Uint8Array(1),
       media: { widthUm: 1_000, heightUm: 125, continuous: false },
     });
-    worker.renderMonoPage.mockImplementation(page);
+    worker.renderMonoPageV6.mockImplementation(page);
     const documents = Array.from({ length: count }, () => defaultDocument());
     return { ...connected, brother, calls, answers, posted, documents, page };
   }
@@ -290,7 +308,7 @@ describe('createWorkerSdk and serveEngine', () => {
   it('drops the pages of a job whose last part fails, in the worker that holds them (E2-45a)', async () => {
     const { sdk, worker, brother, calls, answers, documents, page } = await recordedPrint(40);
     let renders = 0;
-    worker.renderMonoPage.mockImplementation(() => {
+    worker.renderMonoPageV6.mockImplementation(() => {
       if (++renders === 35) throw 'raster dimensions exceed processing limit';
       return page();
     });
@@ -346,7 +364,7 @@ describe('createWorkerSdk and serveEngine', () => {
       (thrown: unknown) => thrown,
     );
     expect(error).toBe('printer protocol does not support native variable-raster batches');
-    expect(worker.renderMonoPage).not.toHaveBeenCalled();
+    expect(worker.renderMonoPageV6).not.toHaveBeenCalled();
     expect(page.plan).not.toHaveBeenCalled();
     // One blank page per document, with the document's media.
     expect((worker.plan.mock.calls[0][1] as SdkMonoPage[]).map(({ width, height }) => [width, height])).toEqual([
@@ -369,7 +387,7 @@ describe('createWorkerSdk and serveEngine', () => {
   it("throws the worker's render error of a print as the module threw it, and plans nothing", async () => {
     const { sdk, worker, page } = connect();
     const [printer] = await sdk.printerDefinitions();
-    worker.renderMonoPage.mockImplementation(() => {
+    worker.renderMonoPageV6.mockImplementation(() => {
       throw 'raster dimensions exceed processing limit';
     });
     worker.plan.mockClear();
@@ -382,7 +400,7 @@ describe('createWorkerSdk and serveEngine', () => {
   it('counts renders, measurements and materializations on the page, before each call is posted', async () => {
     const calls: string[] = [];
     const { sdk, worker } = connect({ onCall: (call) => calls.push(call) });
-    worker.renderPng.mockImplementation(() => {
+    worker.renderPage.mockImplementation(() => {
       throw 'raster dimensions exceed processing limit';
     });
     const document = defaultDocument();
@@ -401,10 +419,13 @@ describe('createWorkerSdk and serveEngine', () => {
     const layout = SHEET_PLAN.layout as never;
     await sdk.planSheet({ itemCount: 1, label: { widthUm: 50_000, heightUm: 30_000 } } as never, layout, {} as never);
     order.push('planned');
-    worker.buildSheetPdf.mockImplementation(() => {
+    // The sheet goes through the v6 export since story E3-21.
+    worker.exportDocument.mockImplementation(() => {
       throw Object.assign(new Error('The sheet layout is invalid.'), { code: 'sheet.invalid_layout' });
     });
-    const failed = await sdk.exportSheetPdf([defaultDocument()], layout, {} as never).catch((error: unknown) => error);
+    const failed = await sdk
+      .exportSheetPdf([defaultDocument()], layout, { firstSlot: 0, dpi: 300 })
+      .catch((error: unknown) => error);
     order.push('failed');
     expect(order).toEqual(['plan completed', 'planned', 'export failed', 'failed']);
     expect(failed).toBeInstanceOf(Error);
@@ -414,12 +435,14 @@ describe('createWorkerSdk and serveEngine', () => {
   it('passes the error code of a failed sheet export to diagnostics', async () => {
     const events: SheetDiagnostic[] = [];
     const { sdk, worker } = connect({ diagnostics: (event) => events.push(event) });
-    worker.buildSheetPdf.mockImplementation(() => {
+    worker.exportDocument.mockImplementation(() => {
       throw Object.assign(new Error('Too many sheets.'), { code: 'sheet.limit_exceeded' });
     });
-    await expect(sdk.exportSheetPdf([], SHEET_PLAN.layout as never, {} as never)).rejects.toThrow('Too many sheets.');
+    await expect(
+      sdk.exportSheetPdf([defaultDocument()], SHEET_PLAN.layout as never, { firstSlot: 0, dpi: 300 }),
+    ).rejects.toThrow('Too many sheets.');
     expect(events).toEqual([
-      expect.objectContaining({ operation: 'export', outcome: 'failed', errorCode: 'sheet.limit_exceeded', items: 0 }),
+      expect.objectContaining({ operation: 'export', outcome: 'failed', errorCode: 'sheet.limit_exceeded', items: 1 }),
     ]);
   });
 });
@@ -427,7 +450,7 @@ describe('createWorkerSdk and serveEngine', () => {
 describe('errors from the worker', () => {
   it("throws the Rust error's text as the same string", async () => {
     const { sdk, worker } = connect();
-    worker.measureDocument.mockImplementation(() => {
+    worker.measure.mockImplementation(() => {
       throw 'zone cycle detected';
     });
     const error = await sdk.measure!(defaultDocument()).catch((thrown: unknown) => thrown);
@@ -467,7 +490,7 @@ describe('errors from the worker', () => {
       code: 'continuous.unresolved_document',
       message: 'Continuous labels must be prepared before rendering, export, or printing.',
     });
-    expect(worker.renderPng).not.toHaveBeenCalled();
+    expect(worker.exportDocument).not.toHaveBeenCalled();
   });
 
   it('throws the built-in error class of the same name, so String(error) reads as it did', async () => {
@@ -481,10 +504,10 @@ describe('errors from the worker', () => {
       new DOMException('The source image could not be decoded.', 'EncodingError'),
     ];
     for (const error of thrown) {
-      worker.renderBatchPdf.mockImplementationOnce(() => {
+      worker.exportDocument.mockImplementationOnce(() => {
         throw error;
       });
-      const received = await sdk.exportPdf([]).catch((reason: unknown) => reason);
+      const received = await sdk.exportPdf([defaultDocument()]).catch((reason: unknown) => reason);
       expect(String(received)).toBe(String(error));
       expect(received).toBeInstanceOf(error.constructor);
       expect((received as Error).name).toBe(error.name);
@@ -496,27 +519,27 @@ describe('errors from the worker', () => {
     class LayoutError extends Error {
       override name = 'LayoutError';
     }
-    worker.renderBatchPdf.mockImplementation(() => {
+    worker.exportDocument.mockImplementation(() => {
       throw new LayoutError('no room');
     });
-    const received = await sdk.exportPdf([]).catch((reason: unknown) => reason);
+    const received = await sdk.exportPdf([defaultDocument()]).catch((reason: unknown) => reason);
     expect(received).toBeInstanceOf(Error);
     expect((received as Error).message).toBe('no room');
   });
 
   it('throws an Error with a fixed message for a value of no known kind, never the value', async () => {
     const { sdk, worker } = connect();
-    worker.renderBatchPdf.mockImplementation(() => {
+    worker.exportDocument.mockImplementation(() => {
       throw { secret: 'token' };
     });
-    const error = await sdk.exportPdf([]).catch((thrown: unknown) => thrown);
+    const error = await sdk.exportPdf([defaultDocument()]).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe('The engine failed with an error it did not describe.');
   });
 
   it('cuts a message longer than the wire carries, and keeps its kind', async () => {
     const { sdk, worker } = connect();
-    worker.measureDocument.mockImplementation(() => {
+    worker.measure.mockImplementation(() => {
       throw 'x'.repeat(2_000);
     });
     const error = await sdk.measure!(defaultDocument()).catch((thrown: unknown) => thrown);
@@ -549,8 +572,9 @@ describe('arguments that cross to the worker', () => {
     });
     expect(await sdk.exportPng(document)).toEqual(new Uint8Array([137, 80, 78, 71]));
     expect(await sdk.exportPdf([document, document])).toEqual(new Uint8Array([37, 80, 68, 70]));
-    expect(worker.renderPng.mock.calls[0][0]).not.toContain('resolutionStamp');
-    expect(worker.renderBatchPdf.mock.calls[0][0]).not.toContain('resolutionStamp');
+    const sent = (index: number) => new TextDecoder().decode(worker.exportDocument.mock.calls[index][0] as Uint8Array);
+    expect(sent(0)).not.toContain('resolutionStamp');
+    expect(sent(1)).not.toContain('resolutionStamp');
   });
 
   it('attaches each stamp to its own document, and to nothing else', async () => {
@@ -562,9 +586,9 @@ describe('arguments that cross to the worker', () => {
     });
     await expect(sdk.exportPdf([resolved, unresolved])).rejects.toBeInstanceOf(ContinuousMediaError);
     await expect(sdk.exportPdf([unresolved, resolved])).rejects.toBeInstanceOf(ContinuousMediaError);
-    expect(worker.renderBatchPdf).not.toHaveBeenCalled();
+    expect(worker.exportDocument).not.toHaveBeenCalled();
     await sdk.exportPdf([resolved, resolved]);
-    expect(worker.renderBatchPdf).toHaveBeenCalledTimes(1);
+    expect(worker.exportDocument).toHaveBeenCalledTimes(1);
   });
 
   it('sends a value that names the old stamp key, or looks like a stamp, as it is', async () => {
@@ -587,7 +611,7 @@ describe('arguments that cross to the worker', () => {
     await sdk.exportPng(proxied);
     const inline = fakeWasm();
     await createPrinterSdk(inline, inline).exportPng(document);
-    expect(worker.renderPng.mock.calls[0][0]).toBe(inline.renderPng.mock.calls[0][0]);
+    expect(worker.exportDocument.mock.calls[0]).toEqual(inline.exportDocument.mock.calls[0]);
   });
 
   it("copies the caller's bytes instead of transferring them", async () => {
@@ -695,8 +719,8 @@ describe('the Studio module, compiled once in the worker (E2-29, E2-34)', () => 
     expect((await ready.printerDefinitions()).map((printer) => printer.id)).toEqual(['m110s']);
     expect(page.printerCapabilities).toHaveBeenCalledTimes(1);
     expect(await ready.exportPng(defaultDocument())).toEqual(new Uint8Array([137, 80, 78, 71]));
-    expect(worker.renderPng).toHaveBeenCalledTimes(1);
-    expect(page.renderPng).not.toHaveBeenCalled();
+    expect(worker.exportDocument).toHaveBeenCalledTimes(1);
+    expect(page.exportDocument).not.toHaveBeenCalled();
     // The Studio build is the one the worker reported in ready; the page read only its printer module's.
     expect(builds).toEqual([BUILD]);
     expect(ready.buildInfo).toEqual(BUILD);
@@ -842,7 +866,7 @@ describe('the printer module, compiled and warmed up in the worker and posted to
     worker.plan.mockClear();
     await ready.plan(defaultDocument(), (await ready.printerDefinitions())[0], { copies: 1 });
     expect(worker.plan).toHaveBeenCalledTimes(1);
-    expect(studio.renderMonoPage).toHaveBeenCalledTimes(1);
+    expect(studio.renderMonoPageV6).toHaveBeenCalledTimes(1);
   });
 
   it('gives the page none where the worker loads none, and every print then fails', async () => {
@@ -957,7 +981,8 @@ describe('stale calls and long jobs (E2-30)', () => {
     }
     module.resolve(both(worker));
     expect((await measured).layoutVersion).toBe('layout-v1');
-    expect(worker.renderPng).not.toHaveBeenCalled();
+    expect(worker.renderPage).not.toHaveBeenCalled();
+    expect(worker.exportDocument).not.toHaveBeenCalled();
     expect(worker.materializeRecord).not.toHaveBeenCalled();
   });
 
@@ -974,8 +999,8 @@ describe('stale calls and long jobs (E2-30)', () => {
     });
     expect(calls).toEqual([]);
     await sdk.exportPdf([document]);
-    expect(worker.measureDocument).not.toHaveBeenCalled();
-    expect(worker.renderBatchPdf).toHaveBeenCalledOnce();
+    expect(worker.measure).not.toHaveBeenCalled();
+    expect(worker.exportDocument).toHaveBeenCalledOnce();
   });
 
   it('keeps the call on the page and sends the arguments before it, as the adapter takes them', async () => {
@@ -994,7 +1019,7 @@ describe('stale calls and long jobs (E2-30)', () => {
     await page.materializeZoneBatch(document, [{ name: 'Ada' }], { ...options, zoneIds: ['a'] }, { signal });
     expect(worker.materializeRecord.mock.calls).toEqual(inline.materializeRecord.mock.calls);
     expect(worker.materializeZoneBatch.mock.calls).toEqual(inline.materializeZoneBatch.mock.calls);
-    expect(worker.renderBatchPdf).toHaveBeenCalledOnce();
+    expect(worker.exportDocument).toHaveBeenCalledOnce();
     expect(calls).toEqual(['materialize', 'measure']);
   });
 
@@ -1012,21 +1037,21 @@ describe('stale calls and long jobs (E2-30)', () => {
     ];
     for (const call of calls)
       await expect(call).rejects.toMatchObject({ name: 'AbortError', message: 'The call was cancelled.' });
-    for (const name of ['renderPng', 'measureDocument', 'renderBatchPdf', 'materializeRecord', 'materializeZoneBatch'])
+    for (const name of ['renderPage', 'measure', 'exportDocument', 'materializeRecord', 'materializeZoneBatch'])
       expect(inline[name as keyof FakeWasm], name).not.toHaveBeenCalled();
   });
 
   it('stops waiting for a call that runs when its signal fires, and runs the next call', async () => {
     const { sdk, worker } = connect();
     const controller = new AbortController();
-    worker.measureDocument.mockImplementationOnce(() => {
+    worker.measure.mockImplementationOnce(() => {
       controller.abort();
       return JSON.stringify(MEASUREMENT);
     });
     await expect(sdk.measure!(defaultDocument(), { signal: controller.signal })).rejects.toMatchObject({
       name: 'AbortError',
     });
-    expect(worker.measureDocument).toHaveBeenCalledOnce();
+    expect(worker.measure).toHaveBeenCalledOnce();
     expect((await sdk.measure!(defaultDocument())).layoutVersion).toBe('layout-v1');
   });
 
@@ -1040,8 +1065,13 @@ describe('stale calls and long jobs (E2-30)', () => {
         name,
         typeof value === 'function'
           ? (...args: unknown[]) => {
-              order.push(name);
-              if (name === 'renderBatchPdf') preview ??= sdk.exportPng(jobs[0].document);
+              // An export is named by its format (story E3-21): the chunks are PDFs, the preview a PNG.
+              const call =
+                name === 'exportDocument'
+                  ? `export ${(JSON.parse(args[1] as string) as { format: string }).format}`
+                  : name;
+              order.push(call);
+              if (call === 'export pdf') preview ??= sdk.exportPng(jobs[0].document);
               return (value as (...input: unknown[]) => unknown)(...args);
             }
           : value,
@@ -1056,11 +1086,11 @@ describe('stale calls and long jobs (E2-30)', () => {
     const progress: number[] = [];
     const pdf = await exportBatchPdf(sdk, jobs, { onProgress: ({ done }) => progress.push(done) });
     const png = await preview!;
-    expect(order.filter((name) => name === 'renderBatchPdf' || name === 'renderPng')).toEqual([
-      'renderBatchPdf',
-      'renderPng',
-      'renderBatchPdf',
-      'renderBatchPdf',
+    expect(order.filter((name) => name.startsWith('export '))).toEqual([
+      'export pdf',
+      'export png',
+      'export pdf',
+      'export pdf',
     ]);
     expect(progress).toEqual([100, 200, 300]);
     expect([...png.subarray(0, 4)]).toEqual([137, 80, 78, 71]);
@@ -1128,7 +1158,7 @@ describe('a worker that stops (E2-32)', () => {
     const { sdk, workers } = restartable();
     const brother = { ...(await sdk.printerDefinitions())[0], protocols: ['brother'] };
     let renders = 0;
-    workers[0].wasm.renderMonoPage.mockImplementation(() => {
+    workers[0].wasm.renderMonoPageV6.mockImplementation(() => {
       // A preview's render traps while the first part waits for its answer: the worker stops after the part.
       if (++renders === 16) void sdk.exportPng(defaultDocument()).catch(() => undefined);
       return {
@@ -1140,15 +1170,15 @@ describe('a worker that stops (E2-32)', () => {
         media: { widthUm: 1_000, heightUm: 125, continuous: false },
       };
     });
-    workers[0].wasm.renderPng.mockImplementation(trap);
+    workers[0].wasm.exportDocument.mockImplementation(trap);
     const documents = Array.from({ length: 40 }, () => defaultDocument());
     await expect(sdk.planBatch!(documents, brother, { copies: 1 })).rejects.toThrow(STOPPED);
     expect(workers[0].terminated).toBe(true);
     // No part of the job reached a new worker.
-    expect(workers.slice(1).every(({ wasm }) => wasm.renderMonoPage.mock.calls.length === 0)).toBe(true);
+    expect(workers.slice(1).every(({ wasm }) => wasm.renderMonoPageV6.mock.calls.length === 0)).toBe(true);
     // The next print runs whole in a new worker.
     await sdk.planBatch!(documents, brother, { copies: 1 });
-    expect(workers.at(-1)!.wasm.renderMonoPage).toHaveBeenCalledTimes(40);
+    expect(workers.at(-1)!.wasm.renderMonoPageV6).toHaveBeenCalledTimes(40);
   });
 
   it('fails the running and queued calls once with engine.crashed, and runs the next call in a new worker', async () => {
@@ -1167,7 +1197,7 @@ describe('a worker that stops (E2-32)', () => {
     expect(workers).toHaveLength(1);
     expect((await sdk.measure!(document)).layoutVersion).toBe('layout-v1');
     expect(workers).toHaveLength(2);
-    expect(workers[1].wasm.measureDocument).toHaveBeenCalledOnce();
+    expect(workers[1].wasm.measure).toHaveBeenCalledOnce();
     // Later calls stay on the new worker.
     await sdk.validate(document);
     expect(workers).toHaveLength(2);
@@ -1175,7 +1205,7 @@ describe('a worker that stops (E2-32)', () => {
 
   it('stops a worker whose module traps: the call and those queued behind it fail, and none reaches the module', async () => {
     const { sdk, workers } = restartable((worker, index) => {
-      if (index === 0) worker.measureDocument.mockImplementation(trap);
+      if (index === 0) worker.measure.mockImplementation(trap);
     });
     const document = defaultDocument();
     const trapped = sdk.measure!(document);
@@ -1219,15 +1249,15 @@ describe('a worker that stops (E2-32)', () => {
     const recursion = Object.assign(new Error('too much recursion'), { name: 'InternalError' });
     const { sdk, workers } = restartable((worker, index) => {
       if (index === 0)
-        worker.renderPng.mockImplementation(() => {
+        worker.exportDocument.mockImplementation(() => {
           throw new RangeError('Maximum call stack size exceeded');
         });
       if (index === 1)
-        worker.renderPng.mockImplementation(() => {
+        worker.exportDocument.mockImplementation(() => {
           throw recursion;
         });
       if (index === 2)
-        worker.renderPng.mockImplementationOnce(() => {
+        worker.exportDocument.mockImplementationOnce(() => {
           throw new RangeError('Invalid array length');
         });
     });
@@ -1271,7 +1301,7 @@ describe('a worker that stops (E2-32)', () => {
 
   it('answers every call after a trap with engine.crashed, without calling the module again', async () => {
     const wasm = fakeWasm();
-    wasm.measureDocument.mockImplementation(trap);
+    wasm.measure.mockImplementation(trap);
     const { port1, port2 } = new MessageChannel();
     const dispatcher = serveEngine(async () => both(wasm), port2);
     const client = createHostClient(port1, { transferArguments: false });
@@ -1352,7 +1382,7 @@ describe('a worker that stops (E2-32)', () => {
     // Every worker's module traps in `validate`, and fails to measure with the Rust error's text.
     const { sdk, workers } = restartable((worker) => {
       worker.validateDocument.mockImplementation(trap);
-      worker.measureDocument.mockImplementation(() => {
+      worker.measure.mockImplementation(() => {
         throw 'layout failed';
       });
     });

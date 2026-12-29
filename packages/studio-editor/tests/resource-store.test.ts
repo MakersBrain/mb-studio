@@ -207,7 +207,10 @@ function spied<T extends object = StudioSdkWasm>(module: T = wasm as T) {
 }
 
 const sum = (sizes: number[]) => sizes.reduce((total, size) => total + size, 0);
-/** The characters of text each call of a spied module's functions other than `putResource` was given, in order. */
+/**
+ * The characters of text, and the bytes of a document the v6 functions take as bytes (story E3-21), each call of a
+ * spied module's functions other than `putResource` was given, in order.
+ */
 function jsonIn(module: ReturnType<typeof spied>): number[] {
   return Object.entries(module)
     .filter(([name, value]) => name !== 'putResource' && vi.isMockFunction(value))
@@ -215,7 +218,8 @@ function jsonIn(module: ReturnType<typeof spied>): number[] {
       (value as ReturnType<typeof vi.fn>).mock.invocationCallOrder.map((order, index) => ({
         order,
         json: (value as ReturnType<typeof vi.fn>).mock.calls[index].reduce(
-          (total: number, arg: unknown) => total + (typeof arg === 'string' ? arg.length : 0),
+          (total: number, arg: unknown) =>
+            total + (typeof arg === 'string' ? arg.length : arg instanceof Uint8Array ? arg.byteLength : 0),
           0,
         ),
       })),
@@ -358,8 +362,9 @@ describe('resources sent to the engine worker once', () => {
     }
     const module = spied({
       ...wasm,
-      // A copy, since the worker transfers it.
-      renderBatchPdf: (input: string) => blank.get((JSON.parse(input) as unknown[]).length)!.slice(),
+      // A copy, since the worker transfers it: one page for each page the export names (story E3-21).
+      exportDocument: (_document: Uint8Array, request: string) =>
+        blank.get((JSON.parse(request) as { pages: string[] }).pages.length)!.slice(),
     });
     const { sdk, traffic } = connect(module);
     const document: LabelDocument = {
@@ -384,18 +389,24 @@ describe('resources sent to the engine worker once', () => {
     expect((pages[999].document.resources[0] as ResourceFile).dataBase64).toBe(FIXTURE.resources[0].dataBase64);
     await exportBatchPdf(sdk, pages);
     // The PDF the module built crosses back as it did; the documents and records are what counts.
-    const pdfs = sum(module.renderBatchPdf.mock.results.map(({ value }) => (value as Uint8Array).byteLength));
+    const pdfs = sum(module.exportDocument.mock.results.map(({ value }) => (value as Uint8Array).byteLength));
     const total = sum(traffic.sent) + sum(traffic.received) - pdfs;
     // About 546 MB before E2-31: the artwork in and out of each materialization, and in again for the export.
     expect(total).toBeLessThanOrEqual(15_000_000);
     expect(module.materializeRecord).toHaveBeenCalledTimes(1_000);
-    // The module was given each document without its artwork, which it read from its store, where it went once.
-    const exported = module.renderBatchPdf.mock.calls.flatMap(([json]) => JSON.parse(json as string) as unknown[]);
-    expect(exported).toHaveLength(1_000);
-    for (const sent of exported) {
-      const [resource] = (sent as { resources: { sha256: string; dataBase64: string }[] }).resources;
-      expect([resource.sha256, resource.dataBase64]).toEqual([FIXTURE.resources[0].sha256, '']);
-    }
+    // The module was given each chunk's labels as the pages of one document (story E3-21), without their artwork,
+    // which it read from its store, where it went once.
+    const exported = module.exportDocument.mock.calls.map(([bytes, request]) => ({
+      document: JSON.parse(new TextDecoder().decode(bytes as Uint8Array)) as {
+        resources: { sha256: string; dataBase64: string }[];
+      },
+      pages: (JSON.parse(request as string) as { pages: string[] }).pages,
+    }));
+    expect(sum(exported.map(({ pages }) => pages.length))).toBe(1_000);
+    for (const { document: sent } of exported)
+      expect(sent.resources.map(({ sha256, dataBase64 }) => [sha256, dataBase64])).toEqual([
+        [FIXTURE.resources[0].sha256, ''],
+      ]);
     expect(module.putResource).toHaveBeenCalledOnce();
   }, 60_000);
 
@@ -525,12 +536,14 @@ describe('resources sent to the engine worker once', () => {
     const { sdk, traffic } = connect(module);
     const document = label();
     embedFont(document, 'font-lost', font);
-    expect(await sdk.measure!(document)).toEqual(await createPrinterSdk(wasm, printerModule).measure!(document));
+    // `validate` reads every resource of the document; the v6 `measure`, which the outputs call since story E3-21,
+    // reads only the fonts its stories name, and this font is named by none.
+    expect(await sdk.validate(document)).toEqual(await createPrinterSdk(wasm, printerModule).validate(document));
     // The call, its retry with every resource put again, then nothing more.
-    expect(module.measureDocument).toHaveBeenCalledTimes(2);
+    expect(module.validateDocument).toHaveBeenCalledTimes(2);
     expect(module.putResource.mock.calls.filter(([sha256]) => sha256 === font.sha256)).toHaveLength(2);
     traffic.sent.length = 0;
-    await sdk.measure!(document);
+    await sdk.validate(document);
     expect(traffic.sent).toHaveLength(1);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
   });
@@ -548,8 +561,8 @@ describe('resources sent to the engine worker once', () => {
     const { sdk } = connect(module);
     const document = label();
     fonts.forEach((font, index) => embedFont(document, `font-lost-${index}`, font, `Font${index}`));
-    expect(await sdk.measure!(document)).toEqual(await createPrinterSdk(wasm, printerModule).measure!(document));
-    expect(module.measureDocument).toHaveBeenCalledTimes(2);
+    expect(await sdk.validate(document)).toEqual(await createPrinterSdk(wasm, printerModule).validate(document));
+    expect(module.validateDocument).toHaveBeenCalledTimes(2);
     for (const { sha256 } of fonts)
       expect(module.putResource.mock.calls.filter(([put]) => put === sha256)).toHaveLength(2);
   });
@@ -922,7 +935,7 @@ describe('cancelled calls and resources (E2-30)', () => {
     expect(traffic.sent).toHaveLength(3);
     expect(traffic.sent[0]).toBeGreaterThan(178_304);
     expect(traffic.sent[2]).toBeGreaterThan(178_304);
-    expect(module.measureDocument).toHaveBeenCalledOnce();
+    expect(module.measure).toHaveBeenCalledOnce();
     traffic.sent.length = 0;
     await sdk.measure!(document);
     expect(traffic.sent).toHaveLength(1);
@@ -1271,12 +1284,26 @@ describe('retaining only the open documents resources (E2-47)', () => {
   }
 
   it('keeps the labels of an export running while another document opens', async () => {
-    const module = spied();
+    // The module answers each export with as many blank pages as it names: the retains are what counts.
+    const blank = async (count: number) => {
+      const pdf = await PDFDocument.create();
+      for (let page = 0; page < count; page++) pdf.addPage([85, 57]);
+      return pdf.save();
+    };
+    const pdfs = new Map([
+      [100, await blank(100)],
+      [1, await blank(1)],
+    ]);
+    const module = spied({
+      ...wasm,
+      exportDocument: (_document: Uint8Array, request: string) =>
+        pdfs.get((JSON.parse(request) as { pages: string[] }).pages.length)!.slice(),
+    });
     const sdk = midJob(module, 'exportPdf');
-    // Two chunks: the labels' JSON passes the 4 MiB of one request.
-    const jobs = Array.from({ length: 30 }, () => ({ document: label(), copies: 1 }));
+    // Two chunks: 100 labels a call, the most the engine exports (story E3-21).
+    const jobs = Array.from({ length: 101 }, () => ({ document: label(), copies: 1 }));
     await exportBatchPdf(sdk, jobs);
-    expect(module.renderBatchPdf).toHaveBeenCalledTimes(2);
+    expect(module.exportDocument).toHaveBeenCalledTimes(2);
     // The lists sent before the export ended, the one between the chunks included, kept the artwork: the second chunk
     // put nothing.
     const kept = [JSON.stringify([FIXTURE.resources[0].sha256])];
@@ -1284,7 +1311,6 @@ describe('retaining only the open documents resources (E2-47)', () => {
     expect(module.putResource).toHaveBeenCalledOnce();
     // Once the export ended, the artwork goes with the next list.
     await vi.waitFor(() => expect(module.retainResources.mock.calls.at(-1)).toEqual(['[]']), { timeout: 2_000 });
-    // 30 labels rendered into two PDFs: about 3 s here, more on a loaded runner.
   }, 20_000);
 
   it('keeps the template of a batch materializing while another document opens', async () => {
@@ -1319,16 +1345,16 @@ describe('retaining only the open documents resources (E2-47)', () => {
     expect(printer).toBeDefined();
     // Two parts (E2-45a): another document replaces the open one while the first renders, so its list goes before the
     // second part.
-    const render = module.renderMonoPage.getMockImplementation()!;
+    const render = module.renderMonoPageV6.getMockImplementation()!;
     let replaced = false;
-    module.renderMonoPage.mockImplementation((input: string) => {
+    module.renderMonoPageV6.mockImplementation((document: Uint8Array, page: string, options: string) => {
       if (!replaced) {
         replaced = true;
         open.session = 2;
         open.document = defaultDocument();
         retainer.changed();
       }
-      return render(input);
+      return render(document, page, options);
     });
     const documents = Array.from({ length: PRINT_PART_DOCUMENTS + 4 }, () => label());
     await sdk.planBatch!(documents, printer, { copies: 1 });
@@ -1426,8 +1452,8 @@ describe('retaining only the open documents resources (E2-47)', () => {
           type: 'throw',
           value: expect.objectContaining({ code: 'resource.store_full' }) as unknown,
         });
-        const renders = module.renderPng.mock.calls.length;
-        expect(module.renderPng.mock.calls[renders - 1][0]).toContain(b.data);
+        const sentText = (call: unknown[] | undefined) => new TextDecoder().decode(call![0] as Uint8Array);
+        expect(sentText(module.exportDocument.mock.calls.at(-1))).toContain(b.data);
         // Again: still from inline data, and the page posts only the key.
         traffic.sent.length = 0;
         expect(await sdk.exportPng(second)).toEqual(await inline.exportPng(second));
@@ -1441,7 +1467,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
         expect(traffic.sent).toHaveLength(1);
         expect(module.putResource.mock.calls.map(([sha256]) => sha256)).toEqual([a.sha256, b.sha256, b.sha256]);
         expect(module.putResource.mock.results[2].type).toBe('return');
-        expect(module.renderPng.mock.calls.at(-1)![0]).not.toContain(b.data);
+        expect(sentText(module.exportDocument.mock.calls.at(-1))).not.toContain(b.data);
         // Every call answered in the one worker: none stopped.
         expect(module.buildInfo.mock.calls.length).toBeLessThanOrEqual(1);
       },

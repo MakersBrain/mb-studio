@@ -186,13 +186,16 @@ interface Seen {
 let seen: Seen = { rendered: [], pages: [], plans: [] };
 /**
  * The Node modules, with the stand-in documents replaced by the record documents they name (a stand-in's title is the
- * record document's name, which `toThermalDocument` writes as `name`) and every `renderMonoPage` and `plan` call
- * recorded. A page is recorded as a copy: through the worker its pixels are transferred to the page.
+ * record document's name) and every page render and `plan` call recorded. Since story E3-21 the adapter renders each
+ * page with `renderMonoPageV6` of the v6 document its outputs send (`engineDocument`); the stand-in's record document
+ * is still rendered with the v5 `renderMonoPage` of the record's input, so that the plans are checked against the
+ * records, whose inputs are v5 documents; `npm run check:v6-corpus` checks the v6 render of the corpus. A page is
+ * recorded as a copy: through the worker its pixels are transferred to the page.
  */
 const recordingStudio: StudioSdkWasm = {
   ...studio,
-  renderMonoPage(input) {
-    const id = (JSON.parse(input) as { name: string }).name;
+  renderMonoPageV6(document) {
+    const id = (JSON.parse(new TextDecoder().decode(document)) as { title: string }).title;
     seen.rendered.push(id);
     const page = studio.renderMonoPage(documentJson(id));
     seen.pages.push({ ...page, pixels: page.pixels.slice() });
@@ -484,10 +487,10 @@ describe('the pages one batch job holds', () => {
     const plain = createPrinterSdk(
       {
         ...studio,
-        renderMonoPage(input) {
-          const page = studio.renderMonoPage(input);
-          sizes.push(page.pixels.byteLength);
-          return page;
+        renderMonoPageV6(document, page, options) {
+          const rendered = studio.renderMonoPageV6(document, page, options);
+          sizes.push(rendered.pixels.byteLength);
+          return rendered;
         },
       },
       printerModule,
@@ -552,7 +555,7 @@ describe('the pages one batch job holds', () => {
     // The module's own refusal, from the media alone.
     let renders = 0;
     const counting = createPrinterSdk(
-      { ...studio, renderMonoPage: (input) => (renders++, studio.renderMonoPage(input)) },
+      { ...studio, renderMonoPageV6: (...args) => (renders++, studio.renderMonoPageV6(...args)) },
       printerModule,
     );
     const small = [label(62, 29, 300), label(29, 90, 300)];

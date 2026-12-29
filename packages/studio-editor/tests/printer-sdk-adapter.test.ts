@@ -38,6 +38,7 @@ import {
   type ResourceFile,
 } from '../src/model/model.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import type { StudioDocument } from '../src/model/generated.js';
 import { setPage } from './helpers/page.js';
 
 /**
@@ -109,10 +110,24 @@ const PRINTER: PrinterDefinition = {
   media: { minWidth: 1, maxWidth: 62, minHeight: 1, maxHeight: 1000 },
 };
 const RENDERED = fakePng(1, 1, [9, 8, 7, 255]);
+/** What the v6 `measure` returns for the default document's page (story E3-21). */
 const MEASUREMENT = {
   layoutVersion: 'layout-v1',
-  elements: [{ instanceId: 'e1', sourceElementId: 'e1', bounds: { x: 1_000, y: 2_000, width: 3_000, height: 4_000 } }],
+  pages: [
+    { page: 'page-1', elements: [{ element: 'e1', bounds: { x: 1_000, y: 2_000, width: 3_000, height: 4_000 } }] },
+  ],
 };
+/** What the v6 `renderPage` returns: one pixel. */
+const RGBA_PAGE = {
+  kind: 'rgba',
+  width: 1,
+  height: 1,
+  dpi: 203,
+  pixels: new Uint8Array([9, 8, 7, 255]),
+  media: { widthUm: 125, heightUm: 125, continuous: false },
+};
+/** The text of a v6 document the adapter sent to the module. */
+const sentDocument = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as StudioDocument;
 const SHEET_PLAN = {
   pageCount: 1,
   layout: {
@@ -146,7 +161,11 @@ type FakeWasm = StudioSdkWasm &
 function fakeWasm(): FakeWasm {
   return {
     buildInfo: vi.fn(() => JSON.stringify(BUILD)),
-    measureDocument: vi.fn(() => JSON.stringify(MEASUREMENT)),
+    measureDocument: vi.fn(() => '{}'),
+    measure: vi.fn(() => JSON.stringify(MEASUREMENT)),
+    renderPage: vi.fn(() => ({ ...RGBA_PAGE, pixels: RGBA_PAGE.pixels.slice() })),
+    exportDocument: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
+    renderMonoPageV6: vi.fn(() => studioPage()),
     materializeRecord: vi.fn((document: string) => document),
     planZoneBatch: vi.fn(() => '{}'),
     materializeZoneBatch: vi.fn(() => '[]'),
@@ -240,9 +259,13 @@ describe('createPrinterSdk', () => {
     expect(printers.buildInfo).toHaveBeenCalledTimes(1);
 
     const document = defaultDocument();
+    // The preview is the v6 `renderPage` of the document's page, through its thermal profile at its dpi (E3-21).
     expect(await sdk.render(document)).toEqual({ width: 1, height: 1, rgba: new Uint8Array([9, 8, 7, 255]) });
-    expect(wasm.renderPng).toHaveBeenCalledTimes(1);
-    expect(bitmaps[0].close).toHaveBeenCalled();
+    expect(wasm.renderPage).toHaveBeenCalledTimes(1);
+    expect(wasm.renderPng).not.toHaveBeenCalled();
+    const [sent, page, options] = wasm.renderPage.mock.calls[0] as [Uint8Array, string, string];
+    expect(sentDocument(sent)).toMatchObject({ format: 'makersbrain.studio', version: 6, id: document.id });
+    expect([page, JSON.parse(options)]).toEqual(['page-1', { dpi: 203, profile: 'thermal' }]);
     expect(await sdk.measure(document)).toEqual({
       layoutVersion: 'layout-v1',
       elements: [{ instanceId: 'e1', sourceElementId: 'e1', bounds: { x: 1, y: 2, width: 3, height: 4 } }],
@@ -278,7 +301,31 @@ describe('createPrinterSdk', () => {
     const document = setPage(defaultDocument(), { shape: 'continuous' });
     await expect(sdk.render(document)).rejects.toThrow(/Continuous labels must be prepared/);
     expect(calls).toEqual(['render']);
+    expect(wasm.renderPage).not.toHaveBeenCalled();
+  });
+
+  it('exports PNG and PDF through the v6 export, and one PDF of several documents from one document', async () => {
+    const wasm = fakeWasm();
+    const sdk = createPrinterSdk(wasm, wasm);
+    const first = { ...defaultDocument(), title: 'first' };
+    const second = { ...defaultDocument(), title: 'second' };
+    await sdk.exportPng(first);
+    await sdk.exportPdf([first]);
+    await sdk.exportPdf([first, second]);
+    const requests = wasm.exportDocument.mock.calls.map(([document, request]) => ({
+      document: sentDocument(document as Uint8Array),
+      request: JSON.parse(request as string) as unknown,
+    }));
+    expect(requests.map(({ request }) => request)).toEqual([
+      // At the profile's dpi, which the export reads from the profile (task 3).
+      { format: 'png', profile: 'thermal', pages: ['page-1'] },
+      { format: 'pdf', profile: 'thermal', pages: ['page-1'] },
+      { format: 'pdf', profile: 'thermal', pages: ['p0', 'p1'] },
+    ]);
+    expect(requests[2].document.pages.map((item) => item.id)).toEqual(['p0', 'p1']);
     expect(wasm.renderPng).not.toHaveBeenCalled();
+    expect(wasm.renderBatchPdf).not.toHaveBeenCalled();
+    await expect(sdk.exportPdf([])).rejects.toMatchObject({ code: 'request.empty_batch' });
   });
 
   it('works without options', async () => {
@@ -295,7 +342,7 @@ describe('createPrinterSdk', () => {
     const options = { firstSlot: 0, dpi: 300 };
 
     await expect(sdk.planSheet(input, layout, options)).resolves.toEqual(SHEET_PLAN);
-    wasm.buildSheetPdf.mockImplementation(() => {
+    wasm.exportDocument.mockImplementation(() => {
       throw Object.assign(new Error('too many'), { code: 'sheet.too_many' });
     });
     await expect(sdk.exportSheetPdf([defaultDocument()], layout, options)).rejects.toThrow('too many');
@@ -329,16 +376,18 @@ describe('createPrinterSdk', () => {
     await expect(sdk.plan(first, printer, { copies: 2, density: 3 })).resolves.toMatchObject({ protocol: 'brother' });
     await sdk.planBatch!([first, second], printer, { copies: 1, lzo: true, continuous });
 
-    expect(studio.renderMonoPage.mock.calls.map(([input]) => (JSON.parse(input) as { name: string }).name)).toEqual([
+    // Each page is the v6 `renderMonoPageV6` of the document (story E3-21).
+    expect(studio.renderMonoPageV6.mock.calls.map(([document]) => sentDocument(document as Uint8Array).title)).toEqual([
       'first',
       'first',
       'second',
     ]);
+    expect(studio.renderMonoPage).not.toHaveBeenCalled();
     expect(studio.plan).not.toHaveBeenCalled();
-    expect(printers.renderMonoPage).not.toHaveBeenCalled();
+    expect(printers.renderMonoPageV6).not.toHaveBeenCalled();
     const [single, batch] = printers.plan.mock.calls;
     expect(single[0]).toBe('ql-820nwb');
-    expect(single[1]).toEqual([studio.renderMonoPage.mock.results[0].value]);
+    expect(single[1]).toEqual([studio.renderMonoPageV6.mock.results[0].value]);
     expect(JSON.parse(single[2])).toEqual({ copies: 2, density: 3, streaming: false, lzo: false });
     expect(batch[1]).toHaveLength(2);
     expect(JSON.parse(batch[2])).toEqual({
@@ -570,8 +619,8 @@ describe('createPrinterSdk', () => {
       { ...defaultDocument(), title: 'first' },
       { ...defaultDocument(), title: 'second' },
     ]);
-    expect(pages).toEqual(studio.renderMonoPage.mock.results.map(({ value }) => value as unknown));
-    expect(studio.renderMonoPage.mock.calls.map(([input]) => (JSON.parse(input) as { name: string }).name)).toEqual([
+    expect(pages).toEqual(studio.renderMonoPageV6.mock.results.map(({ value }) => value as unknown));
+    expect(studio.renderMonoPageV6.mock.calls.map(([document]) => sentDocument(document as Uint8Array).title)).toEqual([
       'first',
       'second',
     ]);
@@ -580,7 +629,7 @@ describe('createPrinterSdk', () => {
     await expect(methods.renderMonoPages([defaultDocument(), continuous])).rejects.toMatchObject({
       code: 'continuous.unresolved_document',
     });
-    expect(studio.renderMonoPage).toHaveBeenCalledTimes(2);
+    expect(studio.renderMonoPageV6).toHaveBeenCalledTimes(2);
     for (const name of ['plan', 'printerCapabilities', 'mediaPresets', 'statusPlan', 'parseStatus'] as const)
       expect(studio[name], name).not.toHaveBeenCalled();
   });
