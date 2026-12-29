@@ -756,7 +756,13 @@ describe('the v6 stored form (story E3-23)', () => {
     // same file.
     const other = v6Tab();
     const opened = await other.database.getDocument(document.id);
-    const read = { ...document, resources: document.resources.map(({ dataBase64: _, ...rest }) => rest) };
+    const read = {
+      ...document,
+      resources: document.resources.map((item) => {
+        const { dataBase64: _, ...rest } = item as typeof item & { dataBase64?: string };
+        return rest;
+      }),
+    };
     expect(opened?.document).toEqual(read);
     expect(opened?.missing).toEqual([]);
     expect(await other.data.text(image.sha256)).toBe(image.dataBase64);
