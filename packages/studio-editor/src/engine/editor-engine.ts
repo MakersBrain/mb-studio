@@ -20,12 +20,15 @@
  *   never reached from the editor.
  * - **Errors.** Every asynchronous method rejects with an `EngineError` only, as the worker answers it: the module's,
  *   or the host's `engine.cancelled`, `engine.crashed` and `engine.unknown`.
+ * - **Packages.** `packages` opens and writes `.mbs` packages where the engine runs (story E3-23, `package-host.ts`):
+ *   they are no `Engine` methods, and the editor reaches them through this object alone.
  */
 import { resourceTexts } from '../core/resource-data.js';
 import type { StudioDocument } from '../model/generated.js';
 import type { Engine, PrintSource } from './engine.js';
 import { unknownError } from './host.js';
 import type { InlineHost } from './inline-host.js';
+import { createPackageMethods, type PackageHostOptions, type PackageMethods } from './package-host.js';
 import {
   createModuleMethods,
   createPlanPrint,
@@ -50,13 +53,18 @@ export interface EditorEngine extends Engine {
    * and the worker's, which answer the same calls asynchronously and take call options.
    */
   readonly templates: TemplateHosts & { worker: WorkerInlineMethods };
+  /** The `.mbs` package calls (story E3-23), in the engine worker, or in the host of a local engine. */
+  readonly packages: PackageMethods;
 }
 
 /** The inline host's calls the editor's engine makes. */
 export type InlineCalls = Pick<InlineHost, 'evaluate' | 'fields' | 'resolveRecord' | 'retainResources' | 'putResource'>;
 
-/** The asynchronous calls the editor's engine makes in the engine worker: its method table but the v5 file check. */
-export type WorkerCalls = ModuleMethods;
+/**
+ * The asynchronous calls the editor's engine makes in the engine worker: its method table but the v5 file check and the
+ * printer module's plan of pages.
+ */
+export type WorkerCalls = ModuleMethods & PackageMethods;
 
 /** `request` with the page's language and today's date (`templateOptions`) where it names none. */
 function filled<T extends RecordFill>(request: T): T {
@@ -83,6 +91,13 @@ export function createEditorEngine(worker: WorkerCalls, buildInfo: SdkBuildInfo,
   };
   return {
     buildInfo,
+    packages: {
+      openPackage: (file) => worker.openPackage(file),
+      readPackageResource: (id, item) => worker.readPackageResource(id, item),
+      checkPackageResources: (id, items) => worker.checkPackageResources(id, items),
+      writePackage: (json, options) => worker.writePackage(json, options),
+      closePackage: (id) => worker.closePackage(id),
+    },
     templates: {
       ...(inline && {
         inline: {
@@ -160,17 +175,19 @@ async function sourceWithResourceData(source: PrintSource): Promise<PrintSource>
 
 /**
  * The editor's `Engine` over `studio` in the host that calls it, for tests, tools and an adapter made in one host
- * (`createPrinterSdk`): the methods of the engine worker over the module (`createModuleMethods`, with `sources`), and
- * the inline calls on the same module. A resource a document holds without data is read from the page's index first,
- * as the worker's store reads it.
+ * (`createPrinterSdk`): the methods of the engine worker over the module (`createModuleMethods`, with `sources`), the
+ * package calls in the same host (`createPackageMethods`, with `packages`), and the inline calls on the same module. A
+ * resource a document holds without data is read from the page's index first, as the worker's store reads it.
  */
 export function createLocalEngine(
   studio: StudioEngineModule & Pick<StudioSdkWasm, 'buildInfo'>,
   sources: ModuleSources = {},
+  packages: PackageHostOptions = {},
 ): EditorEngine {
   const methods = createModuleMethods(studio, sources);
   const calls: WorkerCalls = {
     ...methods,
+    ...createPackageMethods((json) => methods.validate(json, { container: 'package' }), packages),
     renderPage: async (document, ...rest) => methods.renderPage(await withResourceData(document), ...rest),
     measure: async (document, ...rest) => methods.measure(await withResourceData(document), ...rest),
     export: async (document, ...rest) => methods.export(await withResourceData(document), ...rest),

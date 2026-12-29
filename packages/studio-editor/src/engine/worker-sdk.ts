@@ -81,6 +81,7 @@ import {
 } from './host.js';
 import { createInlineHost } from './inline-host.js';
 import { createModuleMethods, type PdfEngineModule } from './module-engine.js';
+import { createPackageMethods, packageClosedError, type PackageMethods } from './package-host.js';
 import {
   createResourceSender,
   createResourceStore,
@@ -168,6 +169,11 @@ export interface EngineModules {
    * failed, the next import calls it again.
    */
   loadPdf?: () => Promise<PdfSdkWasm>;
+  /**
+   * Check the package reader's browser floor before each open (story E3-23, `createPackageMethods`): true unless a
+   * test in Node, whose `DecompressionStream` cannot pass it, says otherwise.
+   */
+  checkPackageFloor?: boolean;
 }
 
 /**
@@ -446,10 +452,15 @@ export function serveEngine(
           },
         )));
     const buildInfo = parseBuildInfo(studio.buildInfo());
+    const moduleMethods = createModuleMethods(studio, { loadPdf: pdfModule, printers: () => printerSide });
     const methods: WorkerMethods = {
       // The print renders with the Studio module and plans with the printer module, both here (stories E2-45a and
       // E3-05), with the printer module's own errors.
-      ...createModuleMethods(studio, { loadPdf: pdfModule, printers: () => printerSide }),
+      ...moduleMethods,
+      // The worker alone reads and writes `.mbs` packages (story E3-23), validating `document.json` with this module.
+      ...createPackageMethods((json) => moduleMethods.validate(json, { container: 'package' }), {
+        checkFloor: loaded.checkPackageFloor,
+      }),
       validateCanonical: createCanonicalValidator(studio),
       // The printer module's own error, as its wire error.
       async planPages(...args) {
@@ -801,8 +812,44 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
     if (!pin || start === 0) jobs.set(job, (pin = {}));
     return pin;
   };
+  // Each open package's calls go to the worker that opened it (story E3-23): a worker that stops takes its packages
+  // with it, and a call for one then fails with `package.closed`, which the page reads as a package it must open again.
+  const packages = new Map<string, Connection>();
+  const pinnedPackage = (id: string): { connection: Connection } => {
+    const connection = packages.get(id);
+    if (!connection || connection.stopped) {
+      packages.delete(id);
+      throw packageClosedError();
+    }
+    return { connection };
+  };
+  const packageCalls: PackageMethods = {
+    async openPackage(...args) {
+      const pin: { connection?: Connection } = {};
+      const opened = await callIn('openPackage', args, pin);
+      packages.set(opened.id, pin.connection!);
+      return opened;
+    },
+    // Async, so that a closed package rejects rather than throws.
+    readPackageResource: async (...args) => callIn('readPackageResource', args, pinnedPackage(args[0])),
+    checkPackageResources: async (...args) => callIn('checkPackageResources', args, pinnedPackage(args[0])),
+    async writePackage(json, options) {
+      // A package whose worker stopped is written from the page's blobs alone, in the current worker.
+      const { opened, fromOpened: _fromOpened, ...rest } = options;
+      const connection = opened === undefined ? undefined : packages.get(opened);
+      if (opened === undefined || !connection || connection.stopped)
+        return callIn('writePackage', [json, rest] as TableParameters<'writePackage'>);
+      return callIn('writePackage', [json, options] as TableParameters<'writePackage'>, { connection });
+    },
+    async closePackage(id) {
+      const connection = packages.get(id);
+      packages.delete(id);
+      if (connection && !connection.stopped) await callIn('closePackage', [id], { connection });
+    },
+  };
   const calls: WorkerMethods = {
     ...table,
+    ...packageCalls,
     renderPrintPart: (...args) => callIn('renderPrintPart', args, pinned(args[0], args[1])),
     // The pin goes once the job is planned. A job that fails keeps it, so that `dropPrint` reaches the worker that
     // holds its pages: the page sends `dropPrint` after every failure, a last part's included.

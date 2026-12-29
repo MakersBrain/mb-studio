@@ -23,7 +23,16 @@
  * element's `name`, `visible` and `locked`, a text frame's `verticalAlign`, an image's `fit`, a transform's
  * `rotation`) are values v6 accepts. The document given is not changed; what changes is copied.
  */
-import type { GroupElement, Id, LabelDocument, LabelElement, LabelPage, Resource } from '../model/model.js';
+import type { StudioDocument } from '../model/generated.js';
+import type {
+  GroupElement,
+  Id,
+  LabelDocument,
+  LabelElement,
+  LabelPage,
+  PathCommand,
+  Resource,
+} from '../model/model.js';
 
 /** v6's longest title and name, in code points (`studio-v6.schema.json`: `maxLength` 256). */
 export const V6_NAME_LENGTH = 256;
@@ -108,4 +117,60 @@ export function toV6Document(document: LabelDocument): LabelDocument {
     // A document the engine made, such as a materialized record, may leave its lists out.
     ...(document.resources ? { resources: document.resources.map((item) => withCutName<Resource>(item)) } : {}),
   };
+}
+
+/**
+ * The editor's model of a v6 file's document (story E3-23): `document` as `readFlatFile` or the package reader gives
+ * it, in the canonical shape (every schema default written: an element's `visible` and `locked`, a transform's
+ * `rotation`, a text frame's `verticalAlign`, an image's `fit`, a barcode's `humanReadable`, the data's
+ * `previewRecord`), with the fields the model always holds that a v6 file may leave out (story E3-15's handoff) filled:
+ * an element's and a resource's `name` with the empty string, the document's `stories`, `resources` and `fonts`, the
+ * data's `records` and a `Z` command's `values` with an empty list. `v6FileDocument` leaves out exactly what this fills,
+ * so a file read and written unchanged gives its canonical bytes back. Nothing else is read differently from the file:
+ * a line keeps its box as stored, which the canvas draws through its middle whatever its cap or dash (E4 decision 4);
+ * the diagonal of a v5 line (`readLine`, `core/v5-line.ts`) belongs to v5 and stored v4 input only. The document given
+ * is not changed.
+ */
+export function fromV6Document(document: StudioDocument): LabelDocument {
+  const named = <T extends { name?: string }>(item: T): T & { name: string } =>
+    item.name === undefined ? { ...item, name: '' } : (item as T & { name: string });
+  const commands = (list: readonly PathCommand[]): PathCommand[] =>
+    list.map((command) =>
+      command.kind === 'Z' && (command as { values?: unknown }).values === undefined
+        ? { ...command, values: [] }
+        : command,
+    );
+  const element = (item: StudioDocument['pages'][number]['elements'][number]): LabelElement => {
+    const filled = named(item) as LabelElement;
+    return filled.type === 'path' ? { ...filled, commands: commands(filled.commands) } : filled;
+  };
+  const { data, ...rest } = document;
+  return {
+    ...rest,
+    pages: document.pages.map((page) => ({ ...page, elements: page.elements.map(element) })),
+    stories: document.stories ?? [],
+    resources: (document.resources ?? []).map((resource) => named(resource)) as Resource[],
+    fonts: document.fonts ?? [],
+    ...(data && { data: { ...data, records: data.records ?? [], previewRecord: data.previewRecord ?? 0 } }),
+  } as LabelDocument;
+}
+
+/**
+ * The v6 file's document of the open design (story E3-23): `toV6Document`, without the empty `name` of an element or a
+ * resource that `fromV6Document` fills, which v6 reads as no name. The empty lists the model holds are left to the
+ * canonical writer, which leaves out every empty optional list (`model/canonical.ts`). What the flat and package
+ * writers write.
+ */
+export function v6FileDocument(document: LabelDocument): StudioDocument {
+  const unnamed = <T extends { name?: string }>(item: T): T => {
+    if (item.name !== '') return item;
+    const { name: _name, ...rest } = item;
+    return rest as T;
+  };
+  const v6 = toV6Document(document);
+  return {
+    ...v6,
+    pages: v6.pages.map((page) => ({ ...page, elements: page.elements.map(unnamed) })),
+    resources: v6.resources.map(unnamed),
+  } as unknown as StudioDocument;
 }

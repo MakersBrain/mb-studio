@@ -748,6 +748,59 @@ describe('a large design (story E3-20)', () => {
   }, 60_000);
 });
 
+describe("copying an opened package's resources into the blob store (story E3-23)", () => {
+  it('stores the checked bytes the index holds, gives back the stored blobs, and keeps them while the page holds them', async () => {
+    const { data, database } = tab();
+    const [checked, unchecked, text] = await Promise.all([
+      resource('checked.png', someBytes(40)),
+      resource('unchecked.png', someBytes(41)),
+      resource('text.png', someBytes(42)),
+    ]);
+    // As a package's slices: one the engine worker checked, one it has not checked yet; and text a flat file held that
+    // is not canonical base64.
+    data.putBytes(checked.sha256, someBytes(40), 'image/png', true);
+    data.putBytes(unchecked.sha256, someBytes(41), 'image/png');
+    data.putText(text.sha256, `data:image/png;base64,${text.dataBase64}`, 'image/png');
+    const stored = await database.storeBlobs([checked.sha256, unchecked.sha256, text.sha256, 'ab'.repeat(32)]);
+    expect([...stored.keys()]).toEqual([checked.sha256]);
+    expect(new Uint8Array(await stored.get(checked.sha256)!.arrayBuffer())).toEqual(someBytes(40));
+    expect(await blobKeys(database)).toEqual([checked.sha256]);
+    // No entry names it: the clean-up keeps it while the index holds it, and deletes it once the index lets it go.
+    await database.collectBlobs();
+    expect(await blobKeys(database)).toEqual([checked.sha256]);
+    letGo(data);
+    await database.collectBlobs();
+    expect(await blobKeys(database)).toEqual([]);
+  });
+
+  it('stores nothing where the browser refuses Blobs, and the index keeps its own bytes', async () => {
+    const { data, database } = tab();
+    const image = await resource('image.png', someBytes(43));
+    data.putBytes(image.sha256, someBytes(43), 'image/png', true);
+    const put = IDBObjectStore.prototype.put;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (args[0] instanceof Blob) throw new DOMException('Blobs are not supported here.', 'DataCloneError');
+      return put.apply(this, args);
+    });
+    try {
+      expect(await database.storeBlobs([image.sha256])).toEqual(new Map());
+      // Tried once: the next copy tries no Blob.
+      expect(await database.storeBlobs([image.sha256])).toEqual(new Map());
+      expect(spy).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+    expect(await blobKeys(database)).toEqual([]);
+    expect(data.checked(image.sha256)).toBe(true);
+  });
+});
+
 describe('cleaning up the blob store (stories E3-19 and E3-20)', () => {
   it('deletes the blobs no stored document or autosave names when the library changes, and keeps print jobs whole', async () => {
     const { data, database } = tab();

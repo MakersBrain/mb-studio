@@ -224,6 +224,51 @@ describe('object URLs', () => {
   });
 });
 
+describe('moving bytes to another blob of them (story E3-23)', () => {
+  it('moves an entry to a blob of the same size, as checked as it says, and revokes the old URL', async () => {
+    const data = new ResourceData();
+    const image = file(5);
+    const { revoked } = urls();
+    // A package's resource, as a slice of the opened file, unchecked.
+    const opened = new Blob([new Uint8Array(8), bytesOf(5), new Uint8Array(8)]).slice(8, 72, 'image/png');
+    data.put(image.sha256, opened);
+    const url = data.url(image.sha256)!;
+    const changes: ResourceDataChange[] = [];
+    data.subscribe((change) => changes.push(change));
+    changes.length = 0;
+    // To the blob store's copy, checked.
+    const stored = new Blob([bytesOf(5)], { type: 'image/png' });
+    expect(data.rebase(image.sha256, stored, true)).toBe(true);
+    expect(data.blob(image.sha256)).toBe(stored);
+    expect(data.checked(image.sha256)).toBe(true);
+    expect(revoked).toHaveBeenCalledWith(url);
+    expect(changes).toEqual([{ added: [], removed: [], replaced: [image.sha256] }]);
+    // To the same resource in a file saved since, unchecked until it is checked again.
+    const saved = new Blob([bytesOf(5)], { type: 'image/png' });
+    expect(data.rebase(image.sha256, saved, false)).toBe(true);
+    expect(data.checked(image.sha256)).toBe(false);
+    expect(await data.check(image.sha256)).toBe(true);
+    expect(new Uint8Array(await data.blob(image.sha256)!.arrayBuffer())).toEqual(bytesOf(5));
+  });
+
+  it('leaves an entry of text, of another size, the same blob, or a hash it lacks as it is', () => {
+    const data = new ResourceData();
+    const image = file(6);
+    const blob = new Blob([bytesOf(6)], { type: 'image/png' });
+    expect(data.rebase(image.sha256, blob, true)).toBe(false);
+    expect(data.has(image.sha256)).toBe(false);
+    data.put(image.sha256, blob, true);
+    expect(data.rebase(image.sha256, blob, false)).toBe(false);
+    expect(data.rebase(image.sha256, new Blob([bytesOf(6, 10)]), true)).toBe(false);
+    expect(data.blob(image.sha256)).toBe(blob);
+    expect(data.checked(image.sha256)).toBe(true);
+    const text = file(7);
+    data.putText(text.sha256, `data:image/png;base64,${text.dataBase64}`, text.mediaType);
+    expect(data.rebase(text.sha256, new Blob([bytesOf(7)]), true)).toBe(false);
+    expect(data.rawText(text.sha256)).toBe(`data:image/png;base64,${text.dataBase64}`);
+  });
+});
+
 describe('the hashes the index keeps', () => {
   it('keeps what the list names, what was put since the list before, and what a write pins until it ends', () => {
     const data = new ResourceData();
