@@ -1,15 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import 'fake-indexeddb/auto';
+import { createHash } from 'node:crypto';
+import {
+  mkdtempSync,
+  openAsBlob,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ResourceData, canonicalBytes } from '../src/core/resource-data.js';
 import { fromV6Document, v6FileDocument } from '../src/core/v6-document.js';
 import { createLocalEngine, type EditorEngine } from '../src/engine/editor-engine.js';
 import { isEngineError, type EngineError } from '../src/engine/engine.js';
-import { PACKAGE_CLOSED } from '../src/engine/package-host.js';
+import { PACKAGE_CLOSED, fileChangedError } from '../src/engine/package-host.js';
+import { crc32 } from '../src/engine/zip/crc32.js';
 import { openPackage } from '../src/engine/package/reader.js';
 import { blobSource } from '../src/engine/package/source.js';
 import {
@@ -37,6 +50,9 @@ import {
 } from '../src/formats/studio-file.js';
 import type { StudioDocument } from '../src/model/generated.js';
 import { defaultDocument, withPage, type ImageElement, type LabelDocument } from '../src/model/model.js';
+import { EditorDatabase } from '../src/persistence/database.js';
+import { storedDocuments } from '../src/formats/files.js';
+import { contractTables } from './helpers/package/sdk.js';
 
 /**
  * Story E3-23: the v6 files the editor opens and saves (`formats/studio-file.ts`), through the editor's engine in one
@@ -666,5 +682,455 @@ describe('the package calls through the engine worker (E3-23)', () => {
       }),
     );
     expect(missing.code).toBe('format.resource_data_missing');
+  });
+});
+
+/**
+ * `bytes`, a package, with the stored entry whose data starts at `start` changed at `at` bytes into it, and that
+ * entry's CRC-32 written again in its local header and the central directory: only the SHA-256 tells the bytes are not
+ * the resource's (`package.resource_hash`).
+ */
+function withHashOnlyDamage(bytes: Uint8Array<ArrayBuffer>, start: number, at: number): Uint8Array<ArrayBuffer> {
+  const damaged = bytes.slice();
+  const view = new DataView(damaged.buffer);
+  let end = damaged.length - 22;
+  while (view.getUint32(end, true) !== 0x06054b50) end--;
+  const count = view.getUint16(end + 10, true);
+  let entry = view.getUint32(end + 16, true);
+  for (let index = 0; index < count; index++) {
+    const local = view.getUint32(entry + 42, true);
+    const dataStart = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    if (dataStart === start) {
+      const size = view.getUint32(entry + 20, true);
+      damaged[start + at] ^= 0xff;
+      const crc = crc32(damaged.subarray(start, start + size));
+      view.setUint32(entry + 16, crc, true);
+      view.setUint32(local + 14, crc, true);
+      return damaged;
+    }
+    entry +=
+      46 + view.getUint16(entry + 28, true) + view.getUint16(entry + 30, true) + view.getUint16(entry + 32, true);
+  }
+  throw new Error('No entry starts there.');
+}
+
+/** A design whose first page shows the photo, with `count` resources of other bytes that no page uses. */
+function withOffPage(data: ResourceData, count: number): LabelDocument {
+  const design = studioDesign(data);
+  const extra = Array.from({ length: count }, (_, index) => {
+    const bytes = new Uint8Array(4096).map((_, at) => (at * 31 + index * 97 + 7) & 255);
+    return { bytes, name: `extra-${index}.bin` };
+  });
+  return {
+    ...design,
+    resources: [
+      ...design.resources,
+      ...extra.map(({ bytes, name }) => {
+        const sha256 = sha256Sync(bytes);
+        data.putBytes(sha256, bytes, 'application/octet-stream', true);
+        return { sha256, name, mediaType: 'application/octet-stream', byteLength: bytes.length };
+      }),
+    ],
+  };
+}
+const sha256Sync = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+/** `engine` with its package calls watched: the ids it opened and closed. */
+function watched(base: StudioFileEngine) {
+  const openedIds: string[] = [];
+  const closedIds: string[] = [];
+  const packages = {
+    ...base.packages,
+    async openPackage(file: Blob) {
+      const info = await base.packages.openPackage(file);
+      openedIds.push(info.id);
+      return info;
+    },
+    async closePackage(id: string) {
+      closedIds.push(id);
+      return base.packages.closePackage(id);
+    },
+  };
+  return { engine: { ...base, packages } as StudioFileEngine, openedIds, closedIds };
+}
+
+describe("the review's cases (E3-23)", () => {
+  // Read by the flat reader, by their first bytes; and the file Node's DecompressionStream accepts (E3-17).
+  const NOT_PACKAGES = ['empty-file.mbs', 'mimetype-after-prefix.mbs', 'not-a-zip.mbs'];
+  const NODE_KNOWN = ['deflate-trailing-bytes.mbs'];
+  const invalid = contractTables().invalid.filter(
+    (row) => !NOT_PACKAGES.includes(row.file) && !NODE_KNOWN.includes(row.file),
+  );
+
+  it.each(invalid.map((row) => [row.file, row] as const))(
+    'refuses invalid/%s with its contract code and "Could not open", and leaves the index empty',
+    async (file, row) => {
+      const data = new ResourceData();
+      const error = await refusal(
+        readStudioFile(new Blob([sdkFile(`fixtures/package/invalid/${file}`)]), engine, data),
+      );
+      expect({ code: error.code, item: error.details?.item ?? null }).toEqual({ code: row.code, item: row.item });
+      expect(studioFileErrorText(error, 'x.mbs')).toMatch(/^Could not open x\.mbs: /);
+      expect(data.hashes()).toEqual([]);
+    },
+  );
+
+  it('reads the zips that are no packages by their first bytes with the flat reader', async () => {
+    for (const file of NOT_PACKAGES)
+      expect(await studioFileKind(new Blob([sdkFile(`fixtures/package/invalid/${file}`)])), file).toBe('flat');
+  });
+
+  it('closes a package whose open is refused, leaves the index empty, and opens the good copy next with good bytes', async () => {
+    const source = new ResourceData();
+    const good = new Uint8Array(
+      await (
+        await writeStudioFile(twoPages(source), 'package', { engine, generatorVersion: GENERATOR, data: source })
+      ).arrayBuffer(),
+    );
+    const probe = await readStudioFile(new Blob([good]), engine, new ResourceData());
+    const photo = probe.package!.info.resources.find((resource) => resource.sha256 === PNG.sha256)!;
+    await engine.packages.closePackage(probe.package!.info.id);
+    const broken = good.slice();
+    broken[photo.span![0] + 100] ^= 0xff;
+    const { engine: watching, openedIds, closedIds } = watched(engine);
+    const data = new ResourceData();
+    const error = await refusal(readStudioFile(new Blob([broken]), watching, data));
+    expect(error.code).toBe('package.crc_mismatch');
+    expect(data.hashes()).toEqual([]);
+    expect(closedIds).toEqual(openedIds);
+    expect((await refusal(engine.packages.checkPackageResources(openedIds[0], [0]))).code).toBe(PACKAGE_CLOSED);
+    // The good backup, in the same page.
+    const opened = await readStudioFile(new Blob([good]), engine, data);
+    expect(data.checked(PNG.sha256)).toBe(true);
+    expect(data.blob(PNG.sha256)).toBe(opened.package!.slices.get(PNG.sha256));
+    expect(await sha256Hex((await data.bytes(PNG.sha256))!)).toBe(PNG.sha256);
+    const database = { storeBlobs: (hashes: Iterable<string>) => storeCopies(hashes, data) };
+    const copy = await copyPackageResources(opened.package!, { engine, data, database });
+    expect(copy.refused).toEqual([]);
+    expect([...copy.stored].sort()).toEqual([PNG.sha256, LOGO.sha256].sort());
+    const flat = await writeStudioFile(opened.document, 'flat', { engine, generatorVersion: GENERATOR, data });
+    expect(flat.size).toBeGreaterThan(0);
+    await engine.packages.closePackage(opened.package!.info.id);
+    // The same where the damaged copy left its slice before the fix, as a damaged entry of the index would be.
+    const left = new ResourceData();
+    left.put(PNG.sha256, new Blob([broken.subarray(photo.span![0], photo.span![1])], { type: PNG.mediaType }));
+    const again = await readStudioFile(new Blob([good]), engine, left);
+    expect(left.checked(PNG.sha256)).toBe(true);
+    expect(await sha256Hex((await left.bytes(PNG.sha256))!)).toBe(PNG.sha256);
+    await engine.packages.closePackage(again.package!.info.id);
+  });
+
+  it('keeps the resources checked before a refused one, and the ones after it', async () => {
+    const source = new ResourceData();
+    const design = withOffPage(source, 3);
+    const good = new Uint8Array(
+      await (
+        await writeStudioFile(design, 'package', { engine, generatorVersion: GENERATOR, data: source })
+      ).arrayBuffer(),
+    );
+    const data = new ResourceData();
+    const probe = await readStudioFile(new Blob([good]), engine, new ResourceData());
+    const offPage = probe
+      .package!.info.resources.filter((resource) => !probe.package!.info.firstPage.includes(resource.item))
+      .sort((a, b) => a.span![0] - b.span![0]);
+    await engine.packages.closePackage(probe.package!.info.id);
+    expect(offPage).toHaveLength(3);
+    const damaged = good.slice();
+    damaged[offPage[1].span![0] + 10] ^= 0xff;
+    const opened = await readStudioFile(new Blob([damaged]), engine, data);
+    const copy = await copyPackageResources(opened.package!, { engine, data });
+    expect(copy.refused.map(({ sha256, error }) => [sha256, error.code])).toEqual([
+      [offPage[1].sha256, 'package.crc_mismatch'],
+    ]);
+    expect(data.checked(offPage[0].sha256)).toBe(true);
+    expect(data.checked(offPage[2].sha256)).toBe(true);
+    await engine.packages.closePackage(opened.package!.info.id);
+  });
+
+  it('refuses in the background bytes whose CRC-32 matches but whose SHA-256 does not, and on save', async () => {
+    const source = new ResourceData();
+    const good = new Uint8Array(
+      await (
+        await writeStudioFile(twoPages(source), 'package', { engine, generatorVersion: GENERATOR, data: source })
+      ).arrayBuffer(),
+    );
+    const probe = await readStudioFile(new Blob([good]), engine, new ResourceData());
+    const logo = probe.package!.info.resources.find((resource) => resource.sha256 === LOGO.sha256)!;
+    await engine.packages.closePackage(probe.package!.info.id);
+    const data = new ResourceData();
+    const opened = await readStudioFile(new Blob([withHashOnlyDamage(good, logo.span![0], 20)]), engine, data);
+    const copy = await copyPackageResources(opened.package!, { engine, data });
+    expect(copy.refused).toEqual([
+      {
+        sha256: LOGO.sha256,
+        error: expect.objectContaining({ code: 'package.resource_hash', details: { item: 1, field: '/resources' } }),
+      },
+    ]);
+    expect(data.checked(LOGO.sha256)).toBe(false);
+    const options = { engine, generatorVersion: GENERATOR, opened: opened.package, data };
+    expect((await refusal(writeStudioFile(opened.document, 'package', options))).code).toBe('package.resource_hash');
+    expect((await refusal(writeStudioFile(opened.document, 'flat', options))).code).toBe(
+      'format.resource_data_mismatch',
+    );
+    await engine.packages.closePackage(opened.package!.info.id);
+  });
+
+  it('stops the copy where the design is replaced during the check, and stores nothing', async () => {
+    const source = new ResourceData();
+    const file = await writeStudioFile(twoPages(source), 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      data: source,
+    });
+    const data = new ResourceData();
+    const opened = await readStudioFile(file, engine, data);
+    const controller = new AbortController();
+    const replacing: StudioFileEngine = {
+      ...engine,
+      packages: {
+        ...engine.packages,
+        async checkPackageResources(id, items) {
+          await engine.packages.checkPackageResources(id, items);
+          controller.abort();
+        },
+      },
+    };
+    const storeBlobs = vi.fn(async () => new Map<string, Blob>());
+    const copy = await copyPackageResources(opened.package!, {
+      engine: replacing,
+      data,
+      database: { storeBlobs },
+      signal: controller.signal,
+    });
+    expect(copy).toEqual({ stored: [], refused: [] });
+    expect(data.checked(LOGO.sha256)).toBe(false);
+    expect(storeBlobs).not.toHaveBeenCalled();
+    await engine.packages.closePackage(opened.package!.info.id);
+  });
+
+  it('gives the new file’s slice to a resource the index let go before a save to the same handle', async () => {
+    const data = new ResourceData();
+    const source = new ResourceData();
+    const file = await writeStudioFile(twoPages(source), 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      data: source,
+    });
+    const opened = await readStudioFile(file, engine, data);
+    const saved = await writeStudioFile(opened.document, 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      opened: opened.package,
+      data,
+    });
+    // The logo's bytes went, as when the design no longer used it.
+    data.retain([PNG.sha256]);
+    data.retain([PNG.sha256]);
+    expect(data.has(LOGO.sha256)).toBe(false);
+    const next = await reopenPackage(opened.package!, saved, engine, data);
+    expect(data.blob(LOGO.sha256)).toBe(next.slices.get(LOGO.sha256));
+    expect(data.checked(LOGO.sha256)).toBe(false);
+    await engine.packages.closePackage(next.info.id);
+  });
+
+  it('keeps the bytes of a save and of a copy into the blob store while a list lets them go', async () => {
+    const data = new ResourceData();
+    const design = twoPages(data);
+    const saving = writeStudioFile(design, 'package', { engine, generatorVersion: GENERATOR, data });
+    data.retain([]);
+    data.retain([]);
+    expect(data.has(PNG.sha256)).toBe(true);
+    expect((await saving).size).toBeGreaterThan(0);
+    expect(data.has(PNG.sha256)).toBe(false);
+    // The blob store's copy pins the hashes it is asked for.
+    const index = new ResourceData();
+    const database = new EditorDatabase(storedDocuments, { resources: index, locks: null });
+    index.putBytes(PNG.sha256, PNG.bytes, PNG.mediaType, true);
+    const storing = database.storeBlobs([PNG.sha256]);
+    index.retain([]);
+    index.retain([]);
+    expect([...(await storing).keys()]).toEqual([PNG.sha256]);
+  });
+
+  it('moves the index to the blob store’s copies with the real database, off the opened file', async () => {
+    const data = new ResourceData();
+    const database = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const source = new ResourceData();
+    const file = await writeStudioFile(twoPages(source), 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      data: source,
+    });
+    const opened = await readStudioFile(file, engine, data);
+    const copy = await copyPackageResources(opened.package!, { engine, data, database });
+    expect([...copy.stored].sort()).toEqual([PNG.sha256, LOGO.sha256].sort());
+    for (const sha256 of [PNG.sha256, LOGO.sha256]) {
+      expect(data.checked(sha256)).toBe(true);
+      expect(data.blob(sha256)).not.toBe(opened.package!.slices.get(sha256));
+      expect(await database.blob(sha256)).toBeDefined();
+    }
+    await engine.packages.closePackage(opened.package!.info.id);
+  });
+
+  it.each(GOLDENS)('saves %s through a package, as its bytes flat and as the same package again', async (path) => {
+    const bytes = sdkFile(path);
+    const source = new ResourceData();
+    const flat = await readStudioFile(new Blob([bytes]), engine, source);
+    const pkg = await writeStudioFile(flat.document, 'package', { engine, generatorVersion: GENERATOR, data: source });
+    const data = new ResourceData();
+    const opened = await readStudioFile(pkg, engine, data);
+    await copyPackageResources(opened.package!, { engine, data });
+    const saved = await writeStudioFile(opened.document, 'flat', { engine, generatorVersion: GENERATOR, data });
+    expect(await text(saved)).toBe(new TextDecoder().decode(bytes));
+    const again = await writeStudioFile(opened.document, 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      opened: opened.package,
+      data,
+    });
+    expect(new Uint8Array(await again.arrayBuffer())).toEqual(new Uint8Array(await pkg.arrayBuffer()));
+    await engine.packages.closePackage(opened.package!.info.id);
+  });
+});
+
+/** The blob store's copies of the checked bytes of `hashes`, as `EditorDatabase.storeBlobs` gives them. */
+async function storeCopies(hashes: Iterable<string>, data: ResourceData) {
+  const stored = new Map<string, Blob>();
+  for (const sha256 of hashes) {
+    const blob = data.checked(sha256) ? data.blob(sha256) : undefined;
+    if (blob) stored.set(sha256, new Blob([await blob.arrayBuffer()], { type: blob.type }));
+  }
+  return stored;
+}
+
+describe('a file that changed on disk since it was opened (E3-23)', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'studio-file-'));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+  /** Writes `bytes` to `name` again, with a later time, as another program saving over the file does. */
+  const overwrite = (path: string, bytes: Uint8Array) => {
+    writeFileSync(path, bytes);
+    const later = new Date(Date.now() + 5000);
+    utimesSync(path, later, later);
+  };
+
+  it('refuses the copy and both saves with file.changed before the copy, and saves from the store after it', async () => {
+    const source = new ResourceData();
+    const bytes = new Uint8Array(
+      await (
+        await writeStudioFile(twoPages(source), 'package', { engine, generatorVersion: GENERATOR, data: source })
+      ).arrayBuffer(),
+    );
+    for (const when of ['before', 'after'] as const) {
+      const path = join(folder, `${when}.mbs`);
+      writeFileSync(path, bytes);
+      const data = new ResourceData();
+      const opened = await readStudioFile(await openAsBlob(path), engine, data);
+      const options = { engine, generatorVersion: GENERATOR, opened: opened.package, data };
+      const database = { storeBlobs: (hashes: Iterable<string>) => storeCopies(hashes, data) };
+      if (when === 'before') {
+        overwrite(path, bytes);
+        const copied = await refusal(copyPackageResources(opened.package!, { engine, data, database }));
+        expect(copied).toEqual(fileChangedError());
+        expect(await refusal(writeStudioFile(opened.document, 'package', options))).toEqual(fileChangedError());
+        expect(await refusal(writeStudioFile(opened.document, 'flat', options))).toEqual(fileChangedError());
+        expect(fileChangedError().message).toBe('The file changed while loading. Open it again.');
+      } else {
+        await copyPackageResources(opened.package!, { engine, data, database });
+        overwrite(path, bytes);
+        const saved = await writeStudioFile(opened.document, 'package', options);
+        // Every byte of it reads: none is a slice of the file that changed.
+        expect(new Uint8Array(await saved.arrayBuffer())).toEqual(bytes);
+        expect(await text(await writeStudioFile(opened.document, 'flat', options))).toContain(PNG.sha256);
+      }
+      await engine.packages.closePackage(opened.package!.info.id);
+    }
+  });
+
+  it('refuses a package save whose resources the worker checked all, rather than give an unreadable package', async () => {
+    const source = new ResourceData();
+    const bytes = new Uint8Array(
+      await (
+        await writeStudioFile(studioDesign(source), 'package', { engine, generatorVersion: GENERATOR, data: source })
+      ).arrayBuffer(),
+    );
+    const path = join(folder, 'checked.mbs');
+    writeFileSync(path, bytes);
+    const data = new ResourceData();
+    const opened = await readStudioFile(await openAsBlob(path), engine, data);
+    // The photo is on the first page: the open checked it, so the worker would copy it unread.
+    expect(data.checked(PNG.sha256)).toBe(true);
+    overwrite(path, bytes);
+    const options = { engine, generatorVersion: GENERATOR, opened: opened.package, data };
+    expect(await refusal(writeStudioFile(opened.document, 'package', options))).toEqual(fileChangedError());
+    await engine.packages.closePackage(opened.package!.info.id);
+  });
+
+  it('refuses the copy with file.changed where the blob store cannot read the bytes it copies', async () => {
+    const source = new ResourceData();
+    const file = await writeStudioFile(studioDesign(source), 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      data: source,
+    });
+    const data = new ResourceData();
+    const opened = await readStudioFile(file, engine, data);
+    const storeBlobs = async (): Promise<Map<string, Blob>> => {
+      throw new DOMException('The file could not be read.', 'NotReadableError');
+    };
+    expect(await refusal(copyPackageResources(opened.package!, { engine, data, database: { storeBlobs } }))).toEqual(
+      fileChangedError(),
+    );
+    await engine.packages.closePackage(opened.package!.info.id);
+  });
+});
+
+describe('a package whose worker stopped (E3-23)', () => {
+  it('is closed: its check and copy say so, and a save falls back to the page’s bytes', async () => {
+    const ports: MessagePort[] = [];
+    const dispatchers: { close(): void }[] = [];
+    const start = () => {
+      const { port1, port2 } = new MessageChannel();
+      dispatchers.push(serveEngine(() => ({ studio, checkPackageFloor: false }), port2));
+      ports.push(port1, port2);
+      return port1;
+    };
+    const first = start();
+    const sdk = createWorkerSdk(
+      first,
+      {
+        ...createPrinterMethods(printerNode as unknown as PrinterSdkWasm),
+        buildInfo: parseBuildInfo(studio.buildInfo()),
+      },
+      { startWorker: () => start() },
+    );
+    try {
+      const worker: StudioFileEngine = sdk.engine;
+      const source = new ResourceData();
+      const saved = await writeStudioFile(twoPages(source), 'package', {
+        engine: worker,
+        generatorVersion: GENERATOR,
+        data: source,
+      });
+      const data = new ResourceData();
+      const opened = await readStudioFile(saved, worker, data);
+      // The worker stops, as an error event says.
+      first.dispatchEvent(new Event('error'));
+      expect((await refusal(worker.packages.checkPackageResources(opened.package!.info.id, [1]))).code).toBe(
+        PACKAGE_CLOSED,
+      );
+      expect((await refusal(copyPackageResources(opened.package!, { engine: worker, data }))).code).toBe(
+        PACKAGE_CLOSED,
+      );
+      const again = await writeStudioFile(opened.document, 'package', {
+        engine: worker,
+        generatorVersion: GENERATOR,
+        opened: opened.package,
+        data,
+      });
+      expect(new Uint8Array(await again.arrayBuffer())).toEqual(new Uint8Array(await saved.arrayBuffer()));
+    } finally {
+      for (const dispatcher of dispatchers) dispatcher.close();
+      for (const port of ports) port.close();
+    }
   });
 });
