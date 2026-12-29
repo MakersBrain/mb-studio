@@ -4958,3 +4958,34 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   package per document session, runs the copy after an open and
   `reopenPackage` after a save to the same handle, and closes the package
   when the design is replaced; the meta.json version is the build tag.
+- 2026-12-29 — E3-23's switch and E3-24 are in mb-studio (part 2 of 2,
+  branch `feat/e3-23-switch`, part 1 merged in): the editor opens and saves
+  v6 only. Open, Upload and Home's Open a file read a `.mbs` or a
+  `.mbs.json` by its first bytes; a package stays open per document session
+  (`apps/pwa/src/app/document-files.ts`), its resources are checked in
+  worker calls of 8 MiB at most and copied into the blob store in the
+  background, it opens again from the same file where its worker stopped
+  (the user never sees `package.closed`), and from the saved file after a
+  save over it. Save writes a new design as a `.mbs` and a flat file back
+  to its name or handle while it fits in 16 MiB, else asks to save a
+  `.mbs`; a save to a handle whose file another program changed since
+  opens the save picker instead, and a failed write is aborted. **Print**
+  is disabled for a design without a thermal output, and the status line
+  says what the editor cannot show yet. **Export JSON** is **Export flat
+  JSON**. `serializeDocument`, `parseDocument`, `parseDocumentStrict` and
+  `storedDocuments` are v6; the v5 forms are in `formats/v5-file.ts` for
+  the tests and tools that read v5 until E3-25, and `outputDocument` is in
+  `engine/output-document.ts`. Drive stays flat-only (v6, 8 MiB) until
+  E3-28. The four known files are their converted goldens
+  (`known-files.test.ts`), and CI runs `check:v6-corpus` in place of
+  `check:v5-corpus`. E3-24: the database opens at version 3, whose upgrade
+  clears `documents`, `autosaves`, `templates`, `recent`, `blobs` and the
+  `makersbrain.sheets.layout` key, keeps the rest, and writes the
+  `format-switch` marker; Home shows the notice once at the next start of
+  the editor (`format-switch.spec.ts`). Show cut line and a v5 file's
+  orientation are no longer kept. E3-06's mb-studio half (local-api and
+  cloud through `projectForPrint`, `v4-downgrade.ts`) is still not on main,
+  and E3-25 needs it. Contracts freeze with this PR (task 10): the merge
+  commit is to be named here once it merges, and the one-line mb-studio-sdk
+  change to `VERSIONING.md` is prepared on a local branch,
+  `docs/e3-23-contracts-follow-versioning`, not pushed.
