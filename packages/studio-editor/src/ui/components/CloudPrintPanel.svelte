@@ -7,6 +7,7 @@
   import type { LabelDocument } from '../../model/model.js';
   import { emptyCarry, type V5Carry } from '../../core/v5-carry.js';
   import type { PrinterDefinition } from '../../engine/sdk-types.js';
+  import { hasThermalOutput, NO_THERMAL_OUTPUT } from '../../formats/studio-file.js';
 
   interface Props {
     /** Heading text; pass undefined when the host names the region (a dialog title). */
@@ -38,6 +39,8 @@
   let printing = $state(false);
   let cancelling = $state(false);
   const selectedPrinter = $derived(printers.find((item) => item.id === selectedId));
+  // A design without a thermal output prints on no label printer until E3-38 (story E3-23, question 21).
+  const thermal = $derived(hasThermalOutput(document));
 
   onMount(() => {
     const unsubscribe = route.controller.subscribe((job) => (current = job));
@@ -68,6 +71,10 @@
   }
 
   async function print() {
+    if (!thermal) {
+      status = NO_THERMAL_OUTPUT;
+      return;
+    }
     if (!printer) {
       status = 'The selected cloud printer model is not supported by this editor.';
       return;
@@ -139,7 +146,11 @@
     {#if selectedPrinter.model !== printer?.id}<p class="mb-notice bad">
         Unsupported or mismatched printer model. Select the matching SDK model before printing.
       </p>{/if}
-    <button onclick={print} disabled={printing || !selectedPrinter.enabled || selectedPrinter.model !== printer?.id}
+    {#if !thermal}<p class="mb-notice bad">{NO_THERMAL_OUTPUT}</p>{/if}
+    <button
+      onclick={print}
+      disabled={printing || !thermal || !selectedPrinter.enabled || selectedPrinter.model !== printer?.id}
+      title={thermal ? undefined : NO_THERMAL_OUTPUT}
       >{selectedPrinter.online ? 'Print current label' : 'Queue current label'}</button
     >
   {/if}

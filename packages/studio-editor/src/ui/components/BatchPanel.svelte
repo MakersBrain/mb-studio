@@ -22,6 +22,7 @@
     type DocumentMeasurement,
   } from '../../output/continuous-media.js';
   import { continuousLimitsForPrinter } from '../../output/continuous-media.js';
+  import { hasThermalOutput, NO_THERMAL_OUTPUT } from '../../formats/studio-file.js';
   interface Props {
     /** Heading text; pass undefined when the host names the region (a dialog title). */
     title?: string;
@@ -78,6 +79,9 @@
   );
   const operatorFeedPerLabel = $derived(continuous.extraFeedBeforeMm + continuous.extraFeedAfterMm);
   const invalidLengths = $derived(lengthRows.some((row) => !row.valid));
+  // A design without a thermal output prints on no label printer until E3-38 (story E3-23, question 21); its batch
+  // PDF still exports.
+  const thermal = $derived(hasThermalOutput(document));
   const continuousPrinterUnsupported = $derived(
     pageShape(document) === 'continuous' && !printer?.continuousMedia?.supported,
   );
@@ -232,6 +236,10 @@
     }
   }
   async function print() {
+    if (!thermal) {
+      status = NO_THERMAL_OUTPUT;
+      return;
+    }
     if (!route || !printer || busy || invalidLengths || pendingReview) return;
     cancelCalculation();
     busy = true;
@@ -299,6 +307,7 @@
   {#if !quantities}<label
       >Copies per record<input type="number" min="1" max="100" bind:value={copies} disabled={busy} /></label
     >{/if}
+  {#if !thermal}<p class="summary invalid">{NO_THERMAL_OUTPUT}</p>{/if}
   {#if pageShape(document) === 'continuous'}{#if continuousPrinterUnsupported}<p class="summary invalid">
         The selected printer is not qualified for continuous-media printing.
       </p>{/if}{#if printer?.continuousMedia?.automaticCutter}<label
@@ -344,14 +353,18 @@
   ><button
     onclick={print}
     disabled={busy ||
+      !thermal ||
       pendingReview ||
       invalidLengths ||
       continuousPrinterUnsupported ||
       !route ||
       !printer ||
       !document.data?.records.length}
-    title={continuousPrinterUnsupported ? 'The selected printer is not qualified for continuous media.' : undefined}
-    >Print batch</button
+    title={!thermal
+      ? NO_THERMAL_OUTPUT
+      : continuousPrinterUnsupported
+        ? 'The selected printer is not qualified for continuous media.'
+        : undefined}>Print batch</button
   >{#if busy && controller}<button onclick={() => controller?.abort()}>Stop batch</button>{/if}
   <p aria-live="polite">{status}</p>
 </Panel>

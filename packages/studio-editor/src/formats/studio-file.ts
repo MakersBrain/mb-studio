@@ -526,6 +526,15 @@ export const hasThermalOutput = (document: Pick<LabelDocument, 'outputs'>): bool
 export const NO_THERMAL_OUTPUT =
   'This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet.';
 
+/**
+ * Refuses a document without a thermal output with `NO_THERMAL_OUTPUT` (story E3-23, question 21): each print route
+ * calls it before it records a job or sends anything, so that a control that misses such a design fails plainly
+ * rather than putting its page on a label printer.
+ */
+export function assertThermalOutput(document: Pick<LabelDocument, 'outputs'>): void {
+  if (!hasThermalOutput(document)) throw new Error(NO_THERMAL_OUTPUT);
+}
+
 /** What the status line says of a design the editor shows only part of: more than one page. */
 export const morePagesNotice = (pages: number) =>
   `Showing page 1 of ${pages}. The other pages are kept and saved with the design.`;

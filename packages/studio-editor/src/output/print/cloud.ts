@@ -18,6 +18,7 @@ import {
   type PrintRoute,
 } from '../print-types.js';
 import { assertDocumentReadyForOutput } from '../continuous-media.js';
+import { assertThermalOutput } from '../../formats/studio-file.js';
 
 const TERMINAL = new Set(['completed', 'failed', 'cancelled-before-send', 'cancelled-partial', 'outcome-unknown']);
 const OUTCOMES = new Set<PrintResult['outcome']>([
@@ -126,6 +127,7 @@ export class CloudPrintRoute implements PrintRoute {
   private async printBatchOnce(request: Parameters<NonNullable<PrintRoute['printBatch']>>[0]): Promise<PrintResult> {
     if (!request.documents.length) return failed('Batch printing requires at least one document.');
     request.documents.forEach((document) => {
+      assertThermalOutput(document);
       assertDocumentReadyForOutput(document);
       validateContinuousPrintOptions(document, request.printer, request.continuous);
     });
@@ -176,6 +178,7 @@ export class CloudPrintRoute implements PrintRoute {
   private async printOnce(request: PrintRequest): Promise<PrintResult> {
     if (request.continuous?.cutMode === 'after-job' && !this.supportsNativeBatch)
       return failed('Cut after job requires negotiated native batch support from the cloud print service.');
+    assertThermalOutput(request.document);
     assertDocumentReadyForOutput(request.document);
     validateContinuousPrintOptions(request.document, request.printer, request.continuous);
     const printer = this.options.printer();

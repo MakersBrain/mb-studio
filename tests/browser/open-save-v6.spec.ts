@@ -333,6 +333,46 @@ for (const name of ['leaflet-a5', 'shape-sampler-sheets', 'sticker-print-and-cut
     expect(canonicalJson(saved.outputs)).toBe(canonicalJson(source.outputs));
   });
 
+test('a design without a thermal output prints on no label printer, while its batch PDF and label sheet export', async ({
+  page,
+}) => {
+  test.slow();
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await upload(page, 'sticker.mbs.json', Buffer.from(sdkText('fixtures/v6/valid/sticker-print-and-cut.json')));
+  await expect(page.locator('footer')).toContainText(NO_THERMAL_OUTPUT);
+  const menus = page.getByLabel('Editor menus');
+  // The Print menu's print of the current label, with the reason as its title.
+  await menus.getByText('Print', { exact: true }).click();
+  const current = menus.getByRole('button', { name: /current label via/ });
+  await expect(current).toBeDisabled();
+  await expect(current).toHaveAttribute('title', NO_THERMAL_OUTPUT);
+  // Batch printing… opens; Print batch is disabled, says why beside it, and the batch PDF still exports.
+  await expect(menus.getByRole('button', { name: 'Batch printing…' })).toBeEnabled();
+  await menus.getByRole('button', { name: 'Batch printing…' }).click();
+  const batch = page.getByRole('tabpanel', { name: 'Print labels' });
+  await expect(batch.getByRole('button', { name: 'Print batch' })).toBeDisabled();
+  await expect(batch.getByRole('button', { name: 'Print batch' })).toHaveAttribute('title', NO_THERMAL_OUTPUT);
+  await expect(batch.getByText(NO_THERMAL_OUTPUT)).toBeVisible();
+  await expect(batch.getByRole('button', { name: 'Export batch PDF' })).toBeEnabled();
+  // Label sheet… opens, and its PDF, for an office printer, downloads.
+  await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Design' }).first().click();
+  await menus.getByText('Print', { exact: true }).click();
+  await expect(menus.getByRole('button', { name: 'Label sheet…' })).toBeEnabled();
+  await menus.getByRole('button', { name: 'Label sheet…' }).click();
+  const sheet = page.getByRole('tabpanel', { name: 'Label sheet' });
+  // A grid of the sticker's 70 × 70 mm labels that fits on A4.
+  await sheet.getByRole('combobox', { name: 'Label sheet' }).selectOption({ label: 'Custom grid…' });
+  await sheet.getByRole('spinbutton', { name: 'Rows', exact: true }).fill('3');
+  await sheet.getByRole('spinbutton', { name: 'Columns', exact: true }).fill('2');
+  await expect(sheet.getByRole('button', { name: 'Export sheet PDF' })).toBeEnabled({ timeout: 20000 });
+  const pending = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'Export sheet PDF' }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('label-sheet.pdf');
+  expect((await readFile((await download.path())!)).subarray(0, 4).toString()).toBe('%PDF');
+});
+
 test(
   'Print label in the Direct print panel is disabled for a design without a thermal output',
   { tag: '@direct-print' },
