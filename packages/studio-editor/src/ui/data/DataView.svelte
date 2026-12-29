@@ -11,6 +11,8 @@
   import DataGrid from './DataGrid.svelte';
   import DataMapping from './DataMapping.svelte';
   import { getTemplateEngine } from './template-engine.svelte.js';
+  import { isEngineError } from '../../engine/engine.js';
+  import { unknownError } from '../../engine/host.js';
 
   let {
     current,
@@ -85,13 +87,16 @@
   let selection = $state.raw<number[]>([]);
   let mapping = $state.raw<FieldMapping>();
   let layout = $state.raw<LabelDocument>();
-  // The engine lists the layout's data inputs (story E3-22): none where it cannot read them, and the mapping waits for
-  // them while the engine worker reads them.
+  // The engine lists the layout's data inputs (story E3-22); the mapping waits for them while the engine worker reads
+  // them, and where the engine cannot read them its message shows in place of the mapping, the engine's generic one
+  // for an error that is no engine error.
   const templates = getTemplateEngine();
-  const layoutInputs = $derived.by(() => {
-    if (!layout) return undefined;
-    const fields = templates.fields(layout);
-    return fields && ('value' in fields ? fields.value.inputs : []);
+  const layoutFields = $derived(layout ? templates.fields(layout) : undefined);
+  const layoutInputs = $derived(layoutFields && 'value' in layoutFields ? layoutFields.value.inputs : undefined);
+  const layoutError = $derived.by(() => {
+    if (!layoutFields || !('error' in layoutFields)) return '';
+    const { error } = layoutFields;
+    return isEngineError(error) ? error.message : unknownError().message;
   });
   let library = $state.raw<LabelDocument[]>([]);
   /** The carry each layout was read with (story E3-07), which the draft laid out from it keeps. */
@@ -499,7 +504,7 @@
                 selection = selection.filter((id) => !invalid.has(id));
                 if (!selection.length) back();
               }}
-            />{/if}
+            />{:else if layoutError}<div class="notice" role="alert">{layoutError}</div>{/if}
         {/key}
       {/if}
     {/if}
