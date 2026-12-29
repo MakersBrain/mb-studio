@@ -67,12 +67,14 @@ export function derivedDocument(derived: readonly DerivedField[]): StudioDocumen
 }
 
 /**
- * `document` as `fields` reads it: as v6 holds it (`toV6Document`), its `data` without its records, which `fields` does
- * not read and which may be many.
+ * `document` as `fields` reads it: as v6 holds it (`toV6Document`), without what `fields` does not read, its records,
+ * which may be many, and its resources, among which one the browser could not read back has no size (story E3-20),
+ * which v6 refuses.
  */
 export function fieldsDocument(document: LabelDocument): StudioDocument {
   const { records: _records, previewRecord: _preview, ...data } = document.data ?? { fields: [] };
-  return { ...toV6Document(document), ...(document.data ? { data } : {}) } as StudioDocument;
+  const { resources: _resources, ...v6 } = toV6Document(document);
+  return { ...v6, ...(document.data ? { data } : {}) } as StudioDocument;
 }
 
 /** What `explainTemplate` gives: the template's text, or the text of its error, without the warning sign. */

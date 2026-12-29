@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it, vi } from 'vitest';
-import type { TemplateHosts } from '../src/engine/template-hosts.js';
+import { fieldsDocument, type TemplateHosts } from '../src/engine/template-hosts.js';
+import { defaultDocument } from '../src/model/model.js';
+import { transformFromMm } from '../src/model/units.js';
+import { withElements } from './helpers/text.js';
 import { printingTemplateHosts, TemplateEngine } from '../src/ui/data/template-engine.svelte.js';
 import { engine as inline } from './helpers/template-engine.js';
 
@@ -66,5 +69,30 @@ describe('printingTemplateHosts', () => {
     expect(printingTemplateHosts({ sdk: sdk as never })).toEqual({ worker: sdk });
     expect(printingTemplateHosts({ sdk: { render: vi.fn() } as never })).toBeUndefined();
     expect(printingTemplateHosts(undefined)).toBeUndefined();
+  });
+});
+
+describe('fieldsDocument', () => {
+  it('lists the fields of a design whose image the browser could not read back, which has no size', () => {
+    const document = withElements(defaultDocument('2026-12-29T00:00:00Z'), [
+      {
+        id: 't',
+        name: 't',
+        type: 'text',
+        text: '{{name}}',
+        fontFamily: 'sans-serif',
+        fontSize: 4,
+        fontWeight: 400,
+        horizontalAlign: 'left',
+        verticalAlign: 'top',
+        overflow: 'clip',
+        transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
+        visible: true,
+        locked: false,
+      },
+    ]);
+    document.resources = [{ sha256: 'a'.repeat(64), name: 'logo', mediaType: 'image/png', byteLength: 0 }];
+    expect(fieldsDocument(document)).not.toHaveProperty('resources');
+    expect(inline.fields(fieldsDocument(document)).inputs).toEqual(['name']);
   });
 });
