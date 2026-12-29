@@ -114,6 +114,11 @@
     sidebar?: Snippet;
     /** The host's workspace switch, such as Design, Data and Review, shown beside the document title. */
     workspace?: Snippet;
+    /**
+     * False while the host hides the editor behind another page, such as its Review page: the editor's Proof then
+     * holds no edits back (story E3-44), so that the page shown can change the document.
+     */
+    active?: boolean;
   }
   let {
     editor,
@@ -126,6 +131,7 @@
     actions,
     sidebar,
     workspace,
+    active = true,
     ...props
   }: Props = $props();
   /** The host's services: each prop given wins over the same service from `setStudioServices`. */
@@ -230,8 +236,8 @@
     else dialog = name;
   }
   let root: HTMLDivElement | undefined = $state();
-  // Proof allows no edits (story E3-44): the store holds them back while it shows, not while a host hides the editor.
-  $effect(() => editor.holdEdits(() => proof && root?.checkVisibility?.() !== false));
+  // Proof allows no edits (story E3-44): the store holds them back while it shows, not while the host hides the editor.
+  $effect(() => editor.holdEdits(() => proof && active));
   const keys = createEditorKeys({
     get editor() {
       return editor;

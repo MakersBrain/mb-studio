@@ -150,9 +150,9 @@ export class EditorStore implements EditorPort {
     return this.#held();
   }
   /**
-   * Holds every edit back while `when` returns true, as `LabelEditor` does while its Proof shows, and returns the
-   * function that lets them through again. `when` is asked at each call, so a host that hides the editor, as the PWA
-   * does behind its Review page, can edit the records there.
+   * Holds every edit back while `when` returns true, as `LabelEditor` does while its Proof shows and the host keeps it
+   * `active`, and returns the function that lets them through again. `when` is asked at each call, so the hold follows
+   * Proof and the host's page without being set again.
    */
   holdEdits(when: () => boolean): () => void {
     this.#held = when;

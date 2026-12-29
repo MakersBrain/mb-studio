@@ -649,6 +649,7 @@
       {#key editor}
         <LabelEditor
           {editor}
+          active={!routes.reviewing}
           saveState={routes.workingCopy ? 'Working copy' : saveState}
           initialTab={routes.workingCopy ? 'data' : routes.startTab}
         >
@@ -850,7 +851,8 @@
   .design[hidden] {
     display: none;
   }
-  .design.working {
+  /* Not while hidden: a working copy's editor would stay drawn under Review, and its shortcuts act there. */
+  .design.working:not([hidden]) {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
   }
