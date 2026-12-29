@@ -4922,3 +4922,30 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   newest. `38651b1a` carries this PR's two file renames, so it does not
   build alone, and `e1148cdb` ends with a `Co-Authored-By` line; both are
   pushed and stay.
+- 2026-12-29 — E3-44 is done in mb-studio: the preview is called Proof (U6,
+  group 2, decision 5). The status bar's rendering mode reads Design or
+  Proof, titled "Show the output's proof", or "Choose a printer to show the
+  proof" without an engine; the PWA's File menu entry is Proof and its
+  status "Proof: {w} × {h} dots"; the proof's canvas is "Proof of {profile
+  name}", the profile `outputProfile` gives `render` (the default profile
+  until E3-23 opens v6 designs and E7-11 shows the active output), drawn
+  through E3-21's `renderPage`; "Proof unavailable" and "Choose a printer to
+  show its proof." replace the old texts, and E3-21's "Preview not available
+  yet" for `render.unsupported` stays, as the story gives it no copy. The
+  mode's values stay `svg` and `thermal`, since `Canvas` takes them as a
+  public prop. In Proof the editor's shortcuts act only where they change no
+  document (`changesNothing`: zoom, fit, rulers, measurements, select all,
+  copy, `?`), the rail's select and drawing tools are disabled
+  (`toolsDisabled`), a drag pans and neither draws nor selects, a click
+  keeps the selection, an asset dropped on the page is not placed
+  (`PageView`'s `readOnly`), the selection bar is hidden, the fields of
+  Properties are disabled by one `fieldset`, and choosing Proof puts the
+  armed tool away. Left editable, outside the story's three surfaces and
+  for E7-17's read-only view: the Edit, Insert, Label and Arrange menus, the
+  undo and redo buttons, the Layers panel, an insert from Assets, and the
+  records. `proof.spec.ts` holds the criteria; the E2-30 specs that nudged
+  under the preview switch the printer model instead. Not run here: the
+  visual baselines (Docker), all 10 of which change, as their status bar
+  reads Design and Proof; Firefox and WebKit; and `local-api-process.spec.ts`
+  (no cargo in the web shell). `editor.spec.ts`'s asset drag test fails here
+  on main too.
