@@ -63,6 +63,9 @@ function refusedValues(): LabelDocument {
     { ...common('outer'), type: 'group', transform: box, children: ['inner', 'kept'] },
     { ...common('inner'), type: 'group', transform: box, children: [] },
     { ...common('kept'), type: 'rectangle', transform: box },
+    // A group whose only child is an empty group, before it: it is left empty once that one goes.
+    { ...common('shell'), type: 'group', transform: box, children: ['hollow'] },
+    { ...common('hollow'), type: 'group', transform: box, children: [] },
     textFrame('text', 'story', { path: { element: 'gone' } as TextElement['path'] }),
     {
       ...common('image'),
@@ -98,7 +101,8 @@ describe('toV6Document (story E3-21)', () => {
     expect(v6.resources[0].name).toBe(cut);
     const elements = new Map(v6.pages[0].elements.map((element) => [element.id, element]));
     expect(elements.get('rect')!.name).toBe(cut);
-    // A group without children, and one whose children all go, out of the page and of their parents' children.
+    // A group without children (`empty`, `inner`, `hollow`) goes, out of the page and of its parent's children, and
+    // so does a group whose children all go (`shell`).
     expect([...elements.keys()]).toEqual(['rect', 'kept-zone', 'outer', 'kept', 'text', 'image']);
     expect(elements.get('outer')).toMatchObject({ children: ['kept'] });
     // A zone and a text path that name nothing on the page; a zone the page has stays.
@@ -179,6 +183,86 @@ describe('combinedDocument and sheetProfile (story E3-21)', () => {
     expect(combined.title).toBe(sent[0].title);
     expect(combined.pages[1].zones!.map((zone) => zone.id)).toEqual(['d1z0']);
     expect(combined.pages[1].elements[1]).toMatchObject({ constraints: { zone: 'd1z0' } });
+    const { resources, ...rest } = combined;
+    const stored = { ...rest, resources: resources!.map(({ dataBase64: _data, ...resource }) => resource) };
+    expect(await validate(encode(stored), { container: 'package' })).toMatchObject({ valid: true });
+  });
+
+  /**
+   * A label naming every kind of id `combinedDocument` renames: a text on a path, a path of outlined text in a font, a
+   * story whose run names another font, a zone cloned from another, and an element constrained to the clone.
+   */
+  function references(): LabelDocument {
+    const document = defaultDocument();
+    const page = activePage(document);
+    page.zones = [
+      { id: 'top', name: 'Top', bounds: { x: 0, y: 0, width: 20_000, height: 10_000 } },
+      { id: 'copy', name: 'Copy', bounds: { x: 0, y: 10_000, width: 20_000, height: 10_000 }, cloneOf: 'top' },
+    ];
+    page.elements = [
+      {
+        ...common('curve'),
+        type: 'path',
+        transform: box,
+        commands: [
+          { kind: 'M', values: [0, 0] },
+          { kind: 'L', values: [1, 1] },
+        ],
+        stroke: { paint: { type: 'solid', color: '#000000' }, width: 300 },
+      },
+      textFrame('along', 'story', { path: { element: 'curve' } as TextElement['path'] }),
+      {
+        ...common('outline'),
+        type: 'path',
+        transform: box,
+        commands: [
+          { kind: 'M', values: [0, 0] },
+          { kind: 'L', values: [1, 0] },
+        ],
+        fill: { type: 'solid', color: '#000000' },
+        outlinedText: { text: 'Hi', font: 'serif' },
+        constraints: { zone: 'copy' },
+      },
+    ] as LabelElement[];
+    document.stories = [
+      {
+        id: 'story',
+        text: 'Hello',
+        defaults: { font: BITMAP_FONT.id, size: 3_000 },
+        runs: [{ text: 'He' }, { text: 'llo', font: 'serif' }],
+      },
+    ];
+    document.fonts = [
+      BITMAP_FONT,
+      { id: 'serif', family: 'Serif', weight: 400, style: 'normal', source: { resource: SHA } },
+    ];
+    document.resources = [{ sha256: SHA, name: 'serif.ttf', mediaType: 'font/ttf', byteLength: 100 }];
+    return document;
+  }
+
+  it('renames the ids a text path, outlined text, a run and a cloned zone name, in each document its own', async () => {
+    const sent = [references(), references()].map((document) => engineDocument(document, () => ''));
+    const combined = combinedDocument(sent);
+    for (const [index, page] of combined.pages.entries()) {
+      const d = `d${index}`;
+      expect(page.zones).toEqual([
+        expect.objectContaining({ id: `${d}z0` }),
+        expect.objectContaining({ id: `${d}z1`, cloneOf: `${d}z0` }),
+      ]);
+      expect(page.elements.map((element) => element.id)).toEqual([`${d}e0`, `${d}e1`, `${d}e2`]);
+      expect(page.elements[1]).toMatchObject({ story: `${d}s0`, path: { element: `${d}e0` } });
+      expect(page.elements[2]).toMatchObject({
+        outlinedText: { text: 'Hi', font: `${d}f1` },
+        constraints: { zone: `${d}z1` },
+      });
+    }
+    expect(combined.fonts!.map((font) => font.id)).toEqual(['d0f0', 'd0f1', 'd1f0', 'd1f1']);
+    expect(
+      combined.stories!.map((story) => [story.id, story.defaults.font, story.runs!.map((run) => run.font)]),
+    ).toEqual([
+      ['d0s0', 'd0f0', [undefined, 'd0f1']],
+      ['d1s0', 'd1f0', [undefined, 'd1f1']],
+    ]);
     const { resources, ...rest } = combined;
     const stored = { ...rest, resources: resources!.map(({ dataBase64: _data, ...resource }) => resource) };
     expect(await validate(encode(stored), { container: 'package' })).toMatchObject({ valid: true });

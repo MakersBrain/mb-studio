@@ -114,10 +114,14 @@ describe('entries stored before E3-07', () => {
 });
 
 /**
- * The printer module gets `toThermalDocument(document, moduleCarry())` (engine/printer-sdk-adapter.ts), not the
- * document's carry, while `checkFiles` compares the thermal input written with the carry the open filled. The
- * module reads only the `makersbrain.render:*` extensions, so the two may differ only where the carry writes and
- * the module does not read: the editor state, and the media's `orientation`, which the module does not read either.
+ * A v5 input for the module is written with `moduleCarry()`, not the document's carry: until story E3-21 the outputs
+ * sent `toThermalDocument(document, moduleCarry())`, and since then, while the outputs send the v6 document
+ * (`engineDocument`), the v5 methods left (validation, record materialization and the zone batches,
+ * engine/printer-sdk-adapter.ts) and the local service (output/print/local-api.ts) still send `toSdkDocument` with it,
+ * the same writer without the fitted QR codes' drawing. `checkFiles` compares the thermal input written with the carry
+ * the open filled. The module reads only the `makersbrain.render:*` extensions, so the two may differ only where the
+ * carry writes and the module does not read: the editor state, and the media's `orientation`, which the module does
+ * not read either.
  *
  * Since story E3-11 the carry also holds the paint a file wrote in a form v6 does not keep, and the module gets the
  * form the model writes: a colour as hex, a filled native shape's colour when it is black, and no outline width where
@@ -135,7 +139,7 @@ describe('entries stored before E3-07', () => {
  * prints nothing, and a derived column without the label v6 has no place for, which the module does not print. Those
  * are compared under the file's ids, with the names cut, the paint order without such groups and the fields by key.
  */
-describe('the thermal input the printer module receives', () => {
+describe('the v5 input written for the module with moduleCarry()', () => {
   it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', async () => {
     // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
     // by hash, as the module reads them.
