@@ -57,10 +57,13 @@ Studio flat file (`.mbs.json`) holds the same design as one JSON text, up to
 **Export flat JSON**, or **Export flat JSON with records** for a working copy
 with its data rows. A flat file you opened saves back as a flat file under its
 name. If it has grown past 16 MiB, Studio asks whether to save it as a `.mbs`
-instead.
+instead. If another program saved over the file since you opened it, Studio
+asks where to save, so that neither its changes nor yours are lost.
 
 **Open** reads both kinds. A large `.mbs` opens at once, and Studio copies its
-images and fonts into the browser in the background. A design with more than
+images and fonts into the browser in the background. If the file changes on
+disk before that copy ends, Studio says "The file changed while loading. Open
+it again." A design with more than
 one page opens on its first page. A design without a thermal output cannot be
 printed on a label printer yet, and **Print** is disabled for it. The status
 line says so, and the other pages and outputs are kept and saved with the
