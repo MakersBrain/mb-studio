@@ -5,9 +5,10 @@
  *
  * - **Open** (`readStudioFile`) chooses the reader by the file's first bytes, a zip's or not, never by its name. A flat
  *   file's resource bytes go into the page's index (`core/resource-data.ts`) checked, since `validate` checked them
- *   against their hashes and lengths. A package opens lazily: the index takes each resource the package stores
- *   (method 0) as a slice of the opened file, unread, and the first page's resources are read and checked at the open,
- *   as the reader's `firstPage` reads them (S7, "Lazy open from disk"); one another zip tool deflated is read whole.
+ *   against their hashes and lengths. A package opens lazily: the first page's resources are read and checked in the
+ *   engine worker, as the reader's `firstPage` reads them (S7, "Lazy open from disk"), and only then does the index
+ *   take each resource the package stores (method 0) as a slice of the opened file, unread, so that a refused open
+ *   leaves nothing in it; one another zip tool deflated is read whole.
  * - **After a package opens**, `copyPackageResources` checks the rest of its resources in the engine worker, in the
  *   background, then copies the index's checked bytes into the blob store (`EditorDatabase.storeBlobs`) and moves the
  *   index to the store's copies, which a save, a Drive save and offline use need (S7, "Consequences for the plan").
@@ -128,11 +129,11 @@ export async function readStudioFile(
   }
   const info = await engine.packages.openPackage(file);
   try {
+    // The first page's resources, read and checked now in the worker, as the reader's `firstPage` reads them: a
+    // refusal refuses the open before the index takes anything, and the canvas shows the page at once.
+    await engine.packages.checkPackageResources(info.id, info.firstPage);
     const slices = adoptPackageSlices(info, file, data);
     const opened: OpenedPackageFile = { info, file, slices };
-    // The first page's resources, read and checked now, as the reader's `firstPage` reads them: a refusal refuses the
-    // open, and the canvas shows the page at once.
-    await engine.packages.checkPackageResources(info.id, info.firstPage);
     await adoptChecked(opened, info.firstPage, engine, data);
     return { kind: 'package', document: fromV6Document(info.document), package: opened };
   } catch (error) {
@@ -172,7 +173,9 @@ function adoptPackageSlices(info: OpenedPackageInfo, file: Blob, data: ResourceD
 
 /**
  * Marks checked in `data` the resources `items` of `opened` that the engine worker has just checked: a stored one's
- * slice, which the index holds unless it held the hash before, and a deflated one's bytes, read from the worker.
+ * slice, which replaces whatever bytes the index holds for the hash unchecked, as those a refused open of a damaged
+ * copy left, and a deflated one's bytes, read from the worker. Text the index holds, which only a v5 file leaves,
+ * stays.
  */
 async function adoptChecked(
   opened: OpenedPackageFile,
@@ -185,7 +188,11 @@ async function adoptChecked(
     const resource = resources[item];
     const slice = opened.slices.get(resource.sha256);
     if (slice) {
-      if (data.blob(resource.sha256) === slice) data.put(resource.sha256, slice, true);
+      if (
+        data.blob(resource.sha256) === slice ||
+        (!data.checked(resource.sha256) && data.rawText(resource.sha256) === undefined)
+      )
+        data.put(resource.sha256, slice, true);
     } else if (!data.checked(resource.sha256)) {
       const bytes = await engine.packages.readPackageResource(opened.info.id, item);
       data.putBytes(resource.sha256, bytes, resource.mediaType, true);
