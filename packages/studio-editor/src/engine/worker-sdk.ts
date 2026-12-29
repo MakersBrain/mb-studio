@@ -482,8 +482,14 @@ export function serveEngine(
         try {
           const call = methods[method] as (...input: unknown[]) => Promise<unknown>;
           // The host's signal in the place of the page's `EngineCall`, which stays on the page: an import passes it on
-          // to the PDF module's importer, which terminates the call's worker (story E3-51).
-          value = await (Object.hasOwn(CALL_PARAMETERS, method) ? call(...args, { signal }) : call(...args));
+          // to the PDF module's importer, which terminates the call's worker (story E3-51). A call that left out
+          // optional arguments before it crosses without them, so they are padded with `undefined` up to that place.
+          const index = Object.hasOwn(CALL_PARAMETERS, method)
+            ? CALL_PARAMETERS[method as keyof typeof CALL_PARAMETERS]
+            : undefined;
+          value = await (index === undefined
+            ? call(...args)
+            : call(...Array.from({ length: index }, (_, at) => args[at]), { signal }));
         } catch (error) {
           // A method may have thrown the trap from a call that the guard does not wrap: count it.
           guard.note(error);

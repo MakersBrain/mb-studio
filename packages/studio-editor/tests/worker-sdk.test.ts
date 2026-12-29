@@ -29,6 +29,7 @@ import {
   type PostedModules,
   type PrinterModules,
 } from '../src/engine/worker-sdk.js';
+import type { StudioDocument } from '../src/model/generated.js';
 import { defaultDocument } from '../src/model/model.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { setPage } from './helpers/page.js';
@@ -612,6 +613,33 @@ describe('arguments that cross to the worker', () => {
     const inline = fakeWasm();
     await createPrinterSdk(inline, inline).exportPng(document);
     expect(worker.exportDocument.mock.calls[0]).toEqual(inline.exportDocument.mock.calls[0]);
+  });
+
+  it('pads the arguments a call left out before its EngineCall, so the signal never takes their place', async () => {
+    const worker = fakeWasm() as FakeWasm & { resolveRecord: ReturnType<typeof vi.fn> };
+    worker.resolveRecord = vi.fn(() => JSON.stringify({ a: 'x' }));
+    const { port1, port2 } = new MessageChannel();
+    const dispatcher = serveEngine(async () => both(worker), port2, printersOf(worker));
+    const client = createHostClient(port1, { transferArguments: false });
+    cleanups.push(() => {
+      dispatcher.close();
+      client.close({ version: 1, code: 'test.closed', message: 'Closed.' });
+      port1.close();
+      port2.close();
+    });
+    const template = { format: 'makersbrain.studio', version: 6, resources: [] } as unknown as StudioDocument;
+    // A wire call of `resolveRecord` without its optional options: the module gets their defaults, not the signal.
+    const wire = (...input: unknown[]) => [input, { puts: [], shared: [] }];
+    // The answer crosses with the resources the worker dropped, none here.
+    expect(await client.call('resolveRecord', wire(template, { a: 'x' }))).toEqual([{ a: 'x' }, []]);
+    expect(worker.resolveRecord).toHaveBeenLastCalledWith(expect.any(Uint8Array), JSON.stringify({ a: 'x' }), '{}');
+    const options = { locale: 'fr', currentDate: '2026-12-29' };
+    await client.call('resolveRecord', wire(template, { a: 'x' }, options));
+    expect(worker.resolveRecord).toHaveBeenLastCalledWith(
+      expect.any(Uint8Array),
+      JSON.stringify({ a: 'x' }),
+      JSON.stringify(options),
+    );
   });
 
   it("copies the caller's bytes instead of transferring them", async () => {
