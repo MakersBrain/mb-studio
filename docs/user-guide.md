@@ -225,6 +225,14 @@ in the paint order. A group opened from a file may have an opacity of its own,
 which multiplies into each element in it, on the canvas as in print: an
 element at 50 % in a group at 50 % shows at 25 %.
 
+Gradients and patterns show on the canvas as they print, in fills and
+outlines alike. A gradient on a shape runs across the shape's box, and on a
+path across the part of the box the path covers; a gradient between colours
+that also fade mixes as the print mixes it. A page background that is a
+gradient or a pattern reaches the bleed line. Export SVG, Export print PNG and
+the data mapping preview draw them the same way. The thermal print does not
+change yet.
+
 With elements selected, the arrow keys nudge by 0.1 mm (1 mm with Shift),
 Ctrl+Arrow resizes by the same steps, except across a line, which has no
 height: Ctrl+Up and Ctrl+Down leave a level line as it is, and all four leave

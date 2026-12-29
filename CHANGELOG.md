@@ -6,6 +6,33 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Gradients and patterns on the canvas as they print** (story E4-50,
+  decisions 17 and 18 of the E4 stories). Each shape's SVG drawing paints
+  its fill and its outline, solid, gradient or pattern, laid out as
+  mb-studio-sdk's scene lays it out (`core/paint-layout.ts`): CSS's
+  reading of the element's box for every type but a path, SVG's
+  `objectBoundingBox` reading of the box a path's geometry spans, and
+  each pattern's tile as the canvas's CSS drew it, now as an SVG pattern
+  of its marks. The CSS background under the drawing is gone, so every
+  fill is drawn once. A page background that is a gradient or a pattern
+  is drawn in the bleed box. Between two stops whose colour and alpha both
+  change, colours mix with straight alpha, as they print: black to white
+  at 50 % opacity shows about 159 halfway over white, where CSS showed
+  128. The
+  SVG export writes the same layout in `userSpaceOnUse` page millimetres,
+  so Export SVG, Export print PNG and the data mapping preview show what
+  the canvas shows. What users see change: a gradient or pattern fill on a
+  triangle, polygon or star, and a pattern fill on a path, drawn in one
+  colour, now show, and so do an outline's gradient or pattern, drawn in
+  its first colour, a radial fill on a path, drawn as a linear one, and a
+  gradient or pattern background, drawn as nothing; a pattern's dots lose
+  the slight blur of the CSS gradient that drew them; a translucent solid
+  fill on a triangle, polygon or star, drawn twice, is drawn once. The
+  three exports turned a shape's gradient in its box's unit square and
+  started patterns at the page's corner; they now match the canvas. Lines
+  keep their outline's first colour until E4-05's item 5, and the thermal
+  print does not change until E4-22. The Studio SDK pin moves to 32fe1ef
+  (E4-06).
 - **Templates evaluated by the engine** (story E3-22). The canvas, the
   data panel, the template syntax panel, the data sheet and the data
   mapping evaluate `{{...}}` expressions, compute derived columns and list
