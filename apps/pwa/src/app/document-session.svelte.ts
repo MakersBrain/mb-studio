@@ -3,11 +3,17 @@ import { untrack } from 'svelte';
 import { SvelteDate } from 'svelte/reactivity';
 import {
   createAutosaver,
+  fileErrorMessage,
   missingBytesNotice,
+  openedFileNotices,
+  studioFileErrorText,
   type EditorDatabase,
   type EditorStore,
   type LabelDocument,
+  type OpenedPackageFile,
+  type StudioFileKind,
 } from '@makersbrain/studio-editor';
+import { isEngineError } from '@makersbrain/studio-editor/engine';
 import type { DocumentFileHandle, DocumentFileService } from './document-files.js';
 import { debounced } from './persistence-timer.js';
 
@@ -25,6 +31,29 @@ export interface DocumentSessionDependencies {
   replacing?(): () => void;
 }
 
+/**
+ * The file the design open in the editor was opened from or last saved to (story E3-23), while that design is open:
+ * its kind, which Save writes again, its name and handle, and for a package, the open package a save copies resources
+ * from.
+ */
+interface LinkedFile {
+  session: number;
+  kind: StudioFileKind;
+  name: string;
+  handle?: DocumentFileHandle;
+  package?: OpenedPackageFile;
+}
+
+/** The status line once a file has opened: its title, then what the editor cannot show of it yet (story E3-23). */
+export function openedStatus(document: Pick<LabelDocument, 'title' | 'pages' | 'outputs'>): string {
+  const notices = openedFileNotices(document);
+  return notices.length ? `Opened ${document.title}. ${notices.join(' ')}` : `Opened ${document.title}`;
+}
+
+/** The question when a design opened from a flat file no longer fits in one (story E3-23, English copy). */
+export const flatFileGrownText = (name: string) =>
+  `${name} no longer fits in a .mbs.json file (16 MiB). Save it as a Studio design (.mbs)?`;
+
 /** Owns one editor's persistence lifecycle; create inside a Svelte effect scope. */
 export function createDocumentSession({
   editor,
@@ -34,8 +63,11 @@ export function createDocumentSession({
   status,
   replacing,
 }: DocumentSessionDependencies) {
-  let handle: DocumentFileHandle | undefined;
-  let handleSession = -1;
+  let linked: LinkedFile | undefined;
+  /** Stops the background copy of the linked package's resources (S7) once the design is replaced. */
+  let copying: AbortController | undefined;
+  /** The name of the flat file the last save found grown past 16 MiB, while the editor asks what to do. */
+  let grownFlatFile = $state<string | undefined>();
   let savedDocument = $state.raw<LabelDocument | undefined>();
   /** Show cut line as the last autosave wrote it: a view setting since E3-14, which the saved file still keeps. */
   let savedCutLine = $state<boolean | undefined>();
@@ -74,6 +106,38 @@ export function createDocumentSession({
       untrack(() => templateSaver(id, template));
     }
   });
+  /** Lets the linked file go: its package closes in the engine worker, and its copy stops. */
+  function unlink() {
+    copying?.abort();
+    copying = undefined;
+    if (linked?.package) files.close(linked.package);
+    linked = undefined;
+    grownFlatFile = undefined;
+  }
+  // Another design replacing the linked one, from Home, the library, Drive or a recovered autosave, lets the file go.
+  $effect(() => {
+    const session = editor.documentSession;
+    if (linked && linked.session !== session) untrack(unlink);
+  });
+  /**
+   * Copies the linked package's resources into the blob store in the background (S7, "Consequences for the plan"),
+   * which saving and working offline need. A resource whose bytes in the file are not the design's is said in the
+   * status line with E3-17's message; the design stays open, and a save refuses it until it is replaced.
+   */
+  function copyResources(file: LinkedFile & { package: OpenedPackageFile }) {
+    copying?.abort();
+    const controller = (copying = new AbortController());
+    files
+      .copyResources(file.package, controller.signal)
+      .then(({ refused }) => {
+        if (controller.signal.aborted || !refused.length) return;
+        status(studioFileErrorText(refused[0].error, file.name) ?? message(refused[0].error));
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted && linked === file)
+          status(studioFileErrorText(error, file.name) ?? message(error));
+      });
+  }
   function rememberRecent(id: string) {
     database
       .saveRecent({ id, kind: 'document', openedAt: new SvelteDate().toISOString() })
@@ -82,6 +146,10 @@ export function createDocumentSession({
   return {
     get ready() {
       return armed;
+    },
+    /** The name of a flat file grown past 16 MiB while the editor asks whether to save a package instead. */
+    get grownFlatFile() {
+      return grownFlatFile;
     },
     get saveState() {
       return !armed
@@ -115,41 +183,91 @@ export function createDocumentSession({
         const opened = await files.open(file, () => {
           leaving = replacing?.();
         });
+        unlink();
         editor.replace(opened.document, opened.carry);
         rememberRecent(opened.document.id);
-        handle = opened.handle;
-        handleSession = editor.documentSession;
-        status(`Opened ${opened.document.title}`);
+        linked = {
+          session: editor.documentSession,
+          kind: opened.kind,
+          name: opened.name,
+          ...(opened.handle && { handle: opened.handle }),
+          ...(opened.package && { package: opened.package }),
+        };
+        status(openedStatus(opened.document));
+        if (linked.package) copyResources(linked as LinkedFile & { package: OpenedPackageFile });
         return true;
       } catch (error) {
+        // The open design stays as it was: nothing replaced it (story E3-16's old-format message among the errors).
         status(message(error));
         return false;
       } finally {
         leaving?.();
       }
     },
-    async save() {
+    /**
+     * Saves the design (story E3-23): a new design as a package; one opened from a file as that file's kind, to its
+     * handle where it has one. A design opened from a flat file that no longer fits in 16 MiB asks first
+     * (`grownFlatFile`); `kind` 'package' then saves it as a new `.mbs`.
+     */
+    async save(kind?: StudioFileKind) {
       const document = editor.document;
       const carry = editor.carry;
       const session = editor.documentSession;
-      const existing = handleSession === session ? handle : undefined;
+      const file = linked?.session === session ? linked : undefined;
+      const writing = kind ?? file?.kind ?? 'package';
+      const same = file?.kind === writing;
+      grownFlatFile = undefined;
       try {
         const prepared = await prepare(document);
-        const savedHandle = await files.save(prepared.document, carry, existing);
+        const saved = await files.save(prepared.document, {
+          kind: writing,
+          ...(same && file.handle && { existing: file.handle }),
+          ...(same && !file.handle && { suggestedName: file.name }),
+          ...(file?.package && { opened: file.package }),
+        });
         await database.saveDocument(document, carry);
-        if (editor.documentSession === session) {
-          handle = savedHandle;
-          handleSession = session;
-          status('Saved');
+        if (editor.documentSession !== session) return;
+        const name = saved.handle?.name ?? (same ? file.name : undefined);
+        const next: LinkedFile = {
+          session,
+          kind: saved.kind,
+          name: name ?? file?.name ?? '',
+          ...(saved.handle && { handle: saved.handle }),
+          ...(file?.package && { package: file.package }),
+        };
+        // A package written over the one it was opened from through the same handle: the old file no longer reads
+        // (S7), so the package is opened again from the new one, and its resources are copied from there.
+        if (saved.kind === 'package' && saved.handle && file?.package && saved.handle === file.handle) {
+          copying?.abort();
+          copying = undefined;
+          next.package = await files.reopen(file.package, await saved.handle.getFile());
         }
+        if (editor.documentSession !== session) {
+          if (next.package && next.package !== file?.package) files.close(next.package);
+          return;
+        }
+        linked = next;
+        if (next.package && next.package !== file?.package)
+          copyResources(next as LinkedFile & { package: OpenedPackageFile });
+        status('Saved');
       } catch (error) {
+        if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
+          grownFlatFile = file.name;
+          return;
+        }
         status(message(error));
       }
     },
+    /** The answer to `grownFlatFile`: save the design as a new `.mbs`, or keep it as it is. */
+    answerGrownFlatFile(saveAsPackage: boolean) {
+      grownFlatFile = undefined;
+      return saveAsPackage ? this.save('package') : Promise.resolve();
+    },
     async dispose() {
+      unlink();
       templateSaver.cancel();
       await autosave.dispose();
     },
   };
 }
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const message = fileErrorMessage;

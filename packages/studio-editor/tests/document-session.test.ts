@@ -3,11 +3,28 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import {
   createDocumentSession,
+  flatFileGrownText,
+  openedStatus,
   type DocumentSessionDependencies,
 } from '../../../apps/pwa/src/app/document-session.svelte.js';
 import { createEditorStore, defaultDocument, updateDocument, type LabelDocument } from '../src/index.js';
 import { effectScope } from './helpers/runes.svelte.js';
 import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
+import type { OpenedDocumentFile } from '../src/formats/files.js';
+import type { OpenedPackageFile } from '../src/formats/studio-file.js';
+
+type DocumentFiles = DocumentSessionDependencies['files'];
+/** A flat file `files.open` read, without a handle unless one is given. */
+const opened = (
+  document: LabelDocument,
+  more: Partial<Omit<OpenedDocumentFile, 'document' | 'carry'>> = {},
+): OpenedDocumentFile => ({ kind: 'flat', document, carry: emptyCarry(), name: 'opened.mbs.json', ...more });
+/** A file handle of `name`, whose `getFile` gives a file of that name. */
+const handleOf = (name: string) => ({
+  name,
+  getFile: vi.fn(async () => new File(['saved'], name)),
+  createWritable: vi.fn(),
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -37,10 +54,14 @@ function fixture() {
     saveDocument: vi.fn(async (_document: LabelDocument, _carry: V5Carry) => {}),
     saveTemplate: vi.fn(async () => {}),
   };
-  const files: DocumentSessionDependencies['files'] = {
-    open: vi.fn(async () => ({ document: defaultDocument(), carry: emptyCarry() })),
-    save: vi.fn(async () => undefined),
-  };
+  const files = {
+    open: vi.fn<DocumentFiles['open']>(async () => opened(defaultDocument())),
+    read: vi.fn<DocumentFiles['read']>(async () => opened(defaultDocument())),
+    save: vi.fn<DocumentFiles['save']>(async (_document, { kind }) => ({ kind })),
+    copyResources: vi.fn<DocumentFiles['copyResources']>(async () => ({ stored: [], refused: [] })),
+    reopen: vi.fn<DocumentFiles['reopen']>(async (previous) => previous),
+    close: vi.fn<DocumentFiles['close']>(),
+  } satisfies DocumentFiles;
   const prepare = vi.fn(async (document: LabelDocument) => ({ document }));
   const status = vi.fn();
   /** The order of the engine's `replacing` (story E2-47), its end, and what the file service did. */
@@ -66,7 +87,7 @@ describe('PWA document session', () => {
       f.order.push('picked');
       beforeCheck?.();
       f.order.push('check');
-      return { document: next, carry: emptyCarry() };
+      return opened(next);
     });
     expect(await f.session.open()).toBe(true);
     expect(f.order).toEqual(['picked', 'replacing', 'check', 'ended']);
@@ -157,7 +178,8 @@ describe('PWA document session', () => {
     f.editor.execute(updateDocument({ title: 'new edit' }));
     prepared.resolve({ document: snapshot });
     await saving;
-    expect(f.files.save).toHaveBeenCalledWith(snapshot, carry, undefined);
+    // A new design saves as a package (story E3-23).
+    expect(f.files.save).toHaveBeenCalledWith(snapshot, { kind: 'package' });
     expect(f.database.saveDocument).toHaveBeenCalledWith(snapshot, carry);
     expect(f.editor.document.title).toBe('new edit');
   });
@@ -169,10 +191,10 @@ describe('PWA document session', () => {
     const first = f.session.save();
     await Promise.resolve();
     f.editor.replace(structuredClone(f.editor.document), emptyCarry());
-    write.resolve({ getFile: vi.fn(), createWritable: vi.fn() });
+    write.resolve({ kind: 'package', handle: handleOf('Label.mbs') });
     await first;
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, f.editor.carry, undefined);
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, { kind: 'package' });
   });
 
   it('persists records under a new copy ID even when the template object is unchanged', async () => {
@@ -222,5 +244,125 @@ describe('PWA document session', () => {
     await f.session.save();
     expect(f.status).toHaveBeenCalledWith('write failed');
     expect(f.database.saveDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe('opening and saving v6 files (story E3-23)', () => {
+  /** A package `files.open` read: its open package, which the session keeps until the design is replaced. */
+  const packageFile = (id: string) =>
+    ({ info: { id }, file: new Blob(), slices: new Map() }) as unknown as OpenedPackageFile;
+
+  it('saves a flat file back through its handle, under its name, while it fits', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf' };
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Shelf.mbs.json', handle }));
+    expect(await f.session.open()).toBe(true);
+    expect(f.status).toHaveBeenLastCalledWith('Opened Shelf');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle });
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    // Without a handle, as from Upload, the picker suggests the file's own name.
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Upload.mbs.json' }));
+    await f.session.open(new File(['{}'], 'Upload.mbs.json'));
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', suggestedName: 'Upload.mbs.json' });
+  });
+
+  it('asks before saving a flat file grown past 16 MiB as a .mbs, and saves nothing on Cancel', async () => {
+    const f = fixture();
+    const handle = handleOf('Big.mbs.json');
+    const next = defaultDocument();
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Big.mbs.json', handle }));
+    await f.session.open();
+    const tooLarge = { version: 1, code: 'format.flat_file_too_large', message: 'too large' };
+    f.files.save.mockRejectedValueOnce(tooLarge);
+    await f.session.save();
+    expect(f.session.grownFlatFile).toBe('Big.mbs.json');
+    expect(flatFileGrownText('Big.mbs.json')).toBe(
+      'Big.mbs.json no longer fits in a .mbs.json file (16 MiB). Save it as a Studio design (.mbs)?',
+    );
+    await f.session.answerGrownFlatFile(false);
+    expect(f.session.grownFlatFile).toBeUndefined();
+    expect(f.files.save).toHaveBeenCalledOnce();
+    f.files.save.mockRejectedValueOnce(tooLarge);
+    await f.session.save();
+    // Save as .mbs: a new package, through the picker, not over the flat file.
+    const saved = handleOf('Big.mbs');
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: saved });
+    await f.session.answerGrownFlatFile(true);
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package' });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package', existing: saved });
+  });
+
+  it('says why a file does not open and leaves the open design as it was', async () => {
+    const f = fixture();
+    const before = f.editor.document;
+    f.files.open.mockRejectedValueOnce(new Error('old.mbs.json uses an older Studio format and cannot be opened.'));
+    expect(await f.session.open(new File(['{}'], 'old.mbs.json'))).toBe(false);
+    expect(f.editor.document).toBe(before);
+    expect(f.status).toHaveBeenLastCalledWith('old.mbs.json uses an older Studio format and cannot be opened.');
+  });
+
+  it('says what the editor cannot show yet of the file it opened', () => {
+    const page = defaultDocument().pages[0];
+    const document = { ...defaultDocument(), title: 'Leaflet', pages: [page, { ...page, id: 'p2' }] };
+    expect(openedStatus(document)).toBe(
+      'Opened Leaflet. Showing page 1 of 2. The other pages are kept and saved with the design.',
+    );
+    expect(openedStatus({ ...document, pages: [page], outputs: [] })).toBe(
+      'Opened Leaflet. This design has no thermal output. Its other outputs are kept and saved with it. It cannot be ' +
+        'printed on a label printer yet.',
+    );
+  });
+
+  it('copies a package in the background, opens it again after a save over it, and lets it go when replaced', async () => {
+    const f = fixture();
+    const handle = handleOf('Design.mbs');
+    const first = packageFile('first');
+    const again = packageFile('again');
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', handle, package: first }),
+    );
+    await f.session.open();
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(first, expect.any(AbortSignal));
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle });
+    f.files.reopen.mockResolvedValueOnce(again);
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
+      kind: 'package',
+      existing: handle,
+      opened: first,
+    });
+    // The browser no longer reads the old file: the package opens again from the saved one.
+    expect(handle.getFile).toHaveBeenCalled();
+    expect(f.files.reopen).toHaveBeenCalledWith(first, expect.any(File));
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal));
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
+      kind: 'package',
+      existing: handle,
+      opened: again,
+    });
+    // Another design replaces it: the package closes.
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    expect(f.files.close).toHaveBeenCalledWith(again);
+  });
+
+  it('says so when a resource of the package is refused in the background', async () => {
+    const f = fixture();
+    const refusal = { version: 1 as const, code: 'package.resource_hash', message: 'hash' };
+    f.files.copyResources.mockResolvedValueOnce({ stored: [], refused: [{ sha256: 'a'.repeat(64), error: refusal }] });
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Damaged.mbs', package: packageFile('damaged') }),
+    );
+    await f.session.open();
+    await vi.waitFor(() =>
+      expect(f.status).toHaveBeenLastCalledWith(
+        "Could not open Damaged.mbs: A resource entry's bytes do not hash to its name.",
+      ),
+    );
   });
 });

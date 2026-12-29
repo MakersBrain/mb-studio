@@ -31,6 +31,7 @@
     printProductSizes,
     stockKey,
     stockSize,
+    STUDIO_FILE_ACCEPT,
     type LabelDocument,
     type StockGroup,
   } from '@makersbrain/studio-editor';
@@ -62,6 +63,10 @@
     onTemplates?: () => void;
     /** Each printer's label stock, the selected printer first; loaded when the Label card opens. */
     loadStock?: () => Promise<StockGroup[]>;
+    /** A notice Home shows above everything until its OK is pressed, as the one of story E3-24. */
+    notice?: string;
+    /** Called when the notice's OK is pressed. */
+    onNotice?: () => void;
   }
   let {
     brand,
@@ -81,6 +86,8 @@
     onStorage,
     onTemplates,
     loadStock,
+    notice,
+    onNotice,
   }: Props = $props();
 
   /** Print shop, Label and Template expand in place; Blank design and data start straight away. */
@@ -195,6 +202,12 @@
   </header>
   <main class="home-main" aria-labelledby="home-title">
     <h1 id="home-title" tabindex="-1" bind:this={heading}>What are you making?</h1>
+    {#if notice}
+      <div class="home-notice" role="status">
+        <p>{notice}</p>
+        <button type="button" class="primary" onclick={onNotice}>OK</button>
+      </div>
+    {/if}
     {#if current}
       <button type="button" class="resume" onclick={onResume}
         ><strong>Continue {current.title}</strong><small
@@ -335,7 +348,7 @@
           <div class="inline-form">
             {#if canPick}<button type="button" onclick={() => onOpenFile()}>Open a file</button>{:else}<label
                 class="file-button"
-                >Open a file<input type="file" accept=".mbs.json,.json,application/json" onchange={pickFile} /></label
+                >Open a file<input type="file" accept={STUDIO_FILE_ACCEPT} onchange={pickFile} /></label
               >{/if}
             {#if onOpenDrive}<button type="button" onclick={onOpenDrive}>Open from My Drive</button>{/if}
             {#if recent.length}<p class="hint">Saved designs are listed under Recent.</p>{/if}
@@ -459,6 +472,23 @@
     border: 1px solid var(--mble-border);
     border-radius: var(--mble-radius-md);
     background: var(--mble-surface);
+  }
+  .home-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    box-sizing: border-box;
+    width: 100%;
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--mble-border);
+    border-radius: var(--mble-radius-md);
+    background: var(--mble-surface);
+  }
+  .home-notice p {
+    flex: 1 1 20rem;
+    margin: 0;
   }
   .resume {
     display: flex;

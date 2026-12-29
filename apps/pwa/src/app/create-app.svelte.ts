@@ -66,6 +66,8 @@ export interface AppConfig {
   };
   /** Holds the external resource settings and the test switch for stand-in asset sources. Default: localStorage. */
   storage?: Storage;
+  /** The build's tag, which a package the editor saves names in its `meta.json` (story E3-23); `dev` by default. */
+  buildTag?: string;
 }
 
 export type BrowserPrinterSdk = Awaited<ReturnType<typeof loadPrinterSdk>>;
@@ -167,7 +169,13 @@ export function createApp(config: AppConfig) {
     untrack(engineDocumentsChanged);
   });
 
-  const files = createDocumentFileService(ensureSdk);
+  // Open and Save read and write v6 files through the engine (story E3-23); a package the editor writes names this
+  // build in its meta.json, and an opened package's resources are copied into the blob store.
+  const files = createDocumentFileService({
+    engine: async () => (await ensureSdk()).engine,
+    generatorVersion: config.buildTag ?? 'dev',
+    database,
+  });
   const persistence = {
     editor: config.editor,
     database,
@@ -199,7 +207,7 @@ export function createApp(config: AppConfig) {
       open: async (file) => {
         const leaving = persistence.replacing();
         try {
-          const { document, carry } = await files.open(file);
+          const { document, carry } = await files.read(file);
           return { document, carry };
         } finally {
           leaving();
@@ -292,6 +300,8 @@ export function createApp(config: AppConfig) {
     host: config.host,
   } satisfies StudioServices;
 
+  /** Whether Home shows the notice of story E3-24 once: the browser's v5 designs were cleared and it has not shown. */
+  let formatSwitchPending = $state(false);
   let disposed = false;
   return {
     services,
@@ -334,11 +344,21 @@ export function createApp(config: AppConfig) {
       assetRevision++;
     },
     savePreferences: () => preferences.save(),
+    /** Whether Home is to show the notice of story E3-24, which shows once per browser profile. */
+    get formatSwitchPending() {
+      return formatSwitchPending;
+    },
+    /** The notice of story E3-24 was dismissed: it never shows again in this profile. */
+    dismissFormatSwitch() {
+      formatSwitchPending = false;
+      void database.formatSwitchNoticeShown().catch(() => {});
+    },
     /** Restores the preferences, then the autosave, then loads the printer SDK. */
     async start() {
       if (!disposed && !closeDocuments.length) openDocuments();
       await preferences.restore();
       await session.start();
+      formatSwitchPending = await database.formatSwitchNoticePending().catch(() => false);
       void ensureSdk().catch((error) => status(message(error)));
       // Kept from App.svelte as a safeguard; no save can be pending here. Only a view change after the preference
       // effect's first ready run schedules one, which cannot happen before this line, and once App.svelte is

@@ -6,12 +6,15 @@ import { loadPrinterSdk, loadTemplateHosts } from '../../app/printer-sdk.js';
 import { validTemplate, type TemplateRef } from './handoff.js';
 import { invalidMediaMessage, maxTemplateBytes, validMedia } from './preview.js';
 
-/** A layout read from a Studio file, with the carry it was read with (story E3-07), which keeps its element ids. */
+/** A layout read from a Studio file, with an empty carry: a v6 file needs none (story E3-23). */
 export async function readLayout(file: File) {
   if (file.size > maxTemplateBytes)
     throw new Error(tr('Choose a file up to 8 MiB.', 'Choisissez un fichier de 8 Mio au maximum.'));
   try {
-    const { document, carry } = await openDocument(file, await loadPrinterSdk());
+    // A v6 file of either kind (story E3-23), read whole: a package does not stay open.
+    const { engine } = await loadPrinterSdk();
+    const { document, carry, package: opened } = await openDocument(file, engine);
+    if (opened) void engine.packages.closePackage(opened.info.id).catch(() => {});
     const layout = emptyLayout(document);
     return { document: layout, carry: emptyLayoutCarry(layout, carry) };
   } catch {
