@@ -9,8 +9,8 @@
  *
  * - **Inline calls.** `evaluate`, `fields` and `resolveRecord` run on the inline host, where the page has one, and
  *   throw an `EngineError` as it throws them; without one they throw `engine.unknown`, and the editor asks the worker
- *   instead (`templates.worker`, `TemplateHosts`). `measureText` throws `engine.unknown`: the Studio module at the pin
- *   exports no text layout, which E4 adds (story E2-41).
+ *   instead (`templates.worker`, `TemplateHosts`). `measureText` throws `engine.unknown` until E4-15 wires the
+ *   Studio module's (stories E2-41 and E4-10 to E4-14) into the inline host.
  * - **Resources.** `putResource` puts a font's bytes into the inline host too, which keeps what its calls read, before
  *   the worker's store; `retainResources` keeps the same list in both, the inline host's in the call's turn.
  * - **Records.** A call that fills records (`renderPage` with a record, `export` and `projectForPrint` with records,
@@ -110,7 +110,7 @@ export function createEditorEngine(worker: WorkerCalls, buildInfo: SdkBuildInfo,
       return pending;
     },
     evaluate: (source, context) => (inline ? inline.evaluate(source, context) : absent()),
-    // The Studio module at the pin exports no text layout: E4 adds it (story E2-41).
+    // The inline host has no `measureText` until E4-15 wires the Studio module's.
     measureText: () => absent(),
     fields: (document) => (inline ? inline.fields(document) : absent()),
     resolveRecord: (document, record, options) => (inline ? inline.resolveRecord(document, record, options) : absent()),

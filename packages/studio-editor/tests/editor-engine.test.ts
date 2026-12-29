@@ -138,7 +138,7 @@ describe("the editor's Engine reaches each host", () => {
     expect(engine.buildInfo).toBe(BUILD);
   });
 
-  it('throws engine.unknown for a synchronous method without an inline host, and for measureText until E4', () => {
+  it('throws engine.unknown for a synchronous method without an inline host, and for measureText until E4-15', () => {
     const { engine } = make();
     expect(engine.templates.inline).toBeUndefined();
     for (const call of [
