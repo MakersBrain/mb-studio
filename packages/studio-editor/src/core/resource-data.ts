@@ -464,8 +464,8 @@ function lenientBytes(text: string): Uint8Array<ArrayBuffer> | undefined {
 /**
  * `error` as a failed read of a picked file's bytes rejects with it (story E3-23): Firefox rejects every failed read of
  * a `Blob` with `AbortError`, where Chromium says `NotReadableError`, which `isFileReadError` takes as `file.changed`,
- * so Firefox's is a `NotReadableError` too. Only a read of a file's bytes says so: the save picker's and a writable's
- * `AbortError` are a save cancelled (`SaveCancelledError`, formats/files.ts).
+ * so Firefox's is a `NotReadableError` too. Only a read of a file's bytes says so: the save picker's `AbortError` is a
+ * save cancelled, and a writable's a write stopped (`SaveCancelledError`, `SaveStoppedError`, formats/files.ts).
  */
 export function fileReadError(error: unknown): unknown {
   return error instanceof DOMException && error.name === 'AbortError'

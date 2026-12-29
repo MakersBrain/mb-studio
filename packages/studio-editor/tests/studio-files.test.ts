@@ -5,6 +5,7 @@ import {
   isStudioFileName,
   labelFileTypes,
   FileChangedSinceError,
+  fileErrorMessage,
   fileFingerprint,
   openDocument,
   saveDocument,
@@ -15,6 +16,7 @@ import {
   studioFileTypes,
   StudioFileOpenError,
   SaveCancelledError,
+  SaveStoppedError,
 } from '../src/formats/files.js';
 import { STUDIO_FILE_MEDIA_TYPES, STUDIO_FILE_TYPES, type StudioFileEngine } from '../src/formats/studio-file.js';
 import { crashedError, type EngineError, type ValidationResult } from '../src/engine/engine.js';
@@ -500,7 +502,7 @@ describe('saving a Studio file (story E3-23)', () => {
     expect(other.abort).toHaveBeenCalledOnce();
   });
 
-  it("says Firefox's aborted read of a file as Chromium's, and a writable's AbortError as a save cancelled", async () => {
+  it("says Firefox's aborted read of a file as Chromium's, and a writable's AbortError as a write stopped", async () => {
     vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
     // Firefox rejects every failed read of a Blob with AbortError: the fingerprint's reads say NotReadableError, which
     // the open and the save report as file.changed.
@@ -519,8 +521,7 @@ describe('saving a Studio file (story E3-23)', () => {
       expect(failure, kind).toBeInstanceOf(DOMException);
       expect((failure as DOMException).name, kind).toBe('NotReadableError');
     }
-    // A write the browser stops is no read of the file: a save cancelled, which the editor does not say, and no
-    // file.changed.
+    // A write the browser stops is no read of the file: a write stopped, which the editor says, and no file.changed.
     const aborted = new DOMException('The write was aborted.', 'AbortError');
     const stopped = async () => {
       throw aborted;
@@ -534,12 +535,71 @@ describe('saving a Studio file (story E3-23)', () => {
       engine,
       generatorVersion: 't',
     }).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(SaveCancelledError);
+    expect(failure).toBeInstanceOf(SaveStoppedError);
     expect((failure as Error).cause).toBe(aborted);
+    expect(fileErrorMessage(failure)).toBe('Stopped. Nothing was written.');
     expect(abort).toHaveBeenCalledOnce();
   });
 
-  it('says a save cancelled only for the save picker closed and a write stopped, never for another AbortError', async () => {
+  it("says a write stopped where Chromium's close refuses the file, as Safe Browsing does, without the user", async () => {
+    const blocked = new DOMException('Blocked by Safe Browsing.', 'AbortError');
+    const abort = vi.fn(async () => {});
+    const written: Blob[] = [];
+    const handle = {
+      name: 'Shelf.mbs.json',
+      getFile: async () => new File(['x'], 'Shelf.mbs.json', { lastModified: 10 }),
+      createWritable: async () => ({
+        write: async (data: Blob) => void written.push(data),
+        close: async () => {
+          throw blocked;
+        },
+        abort,
+      }),
+    } as unknown as FileSystemFileHandle;
+    const { engine } = recorder();
+    const failure = await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: handle,
+      modified: 10,
+      engine,
+      generatorVersion: 't',
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SaveStoppedError);
+    expect((failure as Error).cause).toBe(blocked);
+    expect(fileErrorMessage(failure)).toBe('Stopped. Nothing was written.');
+    expect(abort).toHaveBeenCalledOnce();
+  });
+
+  it('writes nothing, and says file.changed, where the fingerprint before the write cannot read what it would write', async () => {
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
+    // A package built from slices of a file that another program has already replaced.
+    class Replaced extends Blob {
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        return Promise.reject(new DOMException('The file changed.', 'NotReadableError'));
+      }
+      override slice(...args: Parameters<Blob['slice']>): Blob {
+        return new Replaced([super.slice(...args)]);
+      }
+    }
+    const { engine } = recorder();
+    vi.mocked(engine.packages.writePackage).mockResolvedValueOnce(
+      new Replaced([new Uint8Array(4096)], { type: STUDIO_FILE_MEDIA_TYPES.package }) as never,
+    );
+    const createWritable = vi.fn();
+    const handle = {
+      name: 'Shelf.mbs',
+      getFile: async () => new File(['x'], 'Shelf.mbs', { lastModified: 20 }),
+      createWritable,
+    } as unknown as FileSystemFileHandle;
+    expect(
+      await saveDocument(defaultDocument(), { kind: 'package', existing: handle, engine, generatorVersion: 't' }).catch(
+        (error: unknown) => error,
+      ),
+    ).toEqual(fileChangedError());
+    expect(createWritable).not.toHaveBeenCalled();
+  });
+
+  it('says a save cancelled only for the save picker closed, never for another AbortError', async () => {
     const { engine } = recorder();
     // The picker closed without a choice.
     const closed = new DOMException('The user aborted a request.', 'AbortError');
@@ -561,8 +621,9 @@ describe('saving a Studio file (story E3-23)', () => {
         (error: unknown) => error,
       ),
     ).toBe(engineAbort);
-    // A writable the browser refuses to open, the user having stopped it, is a save cancelled too.
-    const refused = new DOMException('The request was aborted.', 'AbortError');
+    // A writable the browser refuses to open, as Chromium does where it cannot make the file's swap copy, is a write
+    // stopped, which is said.
+    const refused = new DOMException('Failed to create swap file.', 'AbortError');
     const handle = {
       name: 'Shelf.mbs.json',
       getFile: async () => new File(['{}'], 'Shelf.mbs.json', { lastModified: 10 }),
@@ -576,7 +637,7 @@ describe('saving a Studio file (story E3-23)', () => {
       engine,
       generatorVersion: 't',
     }).catch((error: unknown) => error);
-    expect(stopped).toBeInstanceOf(SaveCancelledError);
+    expect(stopped).toBeInstanceOf(SaveStoppedError);
     expect((stopped as Error).cause).toBe(refused);
     // Another refusal of the picker, or of the writable, is no cancel: it rejects as it is, and is said.
     const blocked = new DOMException('Not allowed here.', 'SecurityError');
