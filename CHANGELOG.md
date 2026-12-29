@@ -6,6 +6,27 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The paths that open and save v6 files** (story E3-23, first half;
+  nothing users see changes until the switch). `/formats` gains
+  `readStudioFile`, which opens a `.mbs` package or a `.mbs.json` flat file
+  by its first bytes, not its name, into the editor's model and the page's
+  index of resource bytes, a package lazily, its stored resources as slices
+  of the file and its first page checked; `writeStudioFile`, which saves the
+  open design as either; `copyPackageResources`, which checks the rest of
+  an opened package's resources in the engine worker and copies them into
+  the blob store (`EditorDatabase.storeBlobs`), moving the index to the
+  stored copies (`ResourceData.rebase`); `reopenPackage`, for after a save to
+  the same file handle; `studioFileErrorText`, `openedFileNotices`,
+  `hasThermalOutput` and the picker types (`STUDIO_FILE_TYPES`). The engine
+  worker serves the package reader and writer (`openPackage`,
+  `checkPackageResources`, `readPackageResource`, `writePackage`,
+  `closePackage`, from `/engine`'s `createPackageMethods`), reached as
+  `EditorEngine.packages`; a package refusal crosses as an `EngineError`
+  whose `details.field` is `/resources`. `fromV6Document` and
+  `v6FileDocument` fill and leave out the fields the model always holds.
+  Breaking on `/engine`: the worker calls `createEditorEngine` takes
+  (`WorkerCalls`) include the package methods.
+
 - **The editor's other engine calls go through the v6 `Engine`** (story
   E3-21b). The editor reaches the engine through one object, the editor's
   `Engine` (`createEditorEngine`, `EditorEngine`, `/engine`;

@@ -4922,3 +4922,32 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   newest. `38651b1a` carries this PR's two file renames, so it does not
   build alone, and `e1148cdb` ends with a `Co-Authored-By` line; both are
   pushed and stay.
+- 2026-12-29 — E3-23's first half is in mb-studio (part 1 of 2, branch
+  `feat/e3-23-open-save-v6`; nothing users see changes): the paths that
+  open and save v6 files, which the switch (part 2, `feat/e3-23-switch`,
+  with E3-24) wires into the app. `formats/studio-file.ts` opens a `.mbs`
+  or a `.mbs.json` by its first bytes (`readStudioFile`): a flat file's
+  bytes go into the index checked, a package opens lazily in the engine
+  worker with its stored resources as slices of the file and its first
+  page checked. `writeStudioFile` saves the open design as either kind, a
+  flat file refused over 16 MiB (`format.flat_file_too_large`).
+  `copyPackageResources` checks an opened package's other resources in the
+  worker, copies them into the blob store (`EditorDatabase.storeBlobs`) and
+  moves the index to the stored copies (`ResourceData.rebase`);
+  `reopenPackage` opens the saved file after a save to the same handle.
+  The worker serves the package reader and writer (`engine/package-host.ts`,
+  reached as `EditorEngine.packages`), pinned on the page to the worker that
+  opened the package (`package.closed` once it stops), with a package
+  refusal mapped to an `EngineError` whose `details.field` is `/resources`.
+  `fromV6Document` and `v6FileDocument` fill and leave out the fields the
+  model always holds: the 22 goldens read and write through the model as
+  their bytes, the three partly shown fixtures keep their other pages and
+  profiles, every v4 and v5 file of the SDK is refused with E3-16's
+  old-format message, and a v6 line keeps its box (`studio-file.test.ts`).
+  An element or resource named `""` is written without its name. E3-06's
+  mb-studio half (local-api and cloud through `projectForPrint`,
+  `v4-downgrade.ts`) is not on main, and E3-25 needs it. For part 2:
+  `DocumentFileService` opens through `readStudioFile`, keeps the opened
+  package per document session, runs the copy after an open and
+  `reopenPackage` after a save to the same handle, and closes the package
+  when the design is replaced; the meta.json version is the build tag.
