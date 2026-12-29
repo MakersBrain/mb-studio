@@ -160,6 +160,19 @@ describe('the box a path’s paints are laid out in', () => {
     expect(pathBox([], bounds)).toEqual(bounds);
   });
 
+  it('starts a curve after a close at the subpath’s start, as the scene does', () => {
+    // A box 20 mm square at (10, 10) mm. Each curve leaves (15, 15) mm, where the close went back to, and not (20,
+    // 15) mm, where the line ended: from there the quadratic would turn at x 16.667 mm and the cubic at 13.431 mm. The
+    // boxes are the scene's: mb-studio-sdk's `build_page_by_id` at 32fe1ef, run natively on these paths with gradients
+    // at 0 and 90, gives their ends at the boxes' corners.
+    const box = rect(10_000, 10_000, 20_000, 20_000);
+    const closed = [command('M', 0.5, 0.5), command('L', 1, 0.5), command('Z')];
+    expect(pathBox([...closed, command('Q', 0, 1, 0.5, 0.5)], box)).toEqual(rect(15_000, 20_000, 15_000, 5000));
+    expect(pathBox([...closed, command('C', 0, 1, 0, 1, 0.5, 0.5)], box)).toEqual(rect(12_500, 20_000, 17_500, 7500));
+    // A line after a close spans only its end, wherever it starts.
+    expect(pathBox([command('M', 0, 0), command('L', 1, 0), command('Z'), command('L', 0, 1)], box)).toEqual(box);
+  });
+
   it('finds the extreme of a quadratic curve written as a cubic, whose cubic term is all but 0', () => {
     // A quadratic from y 0.643 through 1.394 to 0.216 of a box 103,908 µm high, raised to a cubic: its controls lie two
     // thirds of the way to the quadratic's. Placed on whole nanometres, its cubic term is -3e-11 where it is 0, and
