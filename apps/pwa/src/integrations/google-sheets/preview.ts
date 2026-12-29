@@ -2,7 +2,6 @@
 import { tr } from '../../locale.js';
 import { continuousSettings, documentDpi, pageShape, pageSizeMm } from '@makersbrain/studio-editor';
 import type {
-  resolveRecord,
   DocumentMaterializer,
   LabelDocument,
   PrinterDefinition,
@@ -92,11 +91,9 @@ export async function preparePreviews(
   signal: AbortSignal,
   model: string | null = 'm110',
   {
-    resolve,
     prepareText,
     onPreview,
   }: {
-    resolve?: typeof resolveRecord;
     prepareText?: (rows: LabelDocument[], template: LabelDocument) => Promise<LabelDocument[]>;
     onPreview?: (preview: Preview, completed: number) => void;
   } = {},
@@ -118,7 +115,6 @@ export async function preparePreviews(
     ? (await sdk.printerDefinitions().catch(() => [])).find((item) => item.id === model)
     : undefined;
   const previews: Record<number, Preview> = {};
-  const now = new Date();
   function rowError(row: number) {
     signal.throwIfAborted();
     return new Error(
@@ -132,10 +128,8 @@ export async function preparePreviews(
   for (const { row, record } of review.printable) {
     signal.throwIfAborted();
     try {
-      const resolved = resolve
-        ? resolve(template.data, record, { now, locale: globalThis.navigator?.language })
-        : record;
-      rows.push(await sdk.materializeRecord(template, resolved));
+      // The engine computes the row's derived columns as it fills it (story E3-22).
+      rows.push(await sdk.materializeRecord(template, record));
     } catch {
       throw rowError(row);
     }
