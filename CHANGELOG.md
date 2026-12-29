@@ -16,7 +16,8 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   worker's answers are kept per call, under a digest for a long call such
   as a document's fields; a failure of the worker's own (a worker that
   stopped, a cancelled or undescribed call) is asked again, up to three
-  times in a row. The services give the hosts as
+  times in a row, and once more after the worker answers another call. The
+  services give the hosts as
   `StudioPrintingServices.templates` (`TemplateHosts`, `/engine`); a host
   that gives none gets its printing SDK as the worker host where that SDK
   answers the three calls, as one of `createPrinterSdk` or
