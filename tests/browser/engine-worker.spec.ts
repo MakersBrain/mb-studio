@@ -252,9 +252,12 @@ test('the PDF module loads in the worker on the first PDF import, and never on t
   expect(imported.image).toEqual(['image/png', 210, 297, true]);
   expect(imported.stamps).toBeGreaterThan(0);
   expect(imported.pageEntries).toEqual([]);
-  expect(imported.worker).toEqual(expect.arrayContaining(['normalizePdf', 'extractLaPostePdf']));
-  expect(imported.page).not.toContain('normalizePdf');
-  expect(imported.page).not.toContain('extractLaPostePdf');
+  // Through the v6 imports since story E3-21b: the v5 ones run nowhere.
+  expect(imported.worker).toEqual(expect.arrayContaining(['importPdf', 'importLaPoste']));
+  for (const name of ['importPdf', 'importLaPoste', 'normalizePdf', 'extractLaPostePdf'])
+    expect(imported.page, name).not.toContain(name);
+  expect(imported.worker).not.toContain('normalizePdf');
+  expect(imported.worker).not.toContain('extractLaPostePdf');
   expect(requested.some((url) => /mb_studio_pdf_bg[^/]*\.wasm/.test(url))).toBe(true);
   // Loaded once: a second import fetches nothing more.
   const before = requested.length;
@@ -632,8 +635,9 @@ test("the worker's renderPage gives each converted golden its thermal record's r
         url
       )) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
       const core = await import(`${base}packages/studio-editor/dist/core/index.js`);
-      type Engine = import('../../packages/studio-editor/src/engine/index.js').StudioValidator;
-      const sdk = (await loadPrinterSdk()) as unknown as Engine;
+      type Engine = import('../../packages/studio-editor/src/engine/index.js').EditorEngine;
+      // The editor's `Engine` (story E3-21b); its template calls as the worker answers them, beside the inline host's.
+      const sdk = (await loadPrinterSdk()).engine as Engine;
       const host = inlineHost();
       // The raster as the thermal records describe it, its keys in byte order; `other` counts the pixels that are
       // neither opaque black nor opaque white.
@@ -733,7 +737,7 @@ test("the worker's renderPage gives each converted golden its thermal record's r
           derived: inputs.derived.map(({ name: column, expression }: Json) => ({ name: column, expression })),
         }));
         await compare(`fields of ${name}`, fields, (inline) =>
-          inline ? host!.fields(v6 as never) : sdk.fields(v6 as never),
+          inline ? host!.fields(v6 as never) : sdk.templates.worker.fields(v6 as never),
         );
       }
       for (const test of records) {
@@ -746,7 +750,7 @@ test("the worker's renderPage gives each converted golden its thermal record's r
             (inline) =>
               inline
                 ? host!.resolveRecord(v6 as never, test.record, options)
-                : sdk.resolveRecord(v6 as never, test.record, options),
+                : sdk.templates.worker.resolveRecord(v6 as never, test.record, options),
           );
         }
       }
@@ -812,12 +816,11 @@ test("the worker's export, planSheet, imports and planPrint of a v6 document giv
     async ({ base, studioGlue, printerGlue, calls, template, pdf, dpi }) => {
       const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
       const engine = await import(`${base}packages/studio-editor/dist/engine/index.js`);
-      type Sdk = import('../../packages/studio-editor/src/engine/index.js').StudioValidator &
-        import('../../packages/studio-editor/src/engine/index.js').V6PrintMethods;
-      const sdk = (await loadPrinterSdk()) as unknown as Sdk;
+      // The editor's `Engine`, through the worker and in one host (story E3-21b).
+      const sdk = (await loadPrinterSdk()).engine;
       const [studio, printers] = await Promise.all([import(studioGlue), import(printerGlue)]);
       await Promise.all([studio.default(), printers.default()]);
-      const inline = engine.createPrinterSdk(studio, printers) as Sdk;
+      const inline = engine.createPrinterSdk(studio, printers).engine as typeof sdk;
       const perf = window.__mbPerf!;
       perf.reset();
       const sha256 = async (bytes: Uint8Array) =>
@@ -828,8 +831,8 @@ test("the worker's export, planSheet, imports and planPrint of a v6 document giv
       for (const call of calls) {
         const bytes =
           call.export === 'exportDocument'
-            ? await sdk.exportDocument(call.args[0] as never, call.args[1] as never)
-            : new TextEncoder().encode(JSON.stringify(await sdk.planSheetV6(call.args[0] as never)));
+            ? await sdk.export(call.args[0] as never, call.args[1] as never)
+            : new TextEncoder().encode(JSON.stringify(await sdk.planSheet(call.args[0] as never)));
         digests.push((await sha256(bytes)) === call.sha256);
       }
       // The stamps' PNGs decode to the grey pixels the fixture records.
@@ -846,11 +849,10 @@ test("the worker's export, planSheet, imports and planPrint of a v6 document giv
       // A batch of the template's three records, rendered and planned in the worker as in one host.
       const options = { copies: 1, streaming: false, lzo: false, batch: true };
       const source = { template, records: { indices: [0, 1, 2] } };
-      const plan = await sdk.planPrintV6(source as never, 'ql-1100', options);
-      const same =
-        JSON.stringify(plan) === JSON.stringify(await inline.planPrintV6(source as never, 'ql-1100', options));
+      const plan = await sdk.planPrint(source as never, 'ql-1100', options);
+      const same = JSON.stringify(plan) === JSON.stringify(await inline.planPrint(source as never, 'ql-1100', options));
       const unsupported = await sdk
-        .exportDocument(template as never, { format: 'svg', profile: 'thermal' })
+        .export(template as never, { format: 'svg', profile: 'thermal' })
         .catch((error: unknown) => error);
       return {
         digests,
@@ -1054,7 +1056,8 @@ test('a cancelled queued call rejects with engine.cancelled and never runs in th
         () => 'resolved',
         (error: unknown) => (error instanceof DOMException ? [error.name, error.message] : String(error)),
       );
-      const posted = await until(() => log.find(({ from, method }) => from === 'page' && method === 'render'));
+      // The adapter's render is the `Engine`'s `renderPage` on the wire (story E3-21b).
+      const posted = await until(() => log.find(({ from, method }) => from === 'page' && method === 'renderPage'));
       controller.abort();
       // The page rejects at once; the worker drops the call from its queue and answers its own error.
       const rejected = await render;
@@ -1224,11 +1227,11 @@ test('a PDF that exhausts the PDF module shows its message, costs a worker of it
         .find((name) => new URL(name).pathname === '/src/app/printer-sdk.ts')!;
       const { loadPrinterSdk } = (await import(url)) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
       const sdk = await loadPrinterSdk();
-      const refused = await sdk.importPdf(new Uint8Array(bombBytes), { dpi: 300 }).then(
+      const refused = await sdk.engine.importPdf(new Uint8Array(bombBytes), { dpi: 300 }).then(
         () => null,
         (error: unknown) => error,
       );
-      const pages = (await sdk.importPdf(new Uint8Array(sheetBytes), { dpi: 72, pages: [1] })).pages.length;
+      const pages = (await sdk.engine.importPdf(new Uint8Array(sheetBytes), { dpi: 72, pages: [1] })).pages.length;
       return { refused, pages };
     },
     [[...bomb.buffer], [...sheet.buffer]],
@@ -1258,7 +1261,7 @@ test('a PDF import cancelled while it runs terminates its worker, and the next i
       .map((entry) => entry.name)
       .find((name) => new URL(name).pathname === '/src/app/printer-sdk.ts')!;
     const { loadPrinterSdk } = (await import(url)) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
-    const sdk = await loadPrinterSdk();
+    const sdk = (await loadPrinterSdk()).engine;
     const perf = window.__mbPerf!;
     const options = { dpi: 72, pages: [1] };
     const until = async (done: () => boolean, ms = 10_000) => {
@@ -1606,7 +1609,8 @@ const droppedBehindBatch = async (page: Page, method: string) => {
   const messages = await engineMessages(page);
   const posted = (message: EngineMessage, name: string) =>
     message.from === 'page' && message.type === 'call' && message.method === name;
-  const batch = messages.map((message) => posted(message, 'exportPdf')).lastIndexOf(true);
+  // The batch's PDF is the `Engine`'s `export` on the wire (story E3-21b).
+  const batch = messages.map((message) => posted(message, 'export')).lastIndexOf(true);
   const first = batch < 0 ? undefined : messages.slice(batch + 1).find((message) => posted(message, method));
   if (!first) return 'no call after batch';
   const dropped = messages.findIndex(
@@ -1631,7 +1635,7 @@ test('a preview superseded while the worker is busy never renders there', async 
   await expect.poll(() => page.evaluate(() => window.__mbPerf!.render)).toBe(1);
   await nudge(page, 1, 0);
   // The worker dropped the first render from its queue while it still had batch chunks to start...
-  await expect.poll(() => droppedBehindBatch(page, 'render')).toBe('dropped');
+  await expect.poll(() => droppedBehindBatch(page, 'renderPage')).toBe('dropped');
   // ...and the second is asked for while chunks remain queued.
   await expect.poll(() => page.evaluate(() => window.__mbPerf!.render)).toBe(2);
   await stopBusyWorker(page);
@@ -1654,7 +1658,7 @@ test("a superseded preview's preparation never materializes its record in the wo
   await expect.poll(() => page.evaluate(() => window.__mbPerf!.materialize)).toBe(1);
   await nudge(page, 1, 0);
   // The worker dropped the first materialization from its queue while it still had batch chunks to start...
-  await expect.poll(() => droppedBehindBatch(page, 'materializeRecord')).toBe('dropped');
+  await expect.poll(() => droppedBehindBatch(page, 'materialize')).toBe('dropped');
   // ...and the second is asked for while chunks remain queued.
   await expect.poll(() => page.evaluate(() => window.__mbPerf!.materialize)).toBe(2);
   await stopBusyWorker(page);

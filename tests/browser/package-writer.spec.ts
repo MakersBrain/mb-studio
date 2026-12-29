@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { expect, test, type Page } from '@playwright/test';
-import { createStudioMethods, type StudioSdkWasm } from '../../packages/studio-editor/src/engine/index.js';
+import { createLocalEngine, type StudioSdkWasm } from '../../packages/studio-editor/src/engine/index.js';
 import { sdkText } from '../../packages/studio-editor/tests/helpers/package/sdk.js';
 import { checkWriterRules } from '../../packages/studio-editor/tests/helpers/package/writer-rules.js';
 
@@ -22,8 +22,9 @@ test.use({ serviceWorkers: 'block' });
 
 const root = new URL('../../', import.meta.url).pathname;
 const studioGlue = `/@fs${fileURLToPath(import.meta.resolve('@makersbrain/studio-sdk/web'))}`;
-const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
-const validate = (json: Uint8Array) => methods.validateV6(json, { container: 'package' });
+// The editor's `Engine` in one host (story E3-21b).
+const nodeEngine = createLocalEngine(studioNode as unknown as StudioSdkWasm);
+const validate = (json: Uint8Array) => nodeEngine.validate(json, { container: 'package' });
 
 interface Written {
   name: string;
@@ -48,8 +49,8 @@ async function writeOnPage(page: Page, fixtures: Record<string, string>) {
       const engine = await import(`${base}packages/studio-editor/dist/engine/index.js`);
       const studio = await import(glue);
       await studio.default();
-      const methods = engine.createStudioMethods(studio);
-      const validate = (json: Uint8Array) => methods.validateV6(json, { container: 'package' });
+      const local = engine.createLocalEngine(studio);
+      const validate = (json: Uint8Array) => local.validate(json, { container: 'package' });
       const toBase64 = (bytes: Uint8Array) => {
         let binary = '';
         for (let at = 0; at < bytes.length; at += 0x8000)
