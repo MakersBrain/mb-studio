@@ -142,16 +142,19 @@ These apply to every E3 story, in addition to its own criteria:
    (`tools/convert-v5/fixtures/expected/*.thermal.json` and
    `fixtures/v6/converted/*.thermal.json`, and from E3-46
    `fixtures/v6/corpus/`, where question 6 keeps them), the WASM goldens
-   and the protocol fixtures do not change. Three changes are intended:
-   E3-01 adds a `v6` raster to the `image-crop-small` record, which today
-   records the error "canvas is too large" (E1 question 4), and to the
-   `images` record, whose two crops of a 1,200-pixel image print other
-   pixels once read in permille (E1 question 4, which the converter reports
-   as `image.crop_output_changes`; added on 2026-12-27); and E3-43 makes new
-   text use embedded DejaVu Sans, which changes documents created after it
-   and no fixture.
-2. **Nothing changes for users before E3-23.** Until the switch deploys, the
-   editor opens, saves, previews, exports and prints v5 as today, and
+   and the protocol fixtures do not change. Four changes are intended: E3-01
+   adds a `v6` raster to the `image-crop-small` record, which today records
+   the error "canvas is too large" (E1 question 4), and to the `images`
+   record, whose two crops of a 1,200-pixel image print other pixels once
+   read in permille (E1 question 4, which the converter reports as
+   `image.crop_output_changes`; added on 2026-12-27); E3-52 adds a `v6`
+   raster to the `colours`, `elements` and `media-continuous-fit` records,
+   whose native lines v6 holds along the diagonals v5 drew them on, in boxes
+   of no height, and draws turned (recorded on 2026-12-29 with decision 17);
+   and E3-43 makes new text use embedded DejaVu Sans, which changes
+   documents created after it and no fixture.
+2. **Nothing changes for users before E3-23, but for decision 17.** Until
+   the switch deploys, the editor opens and saves v5 as today, and
    `npm run check:v5-corpus` passes in the form E3-07 gives it. That form
    also converts each corpus `.editor.json`, exactly what a build before
    E3-07 stored in IndexedDB, as the browser converts such an entry when it
@@ -160,11 +163,20 @@ These apply to every E3 story, in addition to its own criteria:
    `tests/pure/v5-corpus.test.ts`). A story from E3-08 to E3-15 that changes
    the model or the v5 writer keeps it passing, for example by converting
    `version: 4` entries with a frozen copy of the writer from before its
-   change (added on 2026-12-27 with E3-07). Three small
-   visible changes are named where they happen: the **Layer** field shows
-   the paint order (E3-09), **Show cut line** leaves the undo history
-   (E3-14), and texts show their `{{...}}` expressions as written until the
-   engine's evaluator is ready, about 66 ms after the worker starts (E3-22).
+   change (added on 2026-12-27 with E3-07). Four small visible changes are
+   named where they happen: the **Layer** field shows the paint order
+   (E3-09), **Show cut line** leaves the undo history (E3-14), texts show
+   their `{{...}}` expressions as written until the engine's evaluator is
+   ready, about 66 ms after the worker starts (E3-22), and from E3-21,
+   which sends the outputs the v6 document, an unedited v5 file previews,
+   exports, prints and is measured as v6 draws it, still saving byte for
+   byte (decision 17): a line the SDK drew along its box's diagonal prints
+   along that diagonal, turned, with its outline's own width, as an edited
+   line has since E3-52, and a fit-content roll whose lowest ink is such a
+   line can be one dot row longer; a dashed, dotted or capped line in a box
+   of no height that an editor before E3-52 or another writer saved prints
+   its outline; and an image crop outside v6's range prints clamped, as
+   criterion 1's `v6` rasters show.
 3. **CI passes as it runs today.** mb-studio: `npm test`, `npm run check`,
    lint with the warning cap not raised (`--max-warnings 85`),
    `npm run format:check`, `npm run test:package`, `npm run check:workflows`,
@@ -220,7 +232,7 @@ These apply to every E3 story, in addition to its own criteria:
 | v6 schema and fixtures | mb-studio-sdk `schema/studio-v6.schema.json`, `fixtures/v6/` | The editor's model becomes the generated types; the schema becomes stable when E3 ships, at E3-23's merge (`VERSIONING.md:37`) | E3-08 to E3-15, E3-23, E3-26 |
 | Canonical flat file | the converter's output rules (E1-12, task 4) and its goldens | The TypeScript writer produces the same bytes | E3-16 |
 | `.mbs` package | `schema/studio-package.md`, `fixtures/package/`, the reference reader | The TypeScript reader runs the oracle's tables; the writer follows P19 | E3-17, E3-18 |
-| `Engine` | `engine/engine.ts`, `docs/engine-api.md` | Implemented for v6 over the projection; replaces `validateV6` and `StudioValidator` | E3-01 to E3-06, E3-21 |
+| `Engine` | `engine/engine.ts`, `docs/engine-api.md` | Implemented for v6 over the projection; replaces `validateV6` and `StudioValidator` | E3-01 to E3-06, E3-21, E3-21b |
 | v6 to v5 projection | new, `mb_studio_render::project` | Renders v6 through the v5 code until E4; feeds the agent and the cloud until C2 | E3-01, E3-02, E3-06 |
 | Output profile | `schema/studio-output-profile.md` | The document's profiles drive output; bindings stay E6a-07's (`output/output-binding.ts`) | E3-14, E3-38, E3-39 |
 | Sheets template contract (C3) | `integrations/google-sheets/README.md#template-contract-for-v6-c3` | Its tests are written first; templates stay flat; packages refused | E3-27, E3-30 |
@@ -273,16 +285,17 @@ an integration branch would not need it.
 
 **Stage 2, the switch (E3-16 to E3-26).** The flat file reader and writer
 and the package reader and writer are built and tested while unused. Then
-the editor previews, exports and prints through the v6 engine (E3-21) and
-evaluates templates there (E3-22), still saving v5. E3-23 is the switch:
-the editor opens and saves v6 flat files and packages, refuses v5 files,
-and the four known v5 files in the repository are replaced by their
-converted goldens in the same PR. E3-24 clears the v5 browser documents in
-the same release. GitHub Pages gets both at merge. Staging and production
-get them in the switch release (E3-49), once Drive and Sheets handle v6
-(E3-28 to E3-30), and the team's Drive files are converted in one
-announced window right after the production promote (E3-31). E3-25 and
-E3-26 then delete the v5 code and give the types their Studio names.
+the editor previews, exports and prints through the v6 engine (E3-21), and
+its other engine calls follow (E3-21b) and evaluates templates there
+(E3-22), still saving v5. E3-23 is the switch: the editor opens and saves
+v6 flat files and packages, refuses v5 files, and the four known v5 files
+in the repository are replaced by their converted goldens in the same PR.
+E3-24 clears the v5 browser documents in the same release. GitHub Pages
+gets both at merge. Staging and production get them in the switch release
+(E3-49), once Drive and Sheets handle v6 (E3-28 to E3-30), and the team's
+Drive files are converted in one announced window right after the
+production promote (E3-31). E3-25 and E3-26 then delete the v5 code and
+give the types their Studio names.
 
 **Stage 3, after the switch (E3-33 to E3-44).** The features users see:
 pages and the Pages panel (U2), every record printing every page (D5), the
@@ -306,8 +319,8 @@ Track B, convergence       E3-45 before E3-09;  E3-27 first, as the Sheets guard
                            E3-07 -> E3-08 (any time after E3-07);  E3-07 -> E3-13 -> E3-12
 Track C, files and         E3-16 (any time);  E3-17 (S7 reported) -> E3-18
 the switch                 E3-13 + E3-07 -> E3-19 -> E3-20
-                           E3-15 + E3-16 + E3-05 -> E3-21 -> E3-22 (also E3-04)
-                           E3-06 + E3-16 + E3-17 + E3-18 + E3-20 + E3-22 + E3-27 -> E3-23, with E3-24
+                           E3-15 + E3-16 + E3-05 -> E3-21 -> E3-22 (also E3-04);  E3-21 -> E3-21b
+                           E3-06 + E3-16 + E3-17 + E3-18 + E3-20 + E3-21b + E3-22 + E3-27 -> E3-23, with E3-24
                            E3-23 -> E3-25 -> E3-26
 Track D, Drive, Sheets     E3-23 -> E3-28 -> E3-29;  E3-23 + E3-28 -> E3-30
 and the switch release     E3-31 tool (any time);  E3-28 -> E3-32 (owner, per environment)
@@ -346,11 +359,11 @@ Track F, release           E3-31 run + E3-05 -> E3-46
   chain (2 to 4 days), at the price of merging against the rename.
   Question 14 keeps the order (decided 2026-12-27).
 - **Four agents.** One way to keep four busy: agent 1 takes track A, then
-  E3-21 and E3-22; agent 2 takes E3-45 and the convergence chain; agent 3
-  takes E3-16, E3-27, E3-17, E3-18, E3-19 and E3-20; agent 4 takes the
-  E3-31 tool, E3-13 and E3-08 beside agent 2, then waits for the switch and
-  takes track D. After E3-26, agents 1 and 2 take track E and agents 3 and
-  4 the rest.
+  E3-21, E3-21b and E3-22; agent 2 takes E3-45 and the convergence chain;
+  agent 3 takes E3-16, E3-27, E3-17, E3-18, E3-19 and E3-20; agent 4 takes
+  the E3-31 tool, E3-13 and E3-08 beside agent 2, then waits for the switch
+  and takes track D. After E3-26, agents 1 and 2 take track E and agents 3
+  and 4 the rest.
 
 ## Stories
 
@@ -613,9 +626,9 @@ editor has today can take a v6 document.
      `LaPosteStamp[]` (`engine.ts:438-440`) in v6 terms, and the La Poste
      crop is lifted (E2 question 2). This story's mb-studio half adds the
      methods to the worker and tests them there; the editor's callers move
-     in E3-21, once the editor holds a v6 document (E3-15), and only then
-     does it stop building a v4 document from a La Poste slot
-     (`printer-sdk-adapter.ts:986-1011`).
+     in E3-21b, split from E3-21 (decision 16), once the editor holds a v6
+     document (E3-15), and only then does it stop building a v4 document
+     from a La Poste slot (`printer-sdk-adapter.ts:986-1011`).
   4. `planPrint` (`engine.ts:441-452`) takes a v6 `PrintSource`: each
      document's pages for its profile, or a template and its records,
      rendered through `renderPage` and planned in the worker as E2-45a
@@ -1498,30 +1511,35 @@ bytes, so that large designs do not fill memory with base64 (plan 5.1).
 
 ### E3-21 Preview, export and print through the v6 engine
 
-As the Studio developer, I want every engine call of the editor to send the
-v6 document, so that `toThermalDocument` leaves the output path while the
-editor still saves v5.
+As the Studio developer, I want the editor's previews, exports and prints
+to send the v6 document, so that `toThermalDocument` leaves the output path
+while the editor still saves v5. The editor's other engine calls move in
+E3-21b, and batches in E3-22 (decision 16, 2026-12-29).
 
 - **Repository:** mb-studio, and mb-studio-sdk for task 7's code.
-- **Serves:** labels unchanged.
+- **Serves:** labels unchanged, apart from the outputs of unedited v5 files
+  that decision 17 names.
 - **Tasks:**
-  1. The editor gets the `Engine` object for the worker and inline hosts,
-     which replaces the provisional `validateV6` and `StudioValidator`
-     (`engine/printer-sdk-adapter.ts:296-315`, `:822-831`). The adapter's
-     v5 methods (`createStudioMethods`, `:434-641`) give way to the
-     `Engine` methods: the thermal preview (`ui/components/ThermalPreview.svelte`)
-     to `renderPage`; `measure` (output preparation, fit-content rolls) to
-     `measure`; batches (`output/print/batch-documents.ts`) to
-     `materialize` and the zone batch methods; Export PNG and PDF, the batch
-     PDF (`output/print/batch-pdf.ts`), the sheet PDF
-     (`ui/components/SheetPanel.svelte:144`, `:176`, task 5) and La Poste
-     (`output/laposte/workflow.ts`) to `export`, `planSheet` and
-     `importLaPoste`; PDF import (`formats/imports.ts:99`) to `importPdf`;
-     printing to `planPrint`. Since E3-14 the default profile's `raster`
+  1. The adapter's v5 methods (`createStudioMethods`,
+     `engine/printer-sdk-adapter.ts:434-641`) keep their names, so their
+     callers and the worker protocol do not change, and send the v6
+     document, written by one to-v6 step that E3-23's writer also uses
+     (`toV6Document`, `core/v6-document.ts`), to the engine's v6 functions:
+     the thermal preview (`ui/components/ThermalPreview.svelte`) to
+     `renderPage`; `measure` (output preparation, fit-content rolls) to
+     `measure`; Export PNG and PDF, the batch PDF
+     (`output/print/batch-pdf.ts`) and the sheet PDF
+     (`ui/components/SheetPanel.svelte:144`, `:176`, task 5) to `export`;
+     and the pages a print sends to `renderMonoPageV6`, which the printer
+     module plans as today. Since E3-14 the default profile's `raster`
      holds the label's own dither, not the one it prints with, so the
      document sent to the engine takes `printRaster` (`core/raster.ts`) as
      its profile's raster, as `toThermalDocument` writes the dither, or a
      label whose images have their own dither prints with auto at 128.
+     The `Engine` object in place of `validateV6` and `StudioValidator`
+     (`printer-sdk-adapter.ts:296-315`, `:822-831`), La Poste, PDF import,
+     sheet planning and `planPrint` move in E3-21b, and batches
+     (`output/print/batch-documents.ts`) in E3-22, task 3 (decision 16).
   2. The batch PDF no longer measures each document's JSON against a
      4 MiB budget (`batch-pdf.ts:8-13`, `:46-64`), which existed because
      resource bytes counted toward the SDK's 16 MiB request; resources go
@@ -1563,14 +1581,32 @@ editor still saves v5.
      and is put again, where it gave `render.resource` ("An image in the
      label cannot be read."). `tests/engine-v6.test.ts` checks it with the
      `images` and `image-crop-small` goldens.
+  9. An unedited v5 file's outputs are v6's from this story (decision 17).
+     The to-v6 step leaves out `lineBoxes` (E3-52), which v6 has no place
+     for, so a line the SDK drew along its file box's diagonal previews,
+     exports, prints and is measured as its `v6` record draws it, turned
+     with its outline's own width; so is a dashed, dotted or capped line in
+     a box of no height that an editor before E3-52 or another writer
+     saved, which prints its outline; and an image crop outside v6's range
+     is clamped as the converter clamps it (E1 question 4). The saved file
+     keeps its bytes.
 - **Acceptance criteria:**
   - The emulator browser tests, the print-shop and downloads specs and the
-    visual baselines pass unchanged.
+    visual baselines pass unchanged; a visual baseline that shows one of
+    decision 17's changes is updated with that reason (shared criterion 3).
   - `npm run check:v6-corpus` passes for all 18 goldens, and fails when one
     pixel of a record or one byte of a plan differs.
   - The thermal preview of three corpus files shows their records' rasters
     (a browser test).
   - `toThermalDocument` has no caller left outside the corpus tool.
+  - `media-continuous-fit` resolves to 23.271 mm through the v6 `measure`,
+    opened from its converted golden, and from its v5 file edited or not;
+    every other element of the 18 corpus files measures as the v5 path
+    measured it, and `colours`' `stroke-line`, `elements`' `line` and
+    `media-continuous-fit`'s `fit-rule` one dot row taller at the bottom
+    (decision 17).
+  - The five files of `tests/fixtures/flat-drawn-lines` still save byte
+    for byte, and print through the v6 path the rows their outline covers.
   - A design with justified text, previewed through `renderPage`, shows
     task 7's message, not "The label document is invalid.".
 - **Test level:** unit, contract, browser, emulator.
@@ -1579,6 +1615,79 @@ editor still saves v5.
 - **English copy:** the message of task 7's code, which this story writes
   (E3-04 left it open), and the short badge the thermal preview shows for
   it in the label, "Preview not available yet".
+
+### E3-21b Move the editor's other engine calls to the v6 `Engine`
+
+As the Studio developer, I want the editor to reach the engine only through
+the v6 `Engine` object, so that the provisional `validateV6` and
+`StudioValidator` go and no import, sheet plan or print builds or sends a
+v5 or v4 document before E3-23 opens v6 files.
+
+Split from E3-21 on 2026-12-29 (decision 16): E3-21 moved the outputs; this
+story moves the calls left on the v5 method table, except batches, which
+E3-22 moves with template evaluation (task 3).
+
+- **Repository:** mb-studio, and mb-studio-sdk for task 6.
+- **Serves:** labels unchanged; B.
+- **Tasks:**
+  1. The editor gets the `Engine` object for the worker and inline hosts
+     (`engine/engine.ts`, mb-studio-sdk `docs/engine-api.md`). It replaces
+     the provisional `validateV6` and `StudioValidator`
+     (`engine/printer-sdk-adapter.ts:296-315`, `:822-831`) and the bridge
+     that serves the v6 methods on the v5 method table
+     (`engine/v6-methods.ts`, `engine/document-methods.ts`). The adapter's
+     methods that E3-21 moved call its `renderPage`, `measure` and
+     `export`, and the Sheets preview's check (`google-sheets/preview.ts`,
+     the adapter's v5 `validate`) its `validate` of the v6 document.
+     `validateCanonical` stays with the v5 file path until E3-23.
+  2. La Poste (`output/laposte/workflow.ts`) imports through
+     `importLaPoste` and exports through `export`, and the editor stops
+     building a v4 document from a La Poste slot
+     (`printer-sdk-adapter.ts:986-1011`; E3-05, task 3).
+  3. PDF import (`formats/imports.ts`, `importFirstPdfPage`) goes through
+     `importPdf`, which returns `ImportedContent` in v6 terms (E3-05,
+     task 3).
+  4. The sheet plan goes through `planSheet` with the profile's imposition
+     in micrometres (E3-05, task 2), from the temporary `label-sheet`
+     profile E3-21 builds from the `sheet` preference (E3-21, task 5).
+  5. Printing (`output/print/direct.ts`) plans through `planPrint` with a
+     v6 `PrintSource` (E3-05, task 4), in place of E3-21's pages from
+     `renderMonoPageV6` planned by the printer module's `plan`.
+  6. In mb-studio-sdk, the v5 renderer draws a rotated element whole
+     (decision 17). `draw_with` draws a rotated part on a layer the size of
+     the canvas (`src/v5/render.rs:704-727`), so what its unrotated
+     placement holds beyond the canvas is lost before `rotate_layer` turns
+     it: a diagonal line held flat and turned (E3-52) loses the end nearest
+     the label's left or right edge. Draw such a part on a layer that holds
+     its whole unrotated placement, stroke and brush included, and turn it
+     from there. This may land as its own mb-studio-sdk PR before this
+     story's mb-studio PR.
+- **Acceptance criteria:**
+  - `rg 'validateV6|StudioValidator' packages apps` finds nothing.
+  - Outside `tools/` and the tests of the v5 writer, nothing calls the
+    Studio module's `renderPng`, `measureDocument`, `renderBatchPdf`,
+    `buildSheetPdf`, `renderMonoPage` or `planSheet`, or the PDF module's
+    `normalizePdf` or `extractLaPostePdf`; `materializeRecord`,
+    `planZoneBatch` and `materializeZoneBatch` go in E3-22, and
+    `validateDocument` with the v5 file path in E3-23 and E3-25.
+  - The E2-02 plan records, replayed through the editor's print path from
+    the converted goldens and from the v5 corpus files as the editor opens
+    them, give the same plan bytes through `planPrint`.
+  - A La Poste PDF fixture gives through the workflow the stamps and slot
+    images E3-05's fixture records, with no v4 document built.
+  - PDF import gives the imported content it gives today for the import
+    tests' fixtures, and the sheet plan the plan it gives today for the
+    sheet tests' layouts.
+  - The 12 by 12 mm review line of E3-52, solid, 0.3 mm, in a box at
+    (2, 2) mm, prints its top-left end at (1.876, 1.876) mm, as the canvas
+    shows it, where it printed from (2.252, 2.377) mm; and no thermal
+    record changes. If one does, the PR stops and asks the owner.
+  - The emulator browser tests, the print-shop and downloads specs and the
+    visual baselines pass.
+- **Test level:** unit, contract, browser, emulator.
+- **Size:** L.
+- **Depends on:** E3-21, E3-05.
+- **English copy:** none.
 
 ### E3-22 Evaluate templates in the engine
 
@@ -1619,6 +1728,11 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
      `materializeZoneBatch` replaces. In the PWA the Sheets preview's
      `resolveRecord` (`google-sheets/preview.ts:4`, `:94`, `:133`;
      `Review.svelte:15`, `:346`) follows.
+     The batch pages (`materializeBatchPages`,
+     `output/print/batch-documents.ts`) materialize through `materialize`
+     and `materializeZoneBatch` on the v6 document, and the batch panel's
+     plan (`ui/components/BatchPanel.svelte`) comes from `planZoneBatch`,
+     both of which E3-21's task 1 named and decision 16 moved here.
   4. Field lists come from E3-04's `fields`: `documentInputs` and
      `documentFields` (`core/template/placeholders.ts:17-42`), used by the
      data mapping (`data/mapping.ts:4`, `ui/data/DataMapping.svelte:4`), the
@@ -1651,6 +1765,10 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
   - E3-27's Sheets contract tests pass.
   - No main-thread task over 16 ms comes from evaluation while typing in a
     text with five expressions, at 4x throttling (perf).
+  - The batch of the `template` golden with its records, with zones and
+    without, gives through E3-04's methods the pages the v5 module's
+    `materializeRecord` and `materializeZoneBatch` gave, and the batch
+    panel the plan its `planZoneBatch` gave (decision 16).
 - **Test level:** unit, browser, perf.
 - **Size:** L.
 - **Depends on:** E3-21, E3-04.
@@ -1746,7 +1864,7 @@ file tells me why it does not open.
     v5; E3-25 deletes the old tool.
 - **Test level:** unit, browser, release.
 - **Size:** L.
-- **Depends on:** E3-06, E3-16, E3-17, E3-18, E3-20, E3-22, E3-27.
+- **Depends on:** E3-06, E3-16, E3-17, E3-18, E3-20, E3-21b, E3-22, E3-27.
 - **English copy:**
   - Save picker type: "MakersBrain Studio design" (`.mbs`) and "MakersBrain
     Studio flat file" (`.mbs.json`).
@@ -2981,6 +3099,9 @@ print route, so that a line does not move when I print it.
     a drawn line in a box of no height that an editor before this story or
     another writer saved included: it keeps its box and its drawing's size
     until it is edited (an owner decision of 2026-12-28, plan section 9).
+    Until E3-21: from E3-21 the outputs send v6, which has no place for the
+    file's box, so the file keeps its bytes and previews, exports, prints
+    and is measured as v6 draws it (decision 17).
   - At 200% the canvas shows each corpus line within one screen pixel of
     its thermal preview; an unedited line that the SDK draws along its
     file box's diagonal, within one and a half, because the SDK joins the
@@ -3028,8 +3149,9 @@ print route, so that a line does not move when I print it.
 | E3-19 | Keep resources as blobs by hash: storage | mb-studio | M | E3-13, E3-07 |
 | E3-20 | Keep resources as blobs by hash: readers | mb-studio | M | E3-19 |
 | E3-21 | Preview, export and print through the v6 engine | mb-studio | L | E3-15, E3-16, E3-05 |
+| E3-21b | Move the editor's other engine calls to the v6 `Engine` | mb-studio, mb-studio-sdk | L | E3-21, E3-05 |
 | E3-22 | Evaluate templates in the engine | mb-studio | L | E3-21, E3-04 |
-| E3-23 | Open and save v6 files: the switch | mb-studio | L | E3-06, E3-16, E3-17, E3-18, E3-20, E3-22, E3-27 |
+| E3-23 | Open and save v6 files: the switch | mb-studio | L | E3-06, E3-16, E3-17, E3-18, E3-20, E3-21b, E3-22, E3-27 |
 | E3-24 | Clear the browser's v5 documents | mb-studio | S | E3-23 (merges with it) |
 | E3-25 | Delete the v5 document code | mb-studio | M | E3-23 |
 | E3-26 | Take the Studio names and make the v6 major release | mb-studio | M | E3-25 |
@@ -3064,19 +3186,19 @@ print route, so that a line does not move when I print it.
 | --- | --- | --- |
 | S | E3-08, E3-24, E3-27, E3-32, E3-42, E3-44, E3-45, E3-49, E3-50 | 9 |
 | M | E3-06, E3-07, E3-13, E3-15, E3-16, E3-18, E3-19, E3-20, E3-25, E3-26, E3-29, E3-30, E3-31, E3-34, E3-36, E3-39, E3-41, E3-43, E3-46, E3-47, E3-48, E3-51, E3-52 | 23 |
-| L | E3-01, E3-02, E3-03, E3-04, E3-05, E3-09, E3-10, E3-11, E3-12, E3-14, E3-17, E3-21, E3-22, E3-23, E3-28, E3-33, E3-35, E3-37, E3-38, E3-40 | 20 |
+| L | E3-01, E3-02, E3-03, E3-04, E3-05, E3-09, E3-10, E3-11, E3-12, E3-14, E3-17, E3-21, E3-21b, E3-22, E3-23, E3-28, E3-33, E3-35, E3-37, E3-38, E3-40 | 21 |
 
-That is 52 stories, about 72 to 115 developer days, counted as in E0 to E2
+That is 53 stories, about 74 to 118 developer days, counted as in E0 to E2
 (S as one day, M as one to two, L as two to three). Four are owner stories
 (E3-31's run, E3-32, E3-49, E3-50); E3-31's tool is agent work. Nine
 stories change mb-studio-sdk and need an issue and a PR there too (E3-01 to
-E3-06, E3-46, E3-51 and E3-52; E3-01, E3-02 and E3-03 change only the SDK), E3-23 and
-E3-47 change its docs, and E3-32 changes mb-infra. The longest chain is
-E3-07, E3-09, E3-10, E3-11, E3-12, E3-14, E3-15, E3-21, E3-22, E3-23,
-E3-25, E3-26, E3-33, E3-34, E3-35, E3-36, E3-47 and E3-50 (1 S, 7 M and
-10 L), about 28 to 45 days; the engine track, the file stories and the
-Drive and Sheets stories fit beside it. Starting the pages after E3-23
-instead of E3-26 would take E3-25 and E3-26 off it (question 14).
+E3-06, E3-46, E3-51 and E3-52; E3-01, E3-02 and E3-03 change only the SDK),
+E3-23 and E3-47 change its docs, and E3-32 changes mb-infra. The longest
+chain is E3-07, E3-09, E3-10, E3-11, E3-12, E3-14, E3-15, E3-21, E3-22,
+E3-23, E3-25, E3-26, E3-33, E3-34, E3-35, E3-36, E3-47 and E3-50 (1 S, 7 M
+and 10 L), about 28 to 45 days; the engine track, E3-21b, the file stories
+and the Drive and Sheets stories fit beside it. Starting the pages after
+E3-23 instead of E3-26 would take E3-25 and E3-26 off it (question 14).
 
 ## Appendix A: what earlier documents left to E3, and where it went
 
@@ -3111,7 +3233,7 @@ story, or is placed elsewhere with the reason.
 | The v5 adapter sends prints in parts of 16 until E3 | `engine-api.md:82` | E3-05 (`planPrint` over a v6 source) |
 | Delete the TypeScript evaluator; the UI keeps it until E3 | E2-26, E2-39; plan 3.3; `engine-api.md:548`, `:570`; `engine/inline-host.ts:9`; `apps/pwa/src/app/printer-sdk.ts:123` | E3-22 moves every UI and output caller to the engine; E3-25 deletes the v5 save path, its last internal caller; E3-26 deletes the files with their root and `/core` exports |
 | Saving writes the validated document or the original bytes | E2-40 | E3-16: always the canonical bytes of the document in memory |
-| `validateV6` and `StudioValidator` are provisional | E2-40; `printer-sdk-adapter.ts:296-304`; `CHANGELOG.md` (E2-40 entry) | E3-21 |
+| `validateV6` and `StudioValidator` are provisional | E2-40; `printer-sdk-adapter.ts:296-304`; `CHANGELOG.md` (E2-40 entry) | E3-21b, split from E3-21 (decision 16) |
 | Validation texts reach the UI through `formats/files.ts:36` | E2's finding P17; `engine-api.md:461`; mb-studio-sdk `CHANGELOG.md:70` | E3-16 (typed errors, fixed messages) |
 | v6 `planSheet`, `importPdf` and `importLaPoste` | E2 question 12 | E3-05 |
 | Lift the template expressions, sheet planning and the La Poste crop | E2 question 2 | E3-03 (expressions), E3-05 (sheets, La Poste) |
@@ -3288,8 +3410,10 @@ from the code, the stories follow the code:
 Each question has a recommended answer. Questions 1 to 14 were decided on
 2026-12-27, when the product owner accepted every recommended answer;
 question 15, added the same day after S7's real-Drive runs, was decided the
-same day with its recommended answer. The last section records the
-decisions. The stories are written to those
+same day with its recommended answer. Questions 16 and 17, raised by
+E3-21's review, were decided on 2026-12-29 by an agent on the owner's
+behalf. The last section records the decisions. The stories are written to
+those
 answers, and the ones that read a decision are named. Two questions of the
 first draft are settled and removed: the bindings (E6a-07 builds them; E3
 keeps one selected printer), and `tools/pptx-to-label` (agreed with the E5
@@ -3414,12 +3538,39 @@ E3-44).
     metadata request, against a mock Drive that waits 1 s before each first
     byte (S7's reader took 3 or 4 waves in most real-Drive opens), and
     E3-48 records the real time on the phone.
+16. **Is E3-21 split (E3-21, E3-21b, E3-22, E3-05, E3-23)?** E3-21's task 1
+    named every engine call of the editor. Its author moved the outputs
+    (the thermal preview, the fit-content measurement, Export PNG and PDF,
+    the batch and sheet PDFs and the pages a print sends), in 32 files,
+    and proposed a story E3-21b for the rest: the `Engine` object in place
+    of `validateV6` and `StudioValidator`, batches through `materialize`
+    and the zone batch methods, La Poste through `importLaPoste`, PDF
+    import through `importPdf`, sheet planning through `planSheet` and
+    printing through `planPrint`. Recommended by E3-21's review: split,
+    with E3-21b recorded here and merged before E3-23, batches moved into
+    E3-22's task 3, which already names them, and E3-05's note on its La
+    Poste and PDF callers amended.
+17. **Do an unedited v5 file's outputs change when E3-21 ships, before
+    E3-23 (E3-21, E3-52, shared criteria 1 and 2)?** E3-21 sends the
+    outputs the v6 document, which has no place for a v5 line's diagonal
+    box, for the 1 or 2 µm box of an older drawn line's drawing, or for a
+    crop outside its range, so such a file previews, exports and prints as
+    its `v6` record draws it while it still saves byte for byte. A
+    diagonal line prints along the same diagonal with fewer dots, and a
+    fit-content roll whose lowest ink is one is measured a dot row longer:
+    `media-continuous-fit` 23.271 mm for the 23.146 mm E3-52 kept.
+    Recommended by E3-21's review: accept it as inherent to sending v6,
+    record it, and say the fit-content change plainly in the CHANGELOG.
 
 ## Decisions on the open questions
 
 The product owner accepted every recommended answer on 2026-12-27. Each
 answer below is now the decision. Question 15 was added and decided later
 the same day, also with its recommended answer.
+
+On 2026-12-29 an agent took questions 16 and 17, raised by E3-21's review,
+on the owner's behalf: both were accepted as recommended, 17 with one more
+change named, a renderer fault sent to E3-21b, and three guards.
 
 1. **The way to v6 (E3-07 to E3-15, E3-23, E3-24).** Decided: the
    in-memory model converges on `main` in nine steps with no behaviour
@@ -3485,3 +3636,47 @@ the same day, also with its recommended answer.
     requests after the metadata request, against a mock Drive that waits
     1 s before each first byte, and E3-48 records the real time on the
     phone.
+16. **E3-21 is split (E3-21, E3-21b, E3-22, E3-05, E3-23).** Decided: as
+    recommended. E3-21 moves the outputs: the thermal preview, the
+    fit-content measurement, Export PNG and PDF, the batch and sheet PDFs
+    and the pages a print sends. E3-21b moves the `Engine` object in place
+    of `validateV6` and `StudioValidator`, La Poste, PDF import, sheet
+    planning and `planPrint`, and merges before E3-23, which depends on it.
+    Batches move with template evaluation in E3-22 (task 3). Reason: E3-21
+    as written was well over L, and each half leaves `main` working and is
+    reviewed alone; E3-22 already moves batches, and moving them earlier
+    would send records the v5 evaluator materialized; nothing users see
+    waits on the moved parts, which keep their v5 paths until E3-25; E3-21b
+    runs beside E3-22, so the longest chain does not grow. Conditions:
+    E3-21b and E3-22 change the adapter and the worker's method table, so
+    they merge one at a time; E3-05's note on its La Poste and PDF callers
+    names E3-21b.
+17. **From E3-21, an unedited v5 file's outputs are v6's (E3-21, E3-21b,
+    E3-52, shared criteria 1 and 2).** Decided: as recommended, widened.
+    From E3-21 an unedited v5 file previews, exports, prints and is
+    measured as v6 draws it, and still saves byte for byte until E3-23: a
+    line the SDK drew along its box's diagonal prints along that diagonal,
+    turned, with its outline's own width, as an edited line has since
+    E3-52 (`colours` 28,193 dots for 28,220, `elements` 64,170 for 64,192,
+    `media-continuous-fit` 3,175 for 3,185); a fit-content roll whose
+    lowest ink is such a line can be one dot row longer
+    (`media-continuous-fit` 23.271 mm for 23.146 mm); a dashed, dotted or
+    capped line in a box of no height that an editor before E3-52 or
+    another writer saved prints its outline, where it printed a hairline or
+    nothing; and an image crop outside v6's range prints clamped (E1
+    question 4). Reason: v6 has no place for v5's diagonal box, for an
+    older drawing's 1 or 2 µm box, or for an out-of-range crop, and what it
+    draws instead is already recorded (E3-52's and E1 question 4's `v6`
+    rasters, which E4-22 holds); v6's `measure` is v5's measure of the
+    projected page, drawn as the print draws it, so the length follows what
+    prints, and the extra row is the v5 renderer placing a 1-dot box half a
+    dot below an 8-dot box's middle, not a stroke counted on one side only;
+    holding the change until E3-23 would need a second v5 output path
+    through every output and would only move it. Conditions: E3-21's tests
+    hold `media-continuous-fit`'s 23.271 mm through the v6 path, every
+    other corpus element's bounds as the v5 path measured them, and the v6
+    print of the five older drawn lines of `tests/fixtures/flat-drawn-lines`;
+    the CHANGELOG names each change, the fit-content one with its figures;
+    E3-21b fixes, before E3-23, the v5 renderer's loss of a rotated
+    element's ink beyond the canvas, which cuts the end of a steep diagonal
+    line near the label's left or right edge.

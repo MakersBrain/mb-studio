@@ -1282,20 +1282,46 @@ departures that E3-52's review found
   mm line prints a row wholly outside its outline at 13 of 126 sub-dot
   positions, as a solid 0.1 mm line does; "the rows its outline covers and
   no other" is not promised.
-- **"Unedited files print as before" covers the thermal routes:** the save,
-  the preview, print, the thermal PNG and PDF exports and the length of a
-  fit-content label. Outputs drawn from the canvas follow the canvas: Export
-  SVG (`apps/pwa/src/App.svelte:409`), Export print PNG, which draws that
-  SVG (`ui/canvas/print-image.ts:77`), and the data mapping preview
-  (`ui/data/DataMapping.svelte:89`) draw an unedited diagonal line along its
-  box's diagonal, where it prints, where they drew it level across the
-  middle of its box. After the third review the same agent held this
+- **"Unedited files print as before" covers the thermal routes until
+  E3-21:** the save, the preview, print, the thermal PNG and PDF exports and
+  the length of a fit-content label. Outputs drawn from the canvas follow
+  the canvas: Export SVG (`apps/pwa/src/App.svelte:409`), Export print PNG,
+  which draws that SVG (`ui/canvas/print-image.ts:77`), and the data mapping
+  preview (`ui/data/DataMapping.svelte:89`) draw an unedited diagonal line
+  along its box's diagonal, where it prints, where they drew it level across
+  the middle of its box. After the third review the same agent held this
   criterion hard for a drawn line of no height (a box 1 or 2 µm high) that
   an editor before E3-52 or another writer saved with its drawing that
   size: the document keeps its box, and the writer its drawing's box and
   size, until the line is edited, though the drawing prints a hairline or
-  nothing (a 0.1 mm dashed line nothing, a 0.3 mm one row 64 alone); the
-  new rules apply once it is edited.
+  nothing (a 0.1 mm dashed line nothing, a 0.3 mm one row 64 alone); the new
+  rules apply once it is edited. From E3-21 the thermal routes send v6, and
+  the next paragraph names what changes.
+
+Settled on 2026-12-29, when the product owner had an agent take two
+questions of E3-21's review (decisions 16 and 17 of the
+[E3 stories](stories/e3-editor-v6.md#decisions-on-the-open-questions)):
+
+- **E3-21 is split.** E3-21 moves the outputs (the thermal preview, the
+  fit-content measurement, Export PNG and PDF, the batch and sheet PDFs
+  and the pages a print sends) to the v6 engine. E3-21b moves the `Engine`
+  object in place of `validateV6` and `StudioValidator`, La Poste, PDF
+  import, sheet planning and `planPrint`, and merges before E3-23. Batches
+  move with template evaluation in E3-22.
+- **From E3-21, an unedited v5 file's outputs are v6's.** v6 has no place
+  for a v5 line's diagonal box, for an older drawn line's 1 or 2 µm box,
+  or for a crop outside its range, so once the outputs send v6 such a file
+  previews, exports and prints as its `v6` record and the converter's
+  output do, while it saves byte for byte until E3-23: a diagonal line
+  prints along the same diagonal with its outline's own width, a
+  fit-content roll whose lowest ink is such a line can be one dot row
+  longer (`media-continuous-fit` 23.271 mm for 23.146 mm, measured from
+  what prints), an older drawn line of no height prints its outline where
+  it printed a hairline or nothing, and an out-of-range crop prints
+  clamped. This amends "labels unchanged" for E3-21 and the bullet above.
+  E3-21b also fixes a v5 renderer fault the review's figures showed: a
+  rotated element's ink beyond the canvas was lost before it was turned,
+  cutting the end of a steep diagonal line near the label's edge.
 
 Proposed in section 3, to confirm:
 
@@ -4330,6 +4356,17 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   in Layers, though the file keeps it; the crop fields keep a typed crop
   within the image; a copy saved without its records (`emptyLayout`) loses
   the label a file gave a computed column, which no screen shows.
+- 2026-12-29 — Two owner decisions on E3-21, taken by an agent on the
+  product owner's behalf (decisions 16 and 17 of the E3 stories). E3-21 is
+  split: E3-21b, which merges before E3-23, moves the `Engine` object, La
+  Poste, PDF import, sheet planning and `planPrint`, and fixes the v5
+  renderer's loss of a rotated element's ink beyond the canvas; batches
+  move in E3-22. From E3-21 an unedited v5 file previews, exports, prints
+  and is measured as v6 draws it, keeping its bytes: a diagonal line with
+  its outline's own width, a fit-content roll ending in one a dot row
+  longer (`media-continuous-fit` 23.271 mm for 23.146 mm), an older drawn
+  line of no height with its outline, and an out-of-range crop clamped. No
+  golden or thermal record changes.
 - 2026-12-29 — E3-21's output half is done in mb-studio, with the Studio
   SDK pinned at the merge of its mb-studio-sdk half
   (MakersBrain/mb-studio-sdk#40, `499590d`, after E4-08, E4-09, #37, #38,
