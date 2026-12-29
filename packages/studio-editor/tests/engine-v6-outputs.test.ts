@@ -9,7 +9,6 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as pdfNode from '@makersbrain/studio-sdk/pdf/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pdfWrapper } from './helpers/pdf-wrapper.js';
-import { resolvedRecords } from '../src/core/template/derived.js';
 import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
 import {
   engineErrorMessage,
@@ -300,9 +299,9 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
       worker,
       pages.map((page) => ({ document: page.document, copies: 1 })),
     );
-    // SheetPanel in records mode.
+    // SheetPanel in records mode: each record as the data holds it, which the engine fills (story E3-22).
     const sources = await Promise.all(
-      resolvedRecords(document.data).map((record) => worker.materializeRecord(document, record)),
+      document.data!.records.map((record) => worker.materializeRecord(document, record)),
     );
     const prepared = await Promise.all(
       sources.map(
