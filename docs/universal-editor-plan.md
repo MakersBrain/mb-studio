@@ -4857,43 +4857,43 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   visual baselines, none of which shows a gradient, pattern or shape.
 - 2026-12-29 — E3-21b is done in mb-studio, with the Studio SDK pinned at
   the merge of its task 6 (MakersBrain/mb-studio-sdk#47, `946573c`, after
-  E4-06, E4-10 to E4-14, #48, E4-11 and E4-13). The Studio module is
-  4,833,131 bytes raw and 1,395,611 brotli, from 3,456,581 and 977,294 at
-  `499590d`, for the text layout behind `measureText` (within E2-05's 6.1 MB
-  raw and 2.0 MB brotli); the PDF module is 3,496,554 and 1,329,039, from
-  3,496,167 and 1,328,736. `STUDIO_ERROR_CODES` gains
-  `layout.font_unreadable`, `layout.font_too_large`, `layout.out_of_range`
-  and `layout.bitmap_pending` (indices 52 to 55); `measureText` is not wired
-  (E4-15), so the editor's `Engine` still throws `engine.unknown` for it.
-  The error fixture's runner puts a case's fonts (`puts`) into the store
-  first. The generated types change only by the schema's comments on
-  gradients and patterns, the package reference only by its pin, and no
-  corpus raster or plan changes. The editor reaches the engine through one
-  object, `createEditorEngine` (`engine/editor-engine.ts`): the engine
-  worker's method table names its methods as `Engine` does
-  (`engine/engine-methods.ts`, from `document-methods.ts`, so `render`,
-  `exportPdf` and `materializeRecord` are `renderPage`, `export` and
-  `materialize` on the wire), and `engine/module-engine.ts` (from
-  `v6-methods.ts`) gives the `Engine`'s methods over the modules;
-  `createLocalEngine` makes it on one host. A call that fills records gets
-  `templateOptions()` where it names neither, once per print job. The
-  adapter (`BrowserSdk`) stays the call sites' API, over `sdk.engine`:
-  `validateV6` and `StudioValidator` are gone, and the Sheets preview
-  validates with `validate` and `{ container: 'package' }`; La Poste goes
-  through `importLaPoste`, the adapter keeping 8 stamps and importing a slot
-  again at 203 dpi with `pages: [sourcePage]`, each slot's label the stamp's
-  PNG, with no v4 document; a La Poste PDF of 64 KiB or more is shared with
-  the worker by hash; PDF import goes through `importPdf`, whose grey PNG
-  has E3-05's pixels in other bytes; the sheet plan goes through `planSheet`
-  with `sheetImposition` in micrometres and the layout's id; and a print
-  through `planPrint`, a batch the printer module refuses still refused from
-  blank pages (`planPages`). Tests: `engine-object.test.ts` holds the
-  criteria (no bridge name in packages or apps; no v5 renderer, plan or PDF
-  import called, by source, by type, and with every adapter call in one host
-  and through the worker on modules whose v5 functions throw; La Poste and
-  PDF import against E3-05's records; the sheet plans against the v5
-  `planSheet`), and `check:v6-corpus` replays the plan records through the
-  editor's print from the goldens and from the v5 files. The review line
+  E4-06, E4-10 to E4-14, #48, E4-11 and E4-13), past E4-50's `32fe1ef`, its
+  ancestor. The Studio module is 4,833,131 bytes raw and 1,395,611 brotli,
+  from 3,456,581 and 977,294 at `499590d`, for the text layout behind
+  `measureText` (within E2-05's 6.1 MB raw and 2.0 MB brotli); the PDF
+  module is 3,496,554 and 1,329,039, from 3,496,167 and 1,328,736.
+  `STUDIO_ERROR_CODES` gains `layout.font_unreadable`,
+  `layout.font_too_large`, `layout.out_of_range` and `layout.bitmap_pending`
+  (indices 52 to 55); `measureText` is not wired (E4-15), so the editor's
+  `Engine` still throws `engine.unknown` for it. The error fixture's runner
+  puts a case's fonts (`puts`) into the store first. The generated types
+  change only by the schema's comments on gradients and patterns, the
+  package reference only by its pin, and no corpus raster or plan changes.
+  The editor reaches the engine through one object, `createEditorEngine`
+  (`engine/editor-engine.ts`): the engine worker's method table names its
+  methods as `Engine` does (`engine/engine-methods.ts`, from
+  `document-methods.ts`, so `render`, `exportPdf` and `materializeRecord`
+  are `renderPage`, `export` and `materialize` on the wire), and
+  `engine/module-engine.ts` (from `v6-methods.ts`) gives the `Engine`'s
+  methods over the modules; `createLocalEngine` makes it on one host. A call
+  that fills records gets `templateOptions()` where it names neither, once
+  per print job. The adapter (`BrowserSdk`) stays the call sites' API, over
+  `sdk.engine`: `validateV6` and `StudioValidator` are gone, and the Sheets
+  preview validates with `validate` and `{ container: 'package' }`; La Poste
+  goes through `importLaPoste`, the adapter keeping 8 stamps and importing a
+  slot again at 203 dpi with `pages: [sourcePage]`, each slot's label the
+  stamp's PNG, with no v4 document; a La Poste PDF of 64 KiB or more is
+  shared with the worker by hash; PDF import goes through `importPdf`, whose
+  grey PNG has E3-05's pixels in other bytes; the sheet plan goes through
+  `planSheet` with `sheetImposition` in micrometres and the layout's id; and
+  a print through `planPrint`, a batch the printer module refuses still
+  refused from blank pages (`planPages`). Tests: `engine-object.test.ts`
+  holds the criteria (no bridge name in packages or apps; no v5 renderer,
+  plan or PDF import called, by source, by type, and with every adapter call
+  in one host and through the worker on modules whose v5 functions throw; La
+  Poste and PDF import against E3-05's records; the sheet plans against the
+  v5 `planSheet`), and `check:v6-corpus` replays the plan records through
+  the editor's print from the goldens and from the v5 files. The review line
   prints 390 dots, its first row 15 from dot 15, (1.876, 1.876) mm, its ink
   and measure from (1.751, 1.876) mm, as the same line 1 mm right moved 8
   dots left (`line-box.test.ts`); both routes of that line print 390 for
