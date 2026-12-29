@@ -24,7 +24,8 @@ export interface StudioPrintingServices {
   materializer?: Pick<DocumentMaterializer, 'materializeRecord'>;
   /**
    * The engine's hosts that evaluate the editor's templates (story E3-22): the page's inline host and the engine worker.
-   * Without them the canvas shows every `{{...}}` expression as written.
+   * Without them the editor asks `sdk` where it answers the engine's template calls, as the SDK of `createPrinterSdk` or
+   * `createWorkerSdk` does; without either, the canvas shows every `{{...}}` expression as written.
    */
   templates?: TemplateHosts;
   /** Without them the editor offers no printer. */

@@ -23,6 +23,7 @@ import {
   type TemplateHosts,
 } from '../../engine/template-hosts.js';
 import type { LabelData, LabelDocument } from '../../model/model.js';
+import type { StudioPrintingServices } from '../../services.js';
 import { getStudioServices } from '../services-context.js';
 
 /** What a template call gives: its value, or what it threw. */
@@ -192,6 +193,19 @@ export class TemplateEngine {
   }
 }
 
+/**
+ * The hosts `printing` gives: its `templates`, or else its SDK as the worker host where the SDK answers the engine's
+ * template calls, as one of `createPrinterSdk` or `createWorkerSdk` does, for a host that gives no `templates` (the
+ * deprecated props of `LabelEditor` among them); without either, none.
+ */
+export function printingTemplateHosts(printing: StudioPrintingServices | undefined): TemplateHosts | undefined {
+  if (printing?.templates) return printing.templates;
+  const sdk = printing?.sdk as Partial<NonNullable<TemplateHosts['worker']>> | undefined;
+  const answers =
+    typeof sdk?.evaluate === 'function' && typeof sdk.fields === 'function' && typeof sdk.resolveRecord === 'function';
+  return answers ? { worker: sdk as NonNullable<TemplateHosts['worker']> } : undefined;
+}
+
 const key = Symbol('template-engine');
 
 /** Gives the components below the caller one engine over `hosts`. Call it while the component initialises. */
@@ -200,12 +214,12 @@ export function setTemplateEngine(hosts: () => TemplateHosts | undefined): Templ
 }
 
 /**
- * The engine an ancestor gave (`setTemplateEngine`), or one over the `printing.templates` of the services an ancestor
- * gave with `setStudioServices`. Call it while the component initialises.
+ * The engine an ancestor gave (`setTemplateEngine`), or one over the hosts of the services an ancestor gave with
+ * `setStudioServices` (`printingTemplateHosts`). Call it while the component initialises.
  */
 export function getTemplateEngine(): TemplateEngine {
   const given = getContext<TemplateEngine | undefined>(key);
   if (given) return given;
   const services = getStudioServices();
-  return new TemplateEngine(() => services?.printing?.templates);
+  return new TemplateEngine(() => printingTemplateHosts(services?.printing));
 }

@@ -22,7 +22,7 @@
   import type { createAssetLibrary } from '../assets/asset-library.svelte.js';
   import { createDefaultServices } from '../default-services.js';
   import { getStudioServices, servicesFromProps } from '../services-context.js';
-  import { setTemplateEngine } from '../data/template-engine.svelte.js';
+  import { printingTemplateHosts, setTemplateEngine } from '../data/template-engine.svelte.js';
   import { resolveServices } from '../../services.js';
   import { assetDrag, ASSET_DRAG_TYPE } from '../assets/asset-drag.svelte.js';
   import { applyFontContent, insertGraphic, templateDocument } from '../../sources/asset-insert.js';
@@ -132,7 +132,7 @@
   const context = getStudioServices();
   const services = $derived(resolveServices(servicesFromProps(props), context));
   // The engine the canvas and the panels evaluate their templates with (story E3-22).
-  setTemplateEngine(() => services.printing.templates);
+  setTemplateEngine(() => printingTemplateHosts(services.printing));
   /** The defaults of an absent service, created once so that they keep their identity. */
   const noPrinters: PrinterDefinition[] = [];
   const noPrinter = () => {};
