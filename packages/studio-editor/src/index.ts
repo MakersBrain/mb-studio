@@ -63,7 +63,7 @@ export { default as DataGrid } from './ui/data/DataGrid.svelte';
 export { reviewQuantities } from './output/print/quantities.js';
 export { documentInputs } from './core/template/placeholders.js';
 export { emptyLayout, emptyLayoutCarry } from './core/template/layout.js';
-export * from './core/template/context.js';
+export type { EvaluationContext } from './core/template/context.js';
 export * from './core/template/evaluate.js';
 export * from './core/template/materialize.js';
 export * from './ui/shortcuts.js';
@@ -108,15 +108,9 @@ export * from './output/print/batch-pdf.js';
 export * from './output/sheets/types.js';
 export * from './output/sheets/catalogue.js';
 export * from './output/sheets/normalize.js';
-export * from './output/sheets/job.js';
 export { default as SheetPanel } from './ui/components/SheetPanel.svelte';
-export {
-  allFieldNames,
-  currentResolvedRecord,
-  resolveRecord,
-  resolvedRecords,
-  validateDerivedField,
-} from './core/template/derived.js';
+export { allFieldNames, validateDerivedField } from './core/template/context.js';
+export { currentResolvedRecord, resolveRecord, resolvedRecords } from './core/template/derived.js';
 export {
   FONT_GROUPS,
   fontStack,

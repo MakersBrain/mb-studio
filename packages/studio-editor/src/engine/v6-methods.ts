@@ -7,7 +7,8 @@
  * also answers, for a page without an inline host. Story E3-05 adds `export`, `planSheet` and the pages of `planPrint`
  * over the Studio module (as `exportDocument`, `planSheetV6` and `v6PrintPages`, which the print's planner in
  * `printer-sdk-adapter.ts` plans, with the parts it sends, `printParts`, and the options it plans with, `jobRequest`),
- * `importPdf` and `importLaPoste` over the PDF module, and story E3-06's `projectForPrint`.
+ * `importPdf` and `importLaPoste` over the PDF module, and story E3-06's `projectForPrint`. Story E3-22 adds `evaluate`,
+ * which the inline host runs and the worker also answers, as it answers `fields` and `resolveRecord`.
  *
  * Each function of the module takes the document as the UTF-8 bytes of its JSON, which the call cuts to one byte over
  * the 16 MiB of a document (`boundDocument`), so the module refuses a longer one with `request.too_large` without the
@@ -23,6 +24,7 @@
  * it, for the worker to count. A cancelled call rejects with `engine.cancelled` before it runs, and an import also while
  * it runs (story E3-51).
  */
+import type { EvaluationContext } from '../core/template/context.js';
 import type { OutputProfile, StudioDocument } from '../model/generated.js';
 import { boundDocument } from './document-methods.js';
 import {
@@ -40,6 +42,7 @@ import {
   type RgbaImage,
 } from './engine.js';
 import { cancelledError, isTrap, unknownError } from './host.js';
+import { evaluationContextJson, templateOptions } from './template-hosts.js';
 import type { ZoneBatchPlan } from './materialization.js';
 import type { PdfCallOptions, PdfSdkWasm, SdkMonoPage, StudioSdkWasm, StudioValidator } from './printer-sdk-adapter.js';
 import type { SheetPlan } from './sdk-types.js';
@@ -52,6 +55,7 @@ export type StudioV6Module = Pick<
   | 'materialize'
   | 'planZoneBatchV6'
   | 'materializeZoneBatchV6'
+  | 'evaluate'
   | 'fields'
   | 'resolveRecord'
   | 'exportDocument'
@@ -79,15 +83,6 @@ export function documentBytes(document: StudioDocument, resourceData = true): Ui
         resources: document.resources?.map(({ dataBase64: _data, ...resource }) => resource),
       };
   return boundDocument(encoder.encode(JSON.stringify(sent)), false);
-}
-
-/**
- * Today's date in the host's time zone, `YYYY-MM-DD`, which the worker passes as `currentDate` where a call that fills
- * records gives none, as today's v5 batches do; the module itself would take `1970-01-01`.
- */
-export function hostToday(now = new Date()): string {
-  const pad = (value: number, length: number) => value.toString().padStart(length, '0');
-  return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1, 2)}-${pad(now.getDate(), 2)}`;
 }
 
 /** What `run` returns, or the `EngineError` it threw, a trap as it is, and `engine.unknown` for anything else. */
@@ -120,6 +115,18 @@ async function pdfCall<T>(call: EngineCall | undefined, run: (options: PdfCallOp
   }
 }
 
+/**
+ * `Engine.evaluate`, synchronously, on the module (the inline host's, or the worker's, story E3-22): the module's text,
+ * or its `template.*` error; `now` is sent as `currentDate` (`evaluationContextJson`).
+ */
+export function v6Evaluate(
+  module: Pick<StudioV6Module, 'evaluate'>,
+  source: string,
+  context: EvaluationContext,
+): string {
+  return engineCall(() => module.evaluate(source, evaluationContextJson(context)));
+}
+
 /** `Engine.fields`, synchronously, on the module (the inline host's, or the worker's). */
 export function v6Fields(module: Pick<StudioV6Module, 'fields'>, document: StudioDocument): DocumentFields {
   return engineCall(() => JSON.parse(module.fields(documentBytes(document, false))) as DocumentFields);
@@ -144,19 +151,12 @@ export function v6ResolveRecord(
 }
 
 /**
- * The locale a call that fills records takes when it names none: the browser's language, as the v5 adapter's
- * `materializeOptions` and the batch's records take it, else `en`.
- */
-export function hostLocale(): string {
-  return globalThis.navigator?.language || 'en';
-}
-
-/**
- * `request` with the host's language (`hostLocale`) and today's date in its time zone (`hostToday`) where it names
- * none, as the v5 adapter fills a record's: what the worker sends a function that fills records.
+ * `request` with the host's language and today's date in its time zone (`templateOptions`, decision 18 of the E3
+ * stories) where it names none, as the adapter fills a record's: what the worker sends a function that fills records.
  */
 export function dated<T extends { locale?: string; currentDate?: string }>(request: T): T {
-  return { ...request, locale: request.locale ?? hostLocale(), currentDate: request.currentDate ?? hostToday() };
+  const host = templateOptions();
+  return { ...request, locale: request.locale ?? host.locale, currentDate: request.currentDate ?? host.currentDate };
 }
 
 /**
@@ -268,8 +268,8 @@ export function jobRequest(options: JobOptions): string {
 /**
  * The v6 methods over `module`, for the engine worker (and a host that holds the module itself, `createPrinterSdk`).
  * A call that fills records (`renderPage`, `materialize`, `materializeZoneBatchV6`, `exportDocument` and
- * `projectForPrint`) without `locale` gets the host's language (`hostLocale`), and without `currentDate` today's date
- * in the host's time zone (`hostToday`), as the v5 adapter fills them; the module's own defaults, `en` and
+ * `projectForPrint`) without `locale` gets the host's language, and without `currentDate` today's date in the host's
+ * time zone (`templateOptions`), as the adapter fills them; the module's own defaults, `en` and
  * `1970-01-01`, are never reached through the worker. `resolveRecord` keeps those defaults, as the TypeScript
  * `resolveRecord` does.
  *
@@ -330,6 +330,10 @@ export function createV6Methods(module: StudioV6Module, loadPdf?: () => Promise<
             module.materializeZoneBatchV6(documentBytes(document), JSON.stringify(dated(request))),
           ) as StudioDocument[],
       );
+    },
+    async evaluate(source, context, call) {
+      started(call);
+      return v6Evaluate(module, source, context);
     },
     async fields(document, call) {
       started(call);

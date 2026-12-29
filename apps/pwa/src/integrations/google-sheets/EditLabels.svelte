@@ -12,7 +12,7 @@
   } from '@makersbrain/studio-editor';
   import { tr } from '../../locale.js';
   import type { BrowserSdk } from '@makersbrain/studio-editor/engine';
-  import { engineDocumentsChanged, loadPrinterSdk, openEngineDocument } from '../../app/printer-sdk.js';
+  import { engineDocumentsChanged, loadPrinterSdk, openEngineDocument, templateHosts } from '../../app/printer-sdk.js';
   import { editLabelServices } from './edit-services.js';
   import type { SheetDraft } from './editing.js';
   import { invalidMediaMessage, validMedia } from './preview.js';
@@ -24,7 +24,12 @@
     untrack(() => (draft.carry ? cloneCarry(draft.carry) : emptyCarry())),
   );
   let sdk = $state.raw<BrowserSdk>();
-  setStudioServices(editLabelServices(() => sdk));
+  setStudioServices(
+    editLabelServices(
+      () => sdk,
+      () => templateHosts(sdk),
+    ),
+  );
   const count = $derived(editor.document.data?.records.length ?? 0);
   const quantity = $derived(fieldKeys(editor.document.data).includes(draft.quantity));
   const problem = $derived(

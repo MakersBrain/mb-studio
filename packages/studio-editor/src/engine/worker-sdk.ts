@@ -766,9 +766,9 @@ interface Connection {
 const SHARED_BYTES = new Set<DocumentMethod>(['inspectLaPoste', 'laPosteSlotDocument']);
 
 /**
- * The methods typed as the v6 `Engine`'s (stories E2-40, E2-47, E3-04 and E3-05): they reject with the `EngineError`
- * the worker answers with, as `engine.ts` types them, and with `engine.cancelled` for a cancelled call, rather than
- * with the v5 adapter's errors.
+ * The methods typed as the v6 `Engine`'s (stories E2-40, E2-47, E3-04, E3-05 and E3-22): they reject with the
+ * `EngineError` the worker answers with, as `engine.ts` types them, and with `engine.cancelled` for a cancelled call,
+ * rather than with the v5 adapter's errors.
  */
 const ENGINE_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>([
   'validateV6',
@@ -778,6 +778,7 @@ const ENGINE_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>([
   'materialize',
   'planZoneBatchV6',
   'materializeZoneBatchV6',
+  'evaluate',
   'fields',
   'resolveRecord',
   'exportDocument',

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { openPanel } from './panels.js';
 
 /**
  * Performance budget for one pointer drag on a label with an embedded image
@@ -108,4 +109,94 @@ test('a drag stays within the interaction budget', async ({ page }) => {
   );
   expect(measured.sdkRenders, 'SDK renders during the drag').toBeLessThanOrEqual(budget.sdkRenders);
   expect(measured.sdkMeasures, 'SDK measures during the drag').toBeLessThanOrEqual(budget.sdkMeasures);
+});
+
+/**
+ * Story E3-22: the canvas and the panels evaluate their templates in the engine's inline host, synchronously. While
+ * typing in a text with five expressions, at 4x CPU throttling, the engine's calls in any one main-thread task take
+ * no more than a frame, 16 ms, in all. Each call of the inline host is timed, and the calls are grouped by the task
+ * they ran in: a group closes in the next task (a message posted to the page's own channel).
+ */
+test('evaluation while typing in a text with five expressions stays within a frame at 4x throttling', async ({
+  page,
+}) => {
+  test.slow();
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+  await textField.fill('{{name | upper}} {{price | number:2}} {{sku}} {{qty | number:0}} {{@date}}');
+  await textField.press('Tab');
+  await openPanel(page, 'Records');
+  await page
+    .locator('#sidebar-panel-data')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'items.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('name,price,sku,qty\nJam,4.5,J-1,3\nTea,3,T-2,1\n'),
+    });
+  const text = page.locator('.element.text span.text-body');
+  await expect(text).toHaveText(/^JAM 4\.50 J-1 3 \d{4}-\d{2}-\d{2}$/);
+  const timed = await page.evaluate(async () => {
+    const url = performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .find((name) => new URL(name).pathname === '/src/app/printer-sdk.ts')!;
+    const { inlineHost } = (await import(url)) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
+    const host = inlineHost() as unknown as Record<string, (...args: unknown[]) => unknown> | undefined;
+    if (!host) return false;
+    const state = window as unknown as { __mbEngineTasks: number[] };
+    state.__mbEngineTasks = [];
+    let open = false;
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => (open = false);
+    for (const name of ['evaluate', 'fields', 'resolveRecord']) {
+      const call = host[name].bind(host);
+      host[name] = (...args: unknown[]) => {
+        const start = performance.now();
+        try {
+          return call(...args);
+        } finally {
+          const spent = performance.now() - start;
+          if (!open) {
+            open = true;
+            state.__mbEngineTasks.push(0);
+            channel.port2.postMessage(null);
+          }
+          state.__mbEngineTasks[state.__mbEngineTasks.length - 1] += spent;
+        }
+      };
+    }
+    return true;
+  });
+  expect(timed, 'the page has an inline host').toBe(true);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  // Typing in place, which commits when it ends, and then ten edits of the inspector's text, each committed.
+  await page.locator('.element.text').dblclick();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' made here', { delay: 80 });
+  await page.keyboard.press('Control+Enter');
+  await expect(text).toHaveText(/^JAM 4\.50 J-1 3 \d{4}-\d{2}-\d{2} made here$/, { timeout: 20000 });
+  await openPanel(page, 'Properties');
+  const source = await textField.inputValue();
+  for (let edit = 1; edit <= 10; edit++) {
+    await textField.fill(`${source} ${edit}`);
+    await textField.press('Tab');
+    await expect(text).toHaveText(new RegExp(` made here ${edit}$`), { timeout: 20000 });
+  }
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const tasks = await page.evaluate(() => (window as unknown as { __mbEngineTasks: number[] }).__mbEngineTasks);
+  const sorted = [...tasks].sort((a, b) => a - b);
+  const measured = {
+    tasks: tasks.length,
+    medianMs: Number(sorted[Math.floor(sorted.length / 2)].toFixed(2)),
+    maxMs: Number(sorted[sorted.length - 1].toFixed(2)),
+  };
+  test.info().annotations.push({ type: 'perf', description: JSON.stringify(measured) });
+  console.log('evaluation perf', JSON.stringify(measured));
+  // At least one task with engine calls for each committed edit.
+  expect(measured.tasks).toBeGreaterThanOrEqual(11);
+  expect(measured.maxMs, 'engine calls in one main-thread task, at 4x throttling').toBeLessThanOrEqual(16);
 });

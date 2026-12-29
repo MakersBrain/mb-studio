@@ -6,12 +6,12 @@
   import { patchElement, setStoryText, updateDocument } from '../../core/commands.js';
   import { frameText } from '../../core/text/stories.js';
   import { parseCsv } from '../../core/template/csv.js';
-  import { evaluateTemplate } from '../../core/template/evaluate.js';
   import { EditorDatabase } from '../../persistence/database.js';
   import { activePage, withFieldKeys, type LabelData } from '../../model/model.js';
   import DataSheet from './DataSheet.svelte';
-  import { SAMPLE_CSV, documentFields } from '../../core/template/placeholders.js';
-  import { allFieldNames, currentResolvedRecord } from '../../core/template/derived.js';
+  import { SAMPLE_CSV, allFieldNames } from '../../core/template/context.js';
+  import { getTemplateEngine } from '../data/template-engine.svelte.js';
+  import { templateOptions } from '../../engine/template-hosts.js';
   /** `docked` means the host shows the sheet beside the canvas, so the panel only offers to collapse it. */
   let {
     title = 'Data',
@@ -30,9 +30,14 @@
     docked?: boolean;
     onDock?: () => void;
   } = $props();
-  const labelFields = $derived(documentFields(editor.document));
+  // The engine lists the fields and evaluates the records and expressions (story E3-22).
+  const engine = getTemplateEngine();
+  const labelFields = $derived.by(() => {
+    const fields = engine.fields(editor.document);
+    return fields && 'value' in fields ? fields.value.placeholders : [];
+  });
   /** The previewed record with derived columns filled in. */
-  const shownRecord = $derived(currentResolvedRecord(editor.document.data) ?? {});
+  const shownRecord = $derived(engine.previewRecord(editor.document.data) ?? {});
   const database = new EditorDatabase();
   let error = $state('');
   let templates: { key: IDBValidKey; value: LabelData }[] = $state.raw([]);
@@ -98,13 +103,19 @@
       /* persistence is best effort */
     }
   }
-  /** Rendering must never throw: a stale expression shows its error instead of taking the editor down. */
-  function resolved(source: string, record: Record<string, string>): string {
-    try {
-      return evaluateTemplate(source, { record });
-    } catch (reason) {
-      return `⚠ ${reason instanceof Error ? reason.message : String(reason)}`;
-    }
+  /**
+   * Rendering must never throw: a stale expression shows its error instead of taking the editor down. Until the engine
+   * answers, the expression shows as written.
+   */
+  function resolved(source: string): string {
+    const data = editor.document.data;
+    // The previewed record with its derived columns, or none where there is no record to preview.
+    const record = data?.records[data.previewRecord] ? engine.previewRecord(data) : {};
+    if (!record) return source;
+    // In the locale and on the date every output prints it with (decision 18).
+    const result = engine.explain(source, { record, ...templateOptions() });
+    if (!result) return source;
+    return 'value' in result ? result.value : `⚠ ${result.error}`;
   }
   function record(index: number) {
     const template = editor.document.data;
@@ -206,10 +217,7 @@
       <ul>
         {#each activePage(editor.document).elements.filter((e) => e.type === 'text' || e.type === 'barcode' || e.type === 'qr-code') as element}<li
           >
-            {element.name}: {resolved(
-              element.type === 'text' ? frameText(editor.document, element) : element.data,
-              currentResolvedRecord(template) ?? {},
-            )}
+            {element.name}: {resolved(element.type === 'text' ? frameText(editor.document, element) : element.data)}
           </li>{/each}
       </ul>
     </details>

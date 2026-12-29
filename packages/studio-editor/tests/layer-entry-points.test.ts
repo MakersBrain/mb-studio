@@ -60,6 +60,8 @@ const INTERNAL = [
   // The v6 methods of story E3-04 over the Studio module, which the adapter puts on the worker SDK's bridge
   // (`StudioValidator`) and the inline host on its own: reached through them.
   'engine/v6-methods.ts',
+  // Story E3-22: the records the adapter's materializer fills with those methods, reached through it.
+  'engine/v6-records.ts',
   'engine/zip/archive.ts',
   'engine/zip/crc32.ts',
   'engine/package/inflate.ts',

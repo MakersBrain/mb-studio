@@ -509,6 +509,7 @@ describe('engine host types', () => {
       | 'materialize'
       | 'planZoneBatchV6'
       | 'materializeZoneBatchV6'
+      | 'evaluate'
       | 'fields'
       | 'resolveRecord'
       | 'exportDocument'
@@ -526,6 +527,7 @@ describe('engine host types', () => {
     expectTypeOf<DocumentMethods['materialize']>().toEqualTypeOf<EngineMethods['materialize']>();
     expectTypeOf<DocumentMethods['planZoneBatchV6']>().toEqualTypeOf<EngineMethods['planZoneBatch']>();
     expectTypeOf<DocumentMethods['materializeZoneBatchV6']>().toEqualTypeOf<EngineMethods['materializeZoneBatch']>();
+    expectTypeOf<DocumentMethods['evaluate']>().toEqualTypeOf<EngineMethods['evaluate']>();
     expectTypeOf<DocumentMethods['fields']>().toEqualTypeOf<EngineMethods['fields']>();
     expectTypeOf<DocumentMethods['resolveRecord']>().toEqualTypeOf<EngineMethods['resolveRecord']>();
     expectTypeOf<DocumentMethods['exportDocument']>().toEqualTypeOf<EngineMethods['export']>();
@@ -586,6 +588,7 @@ describe('engine host types', () => {
         | 'materialize'
         | 'planZoneBatchV6'
         | 'materializeZoneBatchV6'
+        | 'evaluate'
         | 'fields'
         | 'resolveRecord'
         | 'exportDocument'
@@ -613,6 +616,7 @@ describe('engine host types', () => {
       materialize: 2;
       planZoneBatchV6: 2;
       materializeZoneBatchV6: 2;
+      evaluate: 2;
       fields: 1;
       resolveRecord: 2 | 3;
       exportDocument: 2;

@@ -243,29 +243,30 @@ to one template reference, and refuses a mapping over 9 KiB
 same rules in `validTemplate` (`pwa/integrations/google-sheets/handoff.ts:54-74`).
 
 The PWA builds the reference in `describeLayout`
-(`pwa/integrations/google-sheets/templates.ts:18-34`):
+(`pwa/integrations/google-sheets/templates.ts:42-62`), which is
+asynchronous since E3-22:
 
-- `fields` is `documentInputs(layout).fields` (`templates.ts:24`,
-  `editor/core/template/placeholders.ts:30-42`), not the template's own
-  field list. `documentFields` (`placeholders.ts:17-27`) collects the field
-  names in the `{{field | transform}}` expressions of every text element's
-  `text` and every barcode and QR element's `data`, in element order.
-  Hidden elements are included: the code does not look at `visible`,
-  although the comment on `documentInputs` (`placeholders.ts:29`) speaks of
-  visible expressions. `placeholderFields` (`placeholders.ts:5-14`) trims
-  each name, keeps what comes before the first `|` and skips names that
-  start with `@`, which are built-ins such as `@date`. `documentInputs`
-  then walks the derived columns (`template.derived`) from last to first:
-  a derived column that is needed is replaced by the fields its own
+- `fields` is the `inputs` of the engine's `fields` (`layoutFields`,
+  `templates.ts:26-40`), not the template's own field list. The page's
+  inline host answers it, or the engine worker where the page has none.
+  The engine collects the field names in the `{{field | transform}}`
+  expressions of the label's text, barcodes and QR codes, in element
+  order. It trims each name, keeps what comes before the first `|` and
+  skips names that start with `@`, which are built-ins such as `@date`. It
+  then walks the derived columns (`data.derived`) from last to first: a
+  derived column that is needed is replaced by the fields its own
   expression names. The result is the record fields that the label needs,
-  directly or through derived columns. These are the places where
-  `materializeRecord` substitutes values
-  (`editor/core/template/materialize.ts:16-24`), after `resolveRecord`
-  has computed the derived columns (`editor/core/template/derived.ts:33-51`).
-  E3 deletes this TypeScript evaluator, so the engine's field extraction
-  must return the same names as `placeholderFields`.
+  directly or through derived columns. These are the places where the
+  engine's `materialize` substitutes values, after it has computed the
+  derived columns. Before E3-22 the TypeScript `documentInputs`
+  (`editor/core/template/placeholders.ts`) listed them; E3-22's contract
+  test (`editor/tests/sheets-template-contract.test.ts`) checks that the
+  engine lists the same names for the stored references. A template the
+  engine cannot read (a `document.*` error) is refused with "Choose a
+  valid Studio label.", and the picker shows any other engine error with
+  the engine's message.
 - `id` is the Drive file id for a Drive template, and otherwise `layout.id`
-  (`templates.ts:22`). A `library` reference names a document in the
+  (`templates.ts:50`). A `library` reference names a document in the
   IndexedDB `documents` store of one browser, whose key is the document id
   (`editor/persistence/database.ts:78-80`); the picker sends the id of the
   library document chosen (`TemplatePicker.svelte:47-48`). Which id that
@@ -275,7 +276,7 @@ The PWA builds the reference in `describeLayout`
   `editor/engine/sdk-document.ts:574`) and is stored under it
   (`pwa/app/document-session.svelte.ts:93`). A file chosen in the Sheets
   picker or in Review goes through `readLayout`, whose `emptyLayout` gives
-  it a new random id (`templates.ts:12`,
+  it a new random id (`templates.ts:15`,
   `editor/core/template/layout.ts:119`), and is saved under that id
   (`TemplatePicker.svelte:64`, `:78`; `Review.svelte:302`). A copy saved
   from the editor also gets a new id (`pwa/App.svelte:73`), as does a
@@ -286,25 +287,26 @@ The PWA builds the reference in `describeLayout`
   `:305`), a second pointer to a library document. A `drive` reference
   names a Drive file.
 - `title` is the document title, trimmed and cut to 256 characters, or
-  "Untitled label" when it is blank (`templates.ts:23`). It is only shown,
+  "Untitled label" when it is blank (`templates.ts:51`). It is only shown,
   in the add-on's template list (`addon/Columns.html:247-250`) and in the
   editor. Nothing compares it.
 - A template must have a positive width, height and resolution
   (`validMedia`, `pwa/integrations/google-sheets/preview.ts:22-24`), and a
   reference that breaks the rules above is refused with "Invalid template
-  ID or fields" (`templates.ts:26-32`).
+  ID or fields" (`templates.ts:54-60`).
 
 When the add-on sends rows, Review (`Review.svelte`) loads the template
 again. A `library` reference is read from the browser library and must
 still carry the same id (`Review.svelte:144-148`). A `drive` reference is
 opened by its file id (`Review.svelte:234`, `:243`). Both Drive and local
-files are read with `readLayout` (`templates.ts:8-16`), which refuses
+files are read with `readLayout` (`templates.ts:10-20`), which refuses
 files over 8 MiB (`maxTemplateBytes`, `preview.ts:21`) and anything that
-does not parse as a Studio document. `mappedLayout` (`templates.ts:36-49`)
-then recomputes the reference and refuses the template when its fields
-differ from the stored ones, compared as a set: the order may change, but
-not the names or their number. It keeps only the derived columns that the
-fields need (`templates.ts:47`).
+does not parse as a Studio document. `mappedLayout` (`templates.ts:64-78`),
+asynchronous since E3-22, then recomputes the reference and refuses the
+template when its fields differ from the stored ones, compared as a set:
+the order may change, but not the names or their number. It keeps only the
+derived columns that the fields need, as the engine's `fields` lists them
+(`templates.ts:76`).
 
 Only flat JSON documents reach this path. Both file inputs accept
 `.json,application/json` (`TemplatePicker.svelte:103`, `Review.svelte:472`),
@@ -312,7 +314,7 @@ Drive's `label` picker lists `application/json`, `text/plain` and
 `application/octet-stream` (`pwa/integrations/google-drive/google.ts:159`),
 and `openDocument` parses the whole file as JSON
 (`editor/formats/files.ts:33-38`, `:55-65`), so a zip package is refused:
-the picker says "Choose a valid Studio label." (`templates.ts:14`) and
+the picker says "Choose a valid Studio label." (`templates.ts:18`) and
 Review says "Invalid template. Choose a Studio file (.mbs.json)."
 (`Review.svelte:288-291`). The Drive picker already lists
 `application/octet-stream`, so a package uploaded with that type is

@@ -56,6 +56,8 @@ vi.mock('../../../apps/pwa/src/app/printer-sdk.js', () => ({
   openEngineDocument: fakes.open,
   engineDocumentsChanged: fakes.changed,
   replacingEngineDocument: fakes.replacing,
+  // The engine's hosts of the SDK it is given (story E3-22).
+  templateHosts: (loaded: unknown) => loaded && { worker: loaded },
 }));
 vi.mock('../../../apps/pwa/src/integrations/google-drive/index.js', async (original) => ({
   ...(await original<typeof import('../../../apps/pwa/src/integrations/google-drive/index.js')>()),
@@ -167,6 +169,7 @@ describe('createApp', () => {
     for (const [group, name] of [
       [printing, 'sdk'],
       [printing, 'materializer'],
+      [printing, 'templates'],
       [printing, 'printers'],
       [printing, 'printerId'],
       [assets, 'resourceProvider'],
@@ -186,12 +189,14 @@ describe('createApp', () => {
     expect(config.onPrinter).toHaveBeenCalledWith('m110');
 
     expect(printing.sdk).toBeUndefined();
+    expect(printing.templates).toBeUndefined();
     expect(printing.printers).toEqual([]);
     await expect(app.ensureSdk()).resolves.toBe(sdk);
     await app.ensureSdk();
     expect(fakes.loadSdk).toHaveBeenCalledOnce();
     expect(printing.sdk).toBe(sdk);
     expect(printing.materializer).toBe(sdk);
+    expect(printing.templates).toEqual({ worker: sdk });
     expect(printing.printers).toEqual([printer]);
     expect(app.printers).toEqual([printer]);
   });

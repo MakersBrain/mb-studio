@@ -3,8 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as studioNode from '@makersbrain/studio-sdk/node';
-import { documentInputs, openDocument, type LabelDocument } from '@makersbrain/studio-editor';
-import { createStudioMethods, type StudioSdkWasm } from '@makersbrain/studio-editor/engine';
+import { openDocument, type LabelDocument } from '@makersbrain/studio-editor';
+import {
+  createInlineHost,
+  createStudioMethods,
+  fieldsDocument,
+  type StudioSdkWasm,
+} from '@makersbrain/studio-editor/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { validTemplate, type TemplateRef } from '../../../apps/pwa/src/integrations/google-sheets/handoff.js';
 import { tr } from '../../../apps/pwa/src/locale.js';
@@ -24,16 +29,23 @@ import type { StudioDocument } from '../src/model/generated.js';
  *   one, and Review accepts the template against it;
  * - scripts/google-sheets-addon.test.mjs feeds the same stored references through the add-on's `validMapping_`.
  *
- * The stored references and the expectations do not change after this story. E3-22 replaces `goldenInputs` and
- * `documentInputs` with the engine's `fields`; E3-23 replaces the two templates with their goldens and `openTemplate`
- * with the editor's v6 open.
+ * The stored references and the expectations do not change after this story. E3-22 replaced the test's own reading of
+ * C3 and `documentInputs` with the engine's `fields`, which the picker and Review ask too; E3-23 replaces the two
+ * templates with their goldens and `openTemplate` with the editor's v6 open.
  */
 
 // The Sheets picker's own open (`readLayout`) loads the printer SDK in the page and gives the copy a new id. This test
-// opens a template as the editor's Open does, which keeps the id a library reference names.
-vi.mock('../../../apps/pwa/src/app/printer-sdk.js', () => ({
-  loadPrinterSdk: () => Promise.reject(new Error('The Sheets contract test opens files with openDocument.')),
-}));
+// opens a template as the editor's Open does, which keeps the id a library reference names. The picker and Review list
+// a template's fields with the engine (story E3-22): here the inline host over the Node module.
+vi.mock('../../../apps/pwa/src/app/printer-sdk.js', async () => {
+  const studio = await import('@makersbrain/studio-sdk/node');
+  const { createInlineHost } = await import('@makersbrain/studio-editor/engine');
+  const inline = createInlineHost(studio as unknown as StudioSdkWasm);
+  return {
+    loadPrinterSdk: () => Promise.reject(new Error('The Sheets contract test opens files with openDocument.')),
+    loadTemplateHosts: async () => ({ inline }),
+  };
+});
 
 const root = resolve(import.meta.dirname, '../../..');
 const sheets = resolve(root, 'integrations/google-sheets');
@@ -77,39 +89,16 @@ async function openTemplate(name: string): Promise<LabelDocument> {
   return (await openDocument(new File([readFileSync(resolve(sheets, name))], name), validator)).document;
 }
 
-/** The field names of `{{field | transform}}` expressions as C3 reads them: trimmed, cut at the first `|`, no `@`. */
-function expressionFields(sources: string[]): string[] {
-  const names = sources.flatMap((source) =>
-    [...source.matchAll(/\{\{([^}]*)\}\}/g)].map((match) => match[1].split('|')[0].trim()),
-  );
-  return [...new Set(names.filter((name) => name && !name.startsWith('@')))];
-}
-
 /**
- * A v6 document's Sheets inputs, as C3 states them: the fields of every story's `text` and of every barcode and QR
- * element's `data` on every page, hidden elements and group children included (a group lists its children, which stay
- * in the page's elements), plus the fields of the `data.derived` columns they need, folded from last to first. A
- * path's `outlinedText` is not an input. E3-22 replaces this with the engine's `fields`, which returns the same shape.
+ * A v6 document's Sheets inputs, as C3 states them and the engine's `fields` gives them (story E3-22): the fields of
+ * every story's `text` and of every barcode and QR element's `data` on every page, hidden elements and group children
+ * included (a group lists its children, which stay in the page's elements), plus the fields of the `data.derived`
+ * columns they need, folded from last to first. A path's `outlinedText` is not an input.
  */
-function goldenInputs(document: StudioDocument): { fields: string[]; derived: { name: string; expression: string }[] } {
-  const sources = [
-    ...(document.stories ?? []).map((story) => story.text),
-    ...document.pages.flatMap((page) =>
-      page.elements.flatMap((element) =>
-        element.type === 'barcode' || element.type === 'qr-code' ? [element.data] : [],
-      ),
-    ),
-  ];
-  const required = new Set(expressionFields(sources));
-  const derived = [...(document.data?.derived ?? [])]
-    .reverse()
-    .filter((column) => {
-      if (!required.delete(column.name)) return false;
-      for (const input of expressionFields([column.expression])) required.add(input);
-      return true;
-    })
-    .reverse();
-  return { fields: [...required], derived };
+const engine = createInlineHost(studio);
+function engineInputs(document: StudioDocument): { fields: string[]; derived: { name: string; expression: string }[] } {
+  const { inputs, derived } = engine.fields(document);
+  return { fields: inputs, derived };
 }
 
 // Review compares a template's fields with the stored ones as a set: the order may change, the names may not.
@@ -125,8 +114,8 @@ describe('Sheets template contract (C3)', () => {
     it('opens with the inputs, id and title of its converted golden', async () => {
       const document = await openTemplate(template);
       const converted = golden(name);
-      const inputs = documentInputs(document);
-      const expected = goldenInputs(converted);
+      const inputs = engineInputs(fieldsDocument(document));
+      const expected = engineInputs(converted);
       expect(sorted(inputs.fields)).toEqual(sorted(expected.fields));
       expect(inputs.derived).toEqual(expected.derived);
       expect(document.id).toBe(converted.id);
@@ -137,7 +126,7 @@ describe('Sheets template contract (C3)', () => {
       expect(validTemplate(reference)).toBe(true);
       expect(asSet(await describeLayout(await openTemplate(template)))).toEqual(asSet(reference));
       const converted = golden(name);
-      const fields = goldenInputs(converted).fields;
+      const fields = engineInputs(converted).fields;
       const fromGolden: TemplateRef = { source: 'library', id: converted.id, title: converted.title, fields };
       expect(asSet(fromGolden)).toEqual(asSet(reference));
     });
@@ -203,7 +192,7 @@ describe('Sheets template contract (C3)', () => {
     ) as { valid: boolean; errors?: unknown[] };
     expect(result.errors ?? []).toEqual([]);
     expect(result.valid).toBe(true);
-    const inputs = goldenInputs(document);
+    const inputs = engineInputs(document);
     expect(sorted(inputs.fields)).toEqual(['batch', 'first', 'last', 'maker', 'name', 'sku', 'ticket']);
     expect(inputs.derived).toEqual(derived.slice(0, 2));
   });

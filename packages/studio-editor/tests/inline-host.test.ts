@@ -5,7 +5,8 @@ import corpus from '../../../../mb-studio-sdk/fixtures/template/corpus.json';
 import type { EvaluationContext } from '../src/core/template/context.js';
 import { evaluateTemplate } from '../src/core/template/evaluate.js';
 import { isEngineError } from '../src/engine/engine.js';
-import { createInlineHost, evaluationContextJson, type InlineResource } from '../src/engine/inline-host.js';
+import { createInlineHost, type InlineResource } from '../src/engine/inline-host.js';
+import { evaluationContextJson } from '../src/engine/template-hosts.js';
 import type { StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import type { StudioDocument } from '../src/model/generated.js';
 

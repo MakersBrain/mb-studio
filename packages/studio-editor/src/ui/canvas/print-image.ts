@@ -56,7 +56,7 @@ export async function exportPrintPng(source: LabelDocument, options: { dpi?: num
   if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS)
     throw new Error(`This page is too large for a PNG at ${dpi} DPI (${width} × ${height} pixels).`);
   // Shared, so each face is registered with the page once however often a design is exported.
-  const fit = (sharedFit ??= createTextFit({ record: () => undefined }));
+  const fit = (sharedFit ??= createTextFit({ record: () => undefined, evaluate: () => undefined }));
   await fit.registerFonts(fontFiles(source), () => {});
   const image = new Image();
   // A data URL: Chromium refuses to read back a canvas that drew HTML text from a blob URL.

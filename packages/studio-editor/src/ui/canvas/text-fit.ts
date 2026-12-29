@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Text as the canvas shows it: the selected record merged in, the same overflow and shrink-to-fit
- * rules the SDK prints with, measured on a 2D canvas, and embedded faces registered with the
+ * Text as the canvas shows it: the selected record merged in by the engine (story E3-22), the same overflow and
+ * shrink-to-fit rules the SDK prints with, measured on a 2D canvas, and embedded faces registered with the
  * document so the preview uses them. Each canvas keeps its own measurer and caches.
  */
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { colourHex } from '../../core/colour.js';
-import { evaluateTemplate } from '../../core/template/evaluate.js';
-import { mergeText } from '../../core/template/materialize.js';
+import type { EvaluationContext } from '../../core/template/context.js';
+import { mergeStory } from '../../core/template/expressions.js';
 import { fontFace } from '../../core/text/faces.js';
 import {
   resolveRun,
@@ -29,6 +29,7 @@ import {
 import { resourceData } from '../../core/resource-data.js';
 import { fromMicrometres, transformInMm } from '../../model/units.js';
 import { fontStack } from '../../sources/fonts/fonts.js';
+import { templateOptions } from '../../engine/template-hosts.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
 const verticalPlacement: Record<string, string> = { top: 'flex-start', middle: 'center', bottom: 'flex-end' };
@@ -73,8 +74,16 @@ export function runStyle(view: TextView, run: StoryRun, fit: number): string {
   return `font-family:${fontStack(face.family)};font-weight:${face.weight};font-size:${fromMicrometres(style.size) * fit * pxPerMm}px;letter-spacing:${fromMicrometres(style.letterSpacing) * fit * pxPerMm}px;font-style:${style.italic ? 'italic' : 'normal'};text-decoration:${style.underline ? 'underline' : 'none'}${cssColour(style.color)}`;
 }
 
-/** `record` reads the selected record whose values the canvas shows. */
-export function createTextFit(options: { record(): Record<string, string> | undefined }) {
+/**
+ * `record` reads the selected record whose values the canvas shows, and `evaluate` evaluates a template against it with
+ * the engine: its value, or `undefined` while the engine cannot give one (none yet, a worker call under way) or where
+ * the template fails, when the canvas shows the text as written. Each template is evaluated in the locale and on the
+ * date every output prints it with (`templateOptions`, decision 18), so `{{@date}}` shows today's date.
+ */
+export function createTextFit(options: {
+  record(): Record<string, string> | undefined;
+  evaluate(source: string, context: EvaluationContext): string | undefined;
+}) {
   // Plain variable: it is created lazily from template expressions, where state writes are forbidden.
   let measurer: CanvasRenderingContext2D | null | undefined;
   /** Widest line of a text run, memoised by font and text; cleared when an embedded face registers because its metrics change. */
@@ -84,11 +93,7 @@ export function createTextFit(options: { record(): Record<string, string> | unde
   function merged(source: string): string {
     const currentRecord = options.record();
     if (!currentRecord || !source.includes('{{')) return source;
-    try {
-      return evaluateTemplate(source, { record: currentRecord, locale: globalThis.navigator?.language });
-    } catch {
-      return source;
-    }
+    return options.evaluate(source, { record: currentRecord, ...templateOptions() }) ?? source;
   }
   /** Width in pixels of the widest line, in the story's own face at `size` millimetres. */
   function lineWidth(view: TextView, text: string, size: number): number {
@@ -111,12 +116,9 @@ export function createTextFit(options: { record(): Record<string, string> | unde
     const { story } = view;
     const currentRecord = options.record();
     if (!currentRecord || !story.text.includes('{{')) return storyRuns(story);
-    try {
-      const merged = mergeText(story, { record: currentRecord, locale: globalThis.navigator?.language });
-      return storyRuns({ ...story, ...merged });
-    } catch {
-      return storyRuns(story);
-    }
+    const context = { record: currentRecord, ...templateOptions() };
+    const merged = mergeStory(story, (source) => options.evaluate(source, context));
+    return storyRuns(merged ? { ...story, ...merged } : story);
   }
   /** Widest line of styled runs in pixels, each run measured in its own face and size. */
   function runsWidth(view: TextView, runs: StoryRun[]): number {

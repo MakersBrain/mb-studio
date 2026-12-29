@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { describe, expect, it } from 'vitest';
-import { defaultDocument } from '../src/model/model.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { sheetLayoutPreset, sheetLayoutPresets } from '../src/output/sheets/catalogue.js';
-import { materializeSheetJob } from '../src/output/sheets/job.js';
+import { materializeSheetJob } from '../src/core/template/materialize.js';
 import { millimetresToMicrometres, presetToDefinition, sheetPlanInput } from '../src/output/sheets/normalize.js';
 import {
   isSheetLayoutPreset,
@@ -12,6 +12,7 @@ import {
   type SheetLayoutPreset,
 } from '../src/output/sheets/types.js';
 import { setPage } from './helpers/page.js';
+import { sheetRecords } from '../src/ui/components/sheet-records.js';
 
 describe('classic sheet domain', () => {
   it('normalizes physical dimensions to exact integer micrometres', () => {
@@ -172,5 +173,35 @@ describe('classic sheet domain', () => {
       false,
     );
     expect(isSheetLayoutPreset({ id: 'x', name: 'X', paper: 'a4', orientation: 'sideways', slots: [] })).toBe(false);
+  });
+});
+
+// Story E3-22 and decision 18 of the E3 stories: a sheet in records mode fills each record through the engine, in the
+// browser's language and on today's date in its time zone.
+describe('the labels of a sheet in records mode', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("fills each record in order, in the browser's language and on its local date", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 29, 23, 30));
+    vi.stubGlobal('navigator', { language: 'fr-FR' });
+    const document = defaultDocument('2026-12-29T00:00:00Z');
+    const records = [{ sku: '0018' }, { sku: '0072' }];
+    document.data = { fields: [{ key: 'sku' }], records, previewRecord: 0 };
+    const materializer = {
+      materializeRecord: vi.fn(async (source: LabelDocument, record: Record<string, string>) => ({
+        ...source,
+        title: record.sku,
+      })),
+    };
+    const labels = await sheetRecords(document, materializer);
+    expect(labels.map((label) => label.title)).toEqual(['0018', '0072']);
+    const french = { locale: 'fr-FR', currentDate: '2026-12-29' };
+    expect(materializer.materializeRecord.mock.calls).toEqual(records.map((record) => [document, record, french]));
+    document.data.records = [];
+    expect(await sheetRecords(document, materializer)).toEqual([]);
   });
 });

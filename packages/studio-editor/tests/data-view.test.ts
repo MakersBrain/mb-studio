@@ -2,10 +2,20 @@
 import { describe, expect, it } from 'vitest';
 import { defaultDocument } from '../src/model/model.js';
 import { emptyQuery, queryTable, type Condition } from '../src/data/query.js';
+import * as studioNode from '@makersbrain/studio-sdk/node';
 import { recordsFor, suggestMapping, prepareDraft, starterBindings } from '../src/data/mapping.js';
-import { materializeRecord } from '../src/core/template/materialize.js';
 import { parseDocument, serializeDocument } from '../src/formats/files.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
+import { createInlineHost } from '../src/engine/inline-host.js';
+import { createStudioMethods } from '../src/engine/printer-sdk-adapter.js';
+import type { StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { fieldsDocument } from '../src/engine/template-hosts.js';
+import type { LabelDocument } from '../src/model/model.js';
+
+// The engine lists a layout's inputs and fills its records (story E3-22).
+const studio = studioNode as unknown as StudioSdkWasm;
+const engine = createInlineHost(studio);
+const inputsOf = (layout: LabelDocument) => engine.fields(fieldsDocument(layout)).inputs;
 
 const fields = ['SKU', 'Price', 'Date', 'Copies'];
 const table = {
@@ -45,7 +55,7 @@ describe('data selection', () => {
       'brand',
     ]).document;
     layout.data!.derived = [{ name: 'code', expression: '{{sku|prefix:ID-}}' }];
-    const mapping = suggestMapping(layout, fields);
+    const mapping = suggestMapping(inputsOf(layout), fields);
     expect(mapping.bindings).toContainEqual({ name: 'sku', source: 'SKU' });
     mapping.bindings.find((b) => b.name === 'brand')!.constant = 'Maker';
     mapping.quantity = 'Copies';
@@ -57,12 +67,15 @@ describe('data selection', () => {
     const draft = prepareDraft(layout, data, quantity, []);
     expect(layout.data!.records).toEqual([]);
     expect(draft.document.id).not.toBe(layout.id);
-    expect(materializeRecord(draft.document, 1).stories).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
+    const filled = await createStudioMethods(studio).materializeRecord(draft.document, data.records[1]);
+    expect(filled.stories).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
     expect(parseDocument(await serializeDocument(draft.document, emptyCarry())).data).toMatchObject({
       quantityField: 'Copies',
       records: data.records,
     });
-    expect(suggestMapping(layout, ['New column'], mapping).bindings.find((b) => b.name === 'sku')?.source).toBe('');
+    expect(
+      suggestMapping(inputsOf(layout), ['New column'], mapping).bindings.find((b) => b.name === 'sku')?.source,
+    ).toBe('');
   });
   it('keeps source columns named Copies, avoids placeholder injection and uses an independent count', () => {
     const layout = defaultDocument();

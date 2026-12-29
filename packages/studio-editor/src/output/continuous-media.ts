@@ -82,11 +82,16 @@ export interface ContinuousResolution {
   warnings: ContinuousMediaWarning[];
 }
 
-/** The layout as a digest: the active page with its elements, and the default profile (story E3-14). */
+/**
+ * The layout as a digest: the active page with its elements, the stories its text frames show, and the default profile
+ * (story E3-14). The stories count since story E3-22: the records the engine fills keep the template's story ids, so a
+ * record differs from another in its stories' text only.
+ */
 export function documentLayoutFingerprint(document: LabelDocument): string {
   return hashStable({
     id: document.id,
     page: activePage(document),
+    ...(document.stories.length ? { stories: document.stories } : {}),
     profile: defaultProfile(document),
     resources: document.resources.map(({ sha256 }) => sha256),
     fonts: document.fonts.map(({ id, source }) => ({ id, source })),

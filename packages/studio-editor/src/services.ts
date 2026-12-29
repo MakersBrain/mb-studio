@@ -11,6 +11,7 @@
  */
 import type { LabelDocument } from './model/model.js';
 import type { DocumentMaterializer } from './engine/materialization.js';
+import type { TemplateHosts } from './engine/template-hosts.js';
 import type { PrinterDefinition, PrinterSdk } from './engine/sdk-types.js';
 import type { FormatRegistry } from './formats/format-adapter.js';
 import type { AssetCatalogClient } from './sources/asset-catalog/client.js';
@@ -21,6 +22,12 @@ import type { AssetSourceRegistry } from './sources/types.js';
 export interface StudioPrintingServices {
   sdk?: PrinterSdk;
   materializer?: Pick<DocumentMaterializer, 'materializeRecord'>;
+  /**
+   * The engine's hosts that evaluate the editor's templates (story E3-22): the page's inline host and the engine worker.
+   * Without them the editor asks `sdk` where it answers the engine's template calls, as the SDK of `createPrinterSdk` or
+   * `createWorkerSdk` does; without either, the canvas shows every `{{...}}` expression as written.
+   */
+  templates?: TemplateHosts;
   /** Without them the editor offers no printer. */
   printers?: PrinterDefinition[];
   printerId?: string;
