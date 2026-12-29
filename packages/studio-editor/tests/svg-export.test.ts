@@ -1,6 +1,6 @@
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
-import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { activePage, defaultDocument, type LabelElement } from '../src/model/model.js';
 import { exportSvg } from '../src/formats/svg-export.js';
 import { importedSvgElementFromSvg } from '../src/formats/imports.js';
@@ -8,6 +8,7 @@ import { machineReadableWarnings } from '../src/core/codes/machine-readable.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
 import { setPage } from './helpers/page.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 describe('SVG export', () => {
   it('reports advisory machine-readable production warnings without blocking export', () => {
@@ -265,7 +266,8 @@ describe('SVG export', () => {
       },
     ];
     // DataMapping.svelte draws `exportSvg` of the record the engine fills (story E3-22).
-    const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+    // The adapter over the editor's `Engine` in one host (story E3-21b).
+    const methods = studioMethods(studioNode as unknown as StudioSdkWasm);
     const filled = await methods.materializeRecord(document, {}, { locale: 'en', currentDate: '2026-12-29' });
     const svg = new TextDecoder().decode(await exportSvg(filled));
     expect(svg).toContain(
