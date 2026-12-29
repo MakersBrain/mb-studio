@@ -256,9 +256,10 @@ and a drag on the label pans it instead of moving or drawing anything. Zoom,
 select all, copy and the shortcut list still work. The one change you can make
 is the record shown: choose another record in Records and the proof shows it.
 Choose **Design** to edit again, with the same selection; the label size a
-printer reported while the proof showed is set then. Review's copy counts can
-still be changed while Proof is chosen. **File > Proof** gives the size of the
-proof in printer dots in the status line.
+printer reported while the proof showed is set then, unless you opened another
+design in the meantime. Review's copy counts can still be changed while Proof is
+chosen. **File > Proof** gives the size of the proof in printer dots in the
+status line.
 
 ## QR codes
 

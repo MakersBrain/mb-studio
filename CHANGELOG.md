@@ -35,10 +35,11 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   label pans the view and neither draws nor selects, a click keeps the
   selection, and an asset dropped on the page is not placed. Choosing Proof puts
   the armed tool away, and the PWA sets the media a printer reports while it
-  shows once it lets edits through. A `Canvas` given `previewMode: 'thermal'`
-  pans for a drag as well; the mode's values stay `svg` and `thermal`. In a
-  working copy the PWA's editor is now hidden under Review, as it is otherwise:
-  it stayed drawn there, and its shortcuts acted.
+  shows once it lets edits through, unless another design has opened since. A
+  `Canvas` given `previewMode: 'thermal'` pans for a drag as well; the mode's
+  values stay `svg` and `thermal`. In a working copy the PWA's editor is now
+  hidden under Review, as it is otherwise: it stayed drawn there, and its
+  shortcuts acted.
 - **The editor's other engine calls go through the v6 `Engine`** (story
   E3-21b). The editor reaches the engine through one object, the editor's
   `Engine` (`createEditorEngine`, `EditorEngine`, `/engine`;
