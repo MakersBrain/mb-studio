@@ -37,6 +37,8 @@
     return fields && 'value' in fields ? fields.value.placeholders : [];
   });
   /** The previewed record with derived columns filled in. */
+  /** Proof allows no edits (story E3-44): while it shows, the panel only chooses the record shown. */
+  const proof = $derived(editor.readOnly);
   const shownRecord = $derived(engine.previewRecord(editor.document.data) ?? {});
   const database = new EditorDatabase();
   let error = $state('');
@@ -47,6 +49,7 @@
     templates = await database.templates();
   }
   async function apply(template: LabelData) {
+    if (proof) return;
     try {
       editor.execute(updateDocument({ data: template }));
       if (persistData) {
@@ -60,6 +63,7 @@
     }
   }
   async function clearData() {
+    if (proof) return;
     try {
       editor.execute(updateDocument({ data: undefined }));
       if (persistData) await database.delete('templates', editor.document.id);
@@ -118,8 +122,7 @@
     return 'value' in result ? result.value : `⚠ ${result.error}`;
   }
   function record(index: number) {
-    const template = editor.document.data;
-    if (template) editor.execute(updateDocument({ data: { ...template, previewRecord: index } }));
+    editor.showRecord(index);
   }
   function map(
     element:
@@ -148,9 +151,11 @@
     <button type="button" class="link" onclick={onSyntaxHelp}>Template syntax reference</button>
   </p>
   <div class="sources">
-    <label class="upload">Import CSV<input type="file" accept=".csv,text/csv" onchange={load} /></label>
+    <label class="upload">Import CSV<input type="file" accept=".csv,text/csv" disabled={proof} onchange={load} /></label
+    >
     {#if templates.length}<label class="saved"
         >Saved data<select
+          disabled={proof}
           onchange={(e) => {
             const item = templates[+e.currentTarget.value];
             if (item) editor.execute(updateDocument({ data: structuredClone(item.value) }));
@@ -166,7 +171,7 @@
     {@const template = editor.document.data}
     <div class="sheet-tools">
       <button type="button" onclick={onDock}>{docked ? 'Collapse sheet' : 'Expand sheet'}</button>
-      <button type="button" onclick={clearData}>Clear data</button>
+      <button type="button" onclick={clearData} disabled={proof}>Clear data</button>
       {#if docked}<span class="muted">The sheet is open beside the label.</span>{/if}
     </div>
     {#if !docked}<DataSheet {editor} onChange={persist} />{/if}
@@ -192,13 +197,14 @@
           class="mapping"
         >
           <label
-            >{element.name}<select class="field"
+            >{element.name}<select class="field" disabled={proof}
               ><option value="">Choose CSV field</option>{#each allFieldNames(template) as field (field)}<option
                   value={field}>{field}</option
                 >{/each}</select
             ></label
           ><label
             >Transform<select
+              disabled={proof}
               onchange={(e) =>
                 map(
                   element,
@@ -227,12 +233,12 @@
       <button
         type="button"
         onclick={startFromLabel}
-        disabled={!labelFields.length}
+        disabled={proof || !labelFields.length}
         title={labelFields.length
           ? `Columns: ${labelFields.join(', ')}`
           : 'Add a {{field}} expression to a text, barcode or QR element first'}>Start from this label's fields</button
       >
-      <button type="button" onclick={loadSample}>Load sample CSV</button>
+      <button type="button" onclick={loadSample} disabled={proof}>Load sample CSV</button>
     </div>
   {/if}
 </Panel>

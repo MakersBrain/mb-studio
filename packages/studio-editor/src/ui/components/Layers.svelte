@@ -28,6 +28,8 @@
   let { editor, title = 'Layers' }: { editor: EditorStore; title?: string } = $props();
   /** Groups the user folded; everything else stays expanded. */
   const collapsed = new SvelteSet<string>();
+  /** Proof allows no edits (story E3-44): while it shows, the rows select and fold, and their edits are disabled. */
+  const proof = $derived(editor.readOnly);
   let dragging = $state<string | undefined>();
   let dropTarget = $state<string | undefined>();
   /** Row whose name is being edited inline, and the draft text. */
@@ -78,6 +80,7 @@
     return editor.selection.has(id) ? [...editor.selection] : [id];
   }
   function dragStart(event: DragEvent, id: string) {
+    if (proof) return event.preventDefault();
     dragging = id;
     event.dataTransfer?.setData('text/plain', id);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -108,6 +111,7 @@
     dropTarget = undefined;
   }
   function startRename(element: LabelElement) {
+    if (proof) return;
     renaming = element.id;
     draft = element.name;
     // The input exists after the next render; focus it once the frame has painted.
@@ -138,6 +142,7 @@
   }
   /** Alt+Arrow moves the layer through the stack; F2 or Enter renames it. */
   function rowKeys(event: KeyboardEvent, element: LabelElement) {
+    if (proof) return;
     if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
       editor.execute(reorderElement(element.id, event.key === 'ArrowUp' ? 'forward' : 'backward'));
@@ -172,7 +177,9 @@
 
 <Panel {title}>
   {#snippet actions()}
-    <button class="add" onclick={addGroup} title="Add an empty group; drag layers onto it to nest them">+ Group</button>
+    <button class="add" onclick={addGroup} disabled={proof} title="Add an empty group; drag layers onto it to nest them"
+      >+ Group</button
+    >
   {/snippet}
   <ol
     ondragover={(e) => dragOver(e, undefined)}
@@ -187,7 +194,7 @@
         class:drop={dropTarget === element.id}
         class:dragging={dragging === element.id}
         style={`--depth:${row.depth}`}
-        draggable="true"
+        draggable={!proof}
         ondragstart={(e) => dragStart(e, element.id)}
         ondragend={dragEnd}
         ondragover={(event) => {
@@ -237,6 +244,7 @@
           aria-label={element.visible ? 'Hide' : 'Show'}
           class:inherited={element.visible && !row.visible}
           title={element.visible && !row.visible ? 'Hidden by its group' : undefined}
+          disabled={proof}
           onclick={() => editor.execute(setVisibility([element.id], !element.visible))}
           >{row.visible ? '◉' : '○'}</button
         >
@@ -244,16 +252,19 @@
           aria-label={element.locked ? 'Unlock' : 'Lock'}
           class:inherited={!element.locked && row.locked}
           title={!element.locked && row.locked ? 'Locked by its group' : undefined}
+          disabled={proof}
           onclick={() => editor.execute(setLocked([element.id], !element.locked))}>{row.locked ? '🔒' : '♢'}</button
         >
         <button
           aria-label="Raise"
           title="Bring forward"
+          disabled={proof}
           onclick={() => editor.execute(reorderElement(element.id, 'forward'))}><Icon name="raise" /></button
         >
         <button
           aria-label="Lower"
           title="Send backward"
+          disabled={proof}
           onclick={() => editor.execute(reorderElement(element.id, 'backward'))}><Icon name="lower" /></button
         >
         <details class="more" onfocusout={dismissMenu}>
@@ -261,21 +272,23 @@
           <!-- The sheet only observes clicks that bubble from its own buttons, which stay keyboard-operable themselves. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="sheet" onclick={closeMenu}>
-            <button type="button" onclick={() => editor.execute(reorderElement(element.id, 'front'))}
+            <button type="button" disabled={proof} onclick={() => editor.execute(reorderElement(element.id, 'front'))}
               >Bring to front</button
             >
-            <button type="button" onclick={() => editor.execute(reorderElement(element.id, 'forward'))}
+            <button type="button" disabled={proof} onclick={() => editor.execute(reorderElement(element.id, 'forward'))}
               >Bring forward</button
             >
-            <button type="button" onclick={() => editor.execute(reorderElement(element.id, 'backward'))}
-              >Send backward</button
+            <button
+              type="button"
+              disabled={proof}
+              onclick={() => editor.execute(reorderElement(element.id, 'backward'))}>Send backward</button
             >
-            <button type="button" onclick={() => editor.execute(reorderElement(element.id, 'back'))}
+            <button type="button" disabled={proof} onclick={() => editor.execute(reorderElement(element.id, 'back'))}
               >Send to back</button
             >
-            <button type="button" onclick={() => duplicate(element)}>Duplicate</button>
-            <button type="button" onclick={() => startRename(element)}>Rename<kbd>F2</kbd></button>
-            <button type="button" onclick={() => remove(element)}>Delete</button>
+            <button type="button" disabled={proof} onclick={() => duplicate(element)}>Duplicate</button>
+            <button type="button" disabled={proof} onclick={() => startRename(element)}>Rename<kbd>F2</kbd></button>
+            <button type="button" disabled={proof} onclick={() => remove(element)}>Delete</button>
           </div>
         </details>
       </li>

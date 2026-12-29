@@ -6,18 +6,20 @@
   let { editor }: { editor: EditorStore } = $props();
 </script>
 
+<!-- Disabled while the Proof shows (story E3-44), which allows no edits. -->
+
 <div class="history" role="group" aria-label="History">
   <button
     type="button"
     onclick={() => editor.undo()}
-    disabled={!editor.canUndo}
+    disabled={!editor.canUndo || editor.readOnly}
     aria-label="Undo"
     title={`Undo (${shortcutLabel('Mod+Z')})`}><Icon name="undo" /></button
   >
   <button
     type="button"
     onclick={() => editor.redo()}
-    disabled={!editor.canRedo}
+    disabled={!editor.canRedo || editor.readOnly}
     aria-label="Redo"
     title={`Redo (${shortcutLabel('Mod+Shift+Z')})`}><Icon name="redo" /></button
   >

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { SvelteSet } from 'svelte/reactivity';
-import type { Command } from '../core/commands.js';
+import { updateDocument, type Command } from '../core/commands.js';
 import type { EditorPort } from '../core/editor-port.js';
 import { DocumentHistory, type HistoryState } from '../core/history.js';
 import {
@@ -128,6 +128,8 @@ export class EditorStore implements EditorPort {
     this.document ? activePage(this.document).elements.filter((item) => this.selection.has(item.id)) : [],
   );
   readonly #history: DocumentHistory;
+  /** Whether edits are held back now: see `readOnly` and `holdEdits`. */
+  #held = $state.raw<() => boolean>(() => false);
 
   constructor(document: LabelDocument, carry: V5Carry = emptyCarry()) {
     this.carry = carry;
@@ -139,16 +141,47 @@ export class EditorStore implements EditorPort {
     this.#sync(this.#history.state);
   }
 
+  /**
+   * True while the editor shows its Proof (story E3-44; U6, group 2, decision 5), so that an edit never lands on a
+   * proof: `execute`, `undo` and `redo` then change nothing, `setTool` arms no tool, and `showRecord` is the one change
+   * left, as the record shown is what the proof prints, not the design. Controls that edit read it to be disabled.
+   */
+  get readOnly(): boolean {
+    return this.#held();
+  }
+  /**
+   * Holds every edit back while `when` returns true, as `LabelEditor` does while its Proof shows, and returns the
+   * function that lets them through again. `when` is asked at each call, so a host that hides the editor, as the PWA
+   * does behind its Review page, can edit the records there.
+   */
+  holdEdits(when: () => boolean): () => void {
+    this.#held = when;
+    return () => {
+      if (this.#held === when) this.#held = () => false;
+    };
+  }
   execute(command: Command): void {
+    if (this.readOnly) return;
     const state = this.#history.execute(command);
     if (command.copied) copyCarryEntries(this.carry, command.copied);
     this.#sync(state);
   }
   undo(): void {
+    if (this.readOnly) return;
     this.#sync(this.#history.undo());
   }
   redo(): void {
+    if (this.readOnly) return;
     this.#sync(this.#history.redo());
+  }
+  /**
+   * Shows record `index` of the document's records on the label, the one change the Proof allows (`readOnly`): an
+   * undo step, as choosing the record has been. Nothing happens without records or when it is the record shown.
+   */
+  showRecord(index: number): void {
+    const data = this.document.data;
+    if (!data || data.previewRecord === index) return;
+    this.#sync(this.#history.execute(updateDocument({ data: { ...data, previewRecord: index } })));
   }
   /**
    * The hashes the undo and redo history uses (`DocumentHistory.resourceHashes`), read without tracking: the page's
@@ -189,7 +222,9 @@ export class EditorStore implements EditorPort {
   clearNodeSelection(): void {
     this.nodeSelection = { keys: new Set() };
   }
+  /** Arms `tool`, or puts the armed tool away with undefined; while `readOnly`, no tool is armed. */
   setTool(tool: InsertType | undefined): void {
+    if (tool !== undefined && this.readOnly) return;
     this.tool = tool;
   }
   setView(patch: Partial<ViewState>): void {

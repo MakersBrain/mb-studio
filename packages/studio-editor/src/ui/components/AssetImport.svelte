@@ -79,14 +79,23 @@
   <details bind:open>
     <summary>Import files</summary>
     <div class="actions">
+      <!-- An image or a font is placed on the label, which the Proof does not allow (story E3-44). -->
       <label class="upload"
         >Image/SVG/PDF<input
           type="file"
+          disabled={editor.readOnly}
           accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/svg+xml,.svg,.webp,application/pdf"
           onchange={asset}
         /></label
       >
-      <label class="upload">Font<input type="file" accept=".woff,.woff2,.ttf,.otf,.ttc" onchange={font} /></label>
+      <label class="upload"
+        >Font<input
+          type="file"
+          accept=".woff,.woff2,.ttf,.otf,.ttc"
+          disabled={editor.readOnly}
+          onchange={font}
+        /></label
+      >
       <label class="upload"
         >Private .mb-assets<input type="file" accept=".mb-assets,application/json" onchange={collection} /></label
       >

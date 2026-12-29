@@ -494,6 +494,8 @@
       'Reconnect through Direct browser print to start a new explicit hardware job; the interrupted job was not replayed.';
   }
   function applyPrinterMedia(media: { width: number; height: number; shape: 'rectangle' | 'round' | 'continuous' }) {
+    // The Proof allows no edits (story E3-44), so the media is not set while it shows.
+    if (editor.readOnly) return;
     editor.execute(
       updatePageSetup(
         { width: media.width, height: media.height, shape: media.shape, rollDefaults: true },

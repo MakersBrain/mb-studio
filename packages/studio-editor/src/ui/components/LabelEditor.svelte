@@ -230,6 +230,8 @@
     else dialog = name;
   }
   let root: HTMLDivElement | undefined = $state();
+  // Proof allows no edits (story E3-44): the store holds them back while it shows, not while a host hides the editor.
+  $effect(() => editor.holdEdits(() => proof && root?.checkVisibility?.() !== false));
   const keys = createEditorKeys({
     get editor() {
       return editor;
@@ -365,7 +367,7 @@
         hidden={side.activeTab !== 'properties'}
       >
         <!-- Proof allows no edits (story E3-44): the fields stay readable and are disabled. -->
-        <fieldset class="inspector-fields" disabled={proof}>
+        <fieldset class="inspector-fields" aria-labelledby="sidebar-tab-properties" disabled={proof}>
           <Inspector {editor} title="" resourceProvider={activeResourceProvider} />
         </fieldset>
       </div>
@@ -386,6 +388,7 @@
           revision={assetRevision + imports}
           insertLabels={{ font: hasSelectedText ? 'Apply font' : 'Add text' }}
           onInsert={insertFromSource}
+          insertDisabled={proof}
           onManageTemplates={() => (dialog = 'library')}
           onSettings={onStorageSettings}
           dragToLabel

@@ -110,7 +110,8 @@ export function rotateSelection(editor: KeyboardEditor, delta: number) {
 
 /**
  * Whether the shortcut of `event` changes no document: select all, copy, the zoom and fit keys, the rulers, the
- * measurements and the shortcut viewer, as `createEditorKeys` reads them. Proof allows only these (story E3-44).
+ * measurements, the shortcut viewer and Escape, which puts an armed tool away, as `createEditorKeys` reads them. Proof
+ * allows only these (story E3-44).
  */
 export function changesNothing(event: KeyboardEvent): boolean {
   const key = event.key.toLowerCase();
@@ -119,7 +120,7 @@ export function changesNothing(event: KeyboardEvent): boolean {
       key === 'a' || key === 'c' || key === '0' || event.code === 'Digit0' || key === '=' || key === '+' || key === '-'
     );
   if (event.shiftKey && ['Digit1', 'Digit2', 'KeyR'].includes(event.code)) return true;
-  return (!event.altKey && !event.shiftKey && key === 'm') || event.key === '?';
+  return (!event.altKey && !event.shiftKey && key === 'm') || event.key === '?' || event.key === 'Escape';
 }
 
 /** The editor's window `keydown` handler: history, clipboard, view, tools, node editing and selection shortcuts. */

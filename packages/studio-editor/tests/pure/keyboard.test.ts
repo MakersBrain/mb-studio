@@ -242,18 +242,31 @@ describe('editor keys: guards', () => {
     press(keys, 'R', { shiftKey: true, code: 'KeyR' });
     press(keys, 'm');
     press(keys, '?', { shiftKey: true, code: 'Slash' });
-    expect(editor.setZoom).toHaveBeenCalledTimes(2);
+    press(keys, '-', { ctrlKey: true });
+    press(keys, '@', { shiftKey: true, code: 'Digit2' });
+    expect(editor.setZoom.mock.calls).toEqual([[ZOOM_STEP * 2], [3], [2 / ZOOM_STEP], [2]]);
     expect(editor.setView).toHaveBeenCalledWith({ zoomMode: 'fit' });
     expect(editor.view).toMatchObject({ showRulers: false, showMeasure: true });
     expect(toggleShortcuts).toHaveBeenCalledTimes(1);
     editor.clearSelection();
     expect(press(keys, 'a', { ctrlKey: true }).defaultPrevented).toBe(true);
     expect(editor.selection).toEqual(new Set([a.id]));
+    // Renamed by the test, the rectangle copied in Proof is the one a paste in Design gives, not the one copied before.
+    editor.execute(patchElement(a.id, { name: 'Copied in Proof' }));
+    expect(press(keys, 'c', { ctrlKey: true }).defaultPrevented).toBe(true);
+    // Escape still puts an armed tool away, though Proof arms none.
+    editor.setTool('pen');
+    expect(press(keys, 'Escape').defaultPrevented).toBe(true);
+    expect(editor.tool).toBeUndefined();
     // Design again: the same keys edit.
     proof = false;
     press(keys, 'ArrowRight');
     press(keys, 'v', { ctrlKey: true });
-    expect(editor.executed).toEqual(['Add rectangle', 'Move elements', 'Add rectangle']);
+    expect(editor.executed).toEqual(['Add rectangle', 'Edit element', 'Move elements', 'Add rectangle']);
+    expect(activePage(editor.document).elements.map((element) => element.name)).toEqual([
+      'Copied in Proof',
+      'Copied in Proof copy',
+    ]);
   });
 });
 
