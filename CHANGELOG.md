@@ -6,6 +6,36 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Preview, export and print through the v6 engine** (story E3-21). The
+  thermal preview, the measurement of fit-content rolls, Export PNG and
+  PDF, the batch PDF, the sheet PDF and the pages a print sends now send
+  the v6 document to the engine (`renderPage`, `measure`, `export`,
+  `renderMonoPageV6`) instead of the v5 document `toThermalDocument`
+  wrote, which no output calls any more. One step writes the model as a
+  document v6 accepts, for the outputs and for E3-23's writer
+  (`toV6Document`, `core/v6-document.ts`): it leaves out `lineBoxes`, cuts
+  the title and every name to 256 code points, drops groups left without
+  children, drops a zone or text path that names nothing, and clamps an
+  image's crop into v6's range. The engine's document adds each resource's
+  bytes and the raster the label prints with (`engineDocument`,
+  `engine/engine-document.ts`); several labels go as the pages of one
+  document (`combinedDocument`), and the sheet PDF through a `label-sheet`
+  profile built from the sheet preference on that copy, which is never
+  saved (`sheetProfile`). Export PNG uses the print profile's dpi, and the
+  batch PDF no longer measures each label's JSON against a 4 MiB budget:
+  it sends 100 pages a call. What users see change: a diagonal line of a
+  v5 file prints through the middle of its box, as an edited one already
+  did (story E3-52); an image crop a v5 file held outside v6's range
+  prints clamped, as the converter writes it; a fit-content roll is
+  measured with the line the model holds; and a valid design the engine
+  cannot draw yet, such as justified text, shows "This design is valid,
+  but part of it cannot be previewed or printed until a later update
+  draws it." in the thermal preview, the code `render.unsupported` of
+  mb-studio-sdk, which `STUDIO_ERROR_CODES` lists.
+  `npm run check:v6-corpus` opens the 18 converted goldens of
+  mb-studio-sdk at the pinned commit and checks their rasters and 284
+  plans byte for byte.
+
 - **Constraints, data and the document's v6 fields** (story E3-15). In
   the model, a breaking change: an element's `constraints` is v6's
   `ElementConstraints`, `{ preserveAspect?, zone? }`, instead of a list;

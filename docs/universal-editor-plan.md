@@ -4330,3 +4330,39 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   in Layers, though the file keeps it; the crop fields keep a typed crop
   within the image; a copy saved without its records (`emptyLayout`) loses
   the label a file gave a computed column, which no screen shows.
+- 2026-12-29 — E3-21's output half is built in mb-studio, waiting for
+  mb-studio-sdk's half (`render.unsupported`, index 51 of
+  `fixtures/engine-errors.json`) and the re-pin to its merge. The thermal
+  preview, the fit-content measurement, Export PNG and PDF, the batch PDF,
+  the sheet PDF and the mono pages of a print call `renderPage`, `measure`,
+  `exportDocument` and `renderMonoPageV6` with the v6 document; the adapter
+  keeps its method names, so callers and the worker protocol are unchanged,
+  and `toThermalDocument` has no caller left but the v5 corpus tool and its
+  own tests. The shared to-v6 step is `toV6Document`
+  (`core/v6-document.ts`): `lineBoxes` left out; the title, page, zone,
+  element and resource names cut to 256 code points; groups without
+  children dropped, again until none is left, and taken out of their
+  parents' children; a zone constraint or text path naming nothing on the
+  page dropped; a crop clamped to 0..1000 and 1..1000. `engineDocument`
+  (`engine/engine-document.ts`) adds each resource's `dataBase64` from the
+  store's texts and `printRaster` as the print profile's raster;
+  `combinedDocument` joins several labels as pages `p<n>` with ids renamed
+  `d<d>e<i>`, `d<d>z<i>`, `d<d>s<i>` and `d<d>f<i>`; `sheetProfile` builds
+  the temporary `label-sheet` profile from the v5 sheet layout. Sheet
+  options of no dpi still give `sheet.invalid_dpi` before the engine.
+  `npm run check:v6-corpus` (`tools/v6-corpus/`) passes 18 rasters and 284
+  plans and runs in CI beside `check:v5-corpus`;
+  `tests/browser/v6-output.spec.ts` compares the preview of `groups`,
+  `text` and `elements` with their records and shows the justified-text
+  message through a test host (`?test-host=preview`), since no control
+  justifies text. Left for a
+  follow-up (E3-21b, proposed): the `Engine` object in place of
+  `validateV6` and `StudioValidator`, batches through `materialize` and
+  the zone methods, La Poste through `importLaPoste`, PDF import through
+  `importPdf`, sheet planning through `planSheetV6`, and printing through
+  `planPrint` rather than `renderMonoPageV6` and the printer module's
+  `plan`. For E3-22: the outputs still materialize records with the v5
+  `materializeRecord` before they send v6. For E3-23: call `toV6Document`
+  before `canonicalDocumentJson`; an empty title is left as it is. Not run
+  here: the emulator test, Firefox, WebKit and the visual baselines;
+  `editor.spec.ts`'s asset drag test fails here on main too.
