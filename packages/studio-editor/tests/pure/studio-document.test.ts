@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
 import { parseDocument } from '../../src/formats/files.js';
 import { emptyCarry } from '../../src/core/v5-carry.js';
-import { createStudioMethods, type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
 import { assertStudioDocument, defaultDocument, type LabelDocument } from '../../src/model/model.js';
 import type { StudioDocument } from '../../src/model/generated.js';
+import { studioMethods } from '../helpers/studio-methods.js';
 
 /**
  * Story E3-15: the editor holds a v6 `StudioDocument`. `npm run check` type-checks this file, so each call of `studio`
@@ -19,14 +20,14 @@ import type { StudioDocument } from '../../src/model/generated.js';
  * left out of the JSON validated, and a v6 writer leaves it out (story E3-16).
  */
 const studio = (document: StudioDocument): StudioDocument => document;
-const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+const methods = studioMethods(studioNode as unknown as StudioSdkWasm);
 const corpus = [...readCommittedCorpus().files].filter(([name]) => name.endsWith('.mbs.json'));
 
 /** The codes and fields of what `validate` refuses `document` for: none when it accepts it. */
 async function refused(document: LabelDocument): Promise<string[]> {
   const { lineBoxes: _lineBoxes, ...v6 } = studio(document) as LabelDocument;
   const bytes = new TextEncoder().encode(JSON.stringify(v6));
-  const result = await methods.validateV6(bytes, { container: 'package' });
+  const result = await methods.engine.validate(bytes, { container: 'package' });
   return result.valid ? [] : result.errors.map((error) => `${error.code} ${JSON.stringify(error.details ?? {})}`);
 }
 
@@ -59,7 +60,7 @@ describe('the in-memory document is a v6 StudioDocument (story E3-15)', () => {
     expect(boxed.map(([name]) => name)).toContain('common.mbs.json');
     const [, document] = boxed[0];
     const bytes = new TextEncoder().encode(JSON.stringify(document));
-    const result = await methods.validateV6(bytes, { container: 'package' });
+    const result = await methods.engine.validate(bytes, { container: 'package' });
     expect(result.valid).toBe(false);
   });
 });

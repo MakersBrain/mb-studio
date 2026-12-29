@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it, vi } from 'vitest';
 import { isEngineError, type EngineError, type ValidationResult } from '../src/engine/engine.js';
-import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import {
   FLAT_FILE_ERRORS,
   MAX_FLAT_FILE_BYTES,
@@ -24,17 +24,18 @@ import {
 } from '../src/formats/flat-file.js';
 import { DEFAULTS_ROOT, SCHEMA_DEFAULTS, type DefaultsNode } from '../src/model/generated-defaults.js';
 import type { StudioDocument } from '../src/model/generated.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-16: the flat file reader and its canonical writer. The files come from the checkout the linked Studio SDK
  * package is built from, as in engine-validate.test.ts; in CI, the checkout at `.github/studio-sdk-ref`. `validate` is
- * the Studio module's own, in one host (`createStudioMethods`), so the reader sees the results the engine gives.
+ * the Studio module's own, in one host (`createLocalEngine`, through `studioMethods`), so the reader sees the results the engine gives.
  */
 
 const require = createRequire(import.meta.url);
 const studioSdkRoot = join(dirname(realpathSync(require.resolve('@makersbrain/studio-sdk/node'))), '../../../..');
 const studio = studioNode as unknown as StudioSdkWasm;
-const engine: DocumentValidator = { validate: createStudioMethods(studio).validateV6 };
+const engine: DocumentValidator = { validate: studioMethods(studio).engine.validate };
 const sdkFile = (path: string) => new Uint8Array(readFileSync(join(studioSdkRoot, path)));
 const sdkFiles = (folder: string, pattern: RegExp) =>
   readdirSync(join(studioSdkRoot, folder))

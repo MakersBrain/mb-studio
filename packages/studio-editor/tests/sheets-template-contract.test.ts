@@ -4,17 +4,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { openDocument, type LabelDocument } from '@makersbrain/studio-editor';
-import {
-  createInlineHost,
-  createStudioMethods,
-  fieldsDocument,
-  type StudioSdkWasm,
-} from '@makersbrain/studio-editor/engine';
+import { createInlineHost, fieldsDocument, type StudioSdkWasm } from '@makersbrain/studio-editor/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { validTemplate, type TemplateRef } from '../../../apps/pwa/src/integrations/google-sheets/handoff.js';
 import { tr } from '../../../apps/pwa/src/locale.js';
 import { describeLayout, mappedLayout } from '../../../apps/pwa/src/integrations/google-sheets/templates.js';
 import type { StudioDocument } from '../src/model/generated.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-27: the Sheets template contract (C3, integrations/google-sheets/README.md#template-contract-for-v6-c3),
@@ -82,7 +78,7 @@ function golden(name: string): StudioDocument {
 }
 
 const studio = studioNode as unknown as StudioSdkWasm;
-const validator = createStudioMethods(studio);
+const validator = studioMethods(studio);
 
 /** Opens a Sheets template as the editor's Open does: the whole file, checked by the Studio module. */
 async function openTemplate(name: string): Promise<LabelDocument> {

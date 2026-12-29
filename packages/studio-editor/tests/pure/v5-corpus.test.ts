@@ -310,7 +310,8 @@ describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
 
 describe('the v5 corpus measured through v6 (decision 17 of the E3 stories)', () => {
   it('gives each element the bounds v5 gave it, but a line along its box’s diagonal a dot taller', async () => {
-    const studio = studioNode as unknown as StudioSdkWasm;
+    // The v5 measure the editor no longer calls (story E3-21b), as the module still exports it.
+    const studio = studioNode as unknown as StudioSdkWasm & { measureDocument(documentJson: string): string };
     const sdk = createPrinterSdk(studio, printerNode as unknown as PrinterSdkWasm);
     type Box = { x: number; y: number; width: number; height: number };
     /** v6's bounds, in millimetres, in v5's micrometres. */

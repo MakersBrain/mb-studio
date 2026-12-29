@@ -2,11 +2,12 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   CALL_PARAMETERS,
-  DOCUMENT_METHODS,
-  type DocumentMethod,
-  type DocumentMethods,
-  type DocumentParameters,
-} from '../src/engine/document-methods.js';
+  WORKER_TABLE,
+  type TableMethod,
+  type TableMethods,
+  type TableParameters,
+} from '../src/engine/engine-methods.js';
+import type { RecordFill } from '../src/engine/module-engine.js';
 import {
   isEngineError,
   type BuildInfo,
@@ -40,8 +41,8 @@ import {
   type HostHandlers,
   type HostService,
 } from '../src/engine/host.js';
-import type { BrowserSdk, SdkBuildInfo, SdkMonoPage } from '../src/engine/printer-sdk-adapter.js';
-import type { PrintJobOptions, PrinterDefinition, ProtocolPlan, SdkCall } from '../src/engine/sdk-types.js';
+import type { SdkBuildInfo, SdkMonoPage } from '../src/engine/printer-sdk-adapter.js';
+import type { ProtocolPlan } from '../src/engine/sdk-types.js';
 import type { LabelDocument } from '../src/model/model.js';
 import type { StudioDocument } from '../src/model/generated.js';
 
@@ -458,10 +459,10 @@ describe('engine host types', () => {
     expectTypeOf<CloneTable<EngineMethods>>().toEqualTypeOf<{
       [M in WorkerMethod | WorkerInlineMethod]: [true, true];
     }>();
-    expectTypeOf<CloneTable<DocumentMethods>>().toEqualTypeOf<{ [M in DocumentMethod]: [true, true] }>();
+    expectTypeOf<CloneTable<TableMethods>>().toEqualTypeOf<{ [M in TableMethod]: [true, true] }>();
     expectTypeOf<IsStructuredClone<LabelDocument>>().toEqualTypeOf<true>();
     expectTypeOf<IsStructuredClone<HostMessage<EngineMethods>>>().toEqualTypeOf<true>();
-    expectTypeOf<IsStructuredClone<HostMessage<DocumentMethods, SdkBuildInfo>>>().toEqualTypeOf<true>();
+    expectTypeOf<IsStructuredClone<HostMessage<TableMethods, SdkBuildInfo>>>().toEqualTypeOf<true>();
     expectTypeOf<IsStructuredClone<HostCallContext>>().toEqualTypeOf<false>();
   });
 
@@ -479,156 +480,81 @@ describe('engine host types', () => {
     expectTypeOf<EngineMethods['putResource']['result']>().toEqualTypeOf<void>();
   });
 
-  it('puts every document method of BrowserSdk in the v5 table, and leaves the printer methods on the page', () => {
-    type Methods<T> = {
-      [K in keyof T]-?: NonNullable<T[K]> extends (...args: never[]) => unknown ? K : never;
-    }[keyof T];
-    // A print renders and plans its pages in the worker (E2-45a), in calls the page's print methods make.
-    expectTypeOf<Exclude<Methods<BrowserSdk>, DocumentMethod>>().toEqualTypeOf<
-      | 'executePlan'
-      | 'statusPlan'
-      | 'parseStatus'
-      | 'mediaPresets'
-      | 'printerDefinitions'
-      | 'plan'
-      | 'planBatch'
-      | 'planPrint'
-    >();
-    // The v6 validation (E2-40) is the worker's too, typed as `Engine.validate`, and so are a print's render and plan,
-    // the retain (E2-47), typed as `Engine.retainResources`, and the v6 methods of E3-04 and E3-05, typed as the
-    // `Engine`'s, with the parts of a v6 print.
-    expectTypeOf<Exclude<DocumentMethod, Methods<BrowserSdk>>>().toEqualTypeOf<
-      | 'planPages'
+  it("serves the Engine's worker methods under their own names and types, with a print's parts (E3-21b)", () => {
+    // Every worker method of the `Engine` but `planPrint`, which the page sends in parts; the inline methods the worker
+    // also answers; and, beside them, the printer module's plan of pages and the v5 file path's check.
+    expectTypeOf<TableMethod>().toEqualTypeOf<
+      | Exclude<WorkerMethod, 'planPrint'>
+      | WorkerInlineMethod
       | 'renderPrintPart'
       | 'planPrintPart'
       | 'dropPrint'
-      | 'validateV6'
-      | 'retainResources'
-      | 'renderPage'
-      | 'measureV6'
-      | 'materialize'
-      | 'planZoneBatchV6'
-      | 'materializeZoneBatchV6'
-      | 'evaluate'
-      | 'fields'
-      | 'resolveRecord'
-      | 'exportDocument'
-      | 'planSheetV6'
-      | 'importPdf'
-      | 'importLaPoste'
-      | 'projectForPrint'
-      | 'renderPrintPartV6'
-      | 'planPrintPartV6'
-      | 'dropPrintV6'
+      | 'planPages'
+      | 'validateCanonical'
     >();
-    expectTypeOf<DocumentMethods['retainResources']>().toEqualTypeOf<EngineMethods['retainResources']>();
-    expectTypeOf<DocumentMethods['renderPage']>().toEqualTypeOf<EngineMethods['renderPage']>();
-    expectTypeOf<DocumentMethods['measureV6']>().toEqualTypeOf<EngineMethods['measure']>();
-    expectTypeOf<DocumentMethods['materialize']>().toEqualTypeOf<EngineMethods['materialize']>();
-    expectTypeOf<DocumentMethods['planZoneBatchV6']>().toEqualTypeOf<EngineMethods['planZoneBatch']>();
-    expectTypeOf<DocumentMethods['materializeZoneBatchV6']>().toEqualTypeOf<EngineMethods['materializeZoneBatch']>();
-    expectTypeOf<DocumentMethods['evaluate']>().toEqualTypeOf<EngineMethods['evaluate']>();
-    expectTypeOf<DocumentMethods['fields']>().toEqualTypeOf<EngineMethods['fields']>();
-    expectTypeOf<DocumentMethods['resolveRecord']>().toEqualTypeOf<EngineMethods['resolveRecord']>();
-    expectTypeOf<DocumentMethods['exportDocument']>().toEqualTypeOf<EngineMethods['export']>();
-    expectTypeOf<DocumentMethods['planSheetV6']>().toEqualTypeOf<EngineMethods['planSheet']>();
-    expectTypeOf<DocumentMethods['importPdf']>().toEqualTypeOf<EngineMethods['importPdf']>();
-    expectTypeOf<DocumentMethods['importLaPoste']>().toEqualTypeOf<EngineMethods['importLaPoste']>();
-    expectTypeOf<DocumentMethods['projectForPrint']>().toEqualTypeOf<EngineMethods['projectForPrint']>();
-    // A v6 print's parts carry `Engine.planPrint`'s source, model and options (story E3-05).
-    expectTypeOf<DocumentMethods['planPrintPartV6']>().toEqualTypeOf<{
-      args: [job: number, start: number, part: PrintSource, model: string, options: JobOptions];
-      result: ProtocolPlan;
-    }>();
-    expectTypeOf<DocumentMethods['renderPrintPartV6']>().toEqualTypeOf<{
-      args: [job: number, start: number, part: PrintSource];
-      result: number;
-    }>();
-    expectTypeOf<Parameters<Engine['planPrint']>>().toEqualTypeOf<
-      [source: PrintSource, model: string, options: JobOptions, call?: EngineCall]
+    expect(new Set(WORKER_TABLE).size).toBe(WORKER_TABLE.length);
+    // No v5 method, nor a name of the v6 bridge, which ended in V6, is left in the table.
+    for (const name of ['render', 'exportPdf', 'materializeRecord'])
+      expect(WORKER_TABLE as readonly string[], name).not.toContain(name);
+    expect(WORKER_TABLE.filter((name) => name.endsWith('V6'))).toEqual([]);
+    // The `Engine`'s methods cross as the contract types them: the table is its own instance of the envelope.
+    expectTypeOf<Pick<TableMethods, Exclude<WorkerMethod, 'planPrint'> | WorkerInlineMethod>>().toEqualTypeOf<
+      Pick<EngineMethods, Exclude<WorkerMethod, 'planPrint'> | WorkerInlineMethod>
     >();
-    expectTypeOf<DocumentMethods['validateV6']>().toEqualTypeOf<{
+    expectTypeOf<TableMethods['validate']>().toEqualTypeOf<{
       args: [json: Uint8Array, options: ValidateOptions];
       result: ValidationResult;
     }>();
-    expectTypeOf<DocumentMethods['validateV6']>().toEqualTypeOf<EngineMethods['validate']>();
-    expectTypeOf<DocumentMethods['renderPrintPart']>().toEqualTypeOf<{
-      args: [job: number, start: number, documents: LabelDocument[]];
-      result: number;
-    }>();
-    expectTypeOf<DocumentMethods['planPrintPart']>().toEqualTypeOf<{
-      args: [
-        job: number,
-        start: number,
-        documents: LabelDocument[],
-        printer: PrinterDefinition,
-        options: PrintJobOptions,
-      ];
+    // A print's parts carry `Engine.planPrint`'s source, model and options, with the language and date the page
+    // chose for the job's records (story E3-22).
+    expectTypeOf<TableMethods['planPrintPart']>().toEqualTypeOf<{
+      args: [job: number, start: number, part: PrintSource, fill: RecordFill, model: string, options: JobOptions];
       result: ProtocolPlan;
     }>();
-    expectTypeOf<DocumentMethods['planPages']['args'][1]>().toEqualTypeOf<SdkMonoPage[]>();
-    expect(new Set(DOCUMENT_METHODS).size).toBe(DOCUMENT_METHODS.length);
-    expectTypeOf<DocumentMethods['exportPdf']>().toEqualTypeOf<{
-      args: [documents: LabelDocument[]];
-      result: Uint8Array;
+    expectTypeOf<TableMethods['renderPrintPart']>().toEqualTypeOf<{
+      args: [job: number, start: number, part: PrintSource, fill: RecordFill];
+      result: number;
     }>();
-    expectTypeOf<Extract<HostRequest<DocumentMethods>, { method: 'measure' }>['args']>().toEqualTypeOf<
-      [document: LabelDocument]
+    expectTypeOf<TableMethods['dropPrint']>().toEqualTypeOf<{ args: [job: number]; result: void }>();
+    expectTypeOf<Parameters<Engine['planPrint']>>().toEqualTypeOf<
+      [source: PrintSource, model: string, options: JobOptions, call?: EngineCall]
+    >();
+    expectTypeOf<TableMethods['planPages']['args'][1]>().toEqualTypeOf<SdkMonoPage[]>();
+    expectTypeOf<TableMethods['validateCanonical']>().toEqualTypeOf<{
+      args: [value: unknown];
+      result: { valid: boolean; errors: string[] };
+    }>();
+    expectTypeOf<Extract<HostRequest<TableMethods>, { method: 'measure' }>['args']>().toEqualTypeOf<
+      EngineMethods['measure']['args']
     >();
   });
 
-  it('finds the SdkCall where CALL_PARAMETERS says, and leaves it out of the arguments that cross (E2-30)', () => {
+  it('finds the EngineCall where CALL_PARAMETERS says, and leaves it out of the arguments that cross (E2-30)', () => {
     type Calls = typeof CALL_PARAMETERS;
-    expectTypeOf<{ [M in keyof Calls]: DocumentParameters<M>[Calls[M]] }>().toEqualTypeOf<{
-      [M in keyof Calls]: M extends
-        | 'validateV6'
-        | 'retainResources'
-        | 'renderPage'
-        | 'measureV6'
-        | 'materialize'
-        | 'planZoneBatchV6'
-        | 'materializeZoneBatchV6'
-        | 'evaluate'
-        | 'fields'
-        | 'resolveRecord'
-        | 'exportDocument'
-        | 'planSheetV6'
-        | 'importPdf'
-        | 'importLaPoste'
-        | 'projectForPrint'
-        | 'renderPrintPartV6'
-        | 'planPrintPartV6'
-        ? EngineCall | undefined
-        : SdkCall | undefined;
+    expectTypeOf<{ [M in keyof Calls]: TableParameters<M>[Calls[M]] }>().toEqualTypeOf<{
+      [M in keyof Calls]: EngineCall | undefined;
     }>();
-    expectTypeOf<{ -readonly [M in keyof Calls]: DocumentMethods[M]['args']['length'] }>().toEqualTypeOf<{
-      render: 1 | 2;
-      exportPdf: 1;
-      measure: 1;
-      materializeRecord: 2 | 3;
-      materializeZoneBatch: 3;
-      renderPrintPart: 3;
-      planPrintPart: 5;
-      validateV6: 2;
+    // Every method that takes call options but the three that never cross with a signal.
+    expectTypeOf<Exclude<TableMethod, keyof Calls>>().toEqualTypeOf<'dropPrint' | 'planPages' | 'validateCanonical'>();
+    expectTypeOf<{ -readonly [M in keyof Calls]: TableMethods[M]['args']['length'] }>().toEqualTypeOf<{
+      putResource: 3;
       retainResources: 1;
+      validate: 2;
+      measure: 2;
       renderPage: 3;
-      measureV6: 2;
+      export: 2;
       materialize: 2;
-      planZoneBatchV6: 2;
-      materializeZoneBatchV6: 2;
-      evaluate: 2;
-      fields: 1;
-      resolveRecord: 2 | 3;
-      exportDocument: 2;
-      planSheetV6: 1;
+      planZoneBatch: 2;
+      materializeZoneBatch: 2;
+      planSheet: 1;
       importPdf: 2;
       importLaPoste: 2;
       projectForPrint: 3;
-      renderPrintPartV6: 3;
-      planPrintPartV6: 5;
+      evaluate: 2;
+      fields: 1;
+      resolveRecord: 2 | 3;
+      renderPrintPart: 4;
+      planPrintPart: 6;
     }>();
-    expectTypeOf<DocumentMethods['render']['args']>().toEqualTypeOf<
-      [document: LabelDocument, options?: { exactThermal?: boolean; record?: number }]
-    >();
   });
 });

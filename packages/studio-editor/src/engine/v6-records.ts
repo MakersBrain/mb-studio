@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * The records the outputs print, filled by the engine (story E3-22): the `DocumentMaterializer` of the adapter
- * (`createStudioMethods`) calls the module's v6 `materialize`, `planZoneBatchV6` and `materializeZoneBatchV6` on the
- * template as v6 holds it, which replaced the v5 functions over `toSdkDocument` (decision 16 of the E3 stories: a v6
- * record is filled by the v6 evaluator). Its methods keep their names and their callers' form, so the engine worker's
- * method table is unchanged; the `Engine` object of E3-21b takes them over.
+ * (`createStudioMethods`) calls the `Engine`'s `materialize`, `planZoneBatch` and `materializeZoneBatch` (story E3-21b)
+ * on the template as v6 holds it, which replaced the v5 functions over `toSdkDocument` (decision 16 of the E3 stories:
+ * a v6 record is filled by the v6 evaluator). Its methods keep their names and their callers' form.
  *
  * - **What is sent.** The template as v6 holds it (`toV6Document`), its resources without their data and its `data`
  *   without its records or its columns, which filling a record reads none of, and the caller's records, raw: the engine computes
@@ -23,20 +22,25 @@ import type { LabelDocument, LineBox, PathCommand } from '../model/model.js';
 import type { StudioDocument } from '../model/generated.js';
 import { isEngineError, type EngineError } from './engine.js';
 import { structuredMaterializationError, type DocumentMaterializationError } from './materialization.js';
-import { documentBytes } from './v6-methods.js';
 
 /**
  * `template` as the engine fills it: as v6 holds it, without its records and without its resources' data, and with no
  * columns (`data.fields`), which filling a record does not read and whose count, keys and labels v6 limits (512
  * columns, keys of 1,024 characters, labels of 256), where the editor does not.
  */
-export function templateBytes(template: LabelDocument): Uint8Array {
+export function templateDocument(template: LabelDocument): StudioDocument {
   const document = toV6Document(template);
   if (document.data) {
     const { records: _records, previewRecord: _preview, ...data } = document.data;
     document.data = { ...data, fields: [] as NonNullable<LabelDocument['data']>['fields'] } as LabelDocument['data'];
   }
-  return documentBytes(document as StudioDocument, false);
+  return {
+    ...document,
+    resources: (document.resources ?? []).map((resource) => {
+      const { dataBase64: _data, ...rest } = resource as typeof resource & { dataBase64?: string };
+      return rest;
+    }),
+  } as StudioDocument;
 }
 
 /** The id a zone batch gave a copy of the element of id `id` (`<id>:record:<r>:zone:<zone>`), as the element's. */

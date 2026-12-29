@@ -23,7 +23,7 @@ import type { Id, LabelDocument, LabelElement, OutputProfile } from '../model/mo
 import { defaultProfile } from '../model/model.js';
 import type { Font, Story, StudioDocument } from '../model/generated.js';
 import type { SheetDefinition, SheetOptions } from './sdk-types.js';
-import { printProfile } from './v6-methods.js';
+import { printProfile } from './module-engine.js';
 
 /**
  * The profile the outputs print and export `document` with: the one it prints through on a label printer
@@ -34,14 +34,26 @@ export function outputProfile(document: Pick<LabelDocument, 'outputs' | 'default
   return printProfile(document as StudioDocument) ?? defaultProfile(document);
 }
 
-/** `document` as the engine's outputs send it, as the module's comment says; `texts` gives each resource's base64. */
-export function engineDocument(document: LabelDocument, texts: ResourceTexts): StudioDocument {
+/**
+ * `document` as the engine's outputs send it, as the module's comment says; `texts` gives each resource's base64. A
+ * resource it gives none goes with an empty `dataBase64`, which the module reads from its store, or, with `detached`,
+ * without one, as the editor's documents hold it (story E3-20), for the engine to read from the page's index (the
+ * resource sender of `resource-store.ts`, or `createLocalEngine` in one host).
+ */
+export function engineDocument(document: LabelDocument, texts: ResourceTexts, detached = false): StudioDocument {
   const v6 = toV6Document(document);
   const profile = outputProfile(document);
   const raster = profile.kind === 'thermal' ? printRaster(document) : undefined;
   return {
     ...v6,
-    resources: (v6.resources ?? []).map((resource) => ({ ...resource, dataBase64: texts(resource) ?? '' })),
+    resources: (v6.resources ?? []).map((resource) => {
+      const text = texts(resource);
+      if (detached && (text === undefined || text === null)) {
+        const { dataBase64: _data, ...rest } = resource as typeof resource & { dataBase64?: string };
+        return rest;
+      }
+      return { ...resource, dataBase64: text ?? '' };
+    }),
     outputs: v6.outputs.map((item) => (item.id === profile.id && raster ? { ...item, raster } : item)),
   } as StudioDocument;
 }
@@ -241,10 +253,21 @@ export function sheetProfile(document: StudioDocument, layout: SheetDefinition, 
     colour: { space: 'mono' },
     dpi: options.dpi,
     ...(raster ? { raster } : {}),
-    imposition: {
-      sheet: v6Sheet(layout),
-      firstSlot: options.firstSlot,
-      ...(layout.kind === 'grid' ? { fillOrder: layout.fillOrder } : {}),
-    },
+    imposition: sheetImposition(layout, options),
+  };
+}
+
+/**
+ * The imposition of the `label-sheet` profile of `layout` from slot `options.firstSlot` (`sheetProfile`), in
+ * micrometres: what the sheet preview plans with (`Engine.planSheet`, story E3-21b) and the sheet PDF exports through.
+ */
+export function sheetImposition(
+  layout: SheetDefinition,
+  options: Pick<SheetOptions, 'firstSlot'>,
+): NonNullable<OutputProfile['imposition']> {
+  return {
+    sheet: v6Sheet(layout),
+    firstSlot: options.firstSlot,
+    ...(layout.kind === 'grid' ? { fillOrder: layout.fillOrder } : {}),
   };
 }

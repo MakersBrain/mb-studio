@@ -34,7 +34,6 @@ import { detachedResources } from '../src/formats/stored-resources.js';
 import {
   blobSource,
   blobStoreResources,
-  createStudioMethods,
   isPackageError,
   openPackage,
   writePackage,
@@ -45,6 +44,7 @@ import { isEngineError } from '../src/engine/engine.js';
 import { readFlatFile } from '../src/formats/flat-file.js';
 import { sdkDir, sdkFile, sdkRef, sdkText } from './helpers/package/sdk.js';
 import { FakeLocks } from './helpers/fake-locks.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Stories E3-19 and E3-20: the blob store. `EditorDatabase` keeps the bytes of a stored document's resources once, by
@@ -1495,8 +1495,8 @@ describe('the corpus through the blob store (stories E3-19 and E3-20)', () => {
 });
 
 describe('the package writer reads the blob store (blobStoreResources)', () => {
-  const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
-  const engine = { validate: methods.validateV6 };
+  const methods = studioMethods(studioNode as unknown as StudioSdkWasm);
+  const engine = { validate: methods.engine.validate };
 
   it('writes a package whose resource bytes come from the blob store', async () => {
     const label = await readFlatFile(sdkFile('fixtures/v6/valid/label-thermal.json'), engine);
@@ -1523,7 +1523,7 @@ describe('the package writer reads the blob store (blobStoreResources)', () => {
     const read = new Map<string, Uint8Array>();
     const sinks: PackageSinks = { putBlob: (item, bytes) => void read.set(item.sha256, bytes) };
     const opened = await openPackage(blobSource(written.blob), {
-      validate: (json) => methods.validateV6(json, { container: 'package' }),
+      validate: (json) => methods.engine.validate(json, { container: 'package' }),
       checkFloor: false,
       mode: 'eager',
       sinks,

@@ -9,21 +9,18 @@ import {
   type CorpusModules,
   type V6Corpus,
 } from '../../../../tools/v6-corpus/check.js';
-import {
-  createPrinterSdk,
-  createStudioMethods,
-  type PrinterSdkWasm,
-  type StudioSdkWasm,
-} from '../../src/engine/printer-sdk-adapter.js';
+import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
 import { readFlatFile } from '../../src/formats/flat-file.js';
 import type { LabelDocument } from '../../src/model/model.js';
 import { prepareDocumentForOutput } from '../../src/output/output-preparation.js';
+import { studioMethods } from '../helpers/studio-methods.js';
 
 /**
  * `npm run check:v6-corpus` (story E3-21, task 6): every converted golden that mb-studio-sdk has committed at
  * `.github/studio-sdk-ref`, opened with the flat reader and sent as the outputs send it, prints the raster of its
- * thermal record through `renderPage` and the plan of each E2-02 plan record through `planPrint`, and so does each v5
- * file through the editor's own print (the adapter's `planPrint`); and the check fails when one pixel of a raster or
+ * thermal record through `renderPage` and the plan of each E2-02 plan record through `planPrint`, and so do the goldens
+ * and each v5 file through the editor's own print (the adapter's `planPrint`, over the `Engine` since story E3-21b);
+ * and the check fails when one pixel of a raster or
  * one byte of a plan differs, either way. It reads the corpus from the sibling checkouts, as the check does.
  */
 const committed = readCommittedCorpus();
@@ -100,14 +97,22 @@ describe('check:v6-corpus', () => {
   }, 60_000);
 
   it("fails when one byte of a plan through the editor's print differs", async () => {
-    // The second plan is the editor's print of the first record.
-    const changed = oneByte(1);
-    const result = await checkCorpus(only('elements'), changed.modules);
-    expect(changed.changed()).toBe(true);
-    expect(result.problems).toHaveLength(1);
-    expect(result.problems[0]).toMatch(
-      /: through the editor's print, planPrint gives \{"length":\d+,"sha256":"[0-9a-f]{64}"\}, not the recorded/,
-    );
+    // The second plan is the editor's print of the first record's goldens, and the third of its v5 files (story
+    // E3-21b): each print is checked on its own.
+    for (const [which, files] of [
+      [1, 'goldens'],
+      [2, 'v5 files'],
+    ] as const) {
+      const changed = oneByte(which);
+      const result = await checkCorpus(only('elements'), changed.modules);
+      expect(changed.changed()).toBe(true);
+      expect(result.problems).toHaveLength(1);
+      expect(result.problems[0]).toMatch(
+        new RegExp(
+          `: through the editor's print of its ${files}, planPrint gives \\{"length":\\d+,"sha256":"[0-9a-f]{64}"\\}, not the recorded`,
+        ),
+      );
+    }
   }, 60_000);
 
   it('packs a raster as the thermal records do, and names a pixel that is neither black nor white', () => {
@@ -126,7 +131,7 @@ describe('check:v6-corpus', () => {
 describe('the continuous goldens through v6 (decision 17 of the E3 stories)', () => {
   it('are prepared for output at the lengths v6 measures', async () => {
     const sdk = createPrinterSdk(modules.studio, modules.printers);
-    const validate = createStudioMethods(modules.studio).validateV6;
+    const validate = studioMethods(modules.studio).engine.validate;
     /**
      * The golden `name` opened with the flat reader, its resources' bytes kept, with the lists the model always holds,
      * and prepared through the adapter.

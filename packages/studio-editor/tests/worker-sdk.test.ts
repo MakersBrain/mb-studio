@@ -17,6 +17,7 @@ import {
 import type { SheetDiagnostic } from '../src/engine/sdk-types.js';
 import { createHostClient } from '../src/engine/host.js';
 import { PrinterModuleError } from '../src/engine/printer-error.js';
+import { StudioSdkError } from '../src/engine/studio-errors.js';
 import {
   compileModule,
   createWorkerSdk,
@@ -59,6 +60,15 @@ const SHEET_PLAN = {
   placements: [{ item: 0, page: 0, slot: 0 }],
 };
 const PRINTERS = [{ id: 'm110s', name: 'M110S', dpi: 203, protocol: 'm110', widthBytes: 48 }];
+/** A wire error of the Studio module's (story E2-36): what its functions throw. */
+const TOO_LARGE = { version: 1, code: 'render.too_large', message: 'The label is too large to draw.' } as const;
+/** `error` is the Studio module's `TOO_LARGE`, as the adapter throws it. */
+function expectTooLarge(error: unknown) {
+  expect(error).toBeInstanceOf(StudioSdkError);
+  expect(error).toMatchObject({ code: TOO_LARGE.code, message: TOO_LARGE.message });
+}
+/** The error of a call that failed with an error the engine did not describe (`engine.unknown`). */
+const UNKNOWN = 'The engine failed with an error it did not describe.';
 
 type FakeWasm = StudioSdkWasm &
   PrinterSdkWasm &
@@ -70,7 +80,6 @@ function fakeWasm(): FakeWasm {
     buildInfo: vi.fn(() => JSON.stringify(BUILD)),
     putResource: vi.fn(),
     evaluate: vi.fn(() => ''),
-    measureDocument: vi.fn(() => '{}'),
     // The v6 functions the outputs call since story E3-21.
     measure: vi.fn(() => JSON.stringify(MEASUREMENT)),
     renderPage: vi.fn(() => ({
@@ -93,10 +102,9 @@ function fakeWasm(): FakeWasm {
     planZoneBatchV6: vi.fn(() => '{}'),
     materializeZoneBatchV6: vi.fn(() => '[]'),
     validateDocument: vi.fn(() => '[]'),
-    renderPng: vi.fn(() => new Uint8Array([137, 80, 78, 71])),
-    renderBatchPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
-    planSheet: vi.fn(() => JSON.stringify(SHEET_PLAN)),
-    buildSheetPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
+    // The v6 check of the Sheets preview and the v6 sheet plan, since story E3-21b.
+    validate: vi.fn(() => JSON.stringify({ valid: true, errors: [] })),
+    planSheetV6: vi.fn(() => JSON.stringify(SHEET_PLAN)),
     renderMonoPageV6: vi.fn(() => ({
       kind: 'mono',
       width: 8,
@@ -111,8 +119,9 @@ function fakeWasm(): FakeWasm {
     statusPlan: vi.fn(() => ({ actions: [], protocol: 'brother' })),
     parseStatus: vi.fn(() => '{}'),
     printerCapabilities: vi.fn(() => JSON.stringify(PRINTERS)),
-    normalizePdf: vi.fn(() => []),
-    extractLaPostePdf: vi.fn(() => []),
+    // The PDF module's v6 imports (story E3-05), as its importer gives them since story E3-51.
+    importPdf: vi.fn(async () => ({ pages: [], resources: [] })),
+    importLaPoste: vi.fn(async () => []),
   } as unknown as FakeWasm;
 }
 /** What the worker's `load` gives: `wasm` as its Studio module, and as its PDF module once an import loads it. */
@@ -167,7 +176,8 @@ describe('createWorkerSdk and serveEngine', () => {
     // The PNG and the PDF, each through the v6 export (story E3-21).
     expect(worker.exportDocument).toHaveBeenCalledTimes(2);
     expect(worker.measure).toHaveBeenCalledTimes(1);
-    expect(worker.validateDocument).toHaveBeenCalledTimes(1);
+    // The Sheets preview's check, through the v6 validate (story E3-21b).
+    expect(worker.validate).toHaveBeenCalledTimes(1);
     expect(worker.materialize).toHaveBeenCalledTimes(1);
 
     expect((await sdk.printerDefinitions()).map((printer) => printer.id)).toEqual(['m110s']);
@@ -175,7 +185,7 @@ describe('createWorkerSdk and serveEngine', () => {
     // The worker's one call is its warm-up's, before it posted its printer module (E2-45a).
     expect(worker.printerCapabilities).toHaveBeenCalledTimes(1);
     expect(sdk.buildInfo).toEqual(BUILD);
-    for (const name of ['exportDocument', 'measure', 'validateDocument', 'materialize'])
+    for (const name of ['exportDocument', 'measure', 'validate', 'materialize'])
       expect(page[name as keyof FakeWasm], name).not.toHaveBeenCalled();
     expect(typeof sdk.executePlan).toBe('function');
     expect(typeof sdk.statusPlan).toBe('function');
@@ -268,7 +278,7 @@ describe('createWorkerSdk and serveEngine', () => {
       .map(([message]) => message as { type?: string; method?: string; args?: unknown[] })
       .filter((message) => message.type === 'call')
       .map((message) => message.method);
-    expect(calls).toEqual(['renderPrintPart', 'exportPng', 'renderPrintPart', 'planPrintPart']);
+    expect(calls).toEqual(['renderPrintPart', 'export', 'renderPrintPart', 'planPrintPart']);
     expect(methods.indexOf('preview')).toBe(16);
     expect(worker.plan).toHaveBeenCalledTimes(1);
     expect((worker.plan.mock.calls[0][1] as SdkMonoPage[]).length).toBe(40);
@@ -312,13 +322,11 @@ describe('createWorkerSdk and serveEngine', () => {
     const { sdk, worker, brother, calls, answers, documents, page } = await recordedPrint(40);
     let renders = 0;
     worker.renderMonoPageV6.mockImplementation(() => {
-      if (++renders === 35) throw 'raster dimensions exceed processing limit';
+      if (++renders === 35) throw TOO_LARGE;
       return page();
     });
     worker.plan.mockClear();
-    await expect(sdk.planBatch!(documents, brother, { copies: 1 })).rejects.toBe(
-      'raster dimensions exceed processing limit',
-    );
+    expectTooLarge(await sdk.planBatch!(documents, brother, { copies: 1 }).catch((thrown: unknown) => thrown));
     expect(worker.plan).not.toHaveBeenCalled();
     // The page sends dropPrint for the job, and the worker answers it: the 32 pages it kept are gone.
     await vi.waitFor(() => expect(calls.map(({ method }) => method)).toContain('dropPrint'));
@@ -359,14 +367,16 @@ describe('createWorkerSdk and serveEngine', () => {
   it('refuses a batch the printer module refuses whatever its pages show, in the worker, before it renders', async () => {
     const { sdk, worker, page } = connect();
     const [printer] = await sdk.printerDefinitions();
+    const refused = { version: 1, code: 'plan.batch_unsupported', message: 'The printer prints no batch.' };
     worker.plan.mockImplementation(() => {
-      throw 'printer protocol does not support native variable-raster batches';
+      throw refused;
     });
     worker.plan.mockClear();
     const error = await sdk.planBatch!([defaultDocument(), defaultDocument()], printer, { copies: 1 }).catch(
       (thrown: unknown) => thrown,
     );
-    expect(error).toBe('printer protocol does not support native variable-raster batches');
+    expect(error).toBeInstanceOf(PrinterModuleError);
+    expect(error).toMatchObject({ code: refused.code, message: refused.message });
     expect(worker.renderMonoPageV6).not.toHaveBeenCalled();
     expect(page.plan).not.toHaveBeenCalled();
     // One blank page per document, with the document's media.
@@ -391,11 +401,11 @@ describe('createWorkerSdk and serveEngine', () => {
     const { sdk, worker, page } = connect();
     const [printer] = await sdk.printerDefinitions();
     worker.renderMonoPageV6.mockImplementation(() => {
-      throw 'raster dimensions exceed processing limit';
+      throw TOO_LARGE;
     });
     worker.plan.mockClear();
     const error = await sdk.plan(defaultDocument(), printer, { copies: 1 }).catch((thrown: unknown) => thrown);
-    expect(error).toBe('raster dimensions exceed processing limit');
+    expectTooLarge(error);
     expect(worker.plan).not.toHaveBeenCalled();
     expect(page.plan).not.toHaveBeenCalled();
   });
@@ -404,12 +414,12 @@ describe('createWorkerSdk and serveEngine', () => {
     const calls: string[] = [];
     const { sdk, worker } = connect({ onCall: (call) => calls.push(call) });
     worker.renderPage.mockImplementation(() => {
-      throw 'raster dimensions exceed processing limit';
+      throw TOO_LARGE;
     });
     const document = defaultDocument();
     const rendering = sdk.render(document);
     expect(calls).toEqual(['render']);
-    await expect(rendering).rejects.toBe('raster dimensions exceed processing limit');
+    expectTooLarge(await rendering.catch((thrown: unknown) => thrown));
     await sdk.measure!(document);
     await sdk.materializeRecord(document, {});
     await sdk.exportPdf([document]);
@@ -419,27 +429,34 @@ describe('createWorkerSdk and serveEngine', () => {
   it("calls the page's diagnostics callback with each sheet event, before the call's answer", async () => {
     const order: string[] = [];
     const { sdk, worker } = connect({ diagnostics: (event) => order.push(`${event.operation} ${event.outcome}`) });
-    const layout = SHEET_PLAN.layout as never;
-    await sdk.planSheet({ itemCount: 1, label: { widthUm: 50_000, heightUm: 30_000 } } as never, layout, {} as never);
+    const layout = { ...SHEET_PLAN.layout, kind: 'explicit' as const, id: 'one-slot' };
+    // The plan goes through the v6 `planSheet` since story E3-21b, whose layout keeps the definition's id.
+    const plan = await sdk.planSheet({ itemCount: 1, labelWidthUm: 50_000, labelHeightUm: 30_000 }, layout, {
+      firstSlot: 0,
+      dpi: 300,
+    });
+    expect(plan.layout.id).toBe('one-slot');
+    expect(worker.planSheetV6).toHaveBeenCalledOnce();
     order.push('planned');
     // The sheet goes through the v6 export since story E3-21.
+    const invalid = { version: 1, code: 'sheet.invalid_paper', message: 'The sheet paper is invalid.' };
     worker.exportDocument.mockImplementation(() => {
-      throw Object.assign(new Error('The sheet layout is invalid.'), { code: 'sheet.invalid_layout' });
+      throw invalid;
     });
     const failed = await sdk
       .exportSheetPdf([defaultDocument()], layout, { firstSlot: 0, dpi: 300 })
       .catch((error: unknown) => error);
     order.push('failed');
     expect(order).toEqual(['plan completed', 'planned', 'export failed', 'failed']);
-    expect(failed).toBeInstanceOf(Error);
-    expect(failed).toMatchObject({ message: 'The sheet layout is invalid.', code: 'sheet.invalid_layout' });
+    expect(failed).toBeInstanceOf(StudioSdkError);
+    expect(failed).toMatchObject({ message: invalid.message, code: invalid.code });
   });
 
   it('passes the error code of a failed sheet export to diagnostics', async () => {
     const events: SheetDiagnostic[] = [];
     const { sdk, worker } = connect({ diagnostics: (event) => events.push(event) });
     worker.exportDocument.mockImplementation(() => {
-      throw Object.assign(new Error('Too many sheets.'), { code: 'sheet.limit_exceeded' });
+      throw { version: 1, code: 'sheet.limit_exceeded', message: 'Too many sheets.' };
     });
     await expect(
       sdk.exportSheetPdf([defaultDocument()], SHEET_PLAN.layout as never, { firstSlot: 0, dpi: 300 }),
@@ -451,13 +468,12 @@ describe('createWorkerSdk and serveEngine', () => {
 });
 
 describe('errors from the worker', () => {
-  it("throws the Rust error's text as the same string", async () => {
+  it("throws the module's wire error as the StudioSdkError the editor shows (E2-36)", async () => {
     const { sdk, worker } = connect();
     worker.measure.mockImplementation(() => {
-      throw 'zone cycle detected';
+      throw TOO_LARGE;
     });
-    const error = await sdk.measure!(defaultDocument()).catch((thrown: unknown) => thrown);
-    expect(error).toBe('zone cycle detected');
+    expectTooLarge(await sdk.measure!(defaultDocument()).catch((thrown: unknown) => thrown));
   });
 
   it("throws the adapter's fixed messages as an Error with the same message", async () => {
@@ -502,63 +518,38 @@ describe('errors from the worker', () => {
     expect(worker.exportDocument).not.toHaveBeenCalled();
   });
 
-  it('throws the built-in error class of the same name, so String(error) reads as it did', async () => {
+  it("throws engine.unknown's fixed message for anything else a module throws, never its text (story E3-21b)", async () => {
     const { sdk, worker } = connect();
-    // A `WebAssembly.RuntimeError` is a trap, which stops the worker (E2-32, below).
+    // A `WebAssembly.RuntimeError` is a trap, which stops the worker (E2-32, below). The engine passes on only its wire
+    // errors: the worker's v5 error kinds went with the v5 method table.
+    class LayoutError extends Error {
+      override name = 'LayoutError';
+    }
     const thrown = [
       new TypeError('bitmap is not a function'),
       new RangeError('Invalid array length'),
       new WebAssembly.CompileError('expected magic word'),
-      new DOMException('The index is not in the allowed range.', 'IndexSizeError'),
       new DOMException('The source image could not be decoded.', 'EncodingError'),
+      new LayoutError('no room'),
+      'zone cycle detected',
+      { secret: 'token' },
+      // A wire error past what the wire carries.
+      { ...TOO_LARGE, message: 'x'.repeat(2_000) },
     ];
     for (const error of thrown) {
       worker.exportDocument.mockImplementationOnce(() => {
         throw error;
       });
       const received = await sdk.exportPdf([defaultDocument()]).catch((reason: unknown) => reason);
-      expect(String(received)).toBe(String(error));
-      expect(received).toBeInstanceOf(error.constructor);
-      expect((received as Error).name).toBe(error.name);
+      expect(received).toBeInstanceOf(Error);
+      expect(String(received)).toBe(`Error: ${UNKNOWN}`);
     }
   });
 
-  it('throws an Error for an Error subclass of a name it does not know, with the same message', async () => {
-    const { sdk, worker } = connect();
-    class LayoutError extends Error {
-      override name = 'LayoutError';
-    }
-    worker.exportDocument.mockImplementation(() => {
-      throw new LayoutError('no room');
-    });
-    const received = await sdk.exportPdf([defaultDocument()]).catch((reason: unknown) => reason);
-    expect(received).toBeInstanceOf(Error);
-    expect((received as Error).message).toBe('no room');
-  });
-
-  it('throws an Error with a fixed message for a value of no known kind, never the value', async () => {
-    const { sdk, worker } = connect();
-    worker.exportDocument.mockImplementation(() => {
-      throw { secret: 'token' };
-    });
-    const error = await sdk.exportPdf([defaultDocument()]).catch((thrown: unknown) => thrown);
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toBe('The engine failed with an error it did not describe.');
-  });
-
-  it('cuts a message longer than the wire carries, and keeps its kind', async () => {
-    const { sdk, worker } = connect();
-    worker.measure.mockImplementation(() => {
-      throw 'x'.repeat(2_000);
-    });
-    const error = await sdk.measure!(defaultDocument()).catch((thrown: unknown) => thrown);
-    expect(error).toBe(`${'x'.repeat(1_023)}…`);
-  });
-
-  it('fails every call with the error of a module that could not load', async () => {
+  it('fails every call with engine.unknown where the module could not load, never with its text', async () => {
     const { sdk } = connect({ load: async () => Promise.reject(new Error('WebAssembly.instantiate(): bad magic')) });
-    await expect(sdk.exportPng(defaultDocument())).rejects.toThrow('WebAssembly.instantiate(): bad magic');
-    await expect(sdk.validate(defaultDocument())).rejects.toThrow('WebAssembly.instantiate(): bad magic');
+    await expect(sdk.exportPng(defaultDocument())).rejects.toThrow(UNKNOWN);
+    await expect(sdk.validate(defaultDocument())).rejects.toThrow(UNKNOWN);
   });
 
   it('fails the pending and later calls when the worker reports an error before it is ready', async () => {
@@ -629,7 +620,17 @@ describe('arguments that cross to the worker', () => {
     await sdk.inspectLaPoste(pdf, 'L24A');
     await sdk.importFirstPdfPage(pdf, 203).catch(() => undefined);
     expect(pdf.byteLength).toBe(4);
-    expect(worker.extractLaPostePdf).toHaveBeenCalledWith('L24A', new Uint8Array([37, 80, 68, 70]), 203);
+    // The v6 imports since story E3-21b, each with the call's signal for the importer.
+    expect(worker.importLaPoste).toHaveBeenCalledWith(
+      new Uint8Array([37, 80, 68, 70]),
+      JSON.stringify({ format: 'L24A', dpi: 203 }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(worker.importPdf).toHaveBeenCalledWith(
+      new Uint8Array([37, 80, 68, 70]),
+      JSON.stringify({ dpi: 203, pages: [1] }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 });
 
@@ -659,17 +660,19 @@ describe('the PDF module, loaded in the worker on the first import (E2-38)', () 
       })
       .catch(() => undefined);
     expect(loadPdf).toHaveBeenCalledOnce();
-    expect(worker.extractLaPostePdf).toHaveBeenCalledTimes(2);
-    expect(worker.normalizePdf).toHaveBeenCalledWith(pdf, 203, true);
+    // The slot the inspection did not give is imported again, alone (story E3-21b).
+    expect(worker.importLaPoste).toHaveBeenCalledTimes(2);
+    expect(worker.importLaPoste.mock.calls[1][1]).toBe(JSON.stringify({ format: 'L24A', dpi: 203, pages: [1] }));
+    expect(worker.importPdf.mock.calls[0][1]).toBe(JSON.stringify({ dpi: 203, pages: [1] }));
   });
 
-  it('fails an import whose load failed with its error, and loads the module again for the next import', async () => {
+  it('fails an import whose load failed with engine.unknown, and loads the module again for the next import', async () => {
     const worker = fakeWasm();
     const loadPdf = vi.fn(async () => worker).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const { sdk } = connect({ load: async () => ({ studio: worker, loadPdf }) });
     const failed = await sdk.importFirstPdfPage(pdf, 203).catch((thrown: unknown) => thrown);
-    expect(String(failed)).toBe('TypeError: Failed to fetch');
-    expect(worker.normalizePdf).not.toHaveBeenCalled();
+    expect(String(failed)).toBe(`Error: ${UNKNOWN}`);
+    expect(worker.importPdf).not.toHaveBeenCalled();
     await expect(sdk.importFirstPdfPage(pdf, 203)).rejects.toThrow('PDF contains no page.');
     expect(loadPdf).toHaveBeenCalledTimes(2);
     // The other calls never needed it.
@@ -796,7 +799,7 @@ describe('the Studio module, compiled once in the worker (E2-29, E2-34)', () => 
     });
   });
 
-  it('gives the page no module where the worker could not start, and the document calls fail as before', async () => {
+  it('gives the page no module where the worker could not start, and the document calls fail with engine.unknown', async () => {
     const { sdk, page, received, builds } = start(async () =>
       Promise.reject(new Error('WebAssembly.compileStreaming(): bad magic')),
     );
@@ -807,7 +810,7 @@ describe('the Studio module, compiled once in the worker (E2-29, E2-34)', () => 
     expect(ready.buildInfo).toEqual(parseBuildInfo('{}'));
     expect(page.buildInfo).toHaveBeenCalledTimes(1);
     expect((await ready.printerDefinitions()).map((printer) => printer.id)).toEqual(['m110s']);
-    await expect(ready.exportPng(defaultDocument())).rejects.toThrow('WebAssembly.compileStreaming(): bad magic');
+    await expect(ready.exportPng(defaultDocument())).rejects.toThrow(UNKNOWN);
   });
 });
 
@@ -891,7 +894,7 @@ describe('the printer module, compiled and warmed up in the worker and posted to
     expect(await ready.exportPng(defaultDocument())).toEqual(new Uint8Array([137, 80, 78, 71]));
   });
 
-  it('gives the page none where the module did not load, or traps in its warm-up, and the prints fail with that', async () => {
+  it('gives the page none where the module did not load, or traps in its warm-up, and the prints fail', async () => {
     for (const loadPrinters of [
       async (): Promise<PrinterModules> => Promise.reject(new Error('failed to fetch Wasm: 404 Not Found')),
       (worker: FakeWasm): PrinterModules => {
@@ -906,8 +909,9 @@ describe('the printer module, compiled and warmed up in the worker and posted to
       expect(printerModule()).toBeUndefined();
       const [printer] = await ready.printerDefinitions();
       const error = await ready.plan(defaultDocument(), printer, { copies: 1 }).catch((thrown: unknown) => thrown);
+      // The worker's start of the printer module failed, which the engine does not describe (story E3-21b).
       expect(error).toBeInstanceOf(Error);
-      expect(String(error)).toMatch(/failed to fetch Wasm: 404 Not Found|RuntimeError: unreachable/);
+      expect(String(error)).toBe(`Error: ${UNKNOWN}`);
       // The Studio module's calls go on.
       expect(await ready.validate(defaultDocument())).toEqual({ valid: true, errors: [] });
     }
@@ -1220,7 +1224,7 @@ describe('a worker that stops (E2-32)', () => {
     const trapped = sdk.measure!(document);
     const queued = sdk.validate(document);
     for (const call of [trapped, queued]) await expect(call).rejects.toThrow(STOPPED);
-    expect(workers[0].wasm.validateDocument).not.toHaveBeenCalled();
+    expect(workers[0].wasm.validate).not.toHaveBeenCalled();
     expect(workers[0].terminated).toBe(true);
     expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
     expect(workers).toHaveLength(2);
@@ -1244,17 +1248,17 @@ describe('a worker that stops (E2-32)', () => {
 
   it('stops a worker whose PDF module traps, and the new worker loads its own on its first import (E2-38)', async () => {
     const { sdk, workers } = restartable((worker, index) => {
-      if (index === 0) worker.extractLaPostePdf.mockImplementation(trap);
+      if (index === 0) worker.importLaPoste.mockImplementation(trap);
     });
     const pdf = new Uint8Array([37, 80, 68, 70]);
     await expect(sdk.inspectLaPoste(pdf, 'L24A')).rejects.toThrow(STOPPED);
     expect(workers[0].terminated).toBe(true);
     await expect(sdk.inspectLaPoste(pdf, 'L24A')).resolves.toEqual([]);
     expect(workers).toHaveLength(2);
-    expect(workers[1].wasm.extractLaPostePdf).toHaveBeenCalledOnce();
+    expect(workers[1].wasm.importLaPoste).toHaveBeenCalledOnce();
   });
 
-  it('counts a call stack that ran out as a trap, and leaves other RangeErrors as they are', async () => {
+  it('counts a call stack that ran out as a trap, and leaves other RangeErrors to engine.unknown', async () => {
     const recursion = Object.assign(new Error('too much recursion'), { name: 'InternalError' });
     const { sdk, workers } = restartable((worker, index) => {
       if (index === 0)
@@ -1275,7 +1279,7 @@ describe('a worker that stops (E2-32)', () => {
     await expect(sdk.exportPng(document)).rejects.toThrow(STOPPED);
     expect(workers.map((worker) => worker.terminated)).toEqual([true, true]);
     const error = await sdk.exportPng(document).catch((thrown: unknown) => thrown);
-    expect(String(error)).toBe('RangeError: Invalid array length');
+    expect(String(error)).toBe(`Error: ${UNKNOWN}`);
     expect([...(await sdk.exportPng(document))]).toEqual([137, 80, 78, 71]);
     expect(workers).toHaveLength(3);
     expect(workers[2].terminated).toBe(false);
@@ -1287,13 +1291,14 @@ describe('a worker that stops (E2-32)', () => {
       return index === 0 ? 'compiled' : undefined;
     });
     const document = defaultDocument();
+    // The start fails with engine.unknown, not engine.crashed, so the page does not replace the worker.
     for (let index = 0; index < 5; index++) {
       const error = await sdk.validate(document).catch((thrown: unknown) => thrown);
-      expect(String(error)).toBe('RuntimeError: unreachable');
+      expect(String(error)).toBe(`Error: ${UNKNOWN}`);
     }
     expect(workers).toHaveLength(1);
     expect(workers[0].wasm.buildInfo).toHaveBeenCalledTimes(2);
-    expect(workers[0].wasm.validateDocument).not.toHaveBeenCalled();
+    expect(workers[0].wasm.validate).not.toHaveBeenCalled();
   });
 
   it("fails the start of a worker whose module traps in the warm-up's evaluate", async () => {
@@ -1302,10 +1307,10 @@ describe('a worker that stops (E2-32)', () => {
       return index === 0 ? 'compiled' : undefined;
     });
     const error = await sdk.validate(defaultDocument()).catch((thrown: unknown) => thrown);
-    expect(String(error)).toBe('RuntimeError: unreachable');
+    expect(String(error)).toBe(`Error: ${UNKNOWN}`);
     expect(workers).toHaveLength(1);
     expect(workers[0].wasm.evaluate).toHaveBeenCalledOnce();
-    expect(workers[0].wasm.validateDocument).not.toHaveBeenCalled();
+    expect(workers[0].wasm.validate).not.toHaveBeenCalled();
   });
 
   it('answers every call after a trap with engine.crashed, without calling the module again', async () => {
@@ -1320,11 +1325,12 @@ describe('a worker that stops (E2-32)', () => {
       port1.close();
       port2.close();
     });
-    const args = (document: unknown) => [[document], [], { puts: [], shared: [] }];
+    // The wire's arguments: the call's, and the resources the page shares (story E2-31).
+    const args = (...input: unknown[]) => [input, { puts: [], shared: [] }];
     const crashed = { version: 1, code: 'engine.crashed', message: STOPPED };
-    await expect(client.call('measure', args(defaultDocument()))).rejects.toEqual(crashed);
-    await expect(client.call('validate', args(defaultDocument()))).rejects.toEqual(crashed);
-    expect(wasm.validateDocument).not.toHaveBeenCalled();
+    await expect(client.call('measure', args(defaultDocument(), {}))).rejects.toEqual(crashed);
+    await expect(client.call('validate', args(new Uint8Array(2), { container: 'flat' }))).rejects.toEqual(crashed);
+    expect(wasm.validate).not.toHaveBeenCalled();
   });
 
   it('answers engine.crashed when the module traps as the worker puts a resource into it (story E2-35)', async () => {
@@ -1345,12 +1351,12 @@ describe('a worker that stops (E2-32)', () => {
       resources: [{ id: 'art', name: 'a.png', mimeType: 'image/png', sha256: key, data: '' }],
     };
     const path = [0, 'resources', 0, 'data'];
-    const call = [[document], [], { puts: [{ key, data: 'AAAA' }], shared: [{ path, key }] }];
+    const call = [[document, {}], { puts: [{ key, data: 'AAAA' }], shared: [{ path, key }] }];
     const crashed = { version: 1, code: 'engine.crashed', message: STOPPED };
-    await expect(client.call('validate', call)).rejects.toEqual(crashed);
+    await expect(client.call('measure', call)).rejects.toEqual(crashed);
     expect(wasm.putResource).toHaveBeenCalledOnce();
-    expect(wasm.validateDocument).not.toHaveBeenCalled();
-    await expect(client.call('measure', [[defaultDocument()], [], { puts: [], shared: [] }])).rejects.toEqual(crashed);
+    expect(wasm.measure).not.toHaveBeenCalled();
+    await expect(client.call('measure', [[defaultDocument(), {}], { puts: [], shared: [] }])).rejects.toEqual(crashed);
   });
 
   it('fails the calls of a worker that could not start with engine.unknown, and starts another for the next', async () => {
@@ -1367,7 +1373,7 @@ describe('a worker that stops (E2-32)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // Every worker's module traps in `validate`, and measures as usual.
     const { sdk, workers } = restartable((worker) => {
-      worker.validateDocument.mockImplementation(trap);
+      worker.validate.mockImplementation(trap);
     });
     const document = defaultDocument();
     for (let index = 0; index < 4; index++) await expect(sdk.validate(document)).rejects.toThrow(STOPPED);
@@ -1388,19 +1394,19 @@ describe('a worker that stops (E2-32)', () => {
   });
 
   it('starts the count of workers that stopped again on any answer of a worker, an error included', async () => {
-    // Every worker's module traps in `validate`, and fails to measure with the Rust error's text.
+    // Every worker's module traps in `validate`, and fails to measure with a wire error of its own.
     const { sdk, workers } = restartable((worker) => {
-      worker.validateDocument.mockImplementation(trap);
+      worker.validate.mockImplementation(trap);
       worker.measure.mockImplementation(() => {
-        throw 'layout failed';
+        throw TOO_LARGE;
       });
     });
     const document = defaultDocument();
     for (let index = 0; index < 3; index++) await expect(sdk.validate(document)).rejects.toThrow(STOPPED);
-    await expect(sdk.measure!(document)).rejects.toBe('layout failed');
+    await expect(sdk.measure!(document)).rejects.toBeInstanceOf(StudioSdkError);
     for (let index = 0; index < 2; index++) await expect(sdk.validate(document)).rejects.toThrow(STOPPED);
     // Five workers stopped, but not in a row: the next starts at once.
-    await expect(sdk.measure!(document)).rejects.toBe('layout failed');
+    await expect(sdk.measure!(document)).rejects.toBeInstanceOf(StudioSdkError);
     expect(workers).toHaveLength(6);
   });
 

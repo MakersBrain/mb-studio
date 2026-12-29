@@ -20,6 +20,8 @@ export {
   type ShapePaint,
 } from './editor-metadata.js';
 export * from './batch-jobs.js';
+// The editor's `Engine` over the engine's two hosts (story E3-21b).
+export * from './editor-engine.js';
 export * from './engine.js';
 export * from './inline-host.js';
 // The v6 document the outputs send to the engine (story E3-21).

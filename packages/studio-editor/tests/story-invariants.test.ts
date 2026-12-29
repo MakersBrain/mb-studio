@@ -29,7 +29,7 @@ import { emptyCarry } from '../src/core/v5-carry.js';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { expandClonedZones } from '../src/core/geometry/zones.js';
 import { materializeRecord, materializeZonePages } from '../src/core/template/materialize.js';
-import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { emptyLayout } from '../src/core/template/layout.js';
 import {
   pageZones,
@@ -44,9 +44,10 @@ import {
 import { transformFromMm } from '../src/model/units.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
 import { zoneFromMm } from './helpers/page.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 // The engine fills the editor's records since story E3-22; the TypeScript materialization stays until E3-26.
-const engine = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+const engine = studioMethods(studioNode as unknown as StudioSdkWasm);
 
 function rng(seed: number) {
   let s = seed >>> 0;

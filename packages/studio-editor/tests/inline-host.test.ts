@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import * as studioNode from '@makersbrain/studio-sdk/node';
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import corpus from '../../../../mb-studio-sdk/fixtures/template/corpus.json';
 import type { EvaluationContext } from '../src/core/template/context.js';
@@ -69,6 +70,9 @@ const module = () => ({
   buildInfo: vi.fn(() => studioNode.buildInfo()),
   evaluate: vi.fn((source: string, contextJson: string) => studioNode.evaluate(source, contextJson)),
   retainResources: vi.fn((keepJson: string) => studioNode.retainResources(keepJson)),
+  putResource: vi.fn((sha256: string, mediaType: string, bytes: Uint8Array) =>
+    studioNode.putResource(sha256, mediaType, bytes),
+  ),
   fields: vi.fn((document: Uint8Array) => studioNode.fields(document)),
   resolveRecord: vi.fn((document: Uint8Array, recordJson: string, optionsJson: string) =>
     studioNode.resolveRecord(document, recordJson, optionsJson),
@@ -225,6 +229,28 @@ describe('createInlineHost', () => {
     });
     expect(() => started.retainResources([])).toThrow(WebAssembly.RuntimeError);
     expect([...started.resources.keys()]).toEqual([a]);
+  });
+
+  it("puts a font in the module's store and its own, and keeps nothing of bytes of another hash (E3-21b)", () => {
+    const studio = module();
+    const started = createInlineHost(studio);
+    const bytes = new Uint8Array([1, 2, 3]);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    started.putResource(sha256, 'font/ttf', bytes);
+    expect(studio.putResource.mock.calls).toEqual([[sha256, 'font/ttf', bytes]]);
+    expect(started.resources.get(sha256)).toEqual({ mediaType: 'font/ttf', bytes });
+    const other = 'c'.repeat(64);
+    expect(outcome(() => (started.putResource(other, 'font/ttf', bytes), ''))).toEqual({
+      error: expect.objectContaining({ version: 1, code: 'resource.hash_mismatch' }) as unknown,
+    });
+    expect(started.resources.has(other)).toBe(false);
+    studio.putResource.mockImplementation(() => {
+      throw 'not an engine error';
+    });
+    expect(outcome(() => (started.putResource(other, 'font/ttf', bytes), ''))).toEqual({
+      error: expect.objectContaining({ code: 'engine.unknown' }) as unknown,
+    });
+    started.retainResources([]);
   });
 
   it('does not start where the module evaluates differently, has no evaluate, or traps', () => {

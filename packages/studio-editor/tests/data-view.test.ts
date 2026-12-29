@@ -7,10 +7,11 @@ import { recordsFor, suggestMapping, prepareDraft, starterBindings } from '../sr
 import { parseDocument, serializeDocument } from '../src/formats/files.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import { createInlineHost } from '../src/engine/inline-host.js';
-import { createStudioMethods } from '../src/engine/printer-sdk-adapter.js';
+
 import type { StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { fieldsDocument } from '../src/engine/template-hosts.js';
 import type { LabelDocument } from '../src/model/model.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 // The engine lists a layout's inputs and fills its records (story E3-22).
 const studio = studioNode as unknown as StudioSdkWasm;
@@ -67,7 +68,7 @@ describe('data selection', () => {
     const draft = prepareDraft(layout, data, quantity, []);
     expect(layout.data!.records).toEqual([]);
     expect(draft.document.id).not.toBe(layout.id);
-    const filled = await createStudioMethods(studio).materializeRecord(draft.document, data.records[1]);
+    const filled = await studioMethods(studio).materializeRecord(draft.document, data.records[1]);
     expect(filled.stories).toMatchObject([{ text: 'ID-0018' }, { text: 'Maker' }]);
     expect(parseDocument(await serializeDocument(draft.document, emptyCarry())).data).toMatchObject({
       quantityField: 'Copies',

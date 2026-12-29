@@ -12,20 +12,20 @@ import {
   type ValidateOptions,
   type ValidationResult,
 } from '../src/engine/engine.js';
-import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
+import { MAX_DOCUMENT_BYTES } from '../src/engine/engine-methods.js';
 import { cancelledError, unknownError } from '../src/engine/host.js';
 import {
   createPrinterMethods,
-  createStudioMethods,
   parseBuildInfo,
   type PrinterSdkWasm,
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
 import { createWorkerSdk, serveEngine, type EngineModules } from '../src/engine/worker-sdk.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E2-40: `Engine.validate` for v6, over `mb_studio_render::model::validate` with both containers (E1-05), in the
- * Studio module (`validate`) and on the worker host (`validateV6` of the worker SDK, typed as `Engine.validate`).
+ * Studio module (`validate`) and on the worker host (`validate` of the editor's `Engine`, since story E3-21b).
  *
  * The cases are mb-studio-sdk's `fixtures/engine-errors.json`, read from the checkout the linked package is built from
  * (in CI, the checkout at `.github/studio-sdk-ref`): `validationCases` gives every v6 fixture of E1-05 with the result
@@ -108,12 +108,13 @@ describe('Engine.validate in the Studio module (E2-40)', () => {
   });
 
   it('gives the same results through the adapter in one host', async () => {
-    const methods = createStudioMethods(studio);
+    const methods = studioMethods(studio);
     for (const test of fixture.validationCases) {
       const [document, options] = test.args;
-      expect(recorded(test.name, await methods.validateV6(documentBytes(document), options.$json)), test.name).toEqual(
-        test.result,
-      );
+      expect(
+        recorded(test.name, await methods.engine.validate(documentBytes(document), options.$json)),
+        test.name,
+      ).toEqual(test.result);
     }
   });
 });
@@ -161,7 +162,7 @@ describe('Engine.validate through the engine worker (E2-40)', () => {
     for (const test of fixture.validationCases) {
       const [document, options] = test.args;
       const bytes = documentBytes(document);
-      const result = await sdk.validateV6(bytes, options.$json);
+      const result = await sdk.engine.validate(bytes, options.$json);
       expect(recorded(test.name, result), test.name).toEqual(test.result);
       if (result.valid)
         expect(result.document, test.name).toEqual(
@@ -177,7 +178,7 @@ describe('Engine.validate through the engine worker (E2-40)', () => {
       [{ container: 'e2-36-marker'.repeat(1_398_102) } as unknown as ValidateOptions, 'request.too_large'],
     ];
     for (const [options, code] of cases) {
-      const error = await failure(sdk.validateV6(bytes, options));
+      const error = await failure(sdk.engine.validate(bytes, options));
       expect(isEngineError(error), code).toBe(true);
       expect(error, code).toEqual(fixture.cases.find((test) => test.error.code === code)!.error);
       expect(JSON.stringify(error)).not.toMatch(MARKERS);
@@ -195,11 +196,11 @@ describe('Engine.validate through the engine worker (E2-40)', () => {
     const controller = new AbortController();
     controller.abort();
     const bytes = new TextEncoder().encode('{}');
-    expect(await failure(sdk.validateV6(bytes, { container: 'flat' }, { signal: controller.signal }))).toEqual(
+    expect(await failure(sdk.engine.validate(bytes, { container: 'flat' }, { signal: controller.signal }))).toEqual(
       cancelledError(),
     );
-    const methods = createStudioMethods(studio);
-    expect(await failure(methods.validateV6(bytes, { container: 'flat' }, { signal: controller.signal }))).toEqual(
+    const methods = studioMethods(studio);
+    expect(await failure(methods.engine.validate(bytes, { container: 'flat' }, { signal: controller.signal }))).toEqual(
       cancelledError(),
     );
   });
@@ -214,12 +215,12 @@ describe('Engine.validate through the engine worker (E2-40)', () => {
     };
     const worker = connect(() => ({ studio: trapping }));
     try {
-      const error = await failure(worker.sdk.validateV6(new Uint8Array(2), { container: 'package' }));
+      const error = await failure(worker.sdk.engine.validate(new Uint8Array(2), { container: 'package' }));
       expect(error).toEqual(crashedError());
     } finally {
       worker.close();
     }
-    expect(await failure(createStudioMethods(trapping).validateV6(new Uint8Array(2), { container: 'package' }))).toBe(
+    expect(await failure(studioMethods(trapping).engine.validate(new Uint8Array(2), { container: 'package' }))).toBe(
       trap,
     );
   });
@@ -235,11 +236,11 @@ describe('Engine.validate through the engine worker (E2-40)', () => {
       const worker = connect(() => ({ studio: throwing }));
       const errors: unknown[] = [];
       try {
-        errors.push(await failure(worker.sdk.validateV6(new Uint8Array(2), { container: 'flat' })));
+        errors.push(await failure(worker.sdk.engine.validate(new Uint8Array(2), { container: 'flat' })));
       } finally {
         worker.close();
       }
-      errors.push(await failure(createStudioMethods(throwing).validateV6(new Uint8Array(2), { container: 'flat' })));
+      errors.push(await failure(studioMethods(throwing).engine.validate(new Uint8Array(2), { container: 'flat' })));
       for (const error of errors) {
         expect(error, String(thrown)).toEqual(unknownError());
         expect(error).not.toBeInstanceOf(Error);
@@ -261,11 +262,11 @@ describe('Engine.validate through the engine worker (E2-40)', () => {
         return studio.validate(json, options);
       },
     };
-    expect(await createStudioMethods(recording).validateV6(bytes, { container: 'flat' })).toEqual(expected);
+    expect(await studioMethods(recording).engine.validate(bytes, { container: 'flat' })).toEqual(expected);
     const posted: number[] = [];
     const worker = connect(() => ({ studio: recording }), posted);
     try {
-      expect(await worker.sdk.validateV6(bytes, { container: 'flat' })).toEqual(expected);
+      expect(await worker.sdk.engine.validate(bytes, { container: 'flat' })).toEqual(expected);
     } finally {
       worker.close();
     }
@@ -274,7 +275,7 @@ describe('Engine.validate through the engine worker (E2-40)', () => {
     expect(Math.max(...posted)).toBe(MAX_DOCUMENT_BYTES + 1);
     // A document at the limit reaches the module whole.
     received.length = 0;
-    await createStudioMethods(recording).validateV6(bytes.subarray(0, MAX_DOCUMENT_BYTES), { container: 'flat' });
+    await studioMethods(recording).engine.validate(bytes.subarray(0, MAX_DOCUMENT_BYTES), { container: 'flat' });
     expect(received).toEqual([MAX_DOCUMENT_BYTES]);
   });
 });

@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import {
   bytesSource,
-  createStudioMethods,
+  createLocalEngine,
   isPackageError,
   openPackage,
   packageDocumentJson,
@@ -25,7 +25,7 @@ import {
 import { isEngineError } from '../../packages/studio-editor/src/engine/engine.js';
 import type { StudioDocument } from '../../packages/studio-editor/src/model/generated.js';
 
-const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+const engine = createLocalEngine(studioNode as unknown as StudioSdkWasm);
 
 async function writePackageFile(input: string, output: string, generatorVersion: string) {
   const document = JSON.parse(readFileSync(input, 'utf8')) as StudioDocument;
@@ -35,7 +35,7 @@ async function writePackageFile(input: string, output: string, generatorVersion:
   // Read back as Studio opens it: every entry checked, the document validated as a package holds it. Node's
   // DecompressionStream is the lenient one, so the browser floor is not checked here (tests/package-reader.test.ts).
   const opened = await openPackage(bytesSource(bytes), {
-    validate: (json) => methods.validateV6(json, { container: 'package' }),
+    validate: (json) => engine.validate(json, { container: 'package' }),
     mode: 'eager',
     checkFloor: false,
   });

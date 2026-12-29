@@ -8,16 +8,17 @@
  * The inline host evaluates templates (`evaluate`, story E2-39), synchronously, in the module's `evaluate`, and lists a
  * v6 document's fields and resolves a record's derived columns (`fields` and `resolveRecord`, story E3-04). Since story
  * E3-22 the canvas and the panels evaluate their templates here, or in the worker where the page has no inline host.
- * Its resource store, keyed by SHA-256, holds the fonts its calls read (`putResource` takes the media type), and so
- * stays empty until `measureText` arrives in E4. `retainResources` (story E2-47) keeps in it, and in the module's own store,
- * only the hashes the editor lists, as the engine worker does in its own.
+ * Its resource store, keyed by SHA-256, holds the fonts its calls read: the editor's `Engine` (`editor-engine.ts`,
+ * story E3-21b) puts each font it is given there (`putResource`) before the worker's store, and nothing reads them
+ * until `measureText` arrives in E4. `retainResources` (story E2-47) keeps in it, and in the module's own store, only
+ * the hashes the editor lists, as the engine worker does in its own.
  */
 import type { EvaluationContext } from '../core/template/context.js';
 import type { StudioDocument } from '../model/generated.js';
 import { isEngineError, type DataRecord, type DocumentFields, type ResolveOptions } from './engine.js';
 import { isTrap, unknownError } from './host.js';
 import { parseBuildInfo, type SdkBuildInfo, type StudioSdkWasm } from './printer-sdk-adapter.js';
-import { v6Evaluate, v6Fields, v6ResolveRecord } from './v6-methods.js';
+import { v6Evaluate, v6Fields, v6ResolveRecord } from './module-engine.js';
 
 /** A resource the inline host holds: its bytes and media type. */
 export interface InlineResource {
@@ -28,7 +29,7 @@ export interface InlineResource {
 export interface InlineHost {
   /** The build of the page's instance of the Studio module. */
   readonly buildInfo: SdkBuildInfo;
-  /** The resources the inline host holds, by SHA-256: none in E2. */
+  /** The resources the inline host holds, by SHA-256: the fonts `putResource` was given. */
   readonly resources: ReadonlyMap<string, InlineResource>;
   /**
    * `Engine.evaluate`: evaluates a `{{field}}` template against a record in the module, synchronously, with the result
@@ -58,6 +59,12 @@ export interface InlineHost {
    * and then keeps everything; a trap is rethrown as it is.
    */
   retainResources(keep: readonly string[]): void;
+  /**
+   * `Engine.putResource` in this host (story E3-21b): puts `bytes` into the module's store under `sha256`, and keeps
+   * them in `resources`. It throws the module's `EngineError`, `resource.hash_mismatch` for bytes of another hash, and
+   * then keeps nothing; a trap is rethrown as it is.
+   */
+  putResource(sha256: string, mediaType: string, bytes: Uint8Array): void;
 }
 
 /**
@@ -80,7 +87,10 @@ const WARM_UP: readonly { source: string; context: EvaluationContext; result: st
 
 /** Makes the inline host of an initialised instance of the Studio module, and makes the calls it makes as it starts. */
 export function createInlineHost(
-  studio: Pick<StudioSdkWasm, 'buildInfo' | 'evaluate' | 'retainResources' | 'fields' | 'resolveRecord'>,
+  studio: Pick<
+    StudioSdkWasm,
+    'buildInfo' | 'evaluate' | 'retainResources' | 'fields' | 'resolveRecord' | 'putResource'
+  >,
 ): InlineHost {
   const buildInfo = parseBuildInfo(studio.buildInfo());
   if (typeof studio.evaluate !== 'function')
@@ -115,5 +125,14 @@ export function createInlineHost(
     fields: (document) => v6Fields(studio, document),
     resolveRecord: (document, record, options) => v6ResolveRecord(studio, document, record, options),
     retainResources,
+    putResource(sha256, mediaType, bytes) {
+      try {
+        studio.putResource(sha256, mediaType, bytes);
+      } catch (error) {
+        if (isTrap(error) || isEngineError(error)) throw error;
+        throw unknownError();
+      }
+      resources.set(sha256, { mediaType, bytes });
+    },
   };
 }

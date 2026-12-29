@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { fieldsDocument, templateOptions, type TemplateHosts } from '../src/engine/template-hosts.js';
 import { createTextFit, textView } from '../src/ui/canvas/text-fit.js';
 import { activePage, defaultDocument, type TextElement } from '../src/model/model.js';
@@ -12,6 +12,7 @@ import { engine as inline, thrown } from './helpers/template-engine.js';
 import { derivedValue } from './helpers/runes.svelte.js';
 import { explainTemplate } from '../src/engine/template-hosts.js';
 import { unknownError } from '../src/engine/host.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /** The worker host over the inline host, each call answered a turn later, counted. */
 function worker() {
@@ -194,7 +195,7 @@ describe('the locale and date of every record (decision 18)', () => {
       },
     ]);
     document.data = { fields: [{ key: 'price' }], records: [{ price: '4.5' }], previewRecord: 0, derived };
-    const filled = await createStudioMethods(studioNode as unknown as StudioSdkWasm).materializeRecord(
+    const filled = await studioMethods(studioNode as unknown as StudioSdkWasm).materializeRecord(
       document,
       document.data.records[0],
     );
@@ -458,7 +459,7 @@ describe('the zone batch (decision 18)', () => {
       throw refused;
     });
     const module = { ...studioNode, materializeZoneBatchV6 } as unknown as StudioSdkWasm;
-    const methods = createStudioMethods(module);
+    const methods = studioMethods(module);
     const document = defaultDocument('2026-12-29T00:00:00Z');
     const records = [{ name: 'Ada' }];
     await expect(

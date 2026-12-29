@@ -14,9 +14,9 @@
  *   (`PrinterWorkerMethod`), and every other method on the page (`PrinterPageMethod`), because `execute` drives the
  *   page's transports (Web Bluetooth, WebUSB, Web Serial, the local agent). A print is one worker call,
  *   `Engine.planPrint`, which renders the job's pages and plans them where both modules are, so the pages never
- *   cross to the page. Today's v5 path sends the documents in page-driven parts instead: `renderPrintPart` for each
- *   part but the last, `planPrintPart` for the last, which also plans, and `dropPrint` where the job fails or is
- *   cancelled (`worker-sdk.ts`). The worker compiles the printer module and posts it to the page in a message of its
+ *   cross to the page. The page sends the job in parts (stories E2-45a and E3-05): `renderPrintPart` for each part
+ *   but the last, `planPrintPart` for the last, which also plans, and `dropPrint` where the job fails or is cancelled
+ *   (`createPlanPrint` in `module-engine.ts`). The worker compiles the printer module and posts it to the page in a message of its
  *   own (`EnginePrinterModule`), which the page instantiates instead of compiling it.
  * - `HostMessage` is the worker message envelope, generic over a method table; `EngineMessage` is its instance for
  *   the engine's worker methods, with the printer module's message. It carries only structured-clone data and
@@ -26,15 +26,12 @@
  *
  * mb-studio-sdk's `docs/engine-api.md` names the Rust function E2 exports for each method, describes the resource
  * store, the synchronous calls and what crosses as bytes, and maps each of today's 31 WebAssembly functions to a
- * method here. `@makersbrain/studio-editor/engine` exports the file since story E2-40, as the contract E3 builds on;
- * it is a target that only parts of the editor fulfil yet. The envelope is implemented (`host.ts`), `Engine.evaluate`
- * runs on the inline host (`inline-host.ts`, E2-39) and `Engine.validate` in the engine worker, as `validateV6` of the
- * worker SDK (`worker-sdk.ts`, E2-40); since story E3-04 so do `fields` and `resolveRecord` on the inline host, and
- * `renderPage`, `measure`, `materialize`, `planZoneBatch` and `materializeZoneBatch` in the worker, on the same
- * bridge (`StudioValidator`), and since story E3-05 `export`, `planSheet`, `importPdf`, `importLaPoste`, `planPrint`
- * and E3-06's `projectForPrint`; since story E3-22 the worker answers `evaluate` too, and the editor evaluates its
- * templates with the engine alone; no object implements `Engine` or `PrinterClient` as a whole yet, and the
- * printer adapter keeps today's `PrinterSdk` shape (see `PrinterClient`). Besides the model and core types, the file
+ * method here. `@makersbrain/studio-editor/engine` exports the file since story E2-40, as the contract E3 builds on.
+ * Since story E3-21b the editor holds an `Engine` (`EditorEngine`, `editor-engine.ts`): its synchronous calls run on
+ * the inline host (`inline-host.ts`; `measureText` waits for E4), and its worker methods in the engine worker, whose
+ * method table serves them under these names (`engine-methods.ts`, `worker-sdk.ts`). The editor's call sites still
+ * take the adapter's `PrinterSdk` shape (`printer-sdk-adapter.ts`), whose document methods call this `Engine`; no
+ * object implements `PrinterClient` as a whole yet (see `PrinterClient`). Besides the model and core types, the file
  * reuses the printer, plan and sheet types of `sdk-types.ts` and `materialization.ts`, which hold no document.
  * `EvaluationContext` comes from `core/template/context.ts`, apart from the TypeScript evaluator, which the root entry
  * keeps until E3-26, so the type outlives it. Its `now` is page only: the engine takes `currentDate`.

@@ -13,32 +13,32 @@
 //   `editor` raster; every pixel opaque black or white, and the same size, black dots and SHA-256 of the dots packed
 //   eight to a byte, most significant bit first, as the SDK's `tests/engine_v6.rs` packs them.
 // - Each record of fixtures/thermal-plan/records.json whose documents are all goldens (the 284 of the v5 corpus) is
-//   replayed through the engine's `planPrint` (`planPrintV6`, in one host) with the record's printer and options: the
-//   printer module's plan must have the record's length and SHA-256, or its error the code of the record's error text
-//   (the printer SDK's fixtures/printer-errors.json). A record of a golden with a `v6` raster expects the plan of
-//   fixtures/engine-print.json instead, as the SDK's `tests/engine_print.rs` writes it.
-// - Each such record is replayed too through the editor's own print, the adapter's `planPrint`
-//   (`createPrinterSdk`: each document's page drawn by `renderMonoPageV6` from the v6 document the adapter writes,
-//   then the printer module's `plan`), with the record's v5 files (tools/convert-v5/fixtures/v5) opened as the editor
-//   opens them today (`parseDocument`) and a continuous one prepared for output as the print routes prepare it. It
-//   must give the same plan or error.
+//   replayed through the engine's `planPrint` (the editor's `Engine` in one host, `createLocalEngine`) with the
+//   record's printer and options: the printer module's plan must have the record's length and SHA-256, or its error
+//   the code of the record's error text (the printer SDK's fixtures/printer-errors.json). A record of a golden with a
+//   `v6` raster expects the plan of fixtures/engine-print.json instead, as the SDK's `tests/engine_print.rs` writes it.
+// - Each such record is replayed too through the editor's own print (story E3-21b), the adapter's `planPrint`
+//   (`createPrinterSdk`: the `Engine`'s `planPrint` of a v6 `PrintSource` of the documents as the adapter writes them,
+//   each page drawn by `renderMonoPageV6`, then the printer module's `plan`), twice: with the record's goldens opened as
+//   the editor opens a v6 file, their bytes in the page's index, and with its v5 files (tools/convert-v5/fixtures/v5)
+//   opened as the editor opens them today (`parseDocument`), a continuous one prepared for output as the print routes
+//   prepare it. Each must give the same plan or error.
 //
 // The Studio and printer modules are the Node builds of the sibling checkouts (`@makersbrain/studio-sdk/node`,
 // `@makersbrain/printer-sdk/node`), which CI builds at the pinned commits.
 import { isEngineError, type JobOptions } from '../../packages/studio-editor/src/engine/engine.js';
+import { createLocalEngine } from '../../packages/studio-editor/src/engine/editor-engine.js';
 import { engineDocument, outputProfile } from '../../packages/studio-editor/src/engine/engine-document.js';
 import {
   createPrinterSdk,
-  createStudioMethods,
-  createV6PrintMethods,
-  createV6PrintPlanner,
   type PrinterSdkWasm,
   type StudioSdkWasm,
 } from '../../packages/studio-editor/src/engine/printer-sdk-adapter.js';
 import type { PrintJobOptions } from '../../packages/studio-editor/src/engine/sdk-types.js';
 import { PrinterModuleError } from '../../packages/studio-editor/src/engine/printer-error.js';
 import { StudioSdkError } from '../../packages/studio-editor/src/engine/studio-errors.js';
-import { documentBytes } from '../../packages/studio-editor/src/engine/v6-methods.js';
+import { documentBytes } from '../../packages/studio-editor/src/engine/module-engine.js';
+import { resourceData } from '../../packages/studio-editor/src/core/resource-data.js';
 import { emptyCarry } from '../../packages/studio-editor/src/core/v5-carry.js';
 import { parseDocument } from '../../packages/studio-editor/src/formats/files.js';
 import { readFlatFile, takeResourceData } from '../../packages/studio-editor/src/formats/flat-file.js';
@@ -117,13 +117,24 @@ const planJson = (plan: unknown) =>
 
 const encoder = new TextEncoder();
 
-/** The golden `text` opened as the editor opens a v6 file, and written as the outputs send it to the engine. */
-async function openedGolden(text: string, modules: CorpusModules): Promise<StudioDocument> {
-  const opened = await readFlatFile(encoder.encode(text), { validate: createStudioMethods(modules.studio).validateV6 });
-  const { document, blobs } = takeResourceData(opened);
+/**
+ * The golden `text` opened as the editor opens a v6 file, its resources' bytes put in the page's index as the editor
+ * keeps them (`opened`), and written as the outputs send it to the engine (`sent`).
+ */
+async function openedGolden(
+  text: string,
+  modules: CorpusModules,
+): Promise<{ opened: LabelDocument; sent: StudioDocument }> {
+  const read = await readFlatFile(encoder.encode(text), { validate: createLocalEngine(modules.studio).validate });
+  const { document, blobs } = takeResourceData(read);
   const data = new Map<string, string>();
-  for (const [hash, blob] of blobs) data.set(hash, Buffer.from(await blob.arrayBuffer()).toString('base64'));
-  return engineDocument(document as LabelDocument, (resource) => data.get(resource.sha256) ?? '');
+  for (const [hash, blob] of blobs) {
+    resourceData.put(hash, blob);
+    data.set(hash, Buffer.from(await blob.arrayBuffer()).toString('base64'));
+  }
+  // The model's form: a list of resources, which v6 may leave out.
+  const opened = { ...document, resources: document.resources ?? [] } as LabelDocument;
+  return { opened, sent: engineDocument(opened, (resource) => data.get(resource.sha256) ?? '') };
 }
 
 /** What the check found: its problems, and how many rasters and plans it compared, plans through each print. */
@@ -148,21 +159,28 @@ function editorPrint(modules: CorpusModules, texts: string[]): EditorPrint {
   });
 }
 
-/** The v5 file `text` opened as the editor opens it today, prepared for output when its label is continuous. */
-async function openedV5(text: string, sdk: EditorPrint): Promise<LabelDocument> {
-  const document = parseDocument(text, emptyCarry());
+/** `document` prepared for output, as the print routes prepare it, when its label is continuous. */
+async function prepared(document: LabelDocument, sdk: EditorPrint): Promise<LabelDocument> {
   return pageShape(document) === 'continuous'
     ? (await prepareDocumentForOutput(document, { measurer: sdk })).document
     : document;
+}
+
+/** The v5 file `text` opened as the editor opens it today, prepared for output when its label is continuous. */
+async function openedV5(text: string, sdk: EditorPrint): Promise<LabelDocument> {
+  return prepared(parseDocument(text, emptyCarry()), sdk);
 }
 
 /** Checks `corpus` with `modules`, as the module's comment says. */
 export async function checkCorpus(corpus: V6Corpus, modules: CorpusModules): Promise<CorpusResult> {
   const problems: string[] = [];
   const sent = new Map<string, StudioDocument>();
+  const goldens = new Map<string, LabelDocument>();
   for (const [name, text] of corpus.goldens) {
     try {
-      sent.set(name, await openedGolden(text, modules));
+      const { opened, sent: document } = await openedGolden(text, modules);
+      sent.set(name, document);
+      goldens.set(name, opened);
     } catch (error) {
       problems.push(`${name}: the editor cannot open it: ${describe(error)}`);
     }
@@ -207,6 +225,11 @@ export async function checkCorpus(corpus: V6Corpus, modules: CorpusModules): Pro
     if (!opened.has(name)) opened.set(name, openedV5(corpus.v5Files.get(name) ?? '', sdk));
     return opened.get(name)!;
   };
+  const preparedGoldens = new Map<string, Promise<LabelDocument>>();
+  const golden = (name: string) => {
+    if (!preparedGoldens.has(name)) preparedGoldens.set(name, prepared(goldens.get(name)!, sdk));
+    return preparedGoldens.get(name)!;
+  };
   let plans = 0;
   for (const record of corpus.plans) {
     if (!record.documents.every((id) => id.startsWith('v5/') && corpus.goldens.has(id.slice(3)))) continue;
@@ -221,19 +244,24 @@ export async function checkCorpus(corpus: V6Corpus, modules: CorpusModules): Pro
     plans++;
     const problem = await replay(record, documents as StudioDocument[], expected, corpus, modules);
     if (problem) problems.push(`${record.name}: ${problem}`);
-    // The editor's own print of the record's v5 files.
-    texts.length = 0;
-    let error: unknown;
-    try {
-      const printer = printers.find((item) => item.id === record.model);
-      if (!printer) throw new Error(`the printer module has no printer ${record.model}`);
-      const sources = await Promise.all(record.documents.map((id) => open(id.slice(3))));
-      await sdk.planPrint!({ documents: sources }, printer, printOptions(record));
-    } catch (thrown) {
-      error = thrown;
+    // The editor's own print of the record's goldens, then of its v5 files.
+    for (const [files, openedAs] of [
+      ['goldens', golden],
+      ['v5 files', open],
+    ] as const) {
+      texts.length = 0;
+      let error: unknown;
+      try {
+        const printer = printers.find((item) => item.id === record.model);
+        if (!printer) throw new Error(`the printer module has no printer ${record.model}`);
+        const sources = await Promise.all(record.documents.map((id) => openedAs(id.slice(3))));
+        await sdk.planPrint({ documents: sources }, printer, printOptions(record));
+      } catch (thrown) {
+        error = thrown;
+      }
+      const outcome = compared(expected, error, texts, corpus);
+      if (outcome) problems.push(`${record.name}: through the editor's print of its ${files}, ${outcome}`);
     }
-    const outcome = compared(expected, error, texts, corpus);
-    if (outcome) problems.push(`${record.name}: through the editor's print, ${outcome}`);
   }
   return { problems, rasters, plans };
 }
@@ -278,10 +306,10 @@ async function replay(
       return plan;
     },
   };
-  const engine = createV6PrintMethods(createV6PrintPlanner(modules.studio, () => printers));
+  const engine = createLocalEngine(modules.studio, { printers: () => printers });
   let error: unknown;
   try {
-    await engine.planPrintV6({ documents }, record.model, jobOptions(record));
+    await engine.planPrint({ documents }, record.model, jobOptions(record));
   } catch (thrown) {
     error = thrown;
   }

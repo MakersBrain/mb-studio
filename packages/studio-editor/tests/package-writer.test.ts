@@ -10,7 +10,6 @@ import {
   PACKAGE_WRITE_ERRORS,
   blobSource,
   bytesSource,
-  createStudioMethods,
   isPackageError,
   openPackage,
   openedPackageResources,
@@ -42,6 +41,7 @@ import { sha256Hex } from './helpers/package/fixtures.js';
 import { sdkFile } from './helpers/package/sdk.js';
 import { checkWriterRules } from './helpers/package/writer-rules.js';
 import { png } from './helpers/package/zip-writer.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-18: the `.mbs` package writer (`engine/package/writer.ts`) and the generic zip module under it
@@ -58,9 +58,9 @@ import { png } from './helpers/package/zip-writer.js';
  * as the story's reference run does.
  */
 
-const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
-const validate = (json: Uint8Array) => methods.validateV6(json, { container: 'package' });
-const engine = { validate: methods.validateV6 };
+const methods = studioMethods(studioNode as unknown as StudioSdkWasm);
+const validate = (json: Uint8Array) => methods.engine.validate(json, { container: 'package' });
+const engine = { validate: methods.engine.validate };
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const VERSION = '0.1.0-test';

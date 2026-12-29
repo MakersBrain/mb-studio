@@ -38,17 +38,19 @@ For each converted golden `<name>` (`check.ts`):
   and the size, the count of black dots and the SHA-256 of the dots packed
   eight to a byte must match.
 - Each plan record whose documents are all goldens, 284 of them, is
-  replayed through the engine's `planPrint` with the record's printer and
-  options. The printer module's plan must have the record's length and
-  SHA-256, or its error the code of the record's error text. A record of a
-  golden with a `v6` raster expects the plan of `fixtures/engine-print.json`.
+  replayed through the engine's `planPrint` (the editor's `Engine` in one
+  host) with the record's printer and options. The printer module's plan
+  must have the record's length and SHA-256, or its error the code of the
+  record's error text. A record of a golden with a `v6` raster expects the
+  plan of `fixtures/engine-print.json`.
 - Each such record is replayed again through the editor's own print, the
-  adapter's `planPrint` (`createPrinterSdk`, which draws each page with
-  `renderMonoPageV6` from the v6 document it writes and plans them with the
-  printer module), with the record's v5 files
-  (`tools/convert-v5/fixtures/v5`) opened as the editor opens them today
-  and a continuous label prepared for output as the print routes prepare
-  it. It must give the same plan or error code.
+  adapter's `planPrint` (`createPrinterSdk`, which sends the `Engine`'s
+  `planPrint` a v6 `PrintSource` of the documents as it writes them, story
+  E3-21b), twice: with the record's goldens opened as the editor opens a
+  v6 file, their bytes in the page's index, and with its v5 files
+  (`tools/convert-v5/fixtures/v5`) opened as the editor opens them today,
+  a continuous label prepared for output as the print routes prepare it.
+  Each must give the same plan or error code.
 
 `tests/pure/v6-corpus.test.ts` runs the same check, and shows that it
 fails when one pixel of a raster or one byte of a plan differs, through
