@@ -257,7 +257,7 @@ Track D, files                E4-47 -> E4-02 -> E4-23 (needs E4-05 to E4-07) -> 
 (mb-studio-sdk)               E4-23 -> E4-25 (needs E4-19), E4-26; E4-24 -> E4-27
                               E4-24 + E4-25 + E4-26 + E4-27 -> E4-28
                               E4-29 (needs E4-05 to E4-08) -> E4-30 (needs E4-12, E4-24)
-Track E, editor               E4-36 (owner, now); E4-40 (spike, now); E4-49 (now)
+Track E, editor               E4-36 (owner, now); E4-40 (spike, now); E4-49 and E4-50 (now)
 (mb-studio)                   after E3: E4-15, E4-21 -> E4-22 + E4-37 (one release)
                               E4-21 -> E4-25's worker half; E4-28 -> E4-32
                               E4-37 -> E4-38, E4-39; E4-33 -> E4-31; E4-34, E4-35
@@ -268,16 +268,15 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
 - **Can start now** (work that needs nothing from E3 still being built):
   E4-01 and E4-02 (E4-02's separations test waits for E4-47's tools),
   E4-03, E4-04, E4-16 (with its rebase notes), E4-20, E4-47, E4-36 (the
-  owner's phone run), E4-40 (a spike on a kept branch) and E4-49.
-  Then, inside the SDK tracks, E4-05 to E4-14, E4-17 to E4-19 and E4-23 to
-  E4-30 as their E4 predecessors land, with their mb-studio halves:
-  E4-19's `greyOf`, E4-24's notice, E4-27's attachment from E3-18's
-  writer (merged), E4-28's offline export and E4-30's request type. Of
-  these, only two parts need an E3 story still being built: E4-05 rebases
-  on E3-52's line rule (and on the ellipse fix, also in progress), and
-  E4-25's mb-studio half, the worker's mono export, needs E4-21 and so
-  E3-21. Track D, the vector PDF export E4-28 included, does not wait for
-  E3.
+  owner's phone run), E4-40 (a spike on a kept branch), E4-49 and E4-50. Then,
+  inside the SDK tracks, E4-05 to E4-14, E4-17 to E4-19 and E4-23 to E4-30 as
+  their E4 predecessors land, with their mb-studio halves: E4-19's `greyOf`,
+  E4-24's notice, E4-27's attachment from E3-18's writer (merged), E4-28's
+  offline export and E4-30's request type. Of these, only two parts need an E3
+  story still being built: E4-05 rebases on E3-52's line rule (and on the
+  ellipse fix, also in progress), and E4-25's mb-studio half, the worker's mono
+  export, needs E4-21 and so E3-21. Track D, the vector PDF export E4-28
+  included, does not wait for E3.
 - **Waits for E3:** E4-15 and E4-37 need the editor to hold v6 text frames
   and stories (E3-12) and to evaluate templates in the engine (E3-22),
   E4-37 also the switch to v6 files (E3-23); E4-38, E4-39, E4-41 to E4-45
@@ -302,8 +301,8 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
   if E4-41 to E4-44 and E4-48 pass 15 developer days without meeting their
   criteria, the editor moves to 1.1.
 - **Three agents** fit the SDK work: one on tracks A and C, one on track B,
-  one on track D. A fourth starts track E's spike and E4-49, and joins the
-  editor stories when E3 allows.
+  one on track D. A fourth starts track E's spike, E4-49 and E4-50, and joins
+  the editor stories when E3 allows.
 - **Decisions:** the thirteen questions at the end were decided on 2026-12-28,
   and questions 14 to 18 on 2026-12-29 ("Decisions on the open questions"). The
   stories that read a decision are E4-36, E4-37, E4-40 to E4-45 and E4-48
@@ -2506,6 +2505,75 @@ it prints, so that what I see matches the print.
 - **Depends on:** none.
 - **English copy:** none.
 
+### E4-50 Draw gradients and patterns on the canvas as they print
+
+As a maker, I want every gradient and pattern on the canvas drawn as it
+prints and exports, on every shape, so that a gradient star or a dotted path
+does not show one flat colour.
+
+- **Repository:** mb-studio.
+- **Serves:** A, B.
+- **Tasks:**
+  1. A TypeScript module lays out a gradient or pattern as E4-06's scene
+     does (`scene/paint.rs`; decision 18):
+     - every kind but a path, and the page background: CSS's reading of its
+       box, which gives the gradient line's end points, the circle to the
+       farthest corner and the tile;
+     - a path: SVG's `objectBoundingBox` reading of the box its geometry
+       spans, and the tile in that box.
+
+     Its unit tests hold the scene's own figures:
+     - the CSS line at 0, 90 and 45;
+     - the radial radius;
+     - a dot of 264.583 µm up to a 2 mm tile and 625 µm at 5 mm;
+     - the diagonal tile of 2,545.584 µm from the bottom-left corner;
+     - the grid from the bottom edge;
+     - 30 mm drawn at 20.
+  2. Each shape's SVG drawing (`ui/canvas/ElementLayer.svelte`) paints its
+     fill and outline:
+     - a gradient as an SVG gradient in the drawing's millimetres
+       (`userSpaceOnUse`), or for a path in `objectBoundingBox` units, with
+       a `radialGradient` for a radial one;
+     - a pattern as an SVG `pattern` of the tile's marks over its
+       background.
+
+     The CSS background goes (`--mb-fill`, `fillPaint`), and so does the
+     first stop's colour over it (`fillColour`), so every fill, solid ones
+     included, is drawn once, by the drawing. The element keeps its click
+     area. A line's outline stays its span (E4-05's item 5).
+  3. A page background that is a gradient or a pattern is drawn in the
+     bleed box; `PageView.svelte:70` draws only a solid one.
+  4. `formats/svg-export.ts` writes each gradient and pattern with the
+     same layout: `userSpaceOnUse` units for every kind but a path, and a
+     pattern's tiles from the element's box. Export SVG, the print shop PNG
+     (`ui/canvas/print-image.ts`), the data mapping preview and the
+     thumbnails drawn through it then show them as the canvas does, until
+     E4-31 and E4-33 replace it. `engine/thermal-svg.ts` is not changed:
+     the thermal print changes at E4-22 (decision 17).
+- **Acceptance criteria:**
+  - A browser test draws the gradient and pattern cases of the SDK's shape
+    sampler (`fixtures/v6/sampler/shape-sampler.mbs.json`, page `paints`)
+    at 200 %. It compares each pixel inside each shape, away from its edges,
+    with the scene's paint at that point
+    (`fixtures/scene/sampler/shape-sampler.json`, evaluated in the test),
+    within 4/255 per channel, as E4-06's review probe did. This includes
+    the triangle, polygon, star, path radial, path pattern, gradient
+    outline and translucent cases.
+  - Between two stops whose colour and alpha both differ, the canvas mixes
+    with straight alpha: a rectangle with `shapes-drawn`'s element 0
+    gradient (`#000000` to `#ffffff80` at 45°) shows about 159 at its
+    centre over white, within 4/255; CSS's premultiplied mix gives 128 in
+    Chromium. If an engine of the browser suite mixes SVG gradients
+    premultiplied, the drawing adds stops between such pairs until it is
+    within the tolerance.
+  - The SVG export of the same page, rendered by resvg, meets the same
+    tolerance.
+  - The visual baselines change only where a gradient or pattern is drawn.
+- **Test level:** unit, browser.
+- **Size:** M.
+- **Depends on:** E4-06 (mb-studio-sdk #41), through the SDK pin.
+- **English copy:** none.
+
 ## Summary
 
 | Story | Title | Repository | Size | Depends on |
@@ -2559,25 +2627,26 @@ it prints, so that what I see matches the print.
 | E4-47 | Give the SDK's PDF checks their tools | mb-studio-sdk (CI) | S | none |
 | E4-48 | Compose text with an IME, and take autocorrect | mb-studio | L | E4-42 |
 | E4-49 | Show group opacity on the canvas | mb-studio | S | none |
+| E4-50 | Draw gradients and patterns on the canvas as they print | mb-studio | M | E4-06 |
 
 | Size | Stories | Count |
 | --- | --- | --- |
 | S | E4-01, E4-02, E4-03, E4-33, E4-34, E4-36, E4-39, E4-47, E4-49 | 9 |
-| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-44, E4-45, E4-46 | 26 |
+| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-44, E4-45, E4-46, E4-50 | 27 |
 | L | E4-04, E4-09, E4-17, E4-18, E4-19, E4-20, E4-22, E4-23, E4-28, E4-37, E4-41, E4-42, E4-43, E4-48 | 14 |
 
-That is 49 stories, about 63 to 103 developer days, counted as in E0 to E3 (S
-as one day, M as one to two, L as two to three). E4-19 became L with decision
-7's limits, and E4-43 with E4-40's record. The engine-driven editor (E4-40 to
-E4-44 and E4-48: 2 M and 4 L) is 10 to 16 of them, built as decision 1 accepts
-it and gated by E4-36 and E4-40; if a gate or its time box moves it to 1.1, E4
-is 43 stories and about 53 to 87 days. E4-36 is an owner story, and E4-02,
-E4-40, E4-43, E4-44, E4-45 and E4-48 have owner steps. Twelve stories change
-more than one of the four repositories and need linked issues (shared
-criterion 7): E4-19, E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35,
-E4-39 and E4-41 change mb-studio-sdk and then mb-studio, and E4-46 changes all
-three; E4-20 is mb-printer-sdk's alone and E4-21 takes it into mb-studio. No
-story changes mb-printer-cli (Appendix D, P1).
+That is 50 stories, about 64 to 105 developer days, counted as in E0 to E3 (S as
+one day, M as one to two, L as two to three). E4-19 became L with decision 7's
+limits, and E4-43 with E4-40's record. The engine-driven editor (E4-40 to E4-44
+and E4-48: 2 M and 4 L) is 10 to 16 of them, built as decision 1 accepts it and
+gated by E4-36 and E4-40; if a gate or its time box moves it to 1.1, E4 is 44
+stories and about 54 to 89 days. E4-36 is an owner story, and E4-02, E4-40,
+E4-43, E4-44, E4-45 and E4-48 have owner steps. Twelve stories change more than
+one of the four repositories and need linked issues (shared criterion 7): E4-19,
+E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35, E4-39 and E4-41 change
+mb-studio-sdk and then mb-studio, and E4-46 changes all three; E4-20 is
+mb-printer-sdk's alone and E4-21 takes it into mb-studio. No story changes
+mb-printer-cli (Appendix D, P1).
 
 The chains below follow each story's own dependencies, counting E4-25's SDK
 half for E4-28. The longest chain that needs nothing from E3 is E4-01, E4-09,
@@ -2594,12 +2663,12 @@ and dots, printer module, files) fit beside the editor, with three agents in
 the SDKs and one on track E.
 
 **Can start now:** E4-01, E4-02, E4-03, E4-04, E4-16, E4-20, E4-47, E4-36
-(owner), E4-40 (spike) and E4-49. E4-05 to E4-14, E4-17 to E4-19 and E4-23 to
-E4-30 follow inside the SDKs as their E4 predecessors land, with their
+(owner), E4-40 (spike), E4-49 and E4-50. E4-05 to E4-14, E4-17 to E4-19 and
+E4-23 to E4-30 follow inside the SDKs as their E4 predecessors land, with their
 mb-studio halves (E4-27's on E3-18's merged writer). Only two parts need an E3
-story still being built: E4-05, which rebases on E3-52 (and on the ellipse
-fix), and E4-25's mb-studio half, which needs E4-21 and so E3-21. The other
-mb-studio stories wait for E3 (see Order).
+story still being built: E4-05, which rebases on E3-52 (and on the ellipse fix),
+and E4-25's mb-studio half, which needs E4-21 and so E3-21. The other mb-studio
+stories wait for E3 (see Order).
 
 ## Appendix A: what the plan left for E4, and where each went
 
