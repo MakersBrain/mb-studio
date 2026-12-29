@@ -1224,10 +1224,14 @@ questions
   changes nothing. Every re-baselined QR code must decode from its printed
   dots, the dots backend draws paths without anti-aliasing as v5 draws native
   shapes, and the guide and release notes name the causes.
-- **Lines are written with no height.** The scene follows E3-52, and E3-52 is
-  amended: the editor writes every line it edits with a box of no height,
-  drawn lines included. The schema's `line` description gives the height rule
-  as a reading of older data.
+- **A line is the segment through the middle of its box.** The scene, the
+  projection and the canvas draw every v6 line there, whatever its cap, dash
+  or height, and E3-52 is amended: the editor writes every line it edits with
+  a box of no height, drawn lines included. v5's diagonal is read only where
+  v5 becomes v6 or the editor's model (`printed_line`, `diagonalLine`).
+  Changed on 2026-12-29 by an owner decision taken by an agent, after E4-05's
+  review found that the 2026-12-28 wording read a solid line in a box with a
+  height as its diagonal, from E3-52's reading of v5 files.
 - **The Studio design in a PDF is opt-in.** "Include the Studio design" is an
   option on Export PDF and on `pdf` outputs, off by default, because the
   package carries full font files and every data record. System print, label
