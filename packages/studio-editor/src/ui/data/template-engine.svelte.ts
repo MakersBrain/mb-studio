@@ -32,8 +32,39 @@ export type TemplateOutcome<T> = { value: T } | { error: unknown };
 
 /** The worker's answers kept, the oldest dropped first. */
 const KEPT = 1000;
+/** A call's key longer than this, such as a `fields` call's document, is kept as its digest (`digest`). */
+const KEY_LENGTH = 256;
+/**
+ * How many times in a row a call whose worker failed it for a reason of its own (a worker that stopped, a cancelled or
+ * an undescribed call) is asked again before its error is kept, so that a call that stops every worker asks no more.
+ */
+const RETRIES = 3;
 /** How long the engine waits to tell its readers of the worker's answers, so that many answers cause one update. */
 const ANSWER_DELAY_MS = 16;
+
+/**
+ * `text` as a key of at most `KEY_LENGTH` characters: itself, or its length and an FNV-1a digest in two 32-bit lanes,
+ * so that the answers kept do not hold whole documents.
+ */
+function digest(text: string): string {
+  if (text.length <= KEY_LENGTH) return text;
+  let low = 0x811c9dc5;
+  let high = 0x811c9dc5 ^ 0x5bd1e995;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    low = Math.imul(low ^ code, 16777619);
+    high = Math.imul(high ^ ((code * 31) & 0xffff), 16777619);
+  }
+  return `${text.length}:${(high >>> 0).toString(16).padStart(8, '0')}${(low >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Whether the worker's error `error` belongs to the call itself, a `template.*` or `document.*` error the engine gives
+ * the same call again, so that it is kept; any other (`engine.crashed`, `engine.cancelled`, `engine.unknown`, an
+ * error that is no engine error) belongs to the worker at the time, and the call is asked again.
+ */
+const settled = (error: unknown) =>
+  isEngineError(error) && (error.code.startsWith('template.') || error.code.startsWith('document.'));
 
 const outcome = <T>(run: () => T): TemplateOutcome<T> => {
   try {
@@ -53,6 +84,9 @@ export class TemplateEngine {
   // A cache, not state: `#answers` tells what read it that it changed.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   readonly #kept = new Map<string, { outcome?: TemplateOutcome<unknown> }>();
+  /** The calls the worker failed for a reason of its own, with how many times in a row (`RETRIES`). */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  readonly #failures = new Map<string, number>();
 
   constructor(hosts: () => TemplateHosts | undefined) {
     this.#hosts = hosts;
@@ -79,8 +113,9 @@ export class TemplateEngine {
     if (host !== this.#worker) {
       this.#worker = host;
       this.#kept.clear();
+      this.#failures.clear();
     }
-    const name = key();
+    const name = digest(key());
     const kept = this.#kept.get(name);
     if (kept) {
       // The most recently read is kept longest.
@@ -92,14 +127,26 @@ export class TemplateEngine {
     this.#kept.set(name, entry);
     while (this.#kept.size > KEPT) this.#kept.delete(this.#kept.keys().next().value!);
     worker(host).then(
-      (value) => this.#answered(entry, { value }),
-      (error: unknown) => this.#answered(entry, { error }),
+      (value) => this.#answered(name, entry, { value }),
+      (error: unknown) => this.#answered(name, entry, { error }),
     );
     return undefined;
   }
 
-  #answered(entry: { outcome?: TemplateOutcome<unknown> }, result: TemplateOutcome<unknown>) {
-    entry.outcome = result;
+  /**
+   * Keeps the worker's answer `result` to the call `name`, and tells what read the call to read it again. An error of
+   * the worker's own is not kept, up to `RETRIES` times in a row, so that the read asks again, as of a worker started
+   * again since (`settled`).
+   */
+  #answered(name: string, entry: { outcome?: TemplateOutcome<unknown> }, result: TemplateOutcome<unknown>) {
+    const failures = 'error' in result && !settled(result.error) ? (this.#failures.get(name) ?? 0) + 1 : 0;
+    if (failures && failures <= RETRIES) {
+      this.#failures.set(name, failures);
+      if (this.#kept.get(name) === entry) this.#kept.delete(name);
+    } else {
+      this.#failures.delete(name);
+      entry.outcome = result;
+    }
     this.#notify ??= setTimeout(() => {
       this.#notify = undefined;
       this.#answers++;
