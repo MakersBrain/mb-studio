@@ -8,7 +8,7 @@ import {
   type LabelElement,
 } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
-import { styleFor } from '../src/ui/canvas/element-style.js';
+import { drawingPaints, styleFor } from '../src/ui/canvas/element-style.js';
 import { CANVAS_PX_PER_MM } from '../src/core/geometry/canvas-geometry.js';
 
 const base = (id: string, opacity?: number) => ({
@@ -89,5 +89,64 @@ describe('the middle of a line on the canvas', () => {
     expect(canvasMiddle(document, 'tall')).toBeCloseTo(2 * CANVAS_PX_PER_MM, 9);
     expect(canvasMiddle(document, 'flat')).toBeCloseTo(0.001 * CANVAS_PX_PER_MM, 9);
     expect(canvasMiddle(document, 'box')).toBeUndefined();
+  });
+});
+
+/**
+ * Each shape's SVG drawing paints its fill and outline as they print (story E4-50): a gradient or a pattern is a paint
+ * server laid out as the scene lays it out, in the drawing's millimetres, and no CSS background is drawn under it.
+ */
+describe('the paints of a shape’s drawing', () => {
+  const gradient = {
+    type: 'linear' as const,
+    angle: 90_000,
+    stops: [
+      { offset: 0, color: '#000000' },
+      { offset: 1000, color: '#ffffff' },
+    ],
+  };
+  const sized = (id: string) => ({
+    ...base(id),
+    transform: transformFromMm({ x: 3, y: 4, width: 20, height: 10, rotation: 0 }),
+  });
+
+  it('lays a rectangle’s gradient out in its box, in millimetres from its corner', () => {
+    const element = { ...sized('box'), type: 'rectangle' as const, fill: gradient };
+    const paints = drawingPaints(element, 'p-0');
+    expect(paints.fill.paint).toBe('url(#p-0-fill)');
+    expect(paints.fill.server).toEqual({
+      id: 'p-0-fill',
+      server: { kind: 'linearGradient', x1: 0, y1: 5, x2: 20, y2: 5, transform: undefined, stops: expect.any(Array) },
+    });
+    expect(paints.stroke).toEqual({ paint: 'none' });
+    expect(styleFor(documentOf([element]), element, { x: 0, y: 0 }, undefined, 0)).not.toContain('--mb-fill');
+  });
+
+  it('paints a solid fill and outline as their colours, without a server', () => {
+    const element = {
+      ...sized('solid'),
+      type: 'star' as const,
+      fill: { type: 'solid' as const, color: '#2E5E4E80' },
+      stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 500 },
+    };
+    expect(drawingPaints(element, 'p-1')).toEqual({ fill: { paint: '#2E5E4E80' }, stroke: { paint: '#000000' } });
+  });
+
+  it('maps a path’s millimetres to its drawing’s unit square, and lays its outline out as its fill', () => {
+    const element = {
+      ...sized('path'),
+      type: 'path' as const,
+      commands: [
+        { kind: 'M' as const, values: [0, 0] as [number, number] },
+        { kind: 'L' as const, values: [1, 0.5] as [number, number] },
+        { kind: 'L' as const, values: [0, 0.5] as [number, number] },
+        { kind: 'Z' as const },
+      ],
+      stroke: { paint: gradient, width: 500 },
+    };
+    const paints = drawingPaints(element, 'p-2');
+    expect(paints.fill).toEqual({ paint: 'none' });
+    // The geometry spans the box's top half: angle 90 is the unit square's vertical, stretched to 5 mm.
+    expect(paints.stroke.server?.server).toMatchObject({ x1: 20, y1: 0, x2: 20, y2: 5, transform: 'scale(0.05 0.1)' });
   });
 });

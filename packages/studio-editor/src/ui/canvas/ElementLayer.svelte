@@ -30,21 +30,20 @@
   import { resolveRun } from '../../core/text/text-runs.js';
   import type { EditorStore } from '../store.svelte.js';
   import {
-    fillColour,
+    drawingPaints,
     insetOutline,
     outlineViewBox,
     pathD,
     pathDCommands,
     rootPathD,
     shapeOutlineD,
-    strokeColour,
     strokeDashArray,
     styleFor,
-    svgFill,
     textPathFor,
     triangleClip,
   } from './element-style.js';
   import type { CanvasInteractions } from './interaction.svelte.js';
+  import PaintServers from './PaintServers.svelte';
   import { createTextFit, RUNS_BODY, runStyle, textBoxStyle, textView } from './text-fit.js';
   interface Props {
     editor: EditorStore;
@@ -72,6 +71,8 @@
     editingText = $bindable(),
     onpathdblclick,
   }: Props = $props();
+  /** Makes the ids of the drawings' gradients and patterns unique in the page (story E4-50). */
+  const paintIds = $props.id();
   const drag = $derived(interactions.drag);
   const dragPreviewDelta = $derived(interactions.dragPreviewDelta);
   let cycleState: { x: number; y: number; ids: string[]; index: number } | undefined;
@@ -256,19 +257,21 @@
           >
         {:else if element.type === 'qr-code'}<span class="placeholder" style:color={element.color}>▦</span>
         {:else if element.type === 'rectangle' || element.type === 'ellipse'}{@const outline =
-            insetOutline(element)}<span class="shape-preview {element.type}-preview"></span><svg
+            insetOutline(element)}{@const paints = drawingPaints(element, `${paintIds}-${rank}`)}<svg
             class="shape-outline"
             viewBox={outlineViewBox(element)}
             preserveAspectRatio="none"
             aria-hidden="true"
-            >{#if element.type === 'rectangle'}<rect
+            ><PaintServers
+              servers={[paints.fill.server, paints.stroke.server]}
+            />{#if element.type === 'rectangle'}<rect
                 x={outline.inset}
                 y={outline.inset}
                 width={outline.width}
                 height={outline.height}
                 rx={outline.radius}
-                fill={svgFill(element)}
-                stroke={strokeColour(element)}
+                fill={paints.fill.paint}
+                stroke={paints.stroke.paint}
                 stroke-width={strokeWidthMm(element)}
                 stroke-dasharray={strokeDashArray(element)}
                 stroke-linejoin={element.stroke?.join ?? 'miter'}
@@ -277,23 +280,24 @@
                 cy={outline.inset + outline.height / 2}
                 rx={outline.width / 2}
                 ry={outline.height / 2}
-                fill={svgFill(element)}
-                stroke={strokeColour(element)}
+                fill={paints.fill.paint}
+                stroke={paints.stroke.paint}
                 stroke-width={strokeWidthMm(element)}
                 stroke-dasharray={strokeDashArray(element)}
               />{/if}</svg
           >
         {:else if element.type === 'triangle' || element.type === 'polygon' || element.type === 'star'}
+          {@const paints = drawingPaints(element, `${paintIds}-${rank}`)}
           {#if element.type === 'triangle'}<span class="hit-area" style:clip-path={triangleClip(element)}
-            ></span>{/if}<span class="shape-preview {element.type}-preview"></span><svg
+            ></span>{/if}<svg
             class="shape-outline"
             viewBox={outlineViewBox(element)}
             preserveAspectRatio="none"
             aria-hidden="true"
-            ><path
+            ><PaintServers servers={[paints.fill.server, paints.stroke.server]} /><path
               d={shapeOutlineD(element)}
-              fill={fillColour(element)}
-              stroke={strokeColour(element)}
+              fill={paints.fill.paint}
+              stroke={paints.stroke.paint}
               stroke-width={strokeWidthMm(element)}
               stroke-dasharray={strokeDashArray(element)}
               stroke-linecap={element.stroke?.cap ?? 'butt'}
@@ -301,25 +305,13 @@
             /></svg
           >
         {:else if element.type === 'line'}<span class="shape-preview line-preview"></span>
-        {:else if element.type === 'path'}{@const gradient =
-            element.fill?.type === 'linear' || element.fill?.type === 'radial' ? element.fill : undefined}<svg
+        {:else if element.type === 'path'}{@const paints = drawingPaints(element, `${paintIds}-${rank}`)}<svg
             class="path-preview"
             viewBox="0 0 1 1"
             preserveAspectRatio="none"
-            ><defs
-              >{#if gradient && gradient.stops.length >= 2}<linearGradient
-                  id={`gradient-${element.id}`}
-                  x1="0"
-                  y1="0"
-                  x2="1"
-                  y2="0"
-                  gradientTransform={`rotate(${fromMillidegrees(gradient.angle ?? 0)} .5 .5)`}
-                  >{#each gradient.stops as stop}<stop
-                      offset={fromPermille(stop.offset)}
-                      stop-color={colourHex(stop.color)}
-                    />{/each}</linearGradient
-                >{/if}</defs
-            >{#if element.generator?.kind === 'box3d' && element.generator.faceFills?.length}{#each pathSubpaths(element.commands) as face, faceIndex}<path
+            ><PaintServers
+              servers={[paints.fill.server, paints.stroke.server]}
+            />{#if element.generator?.kind === 'box3d' && element.generator.faceFills?.length}{#each pathSubpaths(element.commands) as face, faceIndex}<path
                   d={pathDCommands(face)}
                   fill={element.generator.faceFills[faceIndex] === undefined
                     ? 'none'
@@ -329,11 +321,9 @@
               d={pathD(element)}
               fill={element.generator?.kind === 'box3d' && element.generator.faceFills?.length
                 ? 'none'
-                : gradient && gradient.stops.length >= 2
-                  ? `url(#gradient-${element.id})`
-                  : fillColour(element)}
+                : paints.fill.paint}
               fill-rule={element.fillRule ?? 'nonzero'}
-              stroke={strokeColour(element)}
+              stroke={paints.stroke.paint}
               stroke-width={strokeWidthMm(element) /
                 fromMicrometres(Math.max(element.transform.width, element.transform.height))}
               stroke-dasharray={strokeDashArray(
@@ -494,28 +484,9 @@
     height: auto;
     overflow: visible;
   }
-  /* The preview draws a gradient or a pattern fill, and a polygon's or a star's fill; the outline, and a rectangle's or
-     an ellipse's solid fill, are drawn over it in millimetres (`.shape-outline`), where a CSS border would be rounded
-     to whole pixels before the zoom. */
-  .element span.shape-preview {
-    box-sizing: border-box;
-    display: block;
-    border: 0;
-    background: var(--mb-fill, transparent);
-  }
-  .rectangle-preview {
-    border-radius: var(--mb-radius, 0);
-  }
-  .ellipse-preview {
-    border-radius: 50%;
-  }
-  .triangle-preview {
-    clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  }
-  .polygon-preview,
-  .star-preview {
-    clip-path: var(--mb-polygon);
-  }
+  /* A shape's fill and outline, solid, gradient or pattern, are drawn by its SVG drawing in millimetres, as they print
+     (story E4-50), where a CSS background would be laid out by CSS's rules and mix its colours premultiplied, and a CSS
+     border would be rounded to whole pixels before the zoom. The element's box still takes the clicks. */
   .shape-outline {
     position: absolute;
     inset: 0;
