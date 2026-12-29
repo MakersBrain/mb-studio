@@ -116,7 +116,7 @@ describe('SVG export', () => {
     expect(svg).toContain('fill="#222222"');
   });
 
-  it('exports linear and radial fills as reusable SVG gradients', async () => {
+  it('exports linear and radial fills as SVG gradients laid out on the page as they print (story E4-50)', async () => {
     const document = defaultDocument();
     activePage(document).elements = [
       {
@@ -154,11 +154,66 @@ describe('SVG export', () => {
       },
     ];
     const svg = new TextDecoder().decode(await exportSvg(document));
-    expect(svg).toContain('<linearGradient id="mb-gradient-linear"');
-    expect(svg).toContain('gradientTransform="rotate(45');
-    expect(svg).toContain('<radialGradient id="mb-gradient-radial"');
-    expect(svg).toContain('stop-opacity="0.8"');
+    // CSS's reading of the box: through its centre (6, 3.5) at 45°, `(10 + 5) / √2` long, as the scene lays it out.
+    expect(svg).toContain(
+      '<linearGradient id="mb-gradient-linear" gradientUnits="userSpaceOnUse" x1="2.25" y1="7.25" x2="9.75" y2="-0.25">',
+    );
+    // A circle from the centre (17, 3.5) to the farthest corner.
+    expect(svg).toContain(
+      '<radialGradient id="mb-gradient-radial" gradientUnits="userSpaceOnUse" cx="17" cy="3.5" r="5.59017">',
+    );
+    // Red at 80 % to opaque blue: both the colour and the alpha change, so the stops between keep the mixing straight.
+    expect(svg).toContain('<stop offset="0" stop-color="#ff0000" stop-opacity="0.8"/>');
+    expect(svg).toContain('<stop offset="0.5" stop-color="#800080" stop-opacity="0.9"/>');
     expect(svg).toContain('fill="url(#mb-gradient-linear)"');
+    expect(svg).toContain('fill="url(#mb-gradient-radial)"');
+  });
+
+  it('lays a path’s gradient out in the box its geometry spans, and an outline’s as its fill’s', async () => {
+    const document = defaultDocument();
+    activePage(document).elements = [
+      {
+        id: 'path',
+        name: 'Path',
+        type: 'path',
+        transform: transformFromMm({ x: 10, y: 20, width: 20, height: 10, rotation: 0 }),
+        visible: true,
+        locked: false,
+        commands: [
+          { kind: 'M', values: [0.25, 0] },
+          { kind: 'L', values: [0.75, 0] },
+          { kind: 'L', values: [0.75, 0.5] },
+          { kind: 'Z' },
+        ],
+        fill: {
+          type: 'linear',
+          stops: [
+            { offset: 0, color: '#000000' },
+            { offset: 1000, color: '#ffffff' },
+          ],
+        },
+        stroke: {
+          paint: {
+            type: 'radial',
+            stops: [
+              { offset: 0, color: '#000000' },
+              { offset: 1000, color: '#ffffff' },
+            ],
+          },
+          width: 500,
+        },
+      },
+    ];
+    const svg = new TextDecoder().decode(await exportSvg(document));
+    // The geometry spans x 15 to 25 and y 20 to 25: angle 0 runs from its left edge to its right one.
+    expect(svg).toContain(
+      '<linearGradient id="mb-gradient-path" gradientUnits="userSpaceOnUse" x1="15" y1="20" x2="25" y2="20">',
+    );
+    // The ellipse inscribed in that box, the unit circle scaled about its centre.
+    expect(svg).toContain(
+      '<radialGradient id="mb-stroke-gradient-path" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(20 22.5) scale(5 2.5)">',
+    );
+    expect(svg).toContain('stroke="url(#mb-stroke-gradient-path)" stroke-width="0.5"');
   });
 
   it('exports deterministic built-in pattern fills', async () => {
@@ -176,9 +231,33 @@ describe('SVG export', () => {
       },
     ];
     const svg = new TextDecoder().decode(await exportSvg(document));
-    expect(svg).toContain('<pattern id="mb-pattern-pattern"');
+    // A grid's tiles run from the box's bottom-left corner, each with a line along its top and down its right side.
+    expect(svg).toContain(
+      '<pattern id="mb-pattern-pattern" patternUnits="userSpaceOnUse" x="1" y="6" width="2" height="2"><rect width="2" height="2" fill="#ffffff"/><path d="M0 0L2 0L2 0.2L0 0.2ZM1.8 0.2L2 0.2L2 2L1.8 2Z" fill="#000000"/></pattern>',
+    );
     expect(svg).toContain('fill="url(#mb-pattern-pattern)"');
-    expect(svg).toContain('patternUnits="userSpaceOnUse"');
+  });
+
+  it('draws a gradient background in the page’s bleed box', async () => {
+    const document = defaultDocument();
+    const page = activePage(document);
+    page.bleed = 2000;
+    page.background = {
+      type: 'linear',
+      angle: 90_000,
+      stops: [
+        { offset: 0, color: '#000000' },
+        { offset: 1000, color: '#ffffff' },
+      ],
+    };
+    const svg = new TextDecoder().decode(await exportSvg(document, { bleed: 2 }));
+    const width = page.size.width / 1000;
+    const middle = page.size.height / 2000;
+    expect(svg).toContain(
+      `<linearGradient id="mb-background" gradientUnits="userSpaceOnUse" x1="-2" y1="${middle}" x2="${width + 2}" y2="${middle}">`,
+    );
+    expect(svg).toContain(`<rect data-mb="background" x="-2" y="-2" width="${width + 4}"`);
+    expect(svg).toContain('fill="url(#mb-background)"/>');
   });
 
   it('exports optional registration marks outside the editable element list', async () => {
