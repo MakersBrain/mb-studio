@@ -393,8 +393,14 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.status).toHaveBeenLastCalledWith('Saved');
   });
 
-  it('lets the package opened again go where the design is replaced, or saved again, while it opens', async () => {
-    for (const meanwhile of ['replaced', 'saved again'] as const) {
+  it('lets the package opened again go where the design is replaced, or saved again, while it opens or fails', async () => {
+    for (const [meanwhile, outcome] of [
+      ['replaced', 'opens'],
+      ['saved again', 'opens'],
+      ['replaced', 'fails'],
+      ['saved again', 'fails'],
+    ] as const) {
+      const label = `${meanwhile}, ${outcome}`;
       const f = fixture();
       const handle = handleOf('Design.mbs');
       const first = packageFile('first');
@@ -405,9 +411,10 @@ describe('opening and saving v6 files (story E3-23)', () => {
         opened(design, { kind: 'package', name: 'Design.mbs', handle, package: first }),
       );
       await f.session.open();
-      const reopening = deferred<OpenedPackageFile>();
+      let settle!: { resolve: (opened: OpenedPackageFile) => void; reject: (error: unknown) => void };
+      const reopen = new Promise<OpenedPackageFile>((resolve, reject) => (settle = { resolve, reject }));
       f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
-      f.files.reopen.mockReturnValueOnce(reopening.promise).mockResolvedValueOnce(third);
+      f.files.reopen.mockReturnValueOnce(reopen).mockResolvedValueOnce(third);
       const saving = f.session.save();
       await vi.waitFor(() => expect(f.files.reopen).toHaveBeenCalledTimes(1));
       if (meanwhile === 'replaced') {
@@ -416,18 +423,19 @@ describe('opening and saving v6 files (story E3-23)', () => {
       } else await f.session.save();
       f.status.mockClear();
       f.database.saveDocument.mockClear();
-      reopening.resolve(again);
+      if (outcome === 'opens') settle.resolve(again);
+      else settle.reject(new DOMException('The file could not be read.', 'NotReadableError'));
       await saving;
-      expect(f.files.close, meanwhile).toHaveBeenCalledWith(again);
-      expect(f.files.copyResources, meanwhile).not.toHaveBeenCalledWith(again, expect.anything());
-      expect(f.status, meanwhile).not.toHaveBeenCalled();
+      if (outcome === 'opens') expect(f.files.close, label).toHaveBeenCalledWith(again);
+      expect(f.files.copyResources, label).not.toHaveBeenCalledWith(again, expect.anything());
+      expect(f.status, label).not.toHaveBeenCalled();
       if (meanwhile === 'replaced') {
         // The library keeps the design the file was written for.
-        expect(f.database.saveDocument).toHaveBeenCalledWith(design, expect.anything());
+        expect(f.database.saveDocument, label).toHaveBeenCalledWith(design, expect.anything());
         continue;
       }
-      // The later save's package stays linked: the next save writes from it.
-      expect(f.database.saveDocument).not.toHaveBeenCalled();
+      // The later save's package stays linked, and the later save stores: the next save writes from its package.
+      expect(f.database.saveDocument, label).not.toHaveBeenCalled();
       await f.session.save();
       expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
         kind: 'package',

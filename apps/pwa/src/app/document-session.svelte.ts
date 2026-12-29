@@ -246,9 +246,10 @@ export function createDocumentSession({
         const reopened = await Promise.resolve()
           .then(async () => files.reopen(opened, await handle.getFile()))
           .catch((error: unknown) => void (reopenFailed = { error }));
-        // Replaced or saved again meanwhile: the package opened again goes; a replaced design is stored all the same.
-        if (reopened && (linked !== next || editor.documentSession !== session)) {
-          files.close(reopened);
+        // Replaced or saved again meanwhile: the package opened again goes; a replaced design is stored all the same,
+        // and one saved again is the later save's to store.
+        if (linked !== next || editor.documentSession !== session) {
+          if (reopened) files.close(reopened);
           if (editor.documentSession !== session) await database.saveDocument(document, carry);
           return;
         }
