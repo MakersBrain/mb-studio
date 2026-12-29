@@ -465,8 +465,9 @@ push the editor's start past X2 without anyone noticing.
      module passes 2 MB brotli.
   3. Record today's sizes in the PR. When parley and krilla are in, the
      module carries two copies of the font readers (krilla 0.8.2's skrifa
-     0.42 and read-fonts 0.39, the fork's read-fonts 0.47 and skrifa 0.50,
-     to confirm with `cargo tree -d`); the record names their share until
+     0.42 and read-fonts 0.39, and the fork's read-fonts 0.47; with `std`
+     alone the fork brings no skrifa, and `cargo tree -d` lists read-fonts
+     0.39 and 0.47 and font-types 0.11 and 0.12); the record names their share until
      krilla moves up.
 - **Acceptance criteria:**
   - The check fails on a module built 1 byte over a test ceiling and
@@ -717,8 +718,10 @@ every output.
      v5 pastes the editor's drawing in (decoded on white), drawn under its
      modules when the code is upright. When it is turned, v5 merges the drawing
      darken-only, so the scene draws no square, and no modules when they print
-     white. In a scene without a dpi a code is drawn at its box size as
-     `formats/svg-export.ts` draws it. A barcode's modules share the box's
+     white. In a scene without a dpi a code is drawn at its box size, a QR
+     code as `formats/svg-export.ts` draws it; a barcode is not drawn as that
+     file draws it, since it reads the bar pattern as run lengths (E4-08's
+     review). A barcode's modules share the box's
      width, and its human-readable line takes min(h/4, 4 mm), set in the bitmap
      face on a dot a tenth of that band. A QR code's modules and quiet zone
      share the box's shorter side, centred, fitted or not.
@@ -830,7 +833,8 @@ instead of after seconds.
      height; with it, the story's height less the half-leading above its
      first line and below its last (at a line height of 1000 or more; below
      it, the lowest bottom of any line's text). One line fits when its
-     largest size is as short as the content box, as v5 tests a text without runs
+     largest size is as short as the content box, as v5 tests a text without
+     runs
      (`text_embedded`) and the canvas tests every text (`text-fit.ts`,
      `fittedFontSize` and `runsFit`); v5's text with runs counts whole line
      boxes (`runs.rs`), and such a frame bound by its height takes the
@@ -984,7 +988,10 @@ canvas and the print use one layout.
      (`docs/engine-api.md:771-818`: `request.invalid_json`,
      `request.too_large`, `document.invalid` with `details.field`,
      `template.*`, and `resource.missing` with the field
-     `/fonts/<i>/source/resource`). It is synchronous, for the inline host. The
+     `/fonts/<i>/source/resource`). It is synchronous, for the inline host.
+     The request takes an optional `scale`, in permille from 1 to 1000, which
+     lays a shrink-to-fit frame out at that scale in one layout (E4-10's
+     `FrameContext::scale`, the editor's fallback of E4-40). The
      layout's own errors (E4-09) join them. Five can come from a request for
      a valid document, and each gets its case in `fixtures/engine-errors.json` and in mb-studio's
      `STUDIO_ERROR_CODES`, with `details.field` the font's source
@@ -1402,7 +1409,8 @@ so that the text I see is the text that prints.
      `engine-print.json` for the 18; outline-font text, decision 3's causes:
      unfitted QR codes, 96 dpi drawings, `cover` images and crops, and decision
      17's: gradients and patterns laid out as the canvas lays them out) is
-     listed in `fixtures/rebaseline-e4.json` with its cause and dot count, and
+     listed in `fixtures/rebaseline-e4.json` with its causes (decisions 3 and 17)
+     and dot count, and
      its scene output is kept in `fixtures/engine-scene.json`. Each gets a
      before and after PNG in the PR. The v5 records
      (`fixtures/thermal-plan/records.json`, the corpus's `.thermal.json`,
@@ -2726,7 +2734,7 @@ list (`universal-editor-plan.md:1329` onwards) and of section 9:
 | parley 0.14 | `https://github.com/MakersBrain/parley` (public fork of linebender/parley), branch `makersbrain/soft-hyphen-first-opportunity`, commit `29fd529c2a32b1a7af5052aa7cf28c822a4256b5` | linebender/parley `v0.14.0` plus about 30 commits (#983, #998, #1012, #1019 and others), #999's head `8c1b36c`, and one commit: the change `prev_boundary.is_some() \|\| style.overflow_wrap != OverflowWrap::Normal` and the test `soft_hyphen_first_opportunity_stays_in_box_with_overflow_wrap` (`parley_tests`: 275 passed, 1 ignored). E4-01 patches `parley` alone; it takes `fontique`, `parlance`, `parley_engine`, `parley_data` and `parley_emoji` from the fork's workspace by path. Features used: `std`, not `system` (the default) and not `complex-scripts` (decision 11). Apache-2.0 OR MIT (`parley_emoji` MIT). Return: when a parley release carries #999 and the fix, bump the version, drop the patch and restore the archive's `--all-features` test. Proposing the fix upstream is the owner's step. |
 | krilla 0.8.2 | `https://github.com/MakersBrain/krilla` (fork of LaurenzV/krilla), branch `makersbrain/overprint`, commit `cff03cf408d9c4997906ed38386faed07ebf9a92` | One commit on krilla 0.8.2 (`3ffdf05`, the commit crates.io's 0.8.2 was published from): S4's patch, line for line. `Surface::push_overprint(fill, stroke)`, ended with `pop`, in `surface.rs`, `content.rs` and `graphics/graphics_state.rs`. Its commit message names it `set_overprint`. The fork's `krilla` takes no other crate from its workspace. No test in the fork; E4-02 added one in the SDK, `crates/mb-studio-render/tests/separations.rs` (Ghostscript `tiffsep`). E4-02 patches `krilla` alone, behind mb-studio-render's `pdf` feature, which the Studio module turns on. `default-features = false`, `raster-images`. Timebox (S4): offering the change upstream is the owner's step; keep the fork if upstream has not taken the change by the end of E4, and review it at E6b. Return: when a krilla release can set overprint, bump the version, drop the patch and test the crate archive with `pdf` again (with `--all-features` once no fork is left). MIT OR Apache-2.0. |
 | tiny-skia 0.11.4, usvg and resvg 0.45.1 | already in the Studio module (`Cargo.lock:1665`, `:1783`); resvg without `text` | E4-07, E4-17, E4-18. usvg has no fonts, so text in a placed SVG is not drawn, as today. |
-| skrifa and read-fonts | today only through hayro in the PDF module (`Cargo.lock:1311`, `:1545`); the fork's parley brings read-fonts 0.47 and skrifa 0.50, krilla 0.8.2 skrifa 0.42 and read-fonts 0.39 | The scene uses parley's (E4-12, E4-24); krilla subsets with its own. The duplicate is recorded by E4-03 until krilla moves up. |
+| skrifa and read-fonts | today only through hayro in the PDF module (`Cargo.lock:1311`, `:1545`); the fork's parley brings read-fonts 0.47 (no skrifa with `std` alone), krilla 0.8.2 skrifa 0.42 and read-fonts 0.39 | The scene uses parley's (E4-12, E4-24); krilla subsets with its own. The duplicate is recorded by E4-03 until krilla moves up. |
 | wuff 0.2.9 | already a dependency | WOFF and WOFF2 for the font store (E4-09) |
 | rustybuzz 0.20.1, fontdue 0.9.4, font8x8 0.3.1, qrcode 0.14.1, barcoders 2 | already, for v5 | stay until C2; the scene uses v5's barcode encoders and font8x8 (E4-08, E4-11) and, as decision 3 settles, the npm-identical QR port (`project/qr.rs`) instead of `qrcode`'s own masks |
 | mb-printer-core as a dev-dependency | `crates/mb-studio-render/Cargo.toml:124`, `crates/mb-studio-wasm/Cargo.toml:71`, `tools/convert-v5/Cargo.toml:54`, at `fb3c2e7` | moves to the commit that adds `raster::prepare` (E4-20) for E4-16 and E4-17; `scripts/check_printer_core_revision.py` checks it is on mb-printer-sdk's `main` |

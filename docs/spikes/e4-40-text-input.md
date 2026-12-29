@@ -505,8 +505,7 @@ Android stay E4-44's gate.
   v6's `shrink-to-fit` never wraps, decision 14 of the E4 stories, so
   `body-shrink` stands for a frame 1.0 does not have; the fallback serves a
   frame whose search misses 16 ms, such as a story of many paragraphs.) A frame
-  that wraps
-  misses 16 ms with E4-10's search at 4x in every set (p95 24.6 to 44.3 ms
+  that wraps misses 16 ms with E4-10's search at 4x in every set (p95 24.6 to 44.3 ms
   over sets 1 to 3, 26.5 to 42.6 in the paired set) and in Firefox even at 1x
   (36 ms). Laid out at its current scale while typing, and searched 500 ms
   after the last key, it costs exactly one layout a key (p95 at 4x 14.0 to

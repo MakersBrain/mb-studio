@@ -4412,7 +4412,8 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   `wasm-release` profile builds parley, parley_engine, harfrust, read-fonts and
   icu_segmenter at opt-level 3. The read-fonts table also reaches hayro's
   read-fonts 0.39, which adds about 11 KB raw and 2 KB brotli to the PDF module.
-  The Studio module does not change until code calls parley; a probe that lays
+  The Studio module carries none of it until code calls parley (3,450,962
+  bytes raw and 974,588 brotli, from 3,451,406 and 974,800); a probe that lays
   out one paragraph adds about 1.26 MB raw and 379 KB brotli. While the fork is
   patched in, CI and the release test the crate archive with every feature but
   `text-layout`. Building the archive with it stops with a message that names
@@ -4424,7 +4425,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   from GitHub on every build, because only the cargo registry is cached. The
   dependency inventory lists every git dependency with its repository and
   commit. The lock moves smallvec to 1.16 and icu4x to 2.4, which the fork
-  needs. skrifa is not pulled in, so E4-03 adds it. mb-printer-cli, built with
+  needs. skrifa is not pulled in. mb-printer-cli, built with
   `v5` and `import-pdf`, resolves the same lock as before and builds.
 - 2026-12-28 — E4-04 is done (MakersBrain/mb-studio-sdk#26, `233df9d`):
   mb-studio-render builds the scene of one page (`scene::build_page`, with
@@ -4712,8 +4713,8 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   added), with straight-alpha mixing kept and mb-printer-cli unchanged
   until C2. A gradient's `angle` keeps both of the canvas's readings (CSS
   for shapes and the page background, SVG's unit square for paths), which
-  the schema now describes with the radial gradient and the pattern's
-  tile. A new story, E4-50, draws every gradient and pattern on the canvas
+  the schema is to describe, with the radial gradient and the pattern's
+  tile, in an mb-studio-sdk follow-up to #41. A new story, E4-50, draws every gradient and pattern on the canvas
   with that layout and fixes the SVG export, the print shop PNG and the
   mapping preview meanwhile; E4-35 brings the agent and the cloud to it.
   No fixture, golden or thermal record changes now.
