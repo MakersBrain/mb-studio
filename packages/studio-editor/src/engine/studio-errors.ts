@@ -72,6 +72,9 @@ export const STUDIO_ERROR_CODES = [
   'print.too_large',
   // `exportDocument`'s refusal of `svg` and `cut` until E4 and E6b (story E3-05).
   'export.unsupported',
+  // A valid v6 document that the engine cannot draw yet, until E4 draws it (story E3-21): the thermal preview shows
+  // its message.
+  'render.unsupported',
 ] as const;
 
 /**

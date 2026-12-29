@@ -22,6 +22,7 @@
     "check:model-types": "node scripts/generate-model-types.mjs --check",
     "generate:model-types": "node scripts/generate-model-types.mjs",
     "check:v5-corpus": "tsc -p tools/convert-v5-corpus && vite-node tools/convert-v5-corpus/build.ts --check",
+    "check:v6-corpus": "tsc -p tools/v6-corpus && vite-node tools/v6-corpus/build.ts --check",
     "convert:drive": "node tools/convert-drive/convert-drive.mjs",
     "check:runes": "node scripts/check-runes.mjs",
     "check:breakpoints": "node scripts/check-breakpoints.mjs",

@@ -114,10 +114,14 @@ describe('entries stored before E3-07', () => {
 });
 
 /**
- * The printer module gets `toThermalDocument(document, moduleCarry())` (engine/printer-sdk-adapter.ts), not the
- * document's carry, while `checkFiles` compares the thermal input written with the carry the open filled. The
- * module reads only the `makersbrain.render:*` extensions, so the two may differ only where the carry writes and
- * the module does not read: the editor state, and the media's `orientation`, which the module does not read either.
+ * A v5 input for the module is written with `moduleCarry()`, not the document's carry: until story E3-21 the outputs
+ * sent `toThermalDocument(document, moduleCarry())`, and since then, while the outputs send the v6 document
+ * (`engineDocument`), the v5 methods left (validation, record materialization and the zone batches,
+ * engine/printer-sdk-adapter.ts) and the local service (output/print/local-api.ts) still send `toSdkDocument` with it,
+ * the same writer without the fitted QR codes' drawing. `checkFiles` compares the thermal input written with the carry
+ * the open filled. The module reads only the `makersbrain.render:*` extensions, so the two may differ only where the
+ * carry writes and the module does not read: the editor state, and the media's `orientation`, which the module does
+ * not read either.
  *
  * Since story E3-11 the carry also holds the paint a file wrote in a form v6 does not keep, and the module gets the
  * form the model writes: a colour as hex, a filled native shape's colour when it is black, and no outline width where
@@ -135,7 +139,7 @@ describe('entries stored before E3-07', () => {
  * prints nothing, and a derived column without the label v6 has no place for, which the module does not print. Those
  * are compared under the file's ids, with the names cut, the paint order without such groups and the fields by key.
  */
-describe('the thermal input the printer module receives', () => {
+describe('the v5 input written for the module with moduleCarry()', () => {
   it('differs from the one the corpus check compares only in the editor state, orientation, resource ids and paint the module prints the same', async () => {
     // The module input names each resource by an id of its hash, once per hash (story E3-13): resources are compared
     // by hash, as the module reads them.
@@ -304,17 +308,86 @@ describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
   });
 });
 
+describe('the v5 corpus measured through v6 (decision 17 of the E3 stories)', () => {
+  it('gives each element the bounds v5 gave it, but a line along its box’s diagonal a dot taller', async () => {
+    const studio = studioNode as unknown as StudioSdkWasm;
+    const sdk = createPrinterSdk(studio, printerNode as unknown as PrinterSdkWasm);
+    type Box = { x: number; y: number; width: number; height: number };
+    /** v6's bounds, in millimetres, in v5's micrometres. */
+    const micrometres = ({ x, y, width, height }: Box): Box => ({
+      x: Math.round(x * 1000),
+      y: Math.round(y * 1000),
+      width: Math.round(width * 1000),
+      height: Math.round(height * 1000),
+    });
+    // The three lines v5 drew along their box's diagonal, which v6 draws along the same diagonal with its outline's own
+    // width: as wide and placed alike, and one dot at 203 dpi taller. The fit-content roll's line is its lowest element.
+    const diagonal: Record<string, string> = {
+      colours: 'stroke-line',
+      elements: 'line',
+      'media-continuous-fit': 'fit-rule',
+    };
+    const lowest = new Set(['media-continuous-fit']);
+    const taller: string[] = [];
+    const names = corpusNames(committed);
+    expect(names).toHaveLength(18);
+    for (const name of names) {
+      // Unprepared, as the editor measures a fit-content label to prepare it.
+      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, emptyCarry());
+      const now = await sdk.measure!(document);
+      const thermal = JSON.stringify(toThermalDocument(document, moduleCarry(), await documentTexts(document)));
+      if (name === 'image-crop-small') {
+        // v5 refuses the crop outside its image, which v6 clamps and draws.
+        expect(() => studio.measureDocument(thermal)).toThrow();
+        expect(now.elements).toHaveLength(1);
+        continue;
+      }
+      const before = JSON.parse(studio.measureDocument(thermal)) as {
+        contentBounds: Box;
+        elements: { sourceElementId: string; bounds: Box }[];
+      };
+      // Element by element, in order: a file may give two elements one id, as media-rectangle's zone clone does.
+      expect(
+        now.elements.map((element) => element.sourceElementId),
+        name,
+      ).toEqual(before.elements.map((element) => element.sourceElementId));
+      let grown = 0;
+      before.elements.forEach((element, index) => {
+        const bounds = micrometres(now.elements[index].bounds);
+        if (diagonal[name] !== element.sourceElementId) {
+          expect(bounds, `${name} ${element.sourceElementId}`).toEqual(element.bounds);
+          return;
+        }
+        grown = bounds.height - element.bounds.height;
+        expect({ ...bounds, height: element.bounds.height }, name).toEqual(element.bounds);
+        expect([125, 126], name).toContain(grown);
+        taller.push(`${name} ${element.sourceElementId} ${element.bounds.height} ${bounds.height}`);
+      });
+      const content = before.contentBounds;
+      expect(micrometres(now.contentBounds!), name).toEqual(
+        lowest.has(name) ? { ...content, height: content.height + grown } : content,
+      );
+    }
+    expect(taller).toEqual([
+      'colours stroke-line 1503 1628',
+      'elements line 1503 1628',
+      'media-continuous-fit fit-rule 1252 1377',
+    ]);
+  }, 120_000);
+});
+
 describe('a fit-content label with a line the SDK drew along its box’s diagonal (story E3-52)', () => {
-  it('keeps its length unedited where the module measures it, for the preview, the print and the exports', async () => {
+  it('is measured with the line the model holds, edited or not, since the outputs send v6 (story E3-21)', async () => {
     const text = committed.files.get('media-continuous-fit.mbs.json')!;
     const document = parseDocument(text, emptyCarry());
     expect(Object.keys(document.lineBoxes ?? {})).toHaveLength(1);
     const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
     const length = async (value: typeof document) =>
       (await prepareDocumentForOutput(value, { measurer: sdk })).resolvedLengthMm;
-    // The length the editor before E3-52 measured, and its Export JSON wrote.
-    expect(await length(document)).toBe(23.146);
-    // Once the line is edited, the label is measured with the line the model holds: 0.125 mm longer.
+    // The editor before E3-21 measured the unedited line in its file's box, 23.146 mm, as its Export JSON wrote. v6
+    // has no place for that box (the to-v6 step leaves it out), so the label is measured with the line the model
+    // holds, as the golden's v6 raster draws it: 0.125 mm longer, edited or not.
+    expect(await length(document)).toBe(23.271);
     const { lineBoxes: _boxes, ...edited } = document;
     expect(await length(edited)).toBe(23.271);
   });

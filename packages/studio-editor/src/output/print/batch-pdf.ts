@@ -2,14 +2,16 @@
 import { PDFDocument } from 'pdf-lib';
 import type { LabelDocument } from '../../model/model.js';
 import type { EngineCall } from '../../engine/engine.js';
+import { combinedRuns } from '../../engine/engine-document.js';
 import { holdResources } from '../../engine/resource-retainer.js';
 import type { PrinterSdk } from '../../engine/sdk-types.js';
 import { maxBatchLabels } from './quantities.js';
 
+// The engine exports at most 100 PDF pages a call, v5's limit, until E4. Since story E3-21 no budget of document bytes
+// splits a batch too: the resources cross by hash (`engine/resource-store.ts`), not in each call's JSON. The labels of
+// one call go as one combined document, whose pages, elements and resources count together against the engine's
+// limits (`combinedRuns`), where v5 counted each label's.
 const sdkPagesPerRequest = 100;
-// Leave space in the SDK's 16 MiB request for generated artwork, metadata
-// and embedded fonts that also appear in the rendered resource list.
-const inputBudget = 4 * 1024 * 1024;
 const maxPdfBytes = 128 * 1024 * 1024;
 export const maxBatchPdfPages = maxBatchLabels;
 
@@ -44,24 +46,12 @@ async function exportHeld(
 ): Promise<Uint8Array> {
   if (!jobs.length) throw new Error('Choose at least one label to export.');
   let total = 0;
-  let group: (typeof jobs)[number][] = [];
-  const groups = [group];
-  let inputBytes = 0;
-  const encoder = new TextEncoder();
-  for (const job of jobs) {
-    const { copies } = job;
+  for (const { copies } of jobs) {
     if (!Number.isSafeInteger(copies) || copies < 1) throw new Error('Copies must be a positive whole number.');
     total += copies;
     if (total > maxBatchPdfPages) throw new Error('Export at most 1,000 labels per PDF.');
-    const size = encoder.encode(JSON.stringify(job.document)).byteLength;
-    if (group.length && (group.length === sdkPagesPerRequest || inputBytes + size > inputBudget)) {
-      group = [];
-      groups.push(group);
-      inputBytes = 0;
-    }
-    group.push(job);
-    inputBytes += size;
   }
+  const groups = combinedRuns(jobs, (job) => [job.document], sdkPagesPerRequest);
   const { signal } = call;
   signal?.throwIfAborted();
   const progress = (done: number) => {

@@ -328,10 +328,10 @@ test('a print renders and plans in the worker, as in one host, and the inline st
   expect(result.single).toBe(true);
   expect(result.batch).toBe(true);
   // Three pages rendered in the worker and planned there in two calls (E2-45a); the page makes neither call.
-  expect(result.calls.worker.filter((name) => name === 'renderMonoPage')).toHaveLength(3);
+  expect(result.calls.worker.filter((name) => name === 'renderMonoPageV6')).toHaveLength(3);
   expect(result.calls.worker.filter((name) => name === 'plan')).toHaveLength(2);
   expect(result.calls.page).not.toContain('plan');
-  expect(result.calls.page).not.toContain('renderMonoPage');
+  expect(result.calls.page).not.toContain('renderMonoPageV6');
   // The page's instance of the posted Studio module, with an empty store (E2 keeps no resource inline).
   expect(result.inline).toEqual(withholdModule ? undefined : { resources: 0, build: true });
 });
@@ -896,8 +896,8 @@ test('a cancelled queued call rejects with engine.cancelled and never runs in th
   );
   expect(result.rejected).toEqual(['AbortError', 'The call was cancelled.']);
   expect(result.answer).toEqual({ type: 'error', code: 'engine.cancelled' });
-  expect(result.worker.filter((name) => name === 'renderBatchPdf')).toHaveLength(3);
-  expect(result.worker).not.toContain('renderPng');
+  expect(result.worker.filter((name) => name === 'exportDocument')).toHaveLength(3);
+  expect(result.worker).not.toContain('renderPage');
 });
 
 test('the worker serves offline after one online start of the release build', async ({
@@ -1348,7 +1348,7 @@ async function thermalPreviewWithSelection(page: Page, { records = false } = {})
   }
   await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
   await expect
-    .poll(() => page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPng').length))
+    .poll(() => page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length))
     .toBeGreaterThan(0);
   // Let the preview settle: the insert and the mode switch may each have asked for one.
   await page.waitForTimeout(500);
@@ -1369,7 +1369,7 @@ function nudge(page: Page, count: number, delayMs: number) {
 }
 
 const workerRenders = (page: Page) =>
-  page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPng').length);
+  page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length);
 
 test('ten edits within the debounce cause at most two worker renders', async ({ page }) => {
   await thermalPreviewWithSelection(page);
@@ -1446,7 +1446,7 @@ const droppedBehindBatch = async (page: Page, method: string) => {
     .slice(dropped)
     .some(
       (message) =>
-        message.from === 'worker' && message.type === 'mb-perf-worker-call' && message.name === 'renderBatchPdf',
+        message.from === 'worker' && message.type === 'mb-perf-worker-call' && message.name === 'exportDocument',
     );
   return chunkAfter ? 'dropped' : 'no chunk after cancel';
 };
@@ -1469,8 +1469,8 @@ test('a preview superseded while the worker is busy never renders there', async 
   const log = await page.evaluate(() => ({ posted: window.__mbPerf!.render, worker: [...window.__mbPerf!.worker] }));
   // Two renders were asked for, and only the second ran, after the batch.
   expect(log.posted).toBe(2);
-  expect(log.worker.filter((name) => name === 'renderPng')).toEqual(['renderPng']);
-  expect(log.worker.lastIndexOf('renderBatchPdf')).toBeLessThan(log.worker.indexOf('renderPng'));
+  expect(log.worker.filter((name) => name === 'renderPage')).toEqual(['renderPage']);
+  expect(log.worker.lastIndexOf('exportDocument')).toBeLessThan(log.worker.indexOf('renderPage'));
 });
 
 test("a superseded preview's preparation never materializes its record in the worker", async ({ page }) => {
@@ -1496,8 +1496,8 @@ test("a superseded preview's preparation never materializes its record in the wo
   // Two materializations were asked for, and only the second ran, after the batch, before its render.
   expect(log.posted).toBe(2);
   expect(log.worker.filter((name) => name === 'materializeRecord')).toEqual(['materializeRecord']);
-  expect(log.worker.lastIndexOf('renderBatchPdf')).toBeLessThan(log.worker.indexOf('materializeRecord'));
-  expect(log.worker.indexOf('materializeRecord')).toBeLessThan(log.worker.indexOf('renderPng'));
+  expect(log.worker.lastIndexOf('exportDocument')).toBeLessThan(log.worker.indexOf('materializeRecord'));
+  expect(log.worker.indexOf('materializeRecord')).toBeLessThan(log.worker.indexOf('renderPage'));
 });
 
 test('a 300-record batch export reports rising progress, stops within one chunk, and lets a preview in', async ({
@@ -1565,7 +1565,7 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
       const push = perf.worker.push.bind(perf.worker);
       let preview: Promise<unknown> | undefined;
       perf.worker.push = (...names: string[]) => {
-        if (names.includes('renderBatchPdf')) preview ??= sdk.render(jobs[0].document);
+        if (names.includes('exportDocument')) preview ??= sdk.render(jobs[0].document);
         return push(...names);
       };
       const pdf = await exportBatchPdf(sdk, jobs, {
@@ -1574,7 +1574,7 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
       });
       await preview;
       perf.worker.push = push;
-      const order = perf.worker.filter((name) => name === 'renderBatchPdf' || name === 'renderPng');
+      const order = perf.worker.filter((name) => name === 'exportDocument' || name === 'renderPage');
       const before = await exportBatchPdf(
         inline,
         (await materializeBatchPages(label, inline, [])).map(({ document }: { document: unknown }) => ({
@@ -1601,7 +1601,7 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
         same: hex(pdf) === hex(before),
         bytes: pdf.byteLength,
         aborted,
-        chunksAfterAbort: perf.worker.filter((name) => name === 'renderBatchPdf').length,
+        chunksAfterAbort: perf.worker.filter((name) => name === 'exportDocument').length,
       };
     },
     { base: `/@fs${root}`, ...GLUE },
@@ -1611,7 +1611,7 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
     '300/300',
   ]);
   expect(result.exporting).toEqual(['100/300', '200/300', '300/300']);
-  expect(result.order).toEqual(['renderBatchPdf', 'renderPng', 'renderBatchPdf', 'renderBatchPdf']);
+  expect(result.order).toEqual(['exportDocument', 'renderPage', 'exportDocument', 'exportDocument']);
   expect(result.bytes).toBeGreaterThan(1000);
   expect(result.same).toBe(true);
   expect(result.aborted).toBe('AbortError');
@@ -1812,7 +1812,7 @@ test("a trap in the thermal preview's render stops the worker, and the next rend
   const unavailable = page.getByText('SDK preview unavailable');
   await expect(unavailable).toHaveCount(0);
   // The module throws what a trap throws as the next render starts in the worker.
-  await page.evaluate(() => window.__mbPerf!.trapNext('renderPng'));
+  await page.evaluate(() => window.__mbPerf!.trapNext('renderPage'));
   await nudge(page, 1, 0);
   await expect(unavailable).toHaveAttribute('title', 'The label engine stopped. Try again.');
   await page.waitForTimeout(300);
@@ -1822,5 +1822,5 @@ test("a trap in the thermal preview's render stops the worker, and the next rend
   const log = await page.evaluate(() => ({ workers: window.__mbPerf!.workers, worker: [...window.__mbPerf!.worker] }));
   // The render that trapped, then the next, in a new worker.
   expect(log.workers).toBe(1);
-  expect(log.worker.filter((name) => name === 'renderPng')).toEqual(['renderPng', 'renderPng']);
+  expect(log.worker.filter((name) => name === 'renderPage')).toEqual(['renderPage', 'renderPage']);
 });

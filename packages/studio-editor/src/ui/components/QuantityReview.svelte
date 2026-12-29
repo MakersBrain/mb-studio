@@ -27,6 +27,8 @@
   const pageSize = 5;
   let start = $state(0);
   let selected = $state(0);
+  /** Why the preview cannot draw part of this valid design yet, in full, or empty (`ThermalPreview`'s `notice`). */
+  let notice = $state('');
   const index = $derived(Math.min(selected, pages.length - 1));
   const preview = $derived(pages[index]);
   const fields = $derived(
@@ -111,9 +113,10 @@
     <div class="proof">
       <div class="paper" style:aspect-ratio={ratio} style:width={`min(100%, ${ratio * 10}rem)`}>
         {#key preview.document}
-          <ThermalPreview {sdk} document={preview.document} />
+          <ThermalPreview {sdk} document={preview.document} bind:notice />
         {/key}
       </div>
+      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
       <div class="steps">
         <button disabled={index <= 0} onclick={() => show(index - 1)} aria-label="Previous preview">‹</button>
         <span aria-live="polite"
@@ -151,6 +154,12 @@
     margin: auto;
     background: var(--mble-paper);
     border: 1px solid var(--mble-border);
+  }
+  .notice {
+    margin: 0.5rem 0 0;
+    color: var(--mble-danger);
+    font-size: var(--mble-text-small);
+    text-align: center;
   }
   .steps {
     justify-content: center;

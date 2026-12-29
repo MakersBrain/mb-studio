@@ -33,6 +33,7 @@ import { insertElement } from '../src/core/insert.js';
 import { resizeElement, resizeElements } from '../src/core/commands.js';
 import { drawnLinePlacement } from '../src/core/geometry/canvas-geometry.js';
 import { drawingScale } from '../src/core/geometry/line-geometry.js';
+import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 
 /**
  * Story E3-52. A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline: the line of
@@ -321,7 +322,10 @@ describe('a line the editor makes (story E3-52)', () => {
 
 /** The rows the module prints for `document` written with `carry` that hold a dot, each with its bytes. */
 function inkedRows(document: LabelDocument, carry: V5Carry) {
-  const { width, height, pixels } = studioNode.renderMonoPage(JSON.stringify(toThermalDocument(document, carry)));
+  return pageRows(studioNode.renderMonoPage(JSON.stringify(toThermalDocument(document, carry))));
+}
+/** The inked rows of a mono page, as `inkedRows` gives them. */
+function pageRows({ width, height, pixels }: { width: number; height: number; pixels: Uint8Array }) {
   const stride = Math.ceil(width / 8);
   const rows = new Map<number, string>();
   for (let row = 0; row < height; row++) {
@@ -473,13 +477,16 @@ const FLAT_LINES = [
 ] as const;
 
 describe('a drawn line of no height that another writer saved (story E3-52)', () => {
+  /** The outputs' print since E3-21: the page `renderMonoPageV6` draws from the document sent as v6. */
+  const sdk = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+  const DOT = 25400 / 203;
   const dots = (bytes: string) =>
     [...Buffer.from(bytes, 'hex')].reduce((sum, byte) => sum + byte.toString(2).replaceAll('0', '').length, 0);
   const rowDots = (rows: Map<number, string>) =>
     Object.fromEntries([...rows].map(([row, bytes]) => [row, dots(bytes)]));
 
   it.each(FLAT_LINES)(
-    'keeps its box, its drawing, its bytes and its print while unedited, %s, and prints its outline once moved',
+    'keeps its box, its drawing, its bytes and its v5 save’s print while unedited, %s, and prints its outline through v6 and once moved',
     async (name, width, printed, rows, edits) => {
       const text = readFileSync(resolve(here, `fixtures/flat-drawn-lines/${name}.mbs.json`), 'utf8');
       const file = JSON.parse(text) as { elements: unknown[]; resources: unknown[] };
@@ -490,7 +497,8 @@ describe('a drawn line of no height that another writer saved (story E3-52)', ()
       // The writer would draw it in a box as tall as its outline, so the document keeps the file's box.
       expect(document.lineBoxes?.line.box).toEqual(box);
       expect(await serializeDocument(document, carry)).toBe(text);
-      // Every thermal route prints what that editor printed: the module receives the file's drawing in the file's box.
+      // The v5 save path (`toThermalDocument`) prints what that editor printed: the module receives the file's drawing
+      // in the file's box.
       const thermal = toThermalDocument(document, carry);
       expect(thermal.elements).toEqual(file.elements);
       expect(thermal.resources).toEqual(file.resources);
@@ -498,6 +506,18 @@ describe('a drawn line of no height that another writer saved (story E3-52)', ()
       const { pixels } = studioNode.renderMonoPage(JSON.stringify(thermal));
       expect(createHash('sha256').update(pixels).digest('hex').slice(0, 16)).toBe(printed);
       expect(rowDots(inkedRows(document, carry))).toEqual(rows);
+      // The outputs send v6 since E3-21, which has no place for the file's box (decision 17 of the E3 stories): the
+      // print draws the line's outline, inking only rows the outline, from its middle less to more half its width,
+      // covers, and at least one.
+      const [page] = await sdk.renderMonoPages([document]);
+      const middle = box.y + box.height / 2;
+      const covered = (row: number) => row * DOT < middle + width / 2 && (row + 1) * DOT > middle - width / 2;
+      const v6 = [...pageRows(page).keys()];
+      expect(v6.length, name).toBeGreaterThan(0);
+      expect(
+        v6.filter((row) => !covered(row)),
+        name,
+      ).toEqual([]);
       // Renamed, it is as it was.
       const renamed = patchElement('line', { name: 'Rule' }).apply(document);
       expect(await serializeDocument(renamed, carry)).toContain(`"resource": "thermal-svg-line"`);

@@ -29,11 +29,13 @@
  * fixed message (story E2-37).
  */
 import { assertDocumentReadyForOutput } from '../core/continuous.js';
+import type { StudioDocument } from '../model/generated.js';
 import { moduleCarry } from '../core/v5-carry.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
 import { base64Of, resourceTexts } from '../core/resource-data.js';
 import {
   activePage,
+  DEFAULT_PROFILE_DPI,
   defaultDocument,
   documentDpi,
   pageShape,
@@ -51,6 +53,7 @@ import {
   type DocumentFields,
   type Engine,
   type EngineCall,
+  type EngineError,
   type ImportedContent,
   type JobOptions,
   type LaPosteStamp,
@@ -70,9 +73,10 @@ import {
   type ZoneBatchOptions,
 } from './materialization.js';
 import { printerCall } from './printer-calls.js';
-import { fromSdkDocument, toSdkDocument, toThermalDocument, ownTexts } from './sdk-document.js';
-import { withStudioErrors } from './studio-errors.js';
-import { createV6Methods, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
+import { fromSdkDocument, toSdkDocument, ownTexts } from './sdk-document.js';
+import { combinedDocument, combinedRuns, engineDocument, outputProfile, sheetProfile } from './engine-document.js';
+import { StudioSdkError, withStudioErrors } from './studio-errors.js';
+import { createV6Methods, documentBytes, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
 import {
   adaptSdkProtocolPlan,
@@ -88,6 +92,7 @@ import {
   type RasterPreview,
   type SdkCall,
   type SdkPlanAction,
+  type SheetDefinition,
   type SheetDiagnostic,
   type SheetExporter,
 } from './sdk-types.js';
@@ -479,6 +484,77 @@ async function moduleTexts(documents: readonly LabelDocument[]): Promise<Resourc
   return (resource) => ownTexts(resource) || (texts.get(resource.sha256) ?? '');
 }
 
+/**
+ * `documents` as the outputs send them to the v6 functions (story E3-21): each as `engineDocument` gives it, with the
+ * bytes `moduleTexts` gives each resource.
+ */
+async function engineDocuments(documents: readonly LabelDocument[]): Promise<StudioDocument[]> {
+  const texts = await moduleTexts(documents);
+  return documents.map((document) => engineDocument(document, texts));
+}
+
+/**
+ * The first page of each of `documents` in `combined`, which holds their pages in order (`combinedDocument`), or is
+ * the one document: the page each document prints, as the v5 outputs printed a document's first page.
+ */
+function firstPages(combined: StudioDocument, documents: readonly StudioDocument[]): string[] {
+  if (documents.length === 1) return [activePage(combined as LabelDocument).id];
+  const pages: string[] = [];
+  let index = 0;
+  for (const document of documents) {
+    pages.push(combined.pages[index].id);
+    index += document.pages.length;
+  }
+  return pages;
+}
+
+/** The options of `renderPage` and `renderMonoPageV6` for `document`: its output profile, at that profile's dpi. */
+function renderOptions(document: LabelDocument): string {
+  const profile = outputProfile(document);
+  return JSON.stringify({ dpi: profile.dpi ?? DEFAULT_PROFILE_DPI, profile: profile.id });
+}
+
+/** The wire error of `request.empty_batch`, which the v5 module gave an export of no documents. */
+const emptyBatchError = (): EngineError => ({
+  version: 1,
+  code: 'request.empty_batch',
+  message: 'The request holds no label.',
+});
+
+/**
+ * The wire error of `sheet.invalid_dpi`, which the v5 module gave sheet options of no resolution: a profile of no dpi
+ * would be refused as an invalid document instead.
+ */
+const sheetDpiError = (): EngineError => ({
+  version: 1,
+  code: 'sheet.invalid_dpi',
+  message: 'The sheet resolution must be positive.',
+});
+
+/**
+ * `labels`, in slot order, as the sheets of `layout` hold them from slot `firstSlot` of the first sheet on: each
+ * sheet's labels. A layout of no slot past `firstSlot` gives one sheet of them all, for the engine to refuse.
+ */
+function sheetsOf<T>(labels: readonly T[], layout: SheetDefinition, firstSlot: number): T[][] {
+  const slots = layout.kind === 'grid' ? layout.rows * layout.columns : layout.slots.length;
+  const first = slots - firstSlot;
+  if (!(first >= 1) || !Number.isSafeInteger(first)) return [labels.slice()];
+  const sheets = [labels.slice(0, first)];
+  for (let start = first; start < labels.length; start += slots) sheets.push(labels.slice(start, start + slots));
+  return sheets;
+}
+
+/** The pages of `parts`, PDFs, in order in one PDF, with pdf-lib, which loads only for a sheet export of parts. */
+async function joinedPdf(parts: readonly Uint8Array[]): Promise<Uint8Array> {
+  const { PDFDocument } = await import('pdf-lib');
+  const output = await PDFDocument.create({ updateMetadata: false });
+  for (const part of parts) {
+    const source = await PDFDocument.load(part, { updateMetadata: false });
+    for (const page of await output.copyPages(source, source.getPageIndices())) output.addPage(page);
+  }
+  return output.save();
+}
+
 /** The module's functions run to their end once called, so a signal is read only before the call starts. */
 const throwIfCancelled = (call: SdkCall | undefined) => {
   if (call?.signal?.aborted) throw callCancelled();
@@ -714,9 +790,13 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     async measure(document, call) {
       throwIfCancelled(call);
       onCall?.('measure');
-      const data = await moduleTexts([document]);
-      return measurement(
-        JSON.parse(studio.measureDocument(JSON.stringify(toThermalDocument(document, moduleCarry(), data)))) as unknown,
+      const [sent] = await engineDocuments([document]);
+      const page = activePage(document).id;
+      return pageMeasurement(
+        JSON.parse(
+          studio.measure(documentBytes(sent), JSON.stringify({ profile: outputProfile(document).id, pages: [page] })),
+        ) as unknown,
+        page,
       );
     },
     async materializeRecord(document, record, options, call) {
@@ -794,20 +874,28 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
       throwIfCancelled(call);
       onCall?.('render');
       assertDocumentReadyForOutput(document);
-      const data = await moduleTexts([document]);
-      return decodePng(studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry(), data))));
+      const [sent] = await engineDocuments([document]);
+      const image = studio.renderPage(documentBytes(sent), activePage(document).id, renderOptions(document));
+      return { width: image.width, height: image.height, rgba: image.pixels };
     },
     async exportPng(document) {
       assertDocumentReadyForOutput(document);
-      const data = await moduleTexts([document]);
-      return studio.renderPng(JSON.stringify(toThermalDocument(document, moduleCarry(), data)));
+      const [sent] = await engineDocuments([document]);
+      // At the profile's dpi (story E3-21, task 3), as the v5 export drew the label at its media's.
+      return studio.exportDocument(
+        documentBytes(sent),
+        JSON.stringify({ format: 'png', profile: outputProfile(document).id, pages: [activePage(document).id] }),
+      );
     },
     async exportPdf(documents, call) {
       throwIfCancelled(call);
+      if (!documents.length) throw new StudioSdkError(emptyBatchError());
       documents.forEach(assertDocumentReadyForOutput);
-      const data = await moduleTexts(documents);
-      return studio.renderBatchPdf(
-        JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry(), data))),
+      const sent = await engineDocuments(documents);
+      const combined = sent.length === 1 ? sent[0] : combinedDocument(sent);
+      return studio.exportDocument(
+        documentBytes(combined),
+        JSON.stringify({ format: 'pdf', profile: outputProfile(documents[0]).id, pages: firstPages(combined, sent) }),
       );
     },
     async planSheet(input, layout, options) {
@@ -839,12 +927,27 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     async exportSheetPdf(documents, layout, options) {
       const started = performance.now();
       try {
-        const texts = await moduleTexts(documents);
-        const data = studio.buildSheetPdf(
-          JSON.stringify(documents.map((document) => toThermalDocument(document, moduleCarry(), texts))),
-          JSON.stringify(layout),
-          JSON.stringify(options),
-        );
+        if (!(options.dpi > 0)) throw new StudioSdkError(sheetDpiError());
+        if (!documents.length) throw new StudioSdkError(emptyBatchError());
+        documents.forEach(assertDocumentReadyForOutput);
+        // Through a `label-sheet` profile on a copy of the documents, which nothing saves (story E3-21, task 5). The
+        // labels of one call are one combined document, which the engine reads within its limits, so the sheets go
+        // in runs of whole sheets within them (`combinedRuns`); a run after the first starts at the first slot of
+        // its first sheet, and the runs' PDFs are joined in order.
+        const parts: Uint8Array[] = [];
+        for (const run of combinedRuns(sheetsOf(documents, layout, options.firstSlot), (sheet) => sheet)) {
+          const firstSlot = parts.length ? 0 : options.firstSlot;
+          const sent = await engineDocuments(run.flat());
+          const combined = combinedDocument(sent);
+          const profile = sheetProfile(combined, layout, { ...options, firstSlot });
+          parts.push(
+            studio.exportDocument(
+              documentBytes({ ...combined, outputs: [...combined.outputs, profile] }),
+              JSON.stringify({ format: 'pdf', profile: profile.id, pages: firstPages(combined, sent), firstSlot }),
+            ),
+          );
+        }
+        const data = parts.length === 1 ? parts[0] : await joinedPdf(parts);
         diagnostics?.({
           operation: 'export',
           outcome: 'completed',
@@ -865,9 +968,9 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
     },
     async renderMonoPages(documents) {
       documents.forEach(assertDocumentReadyForOutput);
-      const data = await moduleTexts(documents);
-      return documents.map((document) =>
-        studio.renderMonoPage(JSON.stringify(toThermalDocument(document, moduleCarry(), data))),
+      const sent = await engineDocuments(documents);
+      return documents.map((document, index) =>
+        studio.renderMonoPageV6(documentBytes(sent[index]), activePage(document).id, renderOptions(document)),
       );
     },
     async importFirstPdfPage(data, dpi) {
@@ -1126,11 +1229,21 @@ export function sdkBuildLabel(info: SdkBuildInfo): string {
   const commit = info.commit === 'unknown' ? '' : `+${info.commit.slice(0, 8)}`;
   return `${info.version}${commit}${info.dirty ? '*' : ''}`;
 }
-function measurement(value: unknown): DocumentMeasurement {
-  if (!value || typeof value !== 'object') throw new Error('The printer SDK returned an invalid document measurement.');
-  const raw = value as { elements?: unknown; contentBounds?: unknown; layoutVersion?: unknown };
-  if (!Array.isArray(raw.elements) || typeof raw.layoutVersion !== 'string')
-    throw new Error('The printer SDK returned an invalid document measurement.');
+/**
+ * The measurement of page `page` in the v6 `measure`'s result (`MeasureResult`, story E3-21), as the v5 measurement
+ * gave a document's: each element's bounds and the content's in millimetres, the element's id as its instance and
+ * source, and the zone it was placed in.
+ */
+function pageMeasurement(value: unknown, page: string): DocumentMeasurement {
+  const invalid = () => new Error('The printer SDK returned an invalid document measurement.');
+  if (!value || typeof value !== 'object') throw invalid();
+  const raw = value as { pages?: unknown; layoutVersion?: unknown };
+  if (!Array.isArray(raw.pages) || typeof raw.layoutVersion !== 'string') throw invalid();
+  const measured = (raw.pages as unknown[]).find(
+    (item): item is { page: string; elements?: unknown; contentBounds?: unknown } =>
+      !!item && typeof item === 'object' && (item as { page?: unknown }).page === page,
+  );
+  if (!measured || !Array.isArray(measured.elements)) throw invalid();
   const bounds = (input: unknown) => {
     if (!input || typeof input !== 'object') throw new Error('The printer SDK returned invalid physical bounds.');
     const item = input as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
@@ -1145,23 +1258,19 @@ function measurement(value: unknown): DocumentMeasurement {
   };
   return {
     layoutVersion: raw.layoutVersion,
-    elements: raw.elements.map((input) => {
+    elements: (measured.elements as unknown[]).map((input) => {
       if (!input || typeof input !== 'object') throw new Error('The printer SDK returned an invalid measured element.');
-      const item = input as { instanceId?: unknown; sourceElementId?: unknown; zoneId?: unknown; bounds?: unknown };
-      if (
-        typeof item.instanceId !== 'string' ||
-        typeof item.sourceElementId !== 'string' ||
-        (item.zoneId !== undefined && typeof item.zoneId !== 'string')
-      )
+      const item = input as { element?: unknown; zone?: unknown; bounds?: unknown };
+      if (typeof item.element !== 'string' || (item.zone !== undefined && typeof item.zone !== 'string'))
         throw new Error('The printer SDK returned an invalid measured element.');
       return {
-        instanceId: item.instanceId,
-        sourceElementId: item.sourceElementId,
-        ...(item.zoneId === undefined ? {} : { zoneId: item.zoneId }),
+        instanceId: item.element,
+        sourceElementId: item.element,
+        ...(item.zone === undefined ? {} : { zoneId: item.zone }),
         bounds: bounds(item.bounds),
       };
     }),
-    ...(raw.contentBounds === undefined ? {} : { contentBounds: bounds(raw.contentBounds) }),
+    ...(measured.contentBounds === undefined ? {} : { contentBounds: bounds(measured.contentBounds) }),
   };
 }
 

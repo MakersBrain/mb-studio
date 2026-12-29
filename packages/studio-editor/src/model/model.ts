@@ -459,9 +459,9 @@ export interface LabelDocument extends Omit<StudioDocument, 'pages' | 'stories' 
   /**
    * The box a v5 file gave each line read with one other than the line's own, by element id (story E3-52,
    * `core/v5-line.ts`): the v5 writer writes it while the line is as it was read. It belongs to the file, not the
-   * design, as the v5 carry does, but travels in the document so that every route the document takes, the engine
-   * worker's and its materialized records included, prints an unedited line as the file did. v6 has no place for it:
-   * a v6 writer leaves it out (story E3-15). Deleted with the carry in E3-25.
+   * design, as the v5 carry does, but travels in the document so that the v5 writer saves an unedited line in the
+   * file's box; the outputs send v6 since E3-21, which leaves it out (decision 17 of the E3 stories), as a v6 writer
+   * does (story E3-15). Deleted with the carry in E3-25.
    */
   lineBoxes?: Record<Id, LineBox>;
 }

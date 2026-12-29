@@ -3,7 +3,7 @@
  * The defaults of the Studio document v6 schema, for the canonical writer (`formats/flat-file.ts`, story E3-16):
  * generated, do not edit. Run `npm run generate:model-types`.
  *
- * From: mb-studio-sdk 3c51523d9573c03f400109452018e08b93b69d85:schema/studio-v6.schema.json (the commit in .github/studio-sdk-ref)
+ * From: mb-studio-sdk 499590d08cb9d430693bdbd69209645724ffc1a1:schema/studio-v6.schema.json (the commit in .github/studio-sdk-ref)
  * Generator: scripts/generate-model-types.mjs
  *
  * The canonical form writes a document as the generated Rust types of mb-studio-sdk write it, which its v5 converter's

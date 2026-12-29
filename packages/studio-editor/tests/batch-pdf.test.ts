@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { renderBatchPdf } from '@makersbrain/studio-sdk/node';
+import * as printerNode from '@makersbrain/printer-sdk/node';
+import * as studioNode from '@makersbrain/studio-sdk/node';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
 import { pageSizeMm, defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
-import { toThermalDocument } from '../src/engine/sdk-document.js';
-import { emptyCarry } from '../src/core/v5-carry.js';
+import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { setPage } from './helpers/page.js';
+
+// The adapter's export, through the v6 engine since story E3-21.
+const engine = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
 
 function label(width: number) {
   return setPage(defaultDocument(), { width });
@@ -14,9 +17,7 @@ function label(width: number) {
 
 describe('studio editor batch PDF', () => {
   it('keeps label order and physical dimensions across SDK requests and renders each row once', async () => {
-    const exportPdf = vi.fn(async (documents: LabelDocument[]) =>
-      renderBatchPdf(JSON.stringify(documents.map((document) => toThermalDocument(document, emptyCarry())))),
-    );
+    const exportPdf = vi.fn(async (documents: LabelDocument[]) => engine.exportPdf(documents));
     const jobs = Array.from({ length: 101 }, (_, index) => ({
       document: label(20 + (index % 3)),
       copies: index === 99 ? 2 : 1,
@@ -32,9 +33,7 @@ describe('studio editor batch PDF', () => {
   const records = () =>
     Array.from({ length: 300 }, (_, index) => ({ document: label(20 + (index % 7)), copies: index === 0 ? 2 : 1 }));
   const nodeExport = () =>
-    vi.fn(async (documents: LabelDocument[], _call?: { signal?: AbortSignal }) =>
-      renderBatchPdf(JSON.stringify(documents.map((document) => toThermalDocument(document, emptyCarry())))),
-    );
+    vi.fn(async (documents: LabelDocument[], _call?: { signal?: AbortSignal }) => engine.exportPdf(documents));
 
   it('reports progress that only rises to the total, and gives the same bytes as without it', async () => {
     const jobs = records();
@@ -78,7 +77,7 @@ describe('studio editor batch PDF', () => {
     const second = nodeExport();
     second.mockImplementation(async (documents) => {
       if (second.mock.calls.length === 2) during.abort();
-      return renderBatchPdf(JSON.stringify(documents.map((document) => toThermalDocument(document, emptyCarry()))));
+      return engine.exportPdf(documents);
     });
     await expect(exportBatchPdf({ exportPdf: second }, records(), { signal: during.signal })).rejects.toMatchObject({
       name: 'AbortError',

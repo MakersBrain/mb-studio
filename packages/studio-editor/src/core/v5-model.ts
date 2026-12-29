@@ -15,10 +15,11 @@
  * - each element's constraints in v6's form (`core/v5-constraints.ts`), the carry keeping the list;
  * - an outlined path's text and font as `outlinedText`, the carry keeping a font the document does not have;
  * - an image's crop in permille, the file's own numbers: one outside v6's range (x and y from 0 to 1000, the width and
- *   height from 1 to 1000), which v5 printed clamped to the image's pixels, stays as the file has it, so that the
- *   preview, the print and the exports, which write the model with no carry (`moduleCarry`), print it as before until
- *   the crop is edited; the inspector writes a crop within v6's range (`croppedTo`, `ui/inspector/fields.ts`), and a
- *   v6 writer clamps one as the converter does (`image_crop`, `tools/convert-v5/src/paints.rs`);
+ *   height from 1 to 1000), which v5 printed clamped to the image's pixels, stays as the file has it, so that the v5
+ *   writer saves it as before until the crop is edited; the inspector writes a crop within v6's range (`croppedTo`,
+ *   `ui/inspector/fields.ts`), and a v6 writer clamps one as the converter does (`image_crop`,
+ *   `tools/convert-v5/src/paints.rs`), so the preview, the print and the exports, which send v6 since E3-21, print it
+ *   clamped (decision 17 of the E3 stories);
  * - a text frame's path left out when it names no path of the page, where the editor showed the text straight
  *   (`text_path.dropped`), the carry keeping it (`textPath`, `core/v5-text.ts`);
  * - groups without children left out (`group.empty_dropped`), the carry keeping them in place (`document.emptyGroups`);

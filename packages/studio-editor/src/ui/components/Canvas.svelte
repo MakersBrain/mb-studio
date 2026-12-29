@@ -34,6 +34,7 @@
   let previewSource = $state.raw<PreviewSource | undefined>();
   let previewError = $state('');
   let previewWarning = $state('');
+  let previewNotice = $state('');
   const interactions = createCanvasInteractions({
     get editor() {
       return editor;
@@ -168,6 +169,7 @@
       bind:previewSource
       bind:previewError
       bind:previewWarning
+      bind:previewNotice
     />
     <ElementLayer
       {editor}
@@ -229,6 +231,10 @@
       {/if}
       <TextEditOverlay {editor} {displayHeight} bind:editingText />
     </div>
+    <!-- Outside the chrome, which the thermal preview hides: the full message of the label's short badge. -->
+    {#if previewMode === 'thermal' && previewDocument && previewNotice}
+      <p class="thermal-notice" role="status">{previewNotice}</p>
+    {/if}
   {/snippet}
 </Viewport>
 
@@ -278,6 +284,24 @@
     background: var(--mble-surface);
     color: var(--mble-danger);
     white-space: normal;
+  }
+  .thermal-notice {
+    position: absolute;
+    top: 0.6rem;
+    left: 50%;
+    z-index: calc(var(--mble-z-canvas-chrome) + 1);
+    box-sizing: border-box;
+    max-width: min(32rem, calc(100% - 1.2rem));
+    margin: 0;
+    padding: 0.3rem 0.6rem;
+    transform: translateX(-50%);
+    border: 1px solid var(--mble-border);
+    border-radius: var(--mble-radius-sm);
+    background: var(--mble-surface);
+    color: var(--mble-danger);
+    font-size: var(--mble-text-small);
+    text-align: center;
+    pointer-events: none;
   }
   .empty-hint {
     position: absolute;

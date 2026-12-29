@@ -9,17 +9,16 @@
  * the segment across the middle of its box, and the model holds its box as the file does.
  *
  * The document keeps the file's box of each such line with the line as the model read it (`LabelDocument.lineBoxes`),
- * and the v5 writer writes that box while the line is as it was read, on every route: the save, the preview, the
- * print, the exports and the measurement of a fit-content label, which the engine worker runs on the document alone.
- * So an unedited file saves and prints byte for byte. Renaming, locking or hiding a line, or giving it a constraint,
- * leaves its print as it is, and its box with it. Once its box, outline (paint, width, dash, cap or join) or opacity
- * changes, the writer writes it with a box of no height through the middle of the box the model holds (`flatLineBox`),
- * drawn lines included: a line the SDK draws then prints the segment the canvas shows, and a drawn line prints where
- * it did. The drawing of a drawn line is cut to its element's box, so that box is as tall as the stroke, about the same
- * centre, and the drawing declares a size at which the SDK draws a thin outline whole (`lineDrawing`), while the editor
- * state's line has no height; the reader reads such a line back as it was written (`drawnLineBox`). A drawn line of no
- * height that another writer saved in another box, such as its own box of no height with the drawing at that size,
- * gets an entry too, and keeps that box and drawing while unedited.
+ * and the v5 writer writes that box while the line is as it was read, when the file is saved, so an unedited file saves
+ * byte for byte; since E3-21 the outputs send v6 and print such a line as v6 draws it (decision 17 of the E3 stories).
+ * Renaming, locking or hiding a line, or giving it a constraint, leaves its saved box as it is. Once its box, outline
+ * (paint, width, dash, cap or join) or opacity changes, the writer writes it with a box of no height through the middle
+ * of the box the model holds (`flatLineBox`), drawn lines included: a line the SDK draws then prints the segment the
+ * canvas shows, and a drawn line prints where it did. The drawing of a drawn line is cut to its element's box, so that
+ * box is as tall as the stroke, about the same centre, and the drawing declares a size at which the SDK draws a thin
+ * outline whole (`lineDrawing`), while the editor state's line has no height; the reader reads such a line back as it
+ * was written (`drawnLineBox`). A drawn line of no height that another writer saved in another box, such as its own box
+ * of no height with the drawing at that size, gets an entry too, and keeps that box and drawing while unedited.
  */
 import { activePage, withPageElements } from '../model/model.js';
 import type { Id, LabelDocument, LabelElement, LineBox, ShapeElement, Transform } from '../model/model.js';
