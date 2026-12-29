@@ -308,6 +308,74 @@ describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
   });
 });
 
+describe('the v5 corpus measured through v6 (decision 17 of the E3 stories)', () => {
+  it('gives each element the bounds v5 gave it, but a line along its box’s diagonal a dot taller', async () => {
+    const studio = studioNode as unknown as StudioSdkWasm;
+    const sdk = createPrinterSdk(studio, printerNode as unknown as PrinterSdkWasm);
+    type Box = { x: number; y: number; width: number; height: number };
+    /** v6's bounds, in millimetres, in v5's micrometres. */
+    const micrometres = ({ x, y, width, height }: Box): Box => ({
+      x: Math.round(x * 1000),
+      y: Math.round(y * 1000),
+      width: Math.round(width * 1000),
+      height: Math.round(height * 1000),
+    });
+    // The three lines v5 drew along their box's diagonal, which v6 draws along the same diagonal with its outline's own
+    // width: as wide and placed alike, and one dot at 203 dpi taller. The fit-content roll's line is its lowest element.
+    const diagonal: Record<string, string> = {
+      colours: 'stroke-line',
+      elements: 'line',
+      'media-continuous-fit': 'fit-rule',
+    };
+    const lowest = new Set(['media-continuous-fit']);
+    const taller: string[] = [];
+    const names = corpusNames(committed);
+    expect(names).toHaveLength(18);
+    for (const name of names) {
+      // Unprepared, as the editor measures a fit-content label to prepare it.
+      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, emptyCarry());
+      const now = await sdk.measure!(document);
+      const thermal = JSON.stringify(toThermalDocument(document, moduleCarry(), await documentTexts(document)));
+      if (name === 'image-crop-small') {
+        // v5 refuses the crop outside its image, which v6 clamps and draws.
+        expect(() => studio.measureDocument(thermal)).toThrow();
+        expect(now.elements).toHaveLength(1);
+        continue;
+      }
+      const before = JSON.parse(studio.measureDocument(thermal)) as {
+        contentBounds: Box;
+        elements: { sourceElementId: string; bounds: Box }[];
+      };
+      // Element by element, in order: a file may give two elements one id, as media-rectangle's zone clone does.
+      expect(
+        now.elements.map((element) => element.sourceElementId),
+        name,
+      ).toEqual(before.elements.map((element) => element.sourceElementId));
+      let grown = 0;
+      before.elements.forEach((element, index) => {
+        const bounds = micrometres(now.elements[index].bounds);
+        if (diagonal[name] !== element.sourceElementId) {
+          expect(bounds, `${name} ${element.sourceElementId}`).toEqual(element.bounds);
+          return;
+        }
+        grown = bounds.height - element.bounds.height;
+        expect({ ...bounds, height: element.bounds.height }, name).toEqual(element.bounds);
+        expect([125, 126], name).toContain(grown);
+        taller.push(`${name} ${element.sourceElementId} ${element.bounds.height} ${bounds.height}`);
+      });
+      const content = before.contentBounds;
+      expect(micrometres(now.contentBounds!), name).toEqual(
+        lowest.has(name) ? { ...content, height: content.height + grown } : content,
+      );
+    }
+    expect(taller).toEqual([
+      'colours stroke-line 1503 1628',
+      'elements line 1503 1628',
+      'media-continuous-fit fit-rule 1252 1377',
+    ]);
+  }, 120_000);
+});
+
 describe('a fit-content label with a line the SDK drew along its box’s diagonal (story E3-52)', () => {
   it('is measured with the line the model holds, edited or not, since the outputs send v6 (story E3-21)', async () => {
     const text = committed.files.get('media-continuous-fit.mbs.json')!;

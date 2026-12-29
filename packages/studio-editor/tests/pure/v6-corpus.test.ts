@@ -9,7 +9,15 @@ import {
   type CorpusModules,
   type V6Corpus,
 } from '../../../../tools/v6-corpus/check.js';
-import type { PrinterSdkWasm, StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
+import {
+  createPrinterSdk,
+  createStudioMethods,
+  type PrinterSdkWasm,
+  type StudioSdkWasm,
+} from '../../src/engine/printer-sdk-adapter.js';
+import { readFlatFile } from '../../src/formats/flat-file.js';
+import type { LabelDocument } from '../../src/model/model.js';
+import { prepareDocumentForOutput } from '../../src/output/output-preparation.js';
 
 /**
  * `npm run check:v6-corpus` (story E3-21, task 6): every converted golden that mb-studio-sdk has committed at
@@ -113,4 +121,24 @@ describe('check:v6-corpus', () => {
     grey.set([128, 128, 128, 255], 4 * 4);
     expect(packedRaster(9, 2, grey)).toEqual({ pixel: 4 });
   });
+});
+
+describe('the continuous goldens through v6 (decision 17 of the E3 stories)', () => {
+  it('are prepared for output at the lengths v6 measures', async () => {
+    const sdk = createPrinterSdk(modules.studio, modules.printers);
+    const validate = createStudioMethods(modules.studio).validateV6;
+    /**
+     * The golden `name` opened with the flat reader, its resources' bytes kept, with the lists the model always holds,
+     * and prepared through the adapter.
+     */
+    const length = async (name: string) => {
+      const opened = await readFlatFile(new TextEncoder().encode(committed.goldens.get(name)!), { validate });
+      const document = { stories: [], resources: [], fonts: [], ...opened } as LabelDocument;
+      return (await prepareDocumentForOutput(document, { measurer: sdk })).resolvedLengthMm;
+    };
+    // The fit-content roll ends in a line along the diagonal of a 1.252 mm box, which v6 measures a dot taller than v5
+    // drew it: 23.271 mm, not the 23.146 mm of the editor before E3-21. The fixed roll keeps its 40 mm.
+    expect(await length('media-continuous-fit')).toBe(23.271);
+    expect(await length('media-continuous-fixed')).toBe(40);
+  }, 60_000);
 });
