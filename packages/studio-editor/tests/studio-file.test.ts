@@ -589,8 +589,20 @@ describe('copying a package’s resources in the background (E3-23, task 1; S7)'
     expect(other.blob(LOGO.sha256)).toBe(moved);
     expect(await other.check(LOGO.sha256)).toBe(true);
     expect(other.blob(LOGO.sha256)).not.toBe(moved);
+    // A resource the index let go meanwhile comes back from the saved file as a slice of it, kept the same way.
+    const third = new ResourceData();
+    const reread = await readStudioFile(saved, engine, third);
+    third.retain(third.hashes());
+    third.retain(third.hashes().filter((sha256) => sha256 !== LOGO.sha256));
+    expect(third.has(LOGO.sha256)).toBe(false);
+    const last = await reopenPackage(reread.package!, saved, engine, third);
+    const back = last.slices.get(LOGO.sha256)!;
+    expect(third.blob(LOGO.sha256)).toBe(back);
+    expect(await third.check(LOGO.sha256)).toBe(true);
+    expect(third.blob(LOGO.sha256)).not.toBe(back);
     await engine.packages.closePackage(opened.package!.info.id);
     await engine.packages.closePackage(next.info.id);
+    await engine.packages.closePackage(last.info.id);
   });
 
   it('refuses a damaged resource in the background and on save, and keeps the rest', async () => {
