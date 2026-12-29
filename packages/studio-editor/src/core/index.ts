@@ -23,6 +23,8 @@ export * from './selection-operations.js';
 export * from './v5-carry.js';
 export * from './v5-line.js';
 export * from './v5-media.js';
+// The one step from the model to a document v6 accepts (story E3-21), which the outputs and E3-23's writer share.
+export * from './v6-document.js';
 export * from './view.js';
 export * from './codes/encoders.js';
 export * from './codes/machine-readable.js';
