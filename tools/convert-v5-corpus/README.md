@@ -26,11 +26,12 @@ E3-07 to E3-15, which changes the in-memory model on purpose and must not
 change a saved file or a printed label. For each corpus file `<name>`
 (`check.ts`):
 
-- `<name>.mbs.json` is opened with `parseDocument`, as the editor opens a
-  file, and saved with `serializeDocument` and the carry the open filled.
-  The fourteen synthetic files, which the editor wrote, must come back byte
-  for byte. The four known files of Appendix A were not written by the
-  editor: each must equal its copy in this repository, save back to an equal
+- `<name>.mbs.json` is opened with `parseV5Document`, as the editor opened
+  a file before E3-23, and saved with `serializeV5Document` and the carry the
+  open filled. The fourteen synthetic files, which the editor wrote, must
+  come back byte for byte. The four known files of Appendix A were not
+  written by the editor: each must equal its copy in this repository until
+  E3-23 replaced the copies with the converted goldens, save back to an equal
   document and keep its bytes from the second save on. `product-label` is
   the one file the first save changes: the editor gives its contain-fit
   image an `aspect` constraint and an `auto` dither, and the check allows
@@ -90,8 +91,12 @@ removed them; the check reads its inputs from the SDK's committed files.
 
 This tool lives only as long as the converter. It is deleted with
 `tools/convert-v5` once E3 has converted the team's files (D6), together with
-the `check:v5-corpus` script, the CI step that runs it, and the root
-`vite-node` and `typescript` devDependencies this tool added (the editor
-package keeps its own `typescript`). The check describes the v5 editor: once
-E3 changes `serializeDocument` to write v6, it fails, and that is the moment
-to delete it, not to change the corpus.
+the `check:v5-corpus` script and the root `vite-node` and `typescript`
+devDependencies this tool added (the editor package keeps its own
+`typescript`). The check describes the v5 editor. Since E3-23 the editor
+reads and writes v6, and CI runs `check:v6-corpus` in its place; the check
+still runs by hand on the v5 forms that `formats/v5-file.ts` keeps for it and
+for the tests until E3-25 deletes them, and the known files in this
+repository, now the converted goldens, are compared by
+`packages/studio-editor/tests/known-files.test.ts` instead. Do not change the
+corpus.
