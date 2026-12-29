@@ -4928,17 +4928,24 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   with E3-24) wires into the app. `formats/studio-file.ts` opens a `.mbs`
   or a `.mbs.json` by its first bytes (`readStudioFile`): a flat file's
   bytes go into the index checked, a package opens lazily in the engine
-  worker with its stored resources as slices of the file and its first
-  page checked. `writeStudioFile` saves the open design as either kind, a
-  flat file refused over 16 MiB (`format.flat_file_too_large`).
-  `copyPackageResources` checks an opened package's other resources in the
-  worker, copies them into the blob store (`EditorDatabase.storeBlobs`) and
-  moves the index to the stored copies (`ResourceData.rebase`);
-  `reopenPackage` opens the saved file after a save to the same handle.
+  worker with its first page checked, then its stored resources go into the
+  index as slices of the file (a refused open leaves nothing there).
+  `writeStudioFile` saves the open design as either kind, a flat file
+  refused over 16 MiB (`format.flat_file_too_large`); a package copies from
+  the open package only what the index still holds as its slices
+  (`fromOpened`). `copyPackageResources` checks an opened package's other
+  resources in the worker, copies them into the blob store
+  (`EditorDatabase.storeBlobs`) and moves the index to the stored copies
+  (`ResourceData.rebase`); until then, or where the browser refuses Blobs,
+  the design reads the file, and a file changed on disk is refused with
+  `file.changed` and E3-28's "The file changed while loading. Open it
+  again." on save, copy and open alike. `reopenPackage` opens the saved
+  file after a save to the same handle.
   The worker serves the package reader and writer (`engine/package-host.ts`,
   reached as `EditorEngine.packages`), pinned on the page to the worker that
   opened the package (`package.closed` once it stops), with a package
-  refusal mapped to an `EngineError` whose `details.field` is `/resources`.
+  refusal mapped to an `EngineError` whose `details.field` is `/resources`;
+  every invalid package fixture gives its contract code at the open.
   `fromV6Document` and `v6FileDocument` fill and leave out the fields the
   model always holds: the 22 goldens read and write through the model as
   their bytes, the three partly shown fixtures keep their other pages and
