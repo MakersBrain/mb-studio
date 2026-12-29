@@ -434,6 +434,77 @@ test.describe('in a browser set to French on 2026-12-29', () => {
     await page.waitForTimeout(500);
     expect(await shown()).toEqual(derived);
   });
+
+  test("the canvas, the data panel, the template syntax reference and the data mapping evaluate a text in the browser's language and on today's date", async ({
+    page,
+  }) => {
+    // A little after midnight in Paris, while it is still 2026-12-28 in UTC.
+    await page.clock.setFixedTime(new Date('2026-12-28T23:30:00Z'));
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+    await textField.fill('{{@date}} {{price | number:2}}');
+    await textField.press('Tab');
+    await openPanel(page, 'Records');
+    const panel = page.locator('#sidebar-panel-data');
+    await panel
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\n') });
+    await expect(page.locator('.element.text span.text-body')).toHaveText('2026-12-29 4,50');
+    await expect(panel.getByText('Text: 2026-12-29 4,50', { exact: true })).toBeAttached();
+    // The template syntax reference, against the record the canvas shows.
+    await page.locator('summary', { hasText: 'Help' }).click();
+    await page.getByRole('button', { name: 'Template syntax…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Template syntax' });
+    await expect(dialog.locator('output')).toHaveText('EUR 4,50');
+    await dialog.getByLabel('Expression').fill('{{@date}}');
+    await expect(dialog.locator('output')).toHaveText('2026-12-29');
+    await page.keyboard.press('Escape');
+    // The data mapping's preview of a row of another file on the label.
+    await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Data', exact: true }).click();
+    await page
+      .locator('input[aria-label="Data file"]')
+      .setInputFiles({ name: 'more.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nTea,3\n') });
+    await page.getByRole('button', { name: 'Select 1 match', exact: true }).click();
+    await page.getByRole('button', { name: 'Map 1 row', exact: true }).click();
+    const picture = page.getByRole('img', { name: 'Mapped label' });
+    await expect(picture).toBeVisible({ timeout: 20000 });
+    const svg = await picture.evaluate(async (node) => (await fetch((node as HTMLImageElement).src)).text());
+    expect(svg).toContain('2026-12-29 3,00');
+  });
+});
+
+// The review of E3-22: where the engine refuses the design, the CSV export and the data view's mapping show its
+// message.
+test("the CSV export and the data mapping show the engine's message for a formula it refuses", async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await openPanel(page, 'Records');
+  const panel = page.locator('#sidebar-panel-data');
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\n') });
+  await panel.getByRole('button', { name: 'Add derived column' }).click();
+  const form = panel.getByRole('form', { name: 'Derived column' });
+  await form.getByLabel('Column name').fill('long');
+  // Longer than a derived column's formula may be.
+  await form.getByLabel('Formula').fill(`{{price}}${' '.repeat(5000)}`);
+  await form.getByRole('button', { name: 'Add column' }).click();
+  const message = 'The label document is invalid.';
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Export CSV' }).click();
+  await expect(panel.getByRole('alert')).toHaveText(message);
+  expect(downloads).toBe(0);
+  await page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Data', exact: true }).click();
+  await page
+    .locator('input[aria-label="Data file"]')
+    .setInputFiles({ name: 'more.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nTea,3\n') });
+  await page.getByRole('button', { name: 'Select 1 match', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose template', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(message);
 });
 
 // In a time zone west of UTC, where a `now` late in the evening is on the next day in UTC: the inline host sends `now`
