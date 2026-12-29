@@ -42,6 +42,7 @@ import {
   type PackageErrorCode,
 } from '../engine/package/errors.js';
 import { PACKAGE_MIMETYPE } from '../engine/package/reader.js';
+import { readFileBytes } from '../engine/package/source.js';
 import { outputDocument } from '../engine/output-document.js';
 import { canonicalDocumentJson } from '../model/canonical.js';
 import type { Sha256, StudioDocument } from '../model/generated.js';
@@ -94,7 +95,7 @@ const ZIP_SIGNATURES = [
  * A zip that is no package is refused by the package reader, and anything else by the flat reader.
  */
 export async function studioFileKind(file: Blob): Promise<StudioFileKind> {
-  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const head = new Uint8Array(await readFileBytes(file.slice(0, 4)));
   return ZIP_SIGNATURES.some((signature) => signature.every((byte, index) => head[index] === byte))
     ? 'package'
     : 'flat';
@@ -135,7 +136,8 @@ export async function readStudioFile(
     return await readFile(file, engine, data);
   } catch (error) {
     // Every read of the file, the first bytes that choose the reader among them, refuses a file that changed on disk
-    // since it was picked as the copy and the saves do.
+    // since it was picked as the copy and the saves do; Firefox's `AbortError` for it is a `NotReadableError` by then
+    // (`readFileBytes`).
     throw isFileReadError(error) ? fileChangedError() : error;
   }
 }
@@ -465,7 +467,7 @@ async function writeFile(
           .map(({ sha256 }) => sha256)
           .filter((sha256) => opened.slices.has(sha256) && data.blob(sha256) === opened.slices.get(sha256))
       : [];
-    if (opened && fromOpened.length) await opened.file.slice(0, 1).arrayBuffer();
+    if (opened && fromOpened.length) await readFileBytes(opened.file.slice(0, 1));
     const json = new TextEncoder().encode(canonicalDocumentJson(file));
     const written = await engine.packages.writePackage(json, {
       generatorVersion,

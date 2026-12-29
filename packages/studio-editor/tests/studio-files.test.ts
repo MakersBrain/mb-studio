@@ -413,6 +413,19 @@ describe('saving a Studio file (story E3-23)', () => {
       const { found, whole } = await fingerprintOf(...parts);
       expect(found).toBe(await hashFrom(whole, whole.size - 0x10000));
     }
+    // A read of the zip64 record that Firefox aborts, the file having changed: a NotReadableError, as Chromium says.
+    class ChangedAtRecord extends Blob {
+      override slice(from?: number, to?: number): Blob {
+        if (from !== start + directory.length) return super.slice(from, to);
+        const aborted = new DOMException('The operation was aborted. ', 'AbortError');
+        return { size: 56, arrayBuffer: () => Promise.reject(aborted) } as unknown as Blob;
+      }
+    }
+    const changing = new ChangedAtRecord([
+      cat(data, directory, zip64(start), locator(start + directory.length), end(MAX)),
+    ]);
+    const failure = await fileFingerprint(changing, 'package').catch((error: unknown) => error);
+    expect((failure as DOMException).name).toBe('NotReadableError');
   });
 
   it('fingerprints a package by its central directory, and anything else whole', async () => {
@@ -484,6 +497,43 @@ describe('saving a Studio file (story E3-23)', () => {
     });
     await expect(saveDocument(defaultDocument(), { ...options, existing: other.handle })).rejects.toThrow('Disk full');
     expect(other.abort).toHaveBeenCalledOnce();
+  });
+
+  it("says Firefox's aborted read of a file as Chromium's, and leaves a writable's AbortError as it is", async () => {
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
+    // Firefox rejects every failed read of a Blob with AbortError: the fingerprint's reads say NotReadableError, which
+    // the open and the save report as file.changed.
+    class AbortedFile extends Blob {
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        return Promise.reject(new DOMException('The operation was aborted. ', 'AbortError'));
+      }
+      override slice(): Blob {
+        return new AbortedFile([]);
+      }
+    }
+    for (const kind of ['flat', 'package'] as const) {
+      const failure = await fileFingerprint(new AbortedFile([new Uint8Array(64)]), kind).catch(
+        (error: unknown) => error,
+      );
+      expect(failure, kind).toBeInstanceOf(DOMException);
+      expect((failure as DOMException).name, kind).toBe('NotReadableError');
+    }
+    // A write the browser stops is no read of the file: its AbortError stays, and is no file.changed.
+    const stopped = async () => {
+      throw new DOMException('The write was aborted.', 'AbortError');
+    };
+    const { handle, abort } = timedHandle('Shelf.mbs.json', [10], stopped);
+    const { engine } = recorder();
+    const failure = await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: handle,
+      modified: 10,
+      engine,
+      generatorVersion: 't',
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(DOMException);
+    expect((failure as DOMException).name).toBe('AbortError');
+    expect(abort).toHaveBeenCalledOnce();
   });
 
   it('writes through a handle without a time to compare, and opens no picker, as Replace does', async () => {

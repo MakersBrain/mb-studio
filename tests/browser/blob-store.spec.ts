@@ -555,6 +555,100 @@ test('a checked slice of a file that changed on disk is never stored unreadable,
   expect(result!.blobStored).toBe(true);
 });
 
+test('a package whose file changes before its copy ends says file.changed, not an unknown engine error (E3-23)', async ({
+  page,
+  browserName,
+}) => {
+  // Story E3-23: the package reader in the engine worker gives a read of the picked file that fails as Chromium's
+  // `NotReadableError`, Firefox's `AbortError` included, so the background copy of a package another program saved
+  // over says file.changed's copy in every engine. The design has an image on its second page, which the open does
+  // not check and the copy reads from the file; the origin private file system stands in for the picked file.
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const result = await page.evaluate(async (base) => {
+    const directory = await navigator.storage?.getDirectory?.().catch(() => undefined);
+    if (!directory) return undefined;
+    const handle = await directory.getFileHandle('e3-23-copy.mbs', { create: true });
+    if (!('createWritable' in handle)) return undefined;
+    const save = async (data: Blob) => {
+      const writable = await handle.createWritable();
+      await writable.write(data);
+      await writable.close();
+    };
+    const { loadPrinterSdk } = await import(`${base}apps/pwa/src/app/printer-sdk.ts`);
+    const { copyPackageResources, readStudioFile, writeStudioFile } = await import(
+      `${base}packages/studio-editor/src/formats/studio-file.ts`
+    );
+    const { fileErrorMessage } = await import(`${base}packages/studio-editor/src/formats/files.ts`);
+    const { ResourceData } = await import(`${base}packages/studio-editor/src/core/resource-data.ts`);
+    const { defaultDocument } = await import(`${base}packages/studio-editor/src/model/index.ts`);
+    const { withPage } = await import(`${base}packages/studio-editor/src/model/model.ts`);
+    const { engine } = await loadPrinterSdk();
+    const hex = async (bytes: Uint8Array<ArrayBuffer>) =>
+      Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
+    const png = (seed: number, size: number) => {
+      const bytes = new Uint8Array(size).map((_, at) => (at * 31 + seed * 7) & 255);
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      return bytes;
+    };
+    const image = (id: string, resource: string) => ({
+      ...{ id, name: id, visible: true, locked: false, type: 'image', resource, fit: 'contain' },
+      transform: { x: 2000, y: 2000, width: 20000, height: 12000, rotation: 0 },
+    });
+    const source = new ResourceData();
+    const [photo, logo] = [png(1, 4096), png(2, 65536)];
+    const [photoSha, logoSha] = [await hex(photo), await hex(logo)];
+    source.putBytes(photoSha, photo, 'image/png', true);
+    source.putBytes(logoSha, logo, 'image/png', true);
+    const first = withPage(defaultDocument('2026-12-29T00:00:00.000Z'), { elements: [image('photo', photoSha)] });
+    const design = {
+      ...first,
+      pages: [first.pages[0], { ...first.pages[0], id: 'page-2', elements: [image('logo', logoSha)] }],
+      resources: [
+        { sha256: photoSha, name: 'photo.png', mediaType: 'image/png', byteLength: photo.length },
+        { sha256: logoSha, name: 'logo.png', mediaType: 'image/png', byteLength: logo.length },
+      ],
+    };
+    const saved: Blob = await writeStudioFile(design, 'package', {
+      engine,
+      generatorVersion: '0.1.0-test',
+      data: source,
+    });
+    await save(saved);
+    const data = new ResourceData();
+    const opened = await readStudioFile(await handle.getFile(), engine, data);
+    // Another program saves over the file before the copy reads the second page's image.
+    await save(new Blob([saved, new Uint8Array(1)]));
+    const failure = await copyPackageResources(opened.package, { engine, data }).then(
+      () => 'copied',
+      (error: unknown) => ({ code: (error as { code?: string }).code, message: fileErrorMessage(error) }),
+    );
+    await engine.packages.closePackage(opened.package.info.id).catch(() => {});
+    await directory.removeEntry('e3-23-copy.mbs');
+    return {
+      firstPage: opened.package.info.firstPage.length,
+      photoChecked: data.checked(photoSha),
+      logoChecked: data.checked(logoSha),
+      failure,
+    };
+  }, `/@fs${root}`);
+  test.skip(!result, 'This browser has no origin private file system with createWritable.');
+  console.log(`E3-23 copy of a changed package in ${test.info().project.name}: ${JSON.stringify(result)}`);
+  expect(result!.firstPage).toBe(1);
+  expect(result!.photoChecked).toBe(true);
+  // S7 had no WebKit with this file system; where its old File still reads, the copy reads the old package.
+  if (browserName === 'webkit' && result!.failure === 'copied') expect(result!.logoChecked).toBe(true);
+  else {
+    expect(result!.failure).toEqual({
+      code: 'file.changed',
+      message: 'The file changed while loading. Open it again.',
+    });
+    expect(result!.logoChecked).toBe(false);
+  }
+});
+
 // The app's service worker, once installed, answers every navigation with the app, which `page.route` does not see:
 // these tests' blank tabs would then run the app, and the second tab would open the autosave and hold its blobs.
 test.describe('the blobs the tabs hold (E3-20)', () => {

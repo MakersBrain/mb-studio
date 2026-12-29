@@ -12,6 +12,7 @@ import type { StoredDocumentCodec } from '../persistence/database.js';
 import { MAX_FLAT_FILE_BYTES, readFlatFile, type DocumentValidator } from './flat-file.js';
 import { isEngineError } from '../engine/engine.js';
 import { fileChangedError, isFileReadError } from '../engine/package-host.js';
+import { readFileBytes } from '../engine/package/source.js';
 import {
   STUDIO_FILE_EXTENSIONS,
   STUDIO_FILE_MEDIA_TYPES,
@@ -143,10 +144,13 @@ export interface FileFingerprint {
   sha256: string;
 }
 
-/** The fingerprint of `file`, read as a file of `kind` (`FileFingerprint`). */
+/**
+ * The fingerprint of `file`, read as a file of `kind` (`FileFingerprint`). A read that fails rejects as
+ * `readFileBytes` says: a file that changed on disk is a `NotReadableError` in every browser.
+ */
 export async function fileFingerprint(file: Blob, kind: StudioFileKind): Promise<FileFingerprint> {
   const from = kind === 'package' ? await centralDirectoryStart(file) : 0;
-  return { size: file.size, sha256: await sha256(await file.slice(from).arrayBuffer()) };
+  return { size: file.size, sha256: await sha256(await readFileBytes(file.slice(from))) };
 }
 
 /**
@@ -155,7 +159,7 @@ export async function fileFingerprint(file: Blob, kind: StudioFileKind): Promise
  */
 async function centralDirectoryStart(file: Blob): Promise<number> {
   const tailStart = Math.max(0, file.size - (22 + 0xffff));
-  const tail = new DataView(await file.slice(tailStart).arrayBuffer());
+  const tail = new DataView(await readFileBytes(file.slice(tailStart)));
   const fallback = Math.max(0, file.size - 0x10000);
   for (let at = tail.byteLength - 22; at >= 0; at--) {
     if (tail.getUint32(at, true) !== 0x06054b50) continue;
@@ -165,7 +169,7 @@ async function centralDirectoryStart(file: Blob): Promise<number> {
     if (at < 20 || tail.getUint32(at - 20, true) !== 0x07064b50) return fallback;
     const record = Number(tail.getBigUint64(at - 12, true));
     if (record + 56 > file.size) return fallback;
-    const zip64 = new DataView(await file.slice(record, record + 56).arrayBuffer());
+    const zip64 = new DataView(await readFileBytes(file.slice(record, record + 56)));
     if (zip64.getUint32(0, true) !== 0x06064b50) return fallback;
     const start = Number(zip64.getBigUint64(48, true));
     return start <= file.size ? start : fallback;

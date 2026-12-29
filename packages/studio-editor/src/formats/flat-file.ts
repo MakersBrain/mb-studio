@@ -22,6 +22,7 @@
  */
 import { MAX_DOCUMENT_BYTES } from '../engine/engine-methods.js';
 import type { Engine, EngineCall, EngineError } from '../engine/engine.js';
+import { readFileBytes } from '../engine/package/source.js';
 import { canonicalDocument, canonicalDocumentJson } from '../model/canonical.js';
 import type { Resource, Sha256, StudioDocument } from '../model/generated.js';
 
@@ -84,7 +85,7 @@ export async function readFlatFile(
 ): Promise<StudioDocument> {
   const size = file instanceof Uint8Array ? file.byteLength : file.size;
   if (size > MAX_FLAT_FILE_BYTES) throw flatFileError('format.flat_file_too_large');
-  const bytes = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
+  const bytes = file instanceof Uint8Array ? file : new Uint8Array(await readFileBytes(file));
   let value: unknown;
   try {
     value = JSON.parse(new TextDecoder().decode(bytes));

@@ -24,7 +24,7 @@ import { crashedError, isEngineError, type EngineError } from '../src/engine/eng
 import { PACKAGE_CLOSED, fileChangedError, isFileReadError, packageClosedError } from '../src/engine/package-host.js';
 import { crc32 } from '../src/engine/zip/crc32.js';
 import { openPackage } from '../src/engine/package/reader.js';
-import { blobSource } from '../src/engine/package/source.js';
+import { blobSource, fileReadError } from '../src/engine/package/source.js';
 import {
   createPrinterMethods,
   parseBuildInfo,
@@ -1359,6 +1359,67 @@ describe("the second review's cases (E3-23)", () => {
     expect(isFileReadError(new TypeError('x'))).toBe(false);
     expect(await refusal(engine.packages.openPackage(gone))).toEqual(fileChangedError());
     expect(await refusal(readStudioFile(gone, engine, new ResourceData()))).toEqual(fileChangedError());
+  });
+
+  it("maps a read Firefox aborts to file.changed: the worker's reads, the first bytes, a flat file's and a save's", async () => {
+    // Firefox rejects every failed read of a Blob with AbortError, where Chromium says NotReadableError.
+    const aborted = () => new DOMException('The operation was aborted. ', 'AbortError');
+    /** A file whose reads abort once `broken`, or, where `whole`, whose read of itself does but slices still read. */
+    class AbortingFile extends Blob {
+      broken = false;
+      constructor(
+        parts: BlobPart[],
+        readonly whole = false,
+      ) {
+        super(parts);
+      }
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        return this.broken || this.whole ? Promise.reject(aborted()) : super.arrayBuffer();
+      }
+      override slice(...args: Parameters<Blob['slice']>): Blob {
+        if (!this.broken) return super.slice(...args);
+        return { size: 1, arrayBuffer: () => Promise.reject(aborted()) } as unknown as Blob;
+      }
+    }
+    const mapped = fileReadError(aborted());
+    expect(mapped).toBeInstanceOf(DOMException);
+    expect((mapped as DOMException).name).toBe('NotReadableError');
+    expect(isFileReadError(mapped)).toBe(true);
+    const other = new TypeError('x');
+    expect(fileReadError(other)).toBe(other);
+    // The package reader's source, as the worker reads the picked file.
+    const broken = new AbortingFile([await packageBytes(twoPages)]);
+    broken.broken = true;
+    expect(
+      await blobSource(broken)
+        .read(0, 1)
+        .catch((error: unknown) => (error as Error).name),
+    ).toBe('NotReadableError');
+    expect(await refusal(engine.packages.openPackage(broken))).toEqual(fileChangedError());
+    // The first bytes, which choose the reader.
+    expect(await refusal(readStudioFile(broken, engine, new ResourceData()))).toEqual(fileChangedError());
+    // A flat file, whose first bytes read and whose whole does not.
+    const flat = new AbortingFile([sdkFile('fixtures/v6/valid/label-thermal.json')], true);
+    expect(await studioFileKind(flat)).toBe('flat');
+    expect(await refusal(readStudioFile(flat, engine, new ResourceData()))).toEqual(fileChangedError());
+    // A package whose file changes after its open: the background copy, in the package host, and a save from it.
+    const file = new AbortingFile([await packageBytes(twoPages)]);
+    const data = new ResourceData();
+    const opened = await readStudioFile(file, engine, data);
+    file.broken = true;
+    expect(await refusal(copyPackageResources(opened.package!, { engine, data }))).toEqual(fileChangedError());
+    expect(data.checked(LOGO.sha256)).toBe(false);
+    expect(
+      await refusal(
+        writeStudioFile(opened.document, 'package', {
+          engine,
+          generatorVersion: GENERATOR,
+          opened: opened.package,
+          data,
+        }),
+      ),
+    ).toEqual(fileChangedError());
+    await engine.packages.closePackage(opened.package!.info.id);
   });
 
   it('keeps no open package for an open it refuses', async () => {
