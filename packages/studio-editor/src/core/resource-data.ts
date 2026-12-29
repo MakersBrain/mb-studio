@@ -174,6 +174,13 @@ export class ResourceData {
     this.#fresh.add(sha256);
     this.#notify(previous ? { added: [], removed: [], replaced: [sha256] } : { added: [sha256], removed: [] });
   }
+  /**
+   * Waits until other text put for each of `hashes` has been weighed (`putText`), so that `blob` and `rawText` give
+   * the bytes that won: a writer of files reads them after this.
+   */
+  async settled(hashes: Iterable<string>): Promise<void> {
+    await Promise.all([...hashes].map((sha256) => this.#settled(sha256)));
+  }
   /** The bytes of `sha256` as a `Blob`; undefined where the index holds none, or holds text that is not canonical. */
   blob(sha256: string): Blob | undefined {
     return this.#entries.get(sha256)?.blob;
