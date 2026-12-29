@@ -328,7 +328,10 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
     const flatFits = options.kind === 'flat' || flatFileSize(document, write.data) <= MAX_FLAT_FILE_BYTES;
     handle = await (window as PickerWindow).showSaveFilePicker!({
       suggestedName: state === 'gone' && existing ? existing.name : suggestedName,
-      types: flatFits ? studioFileTypes(options.kind) : [STUDIO_FILE_TYPES.package],
+      // A design too large for a flat file offers the package type alone, and no "All files" that would name another.
+      ...(flatFits
+        ? { types: studioFileTypes(options.kind) }
+        : { types: [STUDIO_FILE_TYPES.package], excludeAcceptAllOption: true }),
       ...(startIn && { startIn }),
     });
   }

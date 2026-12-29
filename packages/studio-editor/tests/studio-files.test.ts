@@ -346,6 +346,75 @@ describe('saving a Studio file (story E3-23)', () => {
     expect(file.written).toEqual([]);
   });
 
+  it('fingerprints a zip64 package by its zip64 end record, and the last 64 KiB where no record holds', async () => {
+    const le = (bytes: 2 | 4 | 8, value: number) => {
+      const view = new DataView(new ArrayBuffer(bytes));
+      if (bytes === 2) view.setUint16(0, value, true);
+      else if (bytes === 4) view.setUint32(0, value, true);
+      else view.setBigUint64(0, BigInt(value), true);
+      return new Uint8Array(view.buffer);
+    };
+    const cat = (...parts: Uint8Array[]) => {
+      const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+      parts.reduce((at, part) => (out.set(part, at), at + part.length), 0);
+      return out;
+    };
+    // 70 000 bytes of entries, more than the 64 KiB a fallback hashes, then a central directory of three records.
+    const data = new Uint8Array(70_000).map((_, at) => (at * 7) & 255);
+    const record = (n: number) =>
+      cat(le(4, 0x02014b50), new Uint8Array(12), le(4, 0x1234 + n), le(4, 9), le(4, 9), new Uint8Array(14), le(4, n));
+    const directory = cat(record(0), record(1), record(2));
+    const start = data.length;
+    // The zip64 end record: its size, versions, disks, entry counts, the directory's size, then its offset at 48.
+    const zip64 = (offset: number, signature = 0x06064b50) =>
+      cat(
+        ...[le(4, signature), le(8, 44), le(2, 45), le(2, 45), le(4, 0), le(4, 0), le(8, 3), le(8, 3)],
+        ...[le(8, directory.length), le(8, offset)],
+      );
+    const locator = (at: number) => cat(le(4, 0x07064b50), le(4, 0), le(8, at), le(4, 1));
+    const end = (offset: number) =>
+      cat(le(4, 0x06054b50), le(4, 0), le(2, 3), le(2, 3), le(4, directory.length), le(4, offset), le(2, 0));
+    const MAX = 0xffffffff;
+    const fingerprintOf = async (...parts: Uint8Array[]) => {
+      const file = new Blob([cat(...parts)]);
+      const found = await fileFingerprint(file, 'package');
+      expect(found.size).toBe(file.size);
+      return { found: found.sha256, whole: file };
+    };
+    const hashFrom = async (file: Blob, from: number) => sha256(await file.slice(from).arrayBuffer());
+    // The zip64 end record names where the directory starts.
+    const good = await fingerprintOf(data, directory, zip64(start), locator(start + directory.length), end(MAX));
+    expect(good.found).toBe(await hashFrom(good.whole, start));
+    // Other entry bytes keep it; another record in the directory changes it.
+    const other = await fingerprintOf(
+      data.map((byte) => byte ^ 1),
+      directory,
+      zip64(start),
+      locator(start + directory.length),
+      end(MAX),
+    );
+    expect(other.found).toBe(good.found);
+    const changed = directory.slice();
+    changed[16] ^= 1;
+    expect(
+      (await fingerprintOf(data, changed, zip64(start), locator(start + directory.length), end(MAX))).found,
+    ).not.toBe(good.found);
+    // Where a record does not hold, the last 64 KiB: no locator, a locator past the end, a zip64 record without its
+    // signature, a zip64 offset past the end, a 32-bit offset past the end, and no end record at all.
+    const fallbacks = [
+      [data, directory, zip64(start), new Uint8Array(20), end(MAX)],
+      [data, directory, zip64(start), locator(10 ** 9), end(MAX)],
+      [data, directory, zip64(start, 0x01020304), locator(start + directory.length), end(MAX)],
+      [data, directory, zip64(10 ** 9), locator(start + directory.length), end(MAX)],
+      [data, directory, end(10 ** 9)],
+      [data, directory],
+    ];
+    for (const parts of fallbacks) {
+      const { found, whole } = await fingerprintOf(...parts);
+      expect(found).toBe(await hashFrom(whole, whole.size - 0x10000));
+    }
+  });
+
   it('fingerprints a package by its central directory, and anything else whole', async () => {
     // Two stored entries, and the central directory and end record that list them.
     const entries = ['meta.json', 'document.json'];
@@ -503,7 +572,11 @@ describe('saving a Studio file (story E3-23)', () => {
     });
     expect(picker).toHaveBeenCalledOnce();
     expect(picker.mock.calls[0]).toEqual([
-      expect.objectContaining({ suggestedName: 'Untitled label.mbs', types: [STUDIO_FILE_TYPES.package] }),
+      expect.objectContaining({
+        suggestedName: 'Untitled label.mbs',
+        types: [STUDIO_FILE_TYPES.package],
+        excludeAcceptAllOption: true,
+      }),
     ]);
     expect(saved.kind).toBe('package');
   });
