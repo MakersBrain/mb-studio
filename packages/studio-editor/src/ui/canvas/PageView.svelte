@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  One page of the label: the media frame with its paper, grid, bleed, trim line and safe area, the
-  continuous roll's margins, cut line and continuation, and asset drops onto the page. The page's
-  content (the proof preview, elements and overlays in label space) comes in as children.
+  One page of the label: the media frame with its paper, background, grid, bleed, trim line and safe
+  area, the continuous roll's margins, cut line and continuation, and asset drops onto the page. The
+  page's content (the proof preview, elements and overlays in label space) comes in as children.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -13,6 +13,8 @@
   import { assetDrag } from '../assets/asset-drag.svelte.js';
   import { shownPaperColour } from '../../core/v5-media.js';
   import type { EditorStore } from '../store.svelte.js';
+  import PaintServers from './PaintServers.svelte';
+  import { pageBackgroundPaint } from './element-style.js';
   interface Props {
     editor: EditorStore;
     /** Height in mm the page is shown at: the prepared length once a continuous label's preview is ready. */
@@ -26,6 +28,9 @@
   const pxPerMm = CANVAS_PX_PER_MM;
   const rollSettings = $derived(continuousSettings(editor.document));
   const paperColor = $derived(shownPaperColour(editor.document, editor.carry));
+  const backgroundId = $props.id();
+  /** A gradient or pattern background, drawn by an SVG in the bleed box at the height shown (story E4-50). */
+  const background = $derived(pageBackgroundPaint(editor.document, displayHeight, `${backgroundId}-background`));
   const mediaSafeArea = $derived(
     safeAreaForResizedMedia(editor.document, pageSizeMm(editor.document).width, displayHeight),
   );
@@ -69,6 +74,21 @@
   style={`width:${pageSizeMm(editor.document).width * pxPerMm}px;height:${displayHeight * pxPerMm}px;--grid:${editor.view.gridSize * pxPerMm}px;--bleed-size:${(pageBleedMm(editor.document) ?? 0) * pxPerMm}px`}
   style:background={pageBackground(editor.document) ?? paperColor}
 >
+  {#if background}{@const bleed = pageBleedMm(editor.document) ?? 0}{@const width =
+      pageSizeMm(editor.document).width + 2 * bleed}{@const height = displayHeight + 2 * bleed}<svg
+      class="page-background"
+      style={`inset:-${bleed * pxPerMm}px`}
+      viewBox={`${-bleed} ${-bleed} ${width} ${height}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      ><PaintServers servers={[background.server]} /><rect
+        x={-bleed}
+        y={-bleed}
+        {width}
+        {height}
+        fill={background.paint}
+      /></svg
+    >{/if}
   {#if (pageBleedMm(editor.document) ?? 0) > 0}<div
       class="bleed-boundary"
       style={`inset:-${(pageBleedMm(editor.document) ?? 0) * pxPerMm}px`}
@@ -118,6 +138,14 @@
       linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
     --grid-line: color-mix(in srgb, var(--mble-guide) 14%, transparent);
     background-size: var(--grid) var(--grid);
+  }
+  /* Under every guide and element, which come after it; over the paper colour and the grid, as the print has no grid. */
+  .page-background {
+    position: absolute;
+    display: block;
+    width: calc(100% + 2 * var(--bleed-size));
+    height: calc(100% + 2 * var(--bleed-size));
+    pointer-events: none;
   }
   .bleed-boundary,
   .trim-boundary,

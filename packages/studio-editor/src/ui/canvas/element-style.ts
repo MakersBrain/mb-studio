@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * How the canvas draws an element: its box and CSS paint, the clip of polygons and stars, the click area of
- * triangles, the SVG outlines of shapes in millimetres, and the SVG path data of paths, including a path in label
- * space for text set along it.
+ * How the canvas draws an element: its box, the click area of triangles, the SVG drawings of shapes in millimetres and
+ * the paints they fill and stroke with, and the SVG path data of paths, including a path in label space for text set
+ * along it; and a page's background where it is a gradient or a pattern.
  */
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
-import { shapeOutline, shapePathData, shapeVertices } from '../../core/geometry/shape-geometry.js';
+import { shapeOutline, shapePathData } from '../../core/geometry/shape-geometry.js';
 import { elementRootBounds } from '../../core/geometry/zones.js';
 import { colourHex } from '../../core/colour.js';
 import { paintColour, strokeWidthMm } from '../../core/paint.js';
+import {
+  backgroundLayout,
+  elementPaintLayout,
+  layOutPaint,
+  svgPaintServer,
+  type SvgPaintServer,
+} from '../../core/paint-layout.js';
+import { sameValue } from '../../core/same-value.js';
 import {
   activePage,
   effectiveOpacity,
@@ -20,7 +28,7 @@ import {
   type ShapeElement,
   type ShapeNumbers,
 } from '../../model/model.js';
-import { fromMicrometres, fromMillidegrees, fromPermille, fromThousandths, transformInMm } from '../../model/units.js';
+import { fromMicrometres, fromPermille, toMicrometres, transformInMm } from '../../model/units.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
 type PaintedElement = Extract<
@@ -53,14 +61,10 @@ export const styleFor = (
     element.type === 'path'
       ? element
       : undefined;
-  // A rectangle or an ellipse draws a solid fill in its SVG drawing (`svgFill`), the CSS background only a gradient or
-  // a pattern.
-  const background =
-    shape?.fill && !(shape.fill.type === 'solid' && (shape.type === 'rectangle' || shape.type === 'ellipse'))
-      ? fillPaint(shape.fill)
-      : 'transparent';
+  // Every fill and outline is drawn by the shape's SVG drawing (`drawingPaints`, story E4-50); a line's outline is its
+  // span, which these two give its colour and its width.
   const visual = shape
-    ? `--mb-fill:${background};--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-scale:${strokeWidthMm(shape) * pxPerMm};--mb-radius:${(shape.type === 'rectangle' ? fillRadius(shape) : 0) * pxPerMm}px;--mb-polygon:${polygonClip(shape)};`
+    ? `--mb-stroke:${shape.stroke ? colourHex(paintColour(shape.stroke.paint)) : 'transparent'};--mb-stroke-scale:${strokeWidthMm(shape) * pxPerMm};`
     : '';
   const left = (box.x + offset.x + delta.x) * pxPerMm;
   const top = (box.y + offset.y + delta.y) * pxPerMm;
@@ -74,19 +78,78 @@ export const styleFor = (
   const middle = element.type === 'line' ? `--mb-middle:${(box.height * pxPerMm) / 2}px;` : '';
   return `${visual}${middle}left:${x}px;top:${y}px;width:${box.width * pxPerMm}px;height:${box.height * pxPerMm}px;transform:${shift}rotate(${box.rotation}deg);opacity:${fromPermille(effectiveOpacity(document, element))};z-index:${rank}`;
 };
-/** The colour the canvas fills an element's SVG outline with, `none` when it is not filled. */
-export const fillColour = (element: PaintedElement): string =>
-  element.fill ? colourHex(paintColour(element.fill)) : 'none';
+/** A fill or an outline as a shape's SVG drawing paints it. */
+export interface DrawingPaint {
+  /** The drawing's `fill` or `stroke`: a colour, `url(#id)` of `server`, or `none`. */
+  paint: string;
+  /** The gradient or the pattern `paint` names, for the drawing's `<defs>` under the id `paint` names. */
+  server?: { id: string; server: SvgPaintServer };
+}
 /**
- * The colour a rectangle or an ellipse fills its SVG drawing with: a solid fill, which the drawing places as exactly
- * as its outline, where a CSS background is rounded to whole pixels before the zoom. A gradient or a pattern is drawn
- * by the CSS background instead (`styleFor`).
+ * The fill and the outline of a shape's SVG drawing on the canvas (story E4-50), as it prints and exports: a solid as
+ * its colour, a gradient or a pattern as an SVG paint server laid out as the scene lays it out (`core/paint-layout.ts`,
+ * decisions 17 and 18 of the E4 stories), in the drawing's millimetres for every type but a path, whose drawing is its
+ * box's unit square (`viewBox="0 0 1 1"`), so that its paint server maps millimetres to it. The outline's paint is
+ * laid out as the fill's. `id` is unique on the page: the fill's server takes `<id>-fill` and the outline's
+ * `<id>-stroke`. Every fill is drawn once, by the drawing, a solid one included: no CSS background is drawn under it.
  */
-export const svgFill = (element: PaintedElement): string =>
-  element.fill?.type === 'solid' ? colourHex(element.fill.color) : 'none';
-/** The colour the canvas strokes an element's SVG outline with, `none` without an outline. */
-export const strokeColour = (element: PaintedElement): string =>
-  element.stroke ? colourHex(paintColour(element.stroke.paint)) : 'none';
+export function drawingPaints(
+  element: Exclude<PaintedElement, { type: 'line' }>,
+  id: string,
+): { fill: DrawingPaint; stroke: DrawingPaint } {
+  const { width, height } = element.transform;
+  const layout = elementPaintLayout(element, { x: 0, y: 0, width, height });
+  // A path of no width or no height draws nothing to map to.
+  const scale = element.type === 'path' && width && height ? `scale(${1000 / width} ${1000 / height})` : undefined;
+  const drawn = (paint: Paint | undefined, suffix: string): DrawingPaint => {
+    if (!paint) return { paint: 'none' };
+    const laid = layOutPaint(paint, layout);
+    if (laid.type === 'solid') return { paint: colourHex(laid.color) };
+    const server = { id: `${id}-${suffix}`, server: svgPaintServer(laid, scale) };
+    return { paint: `url(#${server.id})`, server };
+  };
+  return { fill: drawn(element.fill, 'fill'), stroke: drawn(element.stroke?.paint, 'stroke') };
+}
+/**
+ * `drawingPaints`, which gives back the paints it gave a drawing's `id` last while what they are laid out from is the
+ * same: the element's type, fill, outline paint, width, height and, for a path, its commands. Every command copies the
+ * page, and a move gives each moved element a new place, neither of which changes a drawing's paints, which are laid out
+ * in its own box; the same paints then leave its `<defs>` as they are.
+ */
+export function createDrawingPaints(): typeof drawingPaints {
+  const kept = new Map<string, { from: unknown[]; paints: ReturnType<typeof drawingPaints> }>();
+  return (element, id) => {
+    const from = [
+      element.type,
+      element.fill,
+      element.stroke?.paint,
+      element.transform.width,
+      element.transform.height,
+      element.type === 'path' ? element.commands : undefined,
+    ];
+    const last = kept.get(id);
+    if (last && sameValue(last.from, from)) return last.paints;
+    const paints = drawingPaints(element, id);
+    kept.set(id, { from, paints });
+    return paints;
+  };
+}
+/**
+ * A page's background where it is a gradient or a pattern, as the canvas draws it under the page's content (story
+ * E4-50): laid out as CSS reads the page's bleed box, at the height the page is shown at, `heightMm`, in millimetres
+ * from the page's corner. A continuous label is shown at the length its preparation resolved, the page the print lays
+ * its background out on (`resolveContinuousMedia`). A solid background, or none, is the page's own CSS background, and
+ * gives `undefined`.
+ */
+export function pageBackgroundPaint(document: LabelDocument, heightMm: number, id: string): DrawingPaint | undefined {
+  const page = activePage(document);
+  const paint = page.background;
+  if (!paint || paint.type === 'solid') return undefined;
+  const size = { width: page.size.width, height: toMicrometres(heightMm) };
+  const laid = layOutPaint(paint, backgroundLayout(size, page.bleed ?? 0));
+  if (laid.type === 'solid') return { paint: colourHex(laid.color) };
+  return { paint: `url(#${id})`, server: { id, server: svgPaintServer(laid) } };
+}
 /**
  * The drawing a shape's outline is drawn in on the canvas: its box in millimetres, so that the outline's width, dashes
  * and corners are in millimetres and drawn at the zoom, as the SVG scales them, unlike a CSS border.
@@ -120,11 +183,6 @@ function cornerRadiusMm(element: ShapeElement): number {
       fromMicrometres((element as ShapeElement & ShapeNumbers).cornerRadius ?? 0),
     ),
   );
-}
-/** The radius of a rectangle's filled corners, which meet the outer edge of its outline. */
-function fillRadius(element: ShapeElement): number {
-  const radius = cornerRadiusMm(element);
-  return radius > 0 ? radius + strokeWidthMm(element) / 2 : 0;
 }
 /**
  * The triangle the element of a triangle takes clicks in, as percentages of its box: the triangle it draws, grown by
@@ -176,33 +234,6 @@ export function strokeDashArray(element: PaintedElement, unit = 1): string {
   if (dash !== 'dashed' && dash !== 'dotted') return 'none';
   const [on, off] = dash === 'dashed' ? [3, 2] : [0.6, 1.4];
   return `${on / unit} ${off / unit}`;
-}
-/** A fill as CSS paint: a colour, a gradient, or a pattern drawn with gradients. */
-export function fillPaint(paint: Paint): string {
-  if (paint.type === 'pattern') {
-    const scale = Math.max(0.5, Math.min(20, fromThousandths(paint.scale ?? 1000))) * pxPerMm;
-    const foreground = colourHex(paint.foreground);
-    const background = colourHex(paint.background);
-    if (paint.pattern === 'dots')
-      return `radial-gradient(circle,${foreground} 0 ${Math.max(1, scale * 0.12)}px,transparent ${Math.max(1, scale * 0.13)}px) 0 0 / ${scale}px ${scale}px,${background}`;
-    if (paint.pattern === 'diagonal')
-      return `repeating-linear-gradient(45deg,${background} 0 ${scale * 0.4}px,${foreground} ${scale * 0.4}px ${scale * 0.6}px)`;
-    return `repeating-linear-gradient(0deg,transparent 0 ${scale * 0.9}px,${foreground} ${scale * 0.9}px ${scale}px),repeating-linear-gradient(90deg,${background} 0 ${scale * 0.9}px,${foreground} ${scale * 0.9}px ${scale}px)`;
-  }
-  if (paint.type === 'solid' || paint.stops.length < 2) return colourHex(paintColour(paint));
-  const stops = paint.stops
-    .map((stop) => `${colourHex(stop.color)} ${Math.max(0, Math.min(100, stop.offset / 10))}%`)
-    .join(',');
-  return paint.type === 'radial'
-    ? `radial-gradient(circle,${stops})`
-    : `linear-gradient(${fromMillidegrees(paint.angle ?? 0)}deg,${stops})`;
-}
-export function polygonClip(element: PaintedElement): string {
-  if (element.type !== 'polygon' && element.type !== 'star') return 'none';
-  const points = shapeVertices(shapeOutline(element)).map(
-    ([x, y]) => `${(x * 100).toFixed(2)}% ${(y * 100).toFixed(2)}%`,
-  );
-  return `polygon(${points.join(',')})`;
 }
 export function pathD(element: PathElement): string {
   return pathDCommands(element.commands);

@@ -10,13 +10,15 @@ const target = document.getElementById('app')!;
 const testHost = import.meta.env.MODE === 'test' ? new URLSearchParams(location.search).get('test-host') : null;
 if (
   import.meta.env.MODE === 'test' &&
-  (testHost === 'services' || testHost === 'import-notice' || testHost === 'preview')
+  (testHost === 'services' || testHost === 'import-notice' || testHost === 'preview' || testHost === 'document')
 )
   (testHost === 'services'
     ? import('./testing/ServicesHost.svelte')
     : testHost === 'preview'
       ? import('./testing/PreviewHost.svelte')
-      : import('./testing/ImportNoticeHost.svelte')
+      : testHost === 'document'
+        ? import('./testing/DocumentHost.svelte')
+        : import('./testing/ImportNoticeHost.svelte')
   ).then(
     ({ default: Host }) => mount(Host, { target }),
     (error: unknown) => (target.textContent = String(error)),
