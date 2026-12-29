@@ -3485,16 +3485,14 @@ Each question has a recommended answer. Questions 1 to 14 were decided on
 question 15, added the same day after S7's real-Drive runs, was decided the
 same day with its recommended answer. Questions 16 and 17, raised by
 E3-21's review, and question 18, raised by E3-22's pull request, were
-decided on 2026-12-29 by an agent on the owner's behalf. Question 19, raised
-by the review of E3-21b's mb-studio-sdk pull request, was decided the same
-way on the same day. The last section
-records the decisions. The stories are written to
-those
-answers, and the ones that read a decision are named. Two questions of the
-first draft are settled and removed: the bindings (E6a-07 builds them; E3
-keeps one selected printer), and `tools/pptx-to-label` (agreed with the E5
-stories, E3-45). The name Proof is decided (U6, group 2, decision 5;
-E3-44).
+decided on 2026-12-29 by an agent on the owner's behalf. Question 19,
+raised by the review of E3-21b's mb-studio-sdk pull request, was decided
+the same way on the same day. The last section records the decisions. The
+stories are written to those answers, and the ones that read a decision are
+named. Two questions of the first draft are settled and removed: the
+bindings (E6a-07 builds them; E3 keeps one selected printer), and
+`tools/pptx-to-label` (agreed with the E5 stories, E3-45). The name Proof
+is decided (U6, group 2, decision 5; E3-44).
 
 1. **How does the editor reach v6 while every push to `main` deploys?**
    Recommended: converge the in-memory model on `main` in nine steps with
