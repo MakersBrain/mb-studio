@@ -9,8 +9,8 @@ and bounded undo/redo are available without a printer.
 
 **Show cut line** in **Media & zones** draws the trim line on the canvas. It
 is a view setting, like the grid: switching it is not an undo step and does not
-change the design, but the saved file and the autosave remember it for the next
-time you open it.
+change the design. Studio files and the browser no longer keep it, so it is off
+each time a design opens.
 
 Import CSV in **Data & templates**, map each text/barcode/QR element to a field,
 preview records, and use **Batch** to inspect page/zone placement. Template
@@ -22,8 +22,8 @@ the physical dimensions of its label.
 
 By default, the browser stores documents, autosaves, preferences, templates,
 recents, favorites and private assets locally. Saving to Drive and backing
-up settings each require an explicit action. `.mbs.json` files are
-portable v4 documents. `.mb-assets` collections are private imports excluded from
+up settings each require an explicit action. Designs save as Studio files,
+described below. `.mb-assets` collections are private imports excluded from
 public build output. Ambiguous interrupted print jobs require an explicit retry
 after inspecting the physical printer.
 
@@ -47,6 +47,33 @@ seconds. A PDF that needs more, such as a damaged or hostile file, is refused
 with "The PDF is larger than the label engine imports." The editor keeps
 working, and the next PDF imports as before. A 600 dpi A4 scan with a
 transparency mask can be refused too; scan at 300 dpi instead.
+
+## Studio files
+
+**File → Save** saves the design as a MakersBrain Studio design (`.mbs`): one
+file that holds the design and every image and font it uses. A MakersBrain
+Studio flat file (`.mbs.json`) holds the same design as one JSON text, up to
+16 MiB. Choose it in the save dialog where the browser shows one, or use
+**Export flat JSON**, or **Export flat JSON with records** for a working copy
+with its data rows. A flat file you opened saves back as a flat file under its
+name. If it has grown past 16 MiB, Studio asks whether to save it as a `.mbs`
+instead.
+
+**Open** reads both kinds. A large `.mbs` opens at once, and Studio copies its
+images and fonts into the browser in the background. A design with more than
+one page opens on its first page. A design without a thermal output cannot be
+printed on a label printer yet, and **Print** is disabled for it. The status
+line says so, and the other pages and outputs are kept and saved with the
+design.
+
+Files in the older Studio format, which Studio saved before this version, no
+longer open: Studio says that the file uses an older Studio format and cannot
+be opened, and the open design stays as it was.
+
+The first time this version starts in a browser, it removes the designs the
+browser kept, because they used the older format, and says so once in Home.
+The Library and the recent designs are empty afterwards. Your assets and
+settings stay. Open your saved files to keep working.
 
 ## Open a Studio document from Google Drive
 

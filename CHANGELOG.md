@@ -6,6 +6,52 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Studio opens and saves v6 files, and clears the v5 designs the browser
+  kept** (stories E3-23 and E3-24). **File → Save** saves a MakersBrain
+  Studio design (`.mbs`); the save picker also offers the MakersBrain Studio
+  flat file (`.mbs.json`), and a flat file that was opened saves back as one,
+  under its name and file handle. A flat file grown past 16 MiB asks "{name}
+  no longer fits in a .mbs.json file (16 MiB). Save it as a Studio design
+  (.mbs)?" with **Save as .mbs** and **Cancel**. **Open** reads both kinds;
+  a package's resources are copied into the browser in the background, and a
+  v5 or v4 file says "{name} uses an older Studio format and cannot be
+  opened." and leaves the open design as it was. A design with more pages
+  than the editor shows, or without a thermal output, says so in the status
+  line, and **Print** is disabled without a thermal output, in the header and
+  in the Direct print panel. **Export JSON** is now **Export flat JSON**
+  ("Exported flat JSON.", or "This design is larger than 16 MiB. Save it as a
+  Studio design (.mbs) instead."), and the working copy's button **Export
+  flat JSON with records**. Drive keeps saving flat files, now v6, with its 8
+  MiB limit. **Show cut line** and a v5 file's media orientation are no
+  longer kept by files or the browser, and a file names no Drive account in
+  a resource's origin. The four known v5 files in this repository are now
+  their converted goldens. The browser's database opens at version 3: its
+  first start clears `documents`, `autosaves`, `templates`, `recent` and
+  `blobs` and the `makersbrain.sheets.layout` key, keeps `assets`,
+  `preferences`, `jobs` and every other key, and Home shows once "Studio now
+  uses a new file format. Designs kept in this browser were removed, because
+  they used the old format. Open your saved files to keep working. Your
+  assets and settings are still here." with **OK**; a tab of the older build
+  loses its connection and cannot open the database again. CI runs
+  `check:v6-corpus` in place of `check:v5-corpus`. Breaking on the root
+  entry and `/formats`: `serializeDocument(document, data?)` writes the v6
+  flat file and takes no carry; `parseDocument(text, data?)` and
+  `parseDocumentStrict(text, engine, data?)` read v6, the second through the
+  engine's `validate` (`CanonicalDocumentValidator` is removed);
+  `openDocument(file?, engine, beforeCheck?)` opens either kind, returns an
+  `OpenedDocumentFile` and refuses with `StudioFileOpenError`;
+  `saveDocument(document, options)` takes `SaveDocumentOptions` and returns
+  a `SavedDocumentFile`; `studioFileName` gives a `.mbs` name unless given
+  the kind `flat`, `isStudioFileName` takes a kind, and `labelFileTypes`
+  lists both types; `storedDocuments` stores the v6 document. New:
+  `fileErrorMessage`, `studioFileKindOfName`, `studioFileTypes`,
+  `flatFileDocument`, `writeFlatStudioFile`, `flatFileSize`,
+  `formatSwitchNotice`, `FORMAT_SWITCH_KEY` and the types
+  `FormatSwitchRecord`, `OpenedDocumentFile`, `SaveDocumentOptions` and
+  `SavedDocumentFile`; `EditorDatabase.formatSwitchNoticePending` and
+  `formatSwitchNoticeShown`; and `ResourceData.settled`, which the writers
+  wait on so that a file holds the bytes that hash to each resource.
+
 - **The paths that open and save v6 files** (story E3-23, first half;
   nothing users see changes until the switch). `/formats` gains
   `readStudioFile`, which opens a `.mbs` package or a `.mbs.json` flat file
