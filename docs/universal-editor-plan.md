@@ -4986,13 +4986,13 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   longer reads (Chromium says `NotReadableError` and Firefox `AbortError`,
   both at its first byte), or no longer reads in full after a failed commit,
   is `file.changed` and leaves the page storing blobs; where every blob
-  reads, the write tries once more with copies. Open: Firefox's `AbortError`
-  for a file it can no longer read is mapped in the blob store only; the
-  file paths' `isFileReadError` takes `NotReadableError` and
-  `NotFoundError`, so a changed file in Firefox is said as an unknown engine
-  error, or in the browser's words on the page, until the reads of a picked
-  file map it too. A save links the file before the browser's storage
-  answers, and a storage failure says "Saved. Autosave unavailable:
+  reads, the write tries once more with copies. The reads of a picked file's
+  bytes (the package reader's source in the engine worker,
+  `readStudioFile`'s and a save's, `fileFingerprint`'s) give Firefox's
+  `AbortError` as a `NotReadableError` (`readFileBytes`), so a changed file
+  says `file.changed` in every browser; the save picker's and a writable's
+  `AbortError` stay as they are. A save links the file before the browser's
+  storage answers, and a storage failure says "Saved. Autosave unavailable:
   {message}". Measured in Chromium under a load average of 67 to 109, as the
   PSS of the browser's processes over the idle editor, the previous build's
   in brackets: a 36 MB package whose three images are on the first page

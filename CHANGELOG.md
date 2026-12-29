@@ -36,8 +36,8 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   Studio format and cannot be opened." and leaves the open design as it was;
   a file that no longer reads while it opens, or a `.mbs` that changes on
   disk before its copy ends, says "The file changed while loading. Open it
-  again." (E3-28's string), as the status line now says for any file
-  Chromium can no longer read, never in the browser's words, and the browser
+  again." (E3-28's string), as the status line now says for any file the
+  browser can no longer read, never in the browser's words, and the browser
   keeps storing resources as blobs. A package opened through Upload and
   saved over itself opens again from the saved file. A text keeps the font
   it names through saving, opening and the autosave: embedding a bold face
@@ -94,7 +94,9 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   whether a blob is a slice of an opened file, which a check replaces by the
   bytes it read; `EditorEngine.packages.checkPackageResources` gives the
   checked bytes of the resources it reads; and, on `/engine`,
-  `FILE_CHANGED`, `fileChangedError` and `isFileReadError`.
+  `FILE_CHANGED`, `fileChangedError`, `isFileReadError`, and `readFileBytes`
+  and `fileReadError`, which give a failed read of a picked file's bytes as
+  a `NotReadableError` in every browser, Firefox's `AbortError` included.
 
 - **The paths that open and save v6 files** (story E3-23, first half;
   nothing users see changes until the switch). `/formats` gains
