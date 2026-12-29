@@ -29,7 +29,12 @@
  *
  * Nothing here shows anything: the app gives the messages (`studioFileErrorText`, `openedFileNotices`).
  */
-import { canonicalBytes, resourceData as pageResourceData, type ResourceData } from '../core/resource-data.js';
+import {
+  canonicalBytes,
+  readFileBytes,
+  resourceData as pageResourceData,
+  type ResourceData,
+} from '../core/resource-data.js';
 import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
 import type { EditorEngine } from '../engine/editor-engine.js';
 import { crashedError, isEngineError, type EngineError } from '../engine/engine.js';
@@ -42,7 +47,6 @@ import {
   type PackageErrorCode,
 } from '../engine/package/errors.js';
 import { PACKAGE_MIMETYPE } from '../engine/package/reader.js';
-import { readFileBytes } from '../engine/package/source.js';
 import { outputDocument } from '../engine/output-document.js';
 import { canonicalDocumentJson } from '../model/canonical.js';
 import type { Sha256, StudioDocument } from '../model/generated.js';

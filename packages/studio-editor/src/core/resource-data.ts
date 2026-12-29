@@ -38,6 +38,9 @@
 import type { Resource, ResourceFile } from '../model/model.js';
 
 const SHA256 = /^[0-9a-f]{64}$/;
+/** The bytes of `entry`'s blob: a slice of an opened file reads as `readFileBytes` says, Firefox's refusal included. */
+const readOf = (entry: { blob?: Blob; file?: true }): Promise<ArrayBuffer> =>
+  entry.file ? readFileBytes(entry.blob!) : entry.blob!.arrayBuffer();
 
 interface Entry {
   mediaType: string;
@@ -215,7 +218,7 @@ export class ResourceData {
     const subtle = globalThis.crypto?.subtle;
     if (!subtle || !SHA256.test(sha256)) return Promise.resolve(false);
     return (entry.checking ??= (async () => {
-      const bytes = new Uint8Array(await entry.blob!.arrayBuffer());
+      const bytes = new Uint8Array(await readOf(entry));
       const ok = (await sha256Hex(bytes, subtle)) === sha256;
       entry.checked = ok;
       // A slice of an opened file gives way to the bytes just read, which no change on disk breaks, and which the blob
@@ -234,7 +237,7 @@ export class ResourceData {
     const entry = await this.#settled(sha256);
     if (!entry) return undefined;
     if (entry.text !== undefined) return entry.text;
-    return base64Of(new Uint8Array(await entry.blob!.arrayBuffer()));
+    return base64Of(new Uint8Array(await readOf(entry)));
   }
   /**
    * The length of the base64 `text` gives for `sha256` as a JSON string holds it, quotes left out, read without the
@@ -250,7 +253,7 @@ export class ResourceData {
   async bytes(sha256: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
     const entry = await this.#settled(sha256);
     if (!entry) return undefined;
-    if (entry.blob) return new Uint8Array(await entry.blob.arrayBuffer());
+    if (entry.blob) return new Uint8Array(await readOf(entry));
     return lenientBytes(entry.text!);
   }
   /**
@@ -455,6 +458,27 @@ function lenientBytes(text: string): Uint8Array<ArrayBuffer> | undefined {
     return bytes;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * `error` as a failed read of a picked file's bytes rejects with it (story E3-23): Firefox rejects every failed read of
+ * a `Blob` with `AbortError`, where Chromium says `NotReadableError`, which `isFileReadError` takes as `file.changed`,
+ * so Firefox's is a `NotReadableError` too. Only a read of a file's bytes says so: the save picker's and a writable's
+ * `AbortError` are a save cancelled (`SaveCancelledError`, formats/files.ts).
+ */
+export function fileReadError(error: unknown): unknown {
+  return error instanceof DOMException && error.name === 'AbortError'
+    ? new DOMException(error.message, 'NotReadableError')
+    : error;
+}
+
+/** The bytes of `blob`, a picked file or a slice of one; a read that fails rejects as `fileReadError` says. */
+export async function readFileBytes(blob: Blob): Promise<ArrayBuffer> {
+  try {
+    return await blob.arrayBuffer();
+  } catch (error) {
+    throw fileReadError(error);
   }
 }
 

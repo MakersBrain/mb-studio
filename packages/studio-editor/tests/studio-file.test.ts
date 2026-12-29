@@ -17,14 +17,14 @@ import { dirname, join } from 'node:path';
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { ResourceData, canonicalBytes } from '../src/core/resource-data.js';
+import { ResourceData, canonicalBytes, fileReadError } from '../src/core/resource-data.js';
 import { fromV6Document, v6FileDocument } from '../src/core/v6-document.js';
 import { createLocalEngine, type EditorEngine } from '../src/engine/editor-engine.js';
 import { crashedError, isEngineError, type EngineError } from '../src/engine/engine.js';
 import { PACKAGE_CLOSED, fileChangedError, isFileReadError, packageClosedError } from '../src/engine/package-host.js';
 import { crc32 } from '../src/engine/zip/crc32.js';
 import { openPackage } from '../src/engine/package/reader.js';
-import { blobSource, fileReadError } from '../src/engine/package/source.js';
+import { blobSource } from '../src/engine/package/source.js';
 import {
   createPrinterMethods,
   parseBuildInfo,
@@ -1420,6 +1420,16 @@ describe("the second review's cases (E3-23)", () => {
       ),
     ).toEqual(fileChangedError());
     await engine.packages.closePackage(opened.package!.info.id);
+    // The package writer, reading a resource the page holds as a slice of another picked file.
+    const held = new ResourceData();
+    const design = twoPages(held);
+    const slice = new AbortingFile([LOGO.bytes]);
+    slice.broken = true;
+    // Checked, so that the writer, not a check before it, reads the slice.
+    expect(held.rebase(LOGO.sha256, slice, true, true)).toBe(true);
+    expect(
+      await refusal(writeStudioFile(design, 'package', { engine, generatorVersion: GENERATOR, data: held })),
+    ).toEqual(fileChangedError());
   });
 
   it('keeps no open package for an open it refuses', async () => {

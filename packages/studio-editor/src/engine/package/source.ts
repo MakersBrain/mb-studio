@@ -8,8 +8,9 @@
  * `File` throws on every read (`NotReadableError` in Chromium, `AbortError` in Firefox; S7, "Lazy open from disk"),
  * so the caller opens the package again from the new file (`fileHandleSource`), and E3-28's source checks whether the
  * Drive file changed before it reports a refusal. A `Blob`'s read gives Firefox's as a `NotReadableError`, as Chromium
- * says (`readFileBytes`), which the editor reports as `file.changed` (story E3-23).
+ * says (`readFileBytes`, core/resource-data.ts), which the editor reports as `file.changed` (story E3-23).
  */
+import { readFileBytes } from '../../core/resource-data.js';
 
 /** A package's bytes, read in ranges. */
 export interface PackageSource {
@@ -24,27 +25,6 @@ export interface PackageSource {
 /** A source over a `File` or another `Blob`, which keeps the blob so that a writer can copy slices of it unread. */
 export interface BlobPackageSource extends PackageSource {
   readonly blob: Blob;
-}
-
-/**
- * `error` as a failed read of a picked file's bytes rejects with it (story E3-23): Firefox rejects every failed read of
- * a `Blob` with `AbortError`, where Chromium says `NotReadableError`, which `isFileReadError` takes as `file.changed`,
- * so Firefox's is a `NotReadableError` too. Only a read of a file's bytes says so: the save picker's `AbortError` is a
- * closed picker, and a writable's a stopped write, which stay as they are.
- */
-export function fileReadError(error: unknown): unknown {
-  return error instanceof DOMException && error.name === 'AbortError'
-    ? new DOMException(error.message, 'NotReadableError')
-    : error;
-}
-
-/** The bytes of `blob`, a picked file or a slice of one; a read that fails rejects as `fileReadError` says. */
-export async function readFileBytes(blob: Blob): Promise<ArrayBuffer> {
-  try {
-    return await blob.arrayBuffer();
-  } catch (error) {
-    throw fileReadError(error);
-  }
 }
 
 /** A `File` or `Blob`, read with `Blob.slice`. */

@@ -9,6 +9,7 @@ import {
   adoptDocument,
   adoptResource,
   adoptTexts,
+  fileReadError,
   resourceBytes,
   resourceTexts,
   type ResourceDataChange,
@@ -268,6 +269,32 @@ describe('moving bytes to another blob of them (story E3-23)', () => {
 });
 
 describe('a slice of an opened file (story E3-23)', () => {
+  it("reads a slice of an opened file as every browser refuses a changed one, Firefox's AbortError as NotReadableError", async () => {
+    // Firefox rejects every failed read of a Blob with AbortError, where Chromium says NotReadableError.
+    class AbortedSlice extends Blob {
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        return Promise.reject(new DOMException('The operation was aborted. ', 'AbortError'));
+      }
+    }
+    const data = new ResourceData();
+    const [image, held] = [file(24), file(25)];
+    data.put(image.sha256, new AbortedSlice([bytesOf(24)], { type: 'image/png' }), false, true);
+    const failure = (promise: Promise<unknown>) =>
+      promise.then(
+        () => 'read',
+        (error: unknown) => (error as Error).name,
+      );
+    expect(await failure(data.check(image.sha256))).toBe('NotReadableError');
+    expect(await failure(data.bytes(image.sha256))).toBe('NotReadableError');
+    expect(await failure(data.text(image.sha256))).toBe('NotReadableError');
+    // A blob of the page's own, which is no slice of a file, keeps its error as it is.
+    data.put(held.sha256, new AbortedSlice([bytesOf(25)], { type: 'image/png' }));
+    expect(await failure(data.bytes(held.sha256))).toBe('AbortError');
+    expect(await failure(data.text(held.sha256))).toBe('AbortError');
+    expect(fileReadError(new DOMException('x', 'NotFoundError'))).toBeInstanceOf(DOMException);
+    expect((fileReadError(new DOMException('x', 'NotFoundError')) as DOMException).name).toBe('NotFoundError');
+  });
+
   it('gives way to the bytes a check reads, put or moved as one, and a blob of bytes stays itself', async () => {
     const data = new ResourceData();
     const [image, moved, plain, bad] = [file(20), file(21), file(22), file(23)];

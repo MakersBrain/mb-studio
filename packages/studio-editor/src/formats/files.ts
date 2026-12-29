@@ -5,14 +5,13 @@ import type { StudioDocument } from '../model/generated.js';
 import { canonicalDocument } from '../model/canonical.js';
 import { ContinuousMediaError, continuousSettings, isResolvedLabelDocument } from '../core/continuous.js';
 import { emptyCarry, type V5Carry } from '../core/v5-carry.js';
-import { resourceData } from '../core/resource-data.js';
+import { readFileBytes, resourceData } from '../core/resource-data.js';
 import { usedFaces } from '../core/template/layout.js';
 import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
 import { MAX_FLAT_FILE_BYTES, readFlatFile, type DocumentValidator } from './flat-file.js';
 import { isEngineError } from '../engine/engine.js';
 import { fileChangedError, isFileReadError } from '../engine/package-host.js';
-import { readFileBytes } from '../engine/package/source.js';
 import {
   STUDIO_FILE_EXTENSIONS,
   STUDIO_FILE_MEDIA_TYPES,
