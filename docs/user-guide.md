@@ -248,12 +248,15 @@ The status bar also switches the label between **Design** and **Proof**.
 Design is where you edit. Proof shows the label as its output prints it: the
 design's default output, in the printer's black and white dots at its
 resolution, drawn by the same engine that prints. Proof is available once the
-label engine has started. Nothing can change while the proof shows: the drawing
-tools, the fields in Properties and the shortcuts that edit the label are turned
-off, and a drag on the label pans it instead of moving or drawing anything.
-Zoom, select all, copy and the shortcut list still work. Choose **Design** to
-edit again, with the same selection. **File > Proof** gives the size of the
-proof in printer dots in the status line.
+label engine has started. Nothing in the design can change while the proof
+shows. The drawing tools, the fields in Properties, undo and redo, the menu
+items and shortcuts that edit the label, the edits in Layers, the document
+title, inserting assets, Media & zones and editing the records are turned off,
+and a drag on the label pans it instead of moving or drawing anything. Zoom,
+select all, copy and the shortcut list still work. The one change you can make
+is the record shown: choose another record in Records and the proof shows it.
+Choose **Design** to edit again, with the same selection. **File > Proof** gives
+the size of the proof in printer dots in the status line.
 
 ## QR codes
 

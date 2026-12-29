@@ -4933,19 +4933,29 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   show its proof." replace the old texts, and E3-21's "Preview not available
   yet" for `render.unsupported` stays, as the story gives it no copy. The
   mode's values stay `svg` and `thermal`, since `Canvas` takes them as a
-  public prop. In Proof the editor's shortcuts act only where they change no
-  document (`changesNothing`: zoom, fit, rulers, measurements, select all,
-  copy, `?`), the rail's select and drawing tools are disabled
-  (`toolsDisabled`), a drag pans and neither draws nor selects, a click
-  keeps the selection, an asset dropped on the page is not placed
-  (`PageView`'s `readOnly`), the selection bar is hidden, the fields of
-  Properties are disabled by one `fieldset`, and choosing Proof puts the
-  armed tool away. Left editable, outside the story's three surfaces and
-  for E7-17's read-only view: the Edit, Insert, Label and Arrange menus, the
-  undo and redo buttons, the Layers panel, an insert from Assets, and the
-  records. `proof.spec.ts` holds the criteria; the E2-30 specs that nudged
-  under the preview switch the printer model instead. Not run here: the
-  visual baselines (Docker), all 10 of which change, as their status bar
-  reads Design and Proof; Firefox and WebKit; and `local-api-process.spec.ts`
-  (no cargo in the web shell). `editor.spec.ts`'s asset drag test fails here
-  on main too.
+  public prop. While Proof shows, so that an edit never lands on a proof,
+  `EditorStore` holds every edit back: `LabelEditor` gives `holdEdits` a
+  test of Proof shown and the editor visible (the PWA's Review edits records
+  behind a hidden editor), read as `readOnly`; `execute`, `undo` and `redo`
+  change nothing, `setTool` arms no tool, and `showRecord`, the one change
+  left, chooses the record shown for the Records panel and sheet. The
+  controls that edit are disabled (the undo and redo buttons, the edit items
+  of Edit, Insert and Arrange and Label's Media & zones, Layers' edits and
+  keys, the title, the records, Assets' inserts through `AssetChooser`'s
+  `insertDisabled`, imported files, the rail's tools through `toolsDisabled`,
+  and Properties in one `fieldset`), the selection bar is hidden, the
+  shortcuts act only where they change no document (`changesNothing`: zoom,
+  fit, rulers, measurements, select all, copy, `?`, Escape), a drag pans and
+  neither draws nor selects, a click keeps the selection, an asset dropped on
+  the page is not placed (`PageView`'s `readOnly`), choosing Proof puts the
+  armed tool away, and the PWA sets no printer's media. `proof.spec.ts` holds
+  the criteria and the review's probe (Edit's Paste, the Undo button,
+  Insert's Text and Pen, Layers' Alt+ArrowDown and F2, a dropped asset, a tool
+  armed before Proof, and another record chosen, which the proof shows); the
+  E2-30 specs that nudged under the preview switch the printer model, and one
+  more chooses ten records within the debounce for at most two renders. The
+  visual baselines, which CI runs, pass within their 1% of pixels, still
+  showing "SVG editor" and "Thermal preview"; a refresh can come later. Not
+  run here: Firefox and WebKit, and `local-api-process.spec.ts` (no cargo in
+  the web shell). `editor.spec.ts`'s asset drag test fails here on main too.
+  E3-44 merges after E3-23's switch (shared criterion 2).
