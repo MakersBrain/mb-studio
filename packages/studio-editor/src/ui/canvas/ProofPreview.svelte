@@ -34,6 +34,8 @@
     previewError?: string;
     /** The preparation's warnings, joined, or empty. */
     previewWarning?: string;
+    /** Why the thermal preview cannot draw part of this valid design yet (`ThermalPreview`'s `notice`), or empty. */
+    previewNotice?: string;
   }
   let {
     editor,
@@ -45,6 +47,7 @@
     previewSource = $bindable(),
     previewError = $bindable(''),
     previewWarning = $bindable(''),
+    previewNotice = $bindable(''),
   }: Props = $props();
   let previewGeneration = $state(0);
   const rollSettings = $derived(continuousSettings(editor.document));
@@ -143,6 +146,7 @@
     {sdk}
     document={previewDocument}
     zoom={editor.view.zoom}
+    bind:notice={previewNotice}
   />{/if}
 {#if previewMode === 'thermal' && !sdk}<div class="thermal-empty">
     Select a printer to load its thermal preview.

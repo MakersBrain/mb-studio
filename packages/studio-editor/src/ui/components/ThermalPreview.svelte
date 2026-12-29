@@ -3,19 +3,34 @@
   import { tick } from 'svelte';
   import type { LabelDocument } from '../../model/model.js';
   import type { PrinterSdk } from '../../engine/sdk-types.js';
-  /** `zoom` is the canvas zoom applied by CSS transform on an ancestor; the raster is resampled to match it. */
-  let { sdk, document, zoom = 1 }: { sdk: PrinterSdk; document: LabelDocument; zoom?: number } = $props();
+  interface Props {
+    sdk: PrinterSdk;
+    document: LabelDocument;
+    /** The canvas zoom applied by CSS transform on an ancestor; the raster is resampled to match it. */
+    zoom?: number;
+    /**
+     * The engine's message while it cannot draw part of this valid design yet (`render.unsupported`, story E3-21), or
+     * empty: the host shows it in full beside the label, where the label holds a short badge only.
+     */
+    notice?: string;
+  }
+  let { sdk, document, zoom = 1, notice = $bindable('') }: Props = $props();
   let canvas: HTMLCanvasElement | undefined = $state();
   let error = $state('');
   /**
-   * The engine cannot draw part of this valid design yet (`render.unsupported`, story E3-21): its message, which says
-   * so, is shown itself, where any other error shows as "SDK preview unavailable" with the message as its title.
+   * The engine cannot draw part of this valid design yet (`render.unsupported`): the badge says the preview is not
+   * available yet, where any other error shows as "SDK preview unavailable"; both have the message as their title.
    */
   let unsupported = $state(false);
   const fail = (reason: unknown) => {
     error = reason instanceof Error ? reason.message : String(reason);
     unsupported = (reason as { code?: unknown } | null)?.code === 'render.unsupported';
+    notice = unsupported ? error : '';
   };
+  // The notice is this preview's: it goes with it.
+  $effect(() => () => {
+    notice = '';
+  });
   let source: HTMLCanvasElement | undefined;
   let crisp = $state(false);
   // Re-render only for a new prepared document; pan, zoom and selection never reach the WASM rasteriser.
@@ -69,6 +84,7 @@
       source = full;
       paint(canvas, zoom);
       error = '';
+      notice = '';
     } catch (reason) {
       if (!signal.aborted) fail(reason);
     }
@@ -110,7 +126,9 @@
 </script>
 
 <canvas bind:this={canvas} class:crisp aria-label="Exact thermal SDK preview"></canvas>
-{#if error}<span class="error" title={error}>{unsupported ? error : 'SDK preview unavailable'}</span>{/if}
+{#if error}<span class="error" title={error}
+    >{unsupported ? 'Preview not available yet' : 'SDK preview unavailable'}</span
+  >{/if}
 
 <style>
   canvas {
@@ -124,13 +142,22 @@
   canvas.crisp {
     image-rendering: pixelated;
   }
+  /* A badge inside the label, which may be small and is scaled with the canvas: it never outgrows the label nor
+     takes the pointer from the canvas. */
   .error {
     position: absolute;
     right: 0.3rem;
     bottom: 0.3rem;
+    box-sizing: border-box;
+    max-width: calc(100% - 0.6rem);
+    max-height: calc(100% - 0.6rem);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     background: color-mix(in srgb, var(--mble-surface) 80%, transparent);
     color: var(--mble-danger);
     font-size: var(--mble-text-micro);
+    pointer-events: none;
     z-index: 2;
   }
 </style>

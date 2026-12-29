@@ -7,8 +7,9 @@ import { test } from './engine-fixture.js';
  * Story E3-21: the editor previews through the v6 engine (`renderPage`). The thermal preview of three files of the v5
  * corpus (mb-studio-sdk tools/convert-v5/fixtures/v5, at the pinned commit) shows the raster of its thermal record
  * (tools/convert-v5/fixtures/expected/<name>.thermal.json): its `v6` raster where it has one, as `check:v6-corpus`
- * reads it. `elements` has one: its diagonal lines print through the middle of their boxes since the outputs send v6
- * (story E3-52). A design the engine cannot draw yet shows the message of `render.unsupported` (task 7).
+ * reads it. `elements` has one: since the outputs send v6, its diagonal lines print in the same place with v6's stroke,
+ * slightly thinner (story E3-52). A design the engine cannot draw yet says so (`render.unsupported`, task 7): a short
+ * badge in the label, and the full message beside it.
  */
 
 /** The canvas shows the raster at its own size when the label is shown at 100% on a screen of this pixel ratio. */
@@ -67,7 +68,17 @@ test('the thermal preview of justified text says the design cannot be previewed 
   await page.goto('/?test-host=preview');
   await showThermalPreview(page);
   const message = 'This design is valid, but part of it cannot be previewed or printed until a later update draws it.';
-  await expect(page.locator('.media .error')).toHaveText(message, { timeout: 30000 });
+  // The label holds a short badge, with the message as its title, which stays inside the label.
+  const badge = page.locator('.media .error');
+  await expect(badge).toHaveText('Preview not available yet', { timeout: 30000 });
+  await expect(badge).toHaveAttribute('title', message);
+  const [inner, outer] = await Promise.all([badge.boundingBox(), page.locator('.media').boundingBox()]);
+  expect(inner!.x).toBeGreaterThanOrEqual(outer!.x);
+  expect(inner!.y).toBeGreaterThanOrEqual(outer!.y);
+  expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width);
+  expect(inner!.y + inner!.height).toBeLessThanOrEqual(outer!.y + outer!.height);
+  // The full message is shown beside the label, outside the chrome the thermal preview hides.
+  await expect(page.getByRole('status').filter({ hasText: message })).toBeVisible();
   await expect(page.getByText('The label document is invalid.')).toHaveCount(0);
   await expect(page.getByText('SDK preview unavailable')).toHaveCount(0);
 });
