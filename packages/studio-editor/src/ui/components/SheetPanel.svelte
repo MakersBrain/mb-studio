@@ -1,14 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { resolvedRecords } from '../../core/template/derived.js';
   import { untrack } from 'svelte';
-  import { pageSizeMm, type LabelDocument } from '../../model/model.js';
+  import { cloneDocument, pageSizeMm, type LabelDocument } from '../../model/model.js';
   import { downloadBytes, openPdfInNewWindow } from '../../formats/browser-files.js';
   import type { DocumentMaterializer } from '../../engine/materialization.js';
   import type { DocumentMeasurer } from '../../output/continuous-media.js';
   import { prepareDocumentForOutput } from '../../output/output-preparation.js';
   import { sheetLayoutPresets } from '../../output/sheets/catalogue.js';
-  import { materializeSheetJob } from '../../output/sheets/job.js';
   import { presetToDefinition, sheetPlanInput } from '../../output/sheets/normalize.js';
   import {
     isSheetPlanForRequest,
@@ -158,16 +156,24 @@
     }
   }
 
+  /** The label `copies` times, from 1 to 1,000, as `materializeSheetJob` gave it in copies mode. */
+  function sheetCopies(): LabelDocument[] {
+    if (!Number.isSafeInteger(copies) || copies < 1 || copies > 1000)
+      throw new Error('copies must be between 1 and 1000.');
+    return Array.from({ length: copies }, () => cloneDocument(document));
+  }
+
   async function buildPdf(): Promise<{ data: Uint8Array; pageCount: number }> {
     if (!plan || plannedFingerprint !== fingerprint) throw new Error(error || 'Wait for a valid sheet layout.');
     const pageCount = plan.pageCount;
     const layout = definition();
     const options = { firstSlot, dpi: 300 };
+    // Each record filled by the engine, which computes its derived columns (story E3-22).
     const sources =
       mode === 'copies'
-        ? materializeSheetJob(document, { mode, copies })
+        ? sheetCopies()
         : await Promise.all(
-            resolvedRecords(document.data).map((record) => materializer.materializeRecord(document, record)),
+            (document.data?.records ?? []).map((record) => materializer.materializeRecord(document, record)),
           );
     const documents = await Promise.all(
       sources.map(async (source) => (await prepareDocumentForOutput(source, { materializer, measurer })).document),

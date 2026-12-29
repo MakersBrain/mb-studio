@@ -13,7 +13,6 @@ import {
   type Zone,
 } from '../../model/model.js';
 import { fromMicrometres } from '../../model/units.js';
-import { materializeRecord } from '../template/materialize.js';
 /** The zone `element` names itself (story E3-15: v6's `constraints.zone`), or the empty string. */
 export const elementZone = (element: LabelElement) => element.constraints?.zone ?? '';
 /** `constraints` placed in the zone `zone`, or in none when it is empty, keeping whether resizing keeps the ratio. */
@@ -93,44 +92,6 @@ export function layoutBatch(recordCount: number, zones: Zone[]): BatchPlacement[
     page: Math.floor(record / zones.length),
     zone: zones[record % zones.length].id,
   }));
-}
-export function materializeZonePages(document: LabelDocument, zones: Zone[]): LabelDocument[] {
-  const count = document.data?.records.length ?? 0;
-  const placements = layoutBatch(count, zones);
-  const pages = new Map<number, LabelDocument>();
-  for (const placement of placements) {
-    const zone = zones.find((item) => item.id === placement.zone);
-    if (!zone) throw new Error(`Unknown batch zone ${placement.zone}`);
-    const record = materializeRecord(document, placement.record);
-    let page = pages.get(placement.page);
-    if (!page) {
-      page = cloneDocument(document);
-      page.id = `${document.id}:page:${placement.page}`;
-      page.title = `${document.title} page ${placement.page + 1}`;
-      activePage(page).elements = [];
-      page.stories = [];
-      delete page.data;
-      pages.set(placement.page, page);
-    }
-    const placed = (id: string) => `${id}:record:${placement.record}:zone:${zone.id}`;
-    for (const element of activePage(record).elements) {
-      // Each record's copies go on top of the page's paint order, in the record's order, groups with their children.
-      const copy = structuredClone(element);
-      copy.id = placed(element.id);
-      copy.name = `${element.name} (record ${placement.record + 1}, ${zone.name ?? zone.id})`;
-      if (copy.type === 'group') copy.children = copy.children.map(placed);
-      // Each placed frame shows the record's story, under the frame's id (story E3-12).
-      if (copy.type === 'text') {
-        const story = storyOf(record, copy);
-        copy.story = copy.id;
-        if (story) page.stories.push({ ...structuredClone(story), id: copy.id });
-      }
-      /* Element coordinates remain zone-local; the authoritative SDK applies the zone origin exactly once. */ copy.constraints =
-        { ...copy.constraints, zone: zone.id };
-      activePage(page).elements.push(copy);
-    }
-  }
-  return [...pages.values()];
 }
 /** Union of the root-coordinate bounds of the given elements, or undefined when none match. */
 export function selectionBounds(document: LabelDocument, ids: Iterable<string>): Bounds | undefined {

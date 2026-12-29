@@ -26,8 +26,10 @@ import { FontTable, isBuiltinFont, namedFonts } from '../src/core/text/faces.js'
 import { newText } from '../src/core/text/stories.js';
 import { boxStyle, styleRange, withRuns } from '../src/core/text/text-runs.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
-import { materializeZonePages, expandClonedZones } from '../src/core/geometry/zones.js';
-import { materializeRecord } from '../src/core/template/materialize.js';
+import * as studioNode from '@makersbrain/studio-sdk/node';
+import { expandClonedZones } from '../src/core/geometry/zones.js';
+import { materializeRecord, materializeZonePages } from '../src/core/template/materialize.js';
+import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { emptyLayout } from '../src/core/template/layout.js';
 import {
   pageZones,
@@ -42,6 +44,9 @@ import {
 import { transformFromMm } from '../src/model/units.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
 import { zoneFromMm } from './helpers/page.js';
+
+// The engine fills the editor's records since story E3-22; the TypeScript materialization stays until E3-26.
+const engine = createStudioMethods(studioNode as unknown as StudioSdkWasm);
 
 function rng(seed: number) {
   let s = seed >>> 0;
@@ -243,7 +248,7 @@ describe('stories stay with their frames', () => {
     });
   }
 
-  it('zone clones and zone pages give each placed frame its own story', () => {
+  it('zone clones and zone pages give each placed frame its own story', async () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
     activePage(document).zones = [
       { id: 'a', name: 'A', x: 0, y: 0, width: 20, height: 20 },
@@ -262,16 +267,19 @@ describe('stories stay with their frames', () => {
     invariants(expanded, 'expandClonedZones');
     expect(expanded.stories.length).toBe(2);
     withText.data = { fields: [], records: [{}, {}, {}], previewRecord: 0 };
-    const pages = materializeZonePages(withText, [pageZones(withText)[0]]);
-    expect(pages).toHaveLength(3);
-    for (const page of pages) {
-      const frames = activePage(page).elements.filter((element): element is TextElement => element.type === 'text');
-      expect(frames.length).toBeGreaterThan(0);
-      for (const frame of frames) expect(storyOf(page, frame)).toBeTruthy();
+    const zoneIds = [pageZones(withText)[0].id];
+    const filled = await engine.materializeZoneBatch(withText, withText.data.records, { zoneIds });
+    for (const pages of [materializeZonePages(withText, [pageZones(withText)[0]]), filled]) {
+      expect(pages).toHaveLength(3);
+      for (const page of pages) {
+        const frames = activePage(page).elements.filter((element): element is TextElement => element.type === 'text');
+        expect(frames.length).toBeGreaterThan(0);
+        for (const frame of frames) expect(storyOf(page, frame)).toBeTruthy();
+      }
     }
   });
 
-  it('a record merges each story and keeps one story per frame', () => {
+  it('a record merges each story and keeps one story per frame', async () => {
     const document = defaultDocument('2026-12-28T00:00:00Z');
     const text = newText(
       document.fonts,
@@ -289,5 +297,8 @@ describe('stories stay with their frames', () => {
     const record = materializeRecord(doc, 0);
     invariants(record, 'materializeRecord');
     expect(record.stories[0].text).toBe('Hi Ann');
+    const filled = await engine.materializeRecord(doc, doc.data.records[0]);
+    invariants(filled, 'the engine materialize');
+    expect(filled.stories[0].text).toBe('Hi Ann');
   });
 });

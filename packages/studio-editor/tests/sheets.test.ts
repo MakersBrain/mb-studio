@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultDocument } from '../src/model/model.js';
 import { sheetLayoutPreset, sheetLayoutPresets } from '../src/output/sheets/catalogue.js';
-import { materializeSheetJob } from '../src/output/sheets/job.js';
+import { materializeSheetJob } from '../src/core/template/materialize.js';
 import { millimetresToMicrometres, presetToDefinition, sheetPlanInput } from '../src/output/sheets/normalize.js';
 import {
   isSheetLayoutPreset,

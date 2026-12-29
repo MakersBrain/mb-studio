@@ -108,7 +108,6 @@ export * from './output/print/batch-pdf.js';
 export * from './output/sheets/types.js';
 export * from './output/sheets/catalogue.js';
 export * from './output/sheets/normalize.js';
-export * from './output/sheets/job.js';
 export { default as SheetPanel } from './ui/components/SheetPanel.svelte';
 export { allFieldNames, validateDerivedField } from './core/template/context.js';
 export { currentResolvedRecord, resolveRecord, resolvedRecords } from './core/template/derived.js';

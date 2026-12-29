@@ -37,7 +37,6 @@ export * from './print/print-lock.js';
 export * from './print/quantities.js';
 export * from './print/stock.js';
 export * from './sheets/catalogue.js';
-export * from './sheets/job.js';
 export * from './sheets/normalize.js';
 // The sheet contract sheets/types.ts re-exports belongs to engine.
 export {
