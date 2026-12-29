@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { fieldsDocument, templateOptions, type TemplateHosts } from '../src/engine/template-hosts.js';
 import { createTextFit, textView } from '../src/ui/canvas/text-fit.js';
 import { activePage, defaultDocument, type TextElement } from '../src/model/model.js';
@@ -78,6 +79,26 @@ describe('printingTemplateHosts', () => {
     const { resolveRecord: _resolveRecord, ...partial } = sdk;
     expect(printingTemplateHosts({ sdk: partial as never })).toBeUndefined();
     expect(printingTemplateHosts(undefined)).toBeUndefined();
+  });
+
+  it("gives the hosts of an SDK's editor Engine, as createPrinterSdk makes it, to a host that gives no templates", async () => {
+    // Story E3-21b: the adapter no longer spreads the module's calls, so its SDK answers no template call itself; its
+    // `engine` holds the hosts. An embedder that gives `printing: { sdk }` alone still evaluates templates.
+    const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
+    expect((sdk as unknown as Partial<TemplateHosts['worker']>)?.evaluate).toBeUndefined();
+    const hosts = printingTemplateHosts({ sdk });
+    expect(hosts).toBe(sdk.engine.templates);
+    expect(hosts?.inline?.evaluate('{{a}}!', { record: { a: 'x' } })).toBe('x!');
+    expect(await hosts?.worker?.evaluate('{{a}}!', { record: { a: 'x' } })).toBe('x!');
+    // The canvas's engine over those hosts answers at once from the inline host.
+    expect(new TemplateEngine(() => printingTemplateHosts({ sdk })).evaluate('{{a}}!', { record: { a: 'x' } })).toEqual(
+      {
+        value: 'x!',
+      },
+    );
+    // `templates` still wins over the SDK's.
+    const given: TemplateHosts = { inline };
+    expect(printingTemplateHosts({ sdk, templates: given })).toBe(given);
   });
 });
 

@@ -256,12 +256,15 @@ export class TemplateEngine {
 }
 
 /**
- * The hosts `printing` gives: its `templates`, or else its SDK as the worker host where the SDK answers the engine's
- * template calls, as one of `createPrinterSdk` or `createWorkerSdk` does, for a host that gives no `templates` (the
- * deprecated props of `LabelEditor` among them); without either, none.
+ * The hosts `printing` gives, for a host that gives no `templates` too (the deprecated props of `LabelEditor` among
+ * them): its `templates`; else the hosts of its SDK's editor `Engine`, as an SDK of `createPrinterSdk` or
+ * `createWorkerSdk` holds one (`sdk.engine.templates`, story E3-21b); else the SDK as the worker host where it answers
+ * the engine's template calls itself; without any of them, none.
  */
 export function printingTemplateHosts(printing: StudioPrintingServices | undefined): TemplateHosts | undefined {
   if (printing?.templates) return printing.templates;
+  const engine = (printing?.sdk as { engine?: { templates?: TemplateHosts } } | undefined)?.engine;
+  if (engine?.templates) return engine.templates;
   const sdk = printing?.sdk as Partial<NonNullable<TemplateHosts['worker']>> | undefined;
   const answers =
     typeof sdk?.evaluate === 'function' && typeof sdk.fields === 'function' && typeof sdk.resolveRecord === 'function';
