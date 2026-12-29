@@ -14,9 +14,9 @@ import type { PrinterSdkWasm, StudioSdkWasm } from '../../src/engine/printer-sdk
 /**
  * `npm run check:v6-corpus` (story E3-21, task 6): every converted golden that mb-studio-sdk has committed at
  * `.github/studio-sdk-ref`, opened with the flat reader and sent as the outputs send it, prints the raster of its
- * thermal record through `renderPage` and the plan of each E2-02 plan record through `planPrint`; and the check fails
- * when one pixel of a raster or one byte of a plan differs. It reads the corpus from the sibling checkouts, as the
- * check does.
+ * thermal record through `renderPage` and the plan of each E2-02 plan record through `planPrint`, and so does each v5
+ * file through the editor's own print (the adapter's `planPrint`); and the check fails when one pixel of a raster or
+ * one byte of a plan differs, either way. It reads the corpus from the sibling checkouts, as the check does.
  */
 const committed = readCommittedCorpus();
 const modules: CorpusModules = {
@@ -55,29 +55,51 @@ describe('check:v6-corpus', () => {
     expect(result.problems[0]).toMatch(/^elements: renderPage gives .*, not the raster of its thermal record/);
   }, 60_000);
 
-  it('fails when one byte of a plan differs', async () => {
+  /** The modules with one byte changed in the first write of plan `which`, counting the module's plans from 0. */
+  function oneByte(which: number): { modules: CorpusModules; changed: () => boolean } {
+    let calls = 0;
     let changed = false;
-    const oneByte: CorpusModules = {
-      ...modules,
-      printers: {
-        ...modules.printers,
-        plan(model, pages, options) {
-          const plan = modules.printers.plan(model, pages, options);
-          if (changed) return plan;
-          // One byte of the first write of the first plan.
-          const action = plan.actions.find((item) => 'bytes' in item && item.bytes instanceof Uint8Array) as
-            { bytes: Uint8Array } | undefined;
-          if (!action) return plan;
-          changed = true;
-          action.bytes = Uint8Array.from(action.bytes, (value, index) => (index === 0 ? value ^ 1 : value));
-          return plan;
+    return {
+      changed: () => changed,
+      modules: {
+        ...modules,
+        printers: {
+          ...modules.printers,
+          plan(model, pages, options) {
+            const plan = modules.printers.plan(model, pages, options);
+            if (calls++ !== which) return plan;
+            const action = plan.actions.find((item) => 'bytes' in item && item.bytes instanceof Uint8Array) as
+              { bytes: Uint8Array } | undefined;
+            if (!action) return plan;
+            changed = true;
+            action.bytes = Uint8Array.from(action.bytes, (value, index) => (index === 0 ? value ^ 1 : value));
+            return plan;
+          },
         },
       },
     };
-    const result = await checkCorpus(only('elements'), oneByte);
-    expect(changed).toBe(true);
+  }
+
+  it('fails when one byte of a plan differs', async () => {
+    // The first plan is the engine's of the first record.
+    const changed = oneByte(0);
+    const result = await checkCorpus(only('elements'), changed.modules);
+    expect(changed.changed()).toBe(true);
     expect(result.problems).toHaveLength(1);
-    expect(result.problems[0]).toMatch(/: planPrint gives \{"length":\d+,"sha256":"[0-9a-f]{64}"\}, not the recorded/);
+    expect(result.problems[0]).toMatch(
+      /^[^:]+: planPrint gives \{"length":\d+,"sha256":"[0-9a-f]{64}"\}, not the recorded/,
+    );
+  }, 60_000);
+
+  it("fails when one byte of a plan through the editor's print differs", async () => {
+    // The second plan is the editor's print of the first record.
+    const changed = oneByte(1);
+    const result = await checkCorpus(only('elements'), changed.modules);
+    expect(changed.changed()).toBe(true);
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toMatch(
+      /: through the editor's print, planPrint gives \{"length":\d+,"sha256":"[0-9a-f]{64}"\}, not the recorded/,
+    );
   }, 60_000);
 
   it('packs a raster as the thermal records do, and names a pixel that is neither black nor white', () => {

@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 const root = new URL('../../', import.meta.url);
 /** Where the converted goldens and their thermal records are in mb-studio-sdk. */
 export const SDK_CORPUS = 'tools/convert-v5/fixtures/expected';
+/** Where the v5 files the goldens are converted from are in mb-studio-sdk. */
+export const SDK_V5_CORPUS = 'tools/convert-v5/fixtures/v5';
 
 /** A raster as the thermal records describe one. */
 export interface RecordedRaster {
@@ -34,6 +36,8 @@ export interface PlanRecord {
 export interface V6Corpus {
   /** Each golden's file text, by name. */
   goldens: Map<string, string>;
+  /** The text of the v5 file each golden is converted from, by name. */
+  v5Files: Map<string, string>;
   /** Each golden's thermal record (`<name>.thermal.json`), parsed, by name. */
   thermal: Map<string, { editor: RecordedRaster; v6?: RecordedRaster }>;
   /** The E2-02 plan records. */
@@ -67,7 +71,7 @@ export function committed(dir: string, ref: string, path: string): string {
 }
 
 /**
- * Reads the corpus with `git show`: the goldens, their thermal records and the plan records from the sibling
+ * Reads the corpus with `git show`: the goldens, their v5 files, their thermal records and the plan records from the sibling
  * mb-studio-sdk checkout (or `MB_STUDIO_SDK_DIR`) at `.github/studio-sdk-ref` (or `sdkRef`), and the printer errors
  * from the sibling mb-printer-sdk checkout (or `MB_PRINTER_SDK_DIR`) at `.github/printer-sdk-ref`.
  */
@@ -87,6 +91,7 @@ export function readCommittedCorpus(
   };
   return {
     goldens: new Map(names.map((name) => [name, show(`${SDK_CORPUS}/${name}.mbs.json`)])),
+    v5Files: new Map(names.map((name) => [name, show(`${SDK_V5_CORPUS}/${name}.mbs.json`)])),
     thermal: new Map(names.map((name) => [name, JSON.parse(show(`${SDK_CORPUS}/${name}.thermal.json`)) as never])),
     plans: (JSON.parse(show('fixtures/thermal-plan/records.json')) as { records: PlanRecord[] }).records,
     v6Plans: new Map(

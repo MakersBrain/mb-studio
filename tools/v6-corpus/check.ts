@@ -17,22 +17,34 @@
 //   printer module's plan must have the record's length and SHA-256, or its error the code of the record's error text
 //   (the printer SDK's fixtures/printer-errors.json). A record of a golden with a `v6` raster expects the plan of
 //   fixtures/engine-print.json instead, as the SDK's `tests/engine_print.rs` writes it.
+// - Each such record is replayed too through the editor's own print, the adapter's `planPrint`
+//   (`createPrinterSdk`: each document's page drawn by `renderMonoPageV6` from the v6 document the adapter writes,
+//   then the printer module's `plan`), with the record's v5 files (tools/convert-v5/fixtures/v5) opened as the editor
+//   opens them today (`parseDocument`) and a continuous one prepared for output as the print routes prepare it. It
+//   must give the same plan or error.
 //
 // The Studio and printer modules are the Node builds of the sibling checkouts (`@makersbrain/studio-sdk/node`,
 // `@makersbrain/printer-sdk/node`), which CI builds at the pinned commits.
 import { isEngineError, type JobOptions } from '../../packages/studio-editor/src/engine/engine.js';
 import { engineDocument, outputProfile } from '../../packages/studio-editor/src/engine/engine-document.js';
 import {
+  createPrinterSdk,
   createStudioMethods,
   createV6PrintMethods,
   createV6PrintPlanner,
   type PrinterSdkWasm,
   type StudioSdkWasm,
 } from '../../packages/studio-editor/src/engine/printer-sdk-adapter.js';
+import type { PrintJobOptions } from '../../packages/studio-editor/src/engine/sdk-types.js';
+import { PrinterModuleError } from '../../packages/studio-editor/src/engine/printer-error.js';
+import { StudioSdkError } from '../../packages/studio-editor/src/engine/studio-errors.js';
 import { documentBytes } from '../../packages/studio-editor/src/engine/v6-methods.js';
+import { emptyCarry } from '../../packages/studio-editor/src/core/v5-carry.js';
+import { parseDocument } from '../../packages/studio-editor/src/formats/files.js';
 import { readFlatFile, takeResourceData } from '../../packages/studio-editor/src/formats/flat-file.js';
 import type { StudioDocument } from '../../packages/studio-editor/src/model/generated.js';
-import type { LabelDocument } from '../../packages/studio-editor/src/model/model.js';
+import { pageShape, type LabelDocument } from '../../packages/studio-editor/src/model/model.js';
+import { prepareDocumentForOutput } from '../../packages/studio-editor/src/output/output-preparation.js';
 import {
   packedRaster,
   sha256,
@@ -79,6 +91,26 @@ export function jobOptions(record: PlanRecord): JobOptions {
   };
 }
 
+/** The `PrintJobOptions` the adapter's `planPrint` takes for a plan record, as the print routes write them. */
+export function printOptions(record: PlanRecord): PrintJobOptions {
+  const options = jobOptions(record);
+  return {
+    copies: options.copies,
+    ...(options.density !== undefined && { density: options.density }),
+    streaming: options.streaming,
+    lzo: options.lzo,
+    ...(options.cutMode && {
+      continuous: {
+        cutMode: options.cutMode,
+        extraFeedBeforeMm: options.extraFeedBefore! / 1_000,
+        extraFeedAfterMm: options.extraFeedAfter! / 1_000,
+        chainCopies: options.chainCopies!,
+      },
+    }),
+    batch: record.call === 'batch',
+  };
+}
+
 /** The plan JSON of a plan of the printer module: each write's bytes as a JSON array of numbers (E2-37). */
 const planJson = (plan: unknown) =>
   JSON.stringify(plan, (_key, value: unknown) => (value instanceof Uint8Array ? Array.from(value) : value));
@@ -94,11 +126,34 @@ async function openedGolden(text: string, modules: CorpusModules): Promise<Studi
   return engineDocument(document as LabelDocument, (resource) => data.get(resource.sha256) ?? '');
 }
 
-/** What the check found: its problems, and how many rasters and plans it compared. */
+/** What the check found: its problems, and how many rasters and plans it compared, plans through each print. */
 export interface CorpusResult {
   problems: string[];
   rasters: number;
   plans: number;
+}
+
+/** The adapter the editor prints through. */
+type EditorPrint = ReturnType<typeof createPrinterSdk>;
+
+/** The editor's print over `modules`, the plan JSON of each `plan` call pushed on `texts`. */
+function editorPrint(modules: CorpusModules, texts: string[]): EditorPrint {
+  return createPrinterSdk(modules.studio, {
+    ...modules.printers,
+    plan(model, pages, options) {
+      const plan = modules.printers.plan(model, pages, options);
+      texts.push(planJson(plan));
+      return plan;
+    },
+  });
+}
+
+/** The v5 file `text` opened as the editor opens it today, prepared for output when its label is continuous. */
+async function openedV5(text: string, sdk: EditorPrint): Promise<LabelDocument> {
+  const document = parseDocument(text, emptyCarry());
+  return pageShape(document) === 'continuous'
+    ? (await prepareDocumentForOutput(document, { measurer: sdk })).document
+    : document;
 }
 
 /** Checks `corpus` with `modules`, as the module's comment says. */
@@ -144,6 +199,14 @@ export async function checkCorpus(corpus: V6Corpus, modules: CorpusModules): Pro
       problems.push(`${name}: renderPage refuses it: ${describe(error)}`);
     }
   }
+  const texts: string[] = [];
+  const sdk = editorPrint(modules, texts);
+  const printers = await sdk.printerDefinitions();
+  const opened = new Map<string, Promise<LabelDocument>>();
+  const open = (name: string) => {
+    if (!opened.has(name)) opened.set(name, openedV5(corpus.v5Files.get(name) ?? '', sdk));
+    return opened.get(name)!;
+  };
   let plans = 0;
   for (const record of corpus.plans) {
     if (!record.documents.every((id) => id.startsWith('v5/') && corpus.goldens.has(id.slice(3)))) continue;
@@ -158,8 +221,41 @@ export async function checkCorpus(corpus: V6Corpus, modules: CorpusModules): Pro
     plans++;
     const problem = await replay(record, documents as StudioDocument[], expected, corpus, modules);
     if (problem) problems.push(`${record.name}: ${problem}`);
+    // The editor's own print of the record's v5 files.
+    texts.length = 0;
+    let error: unknown;
+    try {
+      const printer = printers.find((item) => item.id === record.model);
+      if (!printer) throw new Error(`the printer module has no printer ${record.model}`);
+      const sources = await Promise.all(record.documents.map((id) => open(id.slice(3))));
+      await sdk.planPrint!({ documents: sources }, printer, printOptions(record));
+    } catch (thrown) {
+      error = thrown;
+    }
+    const outcome = compared(expected, error, texts, corpus);
+    if (outcome) problems.push(`${record.name}: through the editor's print, ${outcome}`);
   }
   return { problems, rasters, plans };
+}
+
+/**
+ * How a print that threw `error`, or planned the plan JSONs `texts`, differs from the recorded plan `expected`; undefined
+ * when it matches.
+ */
+function compared(expected: RecordedPlan, error: unknown, texts: string[], corpus: V6Corpus): string | undefined {
+  if ('error' in expected) {
+    const code = corpus.printerErrors.get(expected.error);
+    if (!code) return `the printer SDK's printer-errors.json has no code for ${JSON.stringify(expected.error)}`;
+    if (errorCode(error) !== code)
+      return `planPrint gives ${error ? describe(error) : 'a plan'}, not the printer's ${code}`;
+    return undefined;
+  }
+  if (error) return `planPrint refuses it: ${describe(error)}`;
+  if (texts.length !== 1) return `planPrint planned ${texts.length} times, not once`;
+  const plan = { length: Buffer.byteLength(texts[0]), sha256: sha256(texts[0]) };
+  if (plan.length !== expected.length || plan.sha256 !== expected.sha256)
+    return `planPrint gives ${JSON.stringify(plan)}, not the recorded ${JSON.stringify(expected)}`;
+  return undefined;
 }
 
 const sameRaster = (a: RecordedRaster, b: RecordedRaster) =>
@@ -189,20 +285,20 @@ async function replay(
   } catch (thrown) {
     error = thrown;
   }
-  if ('error' in expected) {
-    const code = corpus.printerErrors.get(expected.error);
-    if (!code) return `the printer SDK's printer-errors.json has no code for ${JSON.stringify(expected.error)}`;
-    if (!isEngineError(error) || error.code !== code)
-      return `planPrint gives ${error ? describe(error) : 'a plan'}, not the printer's ${code}`;
-    return undefined;
-  }
-  if (error) return `planPrint refuses it: ${describe(error)}`;
-  if (texts.length !== 1) return `planPrint planned ${texts.length} times, not once`;
-  const plan = { length: Buffer.byteLength(texts[0]), sha256: sha256(texts[0]) };
-  if (plan.length !== expected.length || plan.sha256 !== expected.sha256)
-    return `planPrint gives ${JSON.stringify(plan)}, not the recorded ${JSON.stringify(expected)}`;
-  return undefined;
+  return compared(expected, error, texts, corpus);
 }
 
-const describe = (error: unknown) =>
-  isEngineError(error) ? `${error.code} (${error.message})` : error instanceof Error ? error.message : String(error);
+/**
+ * The code of an engine error: the wire error the engine's `planPrint` throws, or the error the adapter throws for
+ * one (`PrinterModuleError`, `StudioSdkError`).
+ */
+const errorCode = (error: unknown) =>
+  isEngineError(error) || error instanceof PrinterModuleError || error instanceof StudioSdkError
+    ? error.code
+    : undefined;
+
+const describe = (error: unknown) => {
+  const code = errorCode(error);
+  const message = error instanceof Error || isEngineError(error) ? error.message : String(error);
+  return code === undefined ? message : `${code} (${message})`;
+};

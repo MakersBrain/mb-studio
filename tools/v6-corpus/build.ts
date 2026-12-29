@@ -41,5 +41,6 @@ if (result.problems.length) {
 }
 console.log(
   `v6 corpus: the editor opens the ${count} converted goldens of ${corpus.source}, and the engine prints ` +
-    `${result.rasters} rasters and ${result.plans} plans of their records byte for byte.`,
+    `${result.rasters} rasters and ${result.plans} plans of their records byte for byte, the plans through the ` +
+    "editor's print of the v5 files too.",
 );

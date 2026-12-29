@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # v6 corpus check
 
 Story E3-21 of [the E3 stories](../../docs/stories/e3-editor-v6.md) adds
@@ -41,9 +42,17 @@ For each converted golden `<name>` (`check.ts`):
   options. The printer module's plan must have the record's length and
   SHA-256, or its error the code of the record's error text. A record of a
   golden with a `v6` raster expects the plan of `fixtures/engine-print.json`.
+- Each such record is replayed again through the editor's own print, the
+  adapter's `planPrint` (`createPrinterSdk`, which draws each page with
+  `renderMonoPageV6` from the v6 document it writes and plans them with the
+  printer module), with the record's v5 files
+  (`tools/convert-v5/fixtures/v5`) opened as the editor opens them today
+  and a continuous label prepared for output as the print routes prepare
+  it. It must give the same plan or error code.
 
 `tests/pure/v6-corpus.test.ts` runs the same check, and shows that it
-fails when one pixel of a raster or one byte of a plan differs. The reading
+fails when one pixel of a raster or one byte of a plan differs, through
+either print. The reading
 of the corpus and the packing of a raster are in `corpus.ts`, apart from
 the editor's modules, so that the browser test of the thermal preview
 (`tests/browser/v6-output.spec.ts`) compares three files of the v5 corpus
