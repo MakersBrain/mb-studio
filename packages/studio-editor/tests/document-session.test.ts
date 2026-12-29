@@ -572,8 +572,12 @@ describe('opening and saving v6 files (story E3-23)', () => {
     const written = { size: 9, sha256: 'b'.repeat(64) };
     f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8, fingerprint: written });
     f.files.reopen.mockRejectedValueOnce(new DOMException('The file could not be read.', 'NotReadableError'));
+    f.database.saveDocument.mockClear();
     await f.session.save();
     expect(f.status).toHaveBeenLastCalledWith('The file changed while loading. Open it again.');
+    // The design is stored all the same, and no copy starts.
+    expect(f.database.saveDocument).toHaveBeenCalledOnce();
+    expect(f.files.copyResources).toHaveBeenCalledTimes(1);
     await f.session.save();
     expect(f.files.save).toHaveBeenLastCalledWith(expect.anything(), {
       kind: 'package',

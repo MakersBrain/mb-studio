@@ -230,6 +230,8 @@ export function createDocumentSession({
       // the old file stops at once, and the package opens again from the saved file before the design is stored, so
       // that the storage, which checks the bytes it has not, and then the copy read the saved file, never the old one.
       let current = next;
+      // A package that fails to open again keeps the link, and the design is stored all the same: the error is said.
+      let reopenFailed: { error: unknown } | undefined;
       if (
         saved.kind === 'package' &&
         saved.handle &&
@@ -240,14 +242,17 @@ export function createDocumentSession({
           copying?.abort();
           copying = undefined;
         }
-        const reopened = await files.reopen(opened, await saved.handle.getFile());
+        const handle = saved.handle;
+        const reopened = await Promise.resolve()
+          .then(async () => files.reopen(opened, await handle.getFile()))
+          .catch((error: unknown) => void (reopenFailed = { error }));
         // Replaced or saved again meanwhile: the package opened again goes; a replaced design is stored all the same.
-        if (linked !== next || editor.documentSession !== session) {
+        if (reopened && (linked !== next || editor.documentSession !== session)) {
           files.close(reopened);
           if (editor.documentSession !== session) await database.saveDocument(document, carry);
           return;
         }
-        current = linked = { ...next, package: reopened };
+        if (reopened) current = linked = { ...next, package: reopened };
       }
       // A failure of the storage is said beside "Saved": the file holds the design.
       const stored = await database.saveDocument(document, carry).then(
@@ -256,7 +261,8 @@ export function createDocumentSession({
       );
       if (linked !== current || editor.documentSession !== session) return;
       if (current !== next) copyResources(current as LinkedFile & { package: OpenedPackageFile });
-      status(stored ? `Saved. Autosave unavailable: ${message(stored.error)}` : 'Saved');
+      if (reopenFailed) status(message(reopenFailed.error));
+      else status(stored ? `Saved. Autosave unavailable: ${message(stored.error)}` : 'Saved');
     } catch (error) {
       if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
         grownFlatFile = file.name;
