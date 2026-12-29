@@ -640,8 +640,8 @@ test.describe('the blobs the tabs hold (E3-20)', () => {
       await page.getByLabel('Editor menus').getByRole('button', { name, exact: true }).click();
     };
     // The thermal preview first: its status, refused or not, replaces the notice of the open.
-    await output('Thermal preview');
-    await expect(footer).toContainText(/Replace or delete them first\.|Thermal preview:/);
+    await output('Proof');
+    await expect(footer).toContainText(/Replace or delete them first\.|Proof:/);
     await expect(footer).toContainText(refusal);
     for (const name of ['Export JSON', 'Export PNG', 'Export PDF', 'Export print PNG', 'Export SVG']) {
       await output(name);

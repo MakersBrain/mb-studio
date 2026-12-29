@@ -424,15 +424,15 @@
         type="button"
         class:active={previewMode === 'svg'}
         aria-pressed={previewMode === 'svg'}
-        onclick={() => (previewMode = 'svg')}>SVG editor</button
+        onclick={() => (previewMode = 'svg')}>Design</button
       >
       <button
         type="button"
         class:active={previewMode === 'thermal'}
         aria-pressed={previewMode === 'thermal'}
         disabled={!sdk}
-        title={sdk ? 'Show the selected printer output' : 'Select a printer to enable thermal preview'}
-        onclick={() => (previewMode = 'thermal')}>Thermal preview</button
+        title={sdk ? "Show the output's proof" : 'Choose a printer to show the proof'}
+        onclick={() => (previewMode = 'thermal')}>Proof</button
       >
     </div></StatusBar
   >

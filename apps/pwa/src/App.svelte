@@ -392,7 +392,7 @@
       const loaded = await ensureSdk();
       const prepared = await prepareCurrent();
       const raster = await loaded.render(prepared.document, { exactThermal: true });
-      status = `Thermal preview: ${raster.width} × ${raster.height} dots`;
+      status = `Proof: ${raster.width} × ${raster.height} dots`;
     } catch (error) {
       status = message(error);
     }
@@ -674,7 +674,7 @@
               {/if}
               <hr />
               <button onclick={preview} disabled={!!outputSettingsError} title={outputSettingsError || undefined}
-                >Thermal preview</button
+                >Proof</button
               >
               <button
                 onclick={() => exportFile('png')}

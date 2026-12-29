@@ -16,9 +16,9 @@ async function startWithPreview(page: Page) {
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   await expect(page.getByTitle('Label media')).toContainText('50 × 30 mm');
   const modes = page.getByRole('group', { name: 'Rendering mode' });
-  await modes.getByRole('button', { name: 'Thermal preview' }).click();
-  await expect(page.getByLabel('Exact thermal SDK preview')).toBeAttached();
-  await modes.getByRole('button', { name: 'SVG editor' }).click();
+  await modes.getByRole('button', { name: 'Proof' }).click();
+  await expect(page.locator('canvas[aria-label^="Proof of "]')).toBeAttached();
+  await modes.getByRole('button', { name: 'Design' }).click();
 }
 /**
  * Opens `file`, and returns the ratio of the page's width to its height, with the text of its cut label, in every frame

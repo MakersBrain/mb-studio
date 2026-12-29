@@ -1422,7 +1422,7 @@ test('canvas elements stay unfilled on hover and the grid survives the thermal p
   const element = page.locator('.element').first();
   await element.hover();
   expect(await element.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-  await page.getByRole('button', { name: 'Thermal preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Proof', exact: true }).click();
   const raster = page.locator('.media canvas');
   await expect(raster).toBeAttached({ timeout: 20000 });
   expect(await raster.evaluate((node) => getComputedStyle(node).mixBlendMode)).toBe('multiply');
@@ -1434,8 +1434,8 @@ test('canvas elements stay unfilled on hover and the grid survives the thermal p
 test('editable vector shapes render in the thermal preview', async ({ page }) => {
   await page.goto('/');
   await drawShape(page, 'Star');
-  await page.getByRole('button', { name: 'Thermal preview', exact: true }).click();
-  await expect(page.locator('canvas[aria-label="Exact thermal SDK preview"]')).toBeAttached({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Proof', exact: true }).click();
+  await expect(page.locator('canvas[aria-label^="Proof of "]')).toBeAttached({ timeout: 20000 });
 });
 
 test('boolean toolbar unions two selected vector shapes', async ({ page }) => {
@@ -1488,8 +1488,8 @@ test('the thermal preview resamples the printer raster to the size it is shown a
   await page.getByTitle('Zoom presets').click();
   await page.getByRole('button', { name: /^100%/ }).click();
   await page.getByLabel('Printer model').focus();
-  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
-  const raster = page.locator('canvas[aria-label="Exact thermal SDK preview"]');
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
+  const raster = page.locator('canvas[aria-label^="Proof of "]');
   await expect(raster).toBeAttached({ timeout: 10000 });
   await expect
     .poll(async () => raster.evaluate((node) => (node as HTMLCanvasElement).width), { timeout: 10000 })
@@ -1560,7 +1560,7 @@ test('webp imports transcode to a printable halftone png', async ({ page }) => {
   expect(tones.black).toBeGreaterThan(0);
   expect(tones.white).toBeGreaterThan(0);
   await page.getByLabel('Printer model').focus();
-  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
   await expect(page.locator('.media canvas')).toBeAttached({ timeout: 10000 });
   await expect(page.locator('.media ~ .error, .error')).toHaveCount(0);
 });

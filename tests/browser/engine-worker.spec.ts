@@ -137,7 +137,7 @@ test('no document call runs on the main thread', async ({ page }) => {
   });
   await expect(page.locator('footer')).toContainText('Opened');
   // The thermal preview renders through the SDK.
-  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
   await expect.poll(() => page.evaluate(() => window.__mbPerf?.render ?? 0)).toBeGreaterThan(0);
   await expect(page.locator('.media canvas')).toBeAttached({ timeout: 20000 });
 
@@ -204,7 +204,7 @@ test('the PDF module loads in the worker on the first PDF import, and never on t
     buffer: fixture,
   });
   await expect(page.locator('footer')).toContainText('Opened');
-  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
   await expect.poll(() => page.evaluate(() => window.__mbPerf?.render ?? 0)).toBeGreaterThan(0);
 
   // The document calls, the PDF exports included, never load it. The sheet PDF, the label in the middle of each cell of
@@ -407,7 +407,7 @@ test.describe('in a browser set to French on 2026-12-29', () => {
     expect(csv).toContain(`Jam,4.5,"${expected}"`);
     // The thermal preview, which the engine fills in the worker, prints what the canvas shows: the same raster as the
     // text written out.
-    const preview = page.locator('canvas[aria-label="Exact thermal SDK preview"]');
+    const preview = page.locator('canvas[aria-label^="Proof of "]');
     const shown = () =>
       preview.evaluate((node) => {
         const canvas = node as HTMLCanvasElement;
@@ -422,7 +422,7 @@ test.describe('in a browser set to French on 2026-12-29', () => {
       });
     const renders = () => page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length);
     await page.evaluate(() => window.__mbPerf!.reset());
-    await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+    await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
     await expect(preview).toBeAttached({ timeout: 30000 });
     await expect.poll(renders, { timeout: 30000 }).toBeGreaterThan(0);
     await page.waitForTimeout(500);
@@ -991,9 +991,9 @@ const engineStarts = async (page: Page) =>
 async function renderThermalPreview(page: Page) {
   await page
     .getByRole('group', { name: 'Rendering mode' })
-    .getByRole('button', { name: 'Thermal preview' })
+    .getByRole('button', { name: 'Proof' })
     .click({ timeout: 30000 });
-  await expect(page.locator('canvas[aria-label="Exact thermal SDK preview"]')).toBeAttached({ timeout: 30000 });
+  await expect(page.locator('canvas[aria-label^="Proof of "]')).toBeAttached({ timeout: 30000 });
 }
 /** Opens the release build in the editor, as a returning user would: the release server is an origin of its own. */
 const openEditor = (page: Page) => page.addInitScript(() => localStorage.setItem('mb-studio:view', 'editor'));
@@ -1520,7 +1520,7 @@ async function thermalPreviewWithSelection(page: Page, { records = false } = {})
     await expect(panel.getByText('3 records · 3 columns')).toBeVisible();
     await expect(page.locator('.element.selected')).toHaveCount(1);
   }
-  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
   await expect
     .poll(() => page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length))
     .toBeGreaterThan(0);
@@ -1986,7 +1986,7 @@ test("a trap in the thermal preview's render stops the worker, and the next rend
   page,
 }) => {
   await thermalPreviewWithSelection(page);
-  const unavailable = page.getByText('SDK preview unavailable');
+  const unavailable = page.getByText('Proof unavailable');
   await expect(unavailable).toHaveCount(0);
   // The module throws what a trap throws as the next render starts in the worker.
   await page.evaluate(() => window.__mbPerf!.trapNext('renderPage'));
