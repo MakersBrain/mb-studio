@@ -20,12 +20,12 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   refuses Code 39 data that holds `*` as data its barcode type cannot
   encode (`render.barcode`), where it printed `%`; the editor's own check
   (`encodeBarcode`) already refused it. The printer SDK is pinned at
-  53b838f (mb-printer-sdk `test/code39-page-plans`), which records the
-  new page of the 12 mm tape label in `page-plans.json`. The Studio SDK
-  pin also brings E4-14's bitmap cells in `measureText`, which the editor
-  does not call yet (E4-15), and E4-23's PDF backend, which the Studio
-  module does not reach. For users: Code 39 barcodes print and export so
-  that scanners read them.
+  53b838f (MakersBrain/mb-printer-sdk#61), which records the new page of
+  the 12 mm tape label in `page-plans.json`. The Studio SDK pin also
+  brings E4-14's bitmap cells in `measureText`, which the editor does not
+  call yet (E4-15), and E4-23's PDF backend, which the Studio module does
+  not reach. For users: Code 39 barcodes print and export so that scanners
+  read them.
 
 - **The paths that open and save v6 files** (story E3-23, first half;
   nothing users see changes until the switch). `/formats` gains

@@ -4971,11 +4971,11 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   generated types change only by the commit they name; `STUDIO_ERROR_CODES`
   keeps its 56 codes, since the SDK's new error case, Code 39 data that
   holds `*`, answers `render.barcode`; and the package reference changes
-  only its pin. The Studio module is 4,837,401 bytes raw and 1,397,990
-  brotli in the SDK's CI (npm-wasm-runtime of #54; 4,837,151 and 1,397,974
-  at main's `a577589`), 4,270 and 2,379 more than the 4,833,131 and
-  1,395,611 recorded above at `946573c` (built as that figure was, it is
-  4,836,745 and 1,398,665); the PDF module keeps 3,496,554 and 1,329,039.
+  only its pin. In the SDK's CI (the npm-wasm-runtime job of its pushes to
+  main), the Studio module is 4,837,401 bytes raw and 1,398,150 brotli at
+  `933582d`, 3,606 and 2,052 more than the 4,833,795 and 1,396,098 at
+  `946573c` (CI's figures; E3-21b's line above gives a local build's); the
+  PDF module keeps 3,497,039 and 1,328,623.
   No record of mb-studio's own moves: no mb-studio fixture holds a Code 39.
   The records #54 rewrites are the SDK's, which the tests read at the pin
   and pass: `print-through-pages.test.ts` prints the 33 changed plan
@@ -4988,21 +4988,21 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   fail against `946573c`'s build); `encoders.ts` drops its notes on that
   table. The E4 stories record the fix as a third deliberate change to v5,
   beside E3-11 and the ellipse fix. The printer SDK pin moves from
-  `13fe0f7` to `53b838f` (mb-printer-sdk `test/code39-page-plans`, its PR
-  to be opened), which re-records the page-plan case `defaults
+  `13fe0f7` to `53b838f` (MakersBrain/mb-printer-sdk#61, branch
+  `test/code39-page-plans`), which re-records the page-plan case `defaults
   thermal-plan/tape-12mm p12` in both copies of `page-plans.json` with the
   Studio page the fix prints, as mb-printer-sdk #59 did for the ellipse
   fix: the page differs only in the barcode's first and last character, by
   576 dots, and the plan is 11,476 bytes where it was 11,324, as
   `records.json` holds it. `print-through-pages.test.ts` holds that case to
   it. `53b838f` is branched from `13fe0f7`, so the pin brings none of #60
-  (E4-20), whose error codes E4-21 takes; that PR is merged with a merge
-  commit, so that the commit is on mb-printer-sdk's main. For users:
-  printed Code 39 barcodes scan; the thermal print, its preview and Export
-  PNG and PDF of every label with a Code 39 change on purpose. Left open:
-  the mb-printer-sdk PR merges first, as CI checks that each pin is on its
-  SDK's main. mb-printer-cli prints the old Code 39 until it re-pins the
-  Studio SDK at or past `933582d`, which rewrites 5 of its plan records.
+  (E4-20), whose error codes E4-21 takes; #61 merges first, with a merge
+  commit, so that `53b838f` itself is on mb-printer-sdk's main, which CI
+  checks for each pin. For users: printed Code 39 barcodes scan; the
+  thermal print, its preview and Export PNG and PDF of every label with a
+  Code 39 change on purpose. Left open: mb-printer-cli prints the old
+  Code 39 until it re-pins the Studio SDK at or past `933582d`, which
+  rewrites 5 of its plan records.
   Not run here: Firefox and WebKit, whose engine worker spec renders the
   `elements` page in CI's engines job, and the visual baselines, which
   show no barcode.
