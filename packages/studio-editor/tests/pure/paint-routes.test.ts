@@ -2,7 +2,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as studioNode from '@makersbrain/studio-sdk/node';
-import { parseDocument, serializeDocument } from '../../src/formats/files.js';
 import { toSdkDocument, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { emptyCarry, moduleCarry, type V5Carry } from '../../src/core/v5-carry.js';
 import { patchElement } from '../../src/core/commands.js';
@@ -19,6 +18,7 @@ import {
   type ShapeElement,
 } from '../../src/model/model.js';
 import { transformFromMm } from '../../src/model/units.js';
+import { parseV5Document, serializeV5Document } from '../../src/formats/v5-file.js';
 
 /**
  * A v5 file as the build before story E3-11 saved it: filled shapes without an outline colour (A `#cccccc` 0.3 mm,
@@ -29,7 +29,7 @@ const file = readFileSync(new URL('../fixtures/older-paints.mbs.json', import.me
 
 function open() {
   const carry = emptyCarry();
-  return { document: parseDocument(file, carry), carry };
+  return { document: parseV5Document(file, carry), carry };
 }
 /** The dots the printer module prints for `document` written with `carry`; it throws when it refuses the document. */
 const page = (document: LabelDocument, carry: V5Carry) =>
@@ -73,7 +73,7 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
 
   it('saves its bytes and prints the same on both routes while unedited', async () => {
     const { document, carry } = open();
-    expect(await serializeDocument(document, carry)).toBe(file);
+    expect(await serializeV5Document(document, carry)).toBe(file);
     routes(document, carry);
     // The model holds what printed: a fill, no outline; the carry keeps the width the file held.
     for (const [id, width] of filled) {
@@ -91,7 +91,7 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
     // The shape is drawn, a drawing of nothing, since v5 refuses an unfilled shape without an outline.
     expect(drawing(unticked, carry, id)).toContain('fill="none" stroke="black" stroke-width="0"');
     const reopenedCarry = emptyCarry();
-    const reopened = parseDocument(await serializeDocument(unticked, carry), reopenedCarry);
+    const reopened = parseV5Document(await serializeV5Document(unticked, carry), reopenedCarry);
     expect(shape(reopened, id)).toMatchObject({ visible: true });
     expect(shape(reopened, id).fill).toBeUndefined();
     expect(shape(reopened, id).stroke).toBeUndefined();
@@ -101,10 +101,10 @@ describe('an older file whose filled shapes printed no outline (story E3-11)', (
   it('keeps the fill Filled removed beside the document, and writes it in no file', async () => {
     const { document, carry } = open();
     const unticked = patchElement('filled-plain', { fill: undefined } as Partial<LabelElement>).apply(document);
-    const saved = await serializeDocument(unticked, carry);
+    const saved = await serializeV5Document(unticked, carry);
     keepRemovedFill(carry, shape(document, 'filled-plain'));
     expect(heldFill(shape(unticked, 'filled-plain'), carry.elements['filled-plain'])).toEqual(solidPaint('#cccccc'));
-    expect(await serializeDocument(unticked, carry)).toBe(saved);
+    expect(await serializeV5Document(unticked, carry)).toBe(saved);
     expect(saved).not.toContain('removedFill');
   });
 
@@ -179,7 +179,7 @@ describe('a line or an unfilled shape without an outline (story E3-11)', () => {
     expect(written.map((element) => element.type)).toEqual(['svg', 'svg', 'svg', 'svg']);
     // Reopened, each prints what it printed: a stroke 0 wide without a colour is none, as the converter reads it.
     const carry = emptyCarry();
-    const reopened = parseDocument(await serializeDocument(document, emptyCarry()), carry);
+    const reopened = parseV5Document(await serializeV5Document(document, emptyCarry()), carry);
     expect(activePage(reopened).elements.map((element) => [element.type, (element as ShapeElement).stroke])).toEqual([
       ['rectangle', undefined],
       ['ellipse', undefined],
@@ -200,7 +200,7 @@ const colours = readFileSync(new URL('../fixtures/older-colours.mbs.json', impor
 describe('an older file’s colours, once its shape prints another way (story E3-11)', () => {
   function openColours() {
     const carry = emptyCarry();
-    return { document: parseDocument(colours, carry), carry };
+    return { document: parseV5Document(colours, carry), carry };
   }
   const ids = ['alpha-fill', 'clear-fill', 'named-fill', 'clear-stroke', 'garbage-stroke', 'clear-ring'];
   const edits: [string, (element: ShapeElement) => Partial<ShapeElement>][] = [
@@ -225,7 +225,7 @@ describe('an older file’s colours, once its shape prints another way (story E3
 
   it('saves its bytes and prints the same on both routes while unedited', async () => {
     const { document, carry } = openColours();
-    expect(await serializeDocument(document, carry)).toBe(colours);
+    expect(await serializeV5Document(document, carry)).toBe(colours);
     routes(document, carry);
   });
 
@@ -236,7 +236,7 @@ describe('an older file’s colours, once its shape prints another way (story E3
       const edited = patchElement(id, edit(shape(document, id)) as Partial<LabelElement>).apply(document);
       const printed = routes(edited, carry);
       const reopenedCarry = emptyCarry();
-      const reopened = parseDocument(await serializeDocument(edited, carry), reopenedCarry);
+      const reopened = parseV5Document(await serializeV5Document(edited, carry), reopenedCarry);
       expect(routes(reopened, reopenedCarry)).toEqual(printed);
     },
   );

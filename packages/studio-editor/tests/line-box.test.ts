@@ -12,12 +12,9 @@ import {
   emptyLayout,
   emptyLayoutCarry,
   emptyCarry,
-  parseDocument,
   pasteElements,
   patchElement,
-  serializeDocument,
   setLocked,
-  storedDocuments,
   toSdkDocument,
   toThermalDocument,
   type LabelDocument,
@@ -38,6 +35,7 @@ import { printPages } from '../src/engine/module-engine.js';
 import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { documentTexts } from '../src/engine/sdk-document.js';
 import { studioMethods } from './helpers/studio-methods.js';
+import { parseV5Document, serializeV5Document, storedV5Documents } from '../src/formats/v5-file.js';
 
 /**
  * Story E3-52. A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline: the line of
@@ -83,12 +81,12 @@ function file(transform: { x: number; y: number; width: number; height: number; 
 /** The file as the editor saves it: with its editor state, which a hand-written file lacks. */
 async function saved(text: string) {
   const carry = emptyCarry();
-  return serializeDocument(parseDocument(text, carry), carry);
+  return serializeV5Document(parseV5Document(text, carry), carry);
 }
 async function open(transform = { x: 2000, y: 2000, width: 12000, height: 12000 }) {
   const text = await saved(file(transform));
   const carry = emptyCarry();
-  return { text, document: parseDocument(text, carry), carry };
+  return { text, document: parseV5Document(text, carry), carry };
 }
 /** The dots the module prints for `document` written with `carry`, and their count. */
 function page(document: LabelDocument, carry: V5Carry) {
@@ -107,7 +105,7 @@ const line = (document: LabelDocument, id = 'line') =>
   activePage(document).elements.find((element) => element.id === id) as ShapeElement;
 /** The transform of `id` in the v5 file `document` saves as with `carry`. */
 async function savedBox(document: LabelDocument, carry: V5Carry, id = 'line') {
-  const value = JSON.parse(await serializeDocument(document, carry)) as {
+  const value = JSON.parse(await serializeV5Document(document, carry)) as {
     elements: { id: string; transform: Record<string, number> }[];
   };
   return value.elements.find((element) => element.id === id)!.transform;
@@ -122,7 +120,7 @@ describe('a line whose box has a height (story E3-52)', () => {
     // 16.97 mm at 45 degrees about the box's centre (8, 8) mm, in a box of no height.
     expect(line(document).transform).toEqual({ x: -485, y: 7999, width: 16970, height: 2, rotation: 45000 });
     expect(document.lineBoxes?.line.box).toEqual({ x: 2000, y: 2000, width: 12000, height: 12000, rotation: 0 });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     // Both routes print the file's box, its diagonal, as before.
     expect(routes(document, carry)).toBe(484);
     // Without it, as once the line is edited, they print the line the model holds: the same place, other dots. Since
@@ -153,9 +151,9 @@ describe('a line whose box has a height (story E3-52)', () => {
     const black = routes(edited, carry);
     expect(black).toBeGreaterThan(100);
     // Saved and reopened, the line is where it was, and prints the same.
-    const text = await serializeDocument(edited, carry);
+    const text = await serializeV5Document(edited, carry);
     const again = emptyCarry();
-    const reopened = parseDocument(text, again);
+    const reopened = parseV5Document(text, again);
     const { y, height, ...rest } = line(edited).transform;
     const { y: y2, height: height2, ...rest2 } = line(reopened).transform;
     expect(rest2).toEqual(rest);
@@ -180,7 +178,7 @@ describe('a line whose box has a height (story E3-52)', () => {
     expect(routes(changed, carry)).toBe(484);
     // Saved and reopened, it is the same diagonal, with the file's box.
     const again = emptyCarry();
-    const reopened = parseDocument(await serializeDocument(changed, carry), again);
+    const reopened = parseV5Document(await serializeV5Document(changed, carry), again);
     expect(line(reopened).transform).toEqual(line(document).transform);
     expect(reopened.lineBoxes).toEqual(document.lineBoxes);
     expect(routes(reopened, again)).toBe(484);
@@ -217,10 +215,10 @@ describe('a line whose box has a height (story E3-52)', () => {
     const { text, document, carry } = await open();
     const editor = new EditorStore(document, carry);
     editor.execute(patchElement('line', moved(line(document).transform, { rotation: 10000 })));
-    expect(await serializeDocument(editor.document, editor.carry)).not.toBe(text);
+    expect(await serializeV5Document(editor.document, editor.carry)).not.toBe(text);
     const black = routes(editor.document, editor.carry);
     editor.undo();
-    expect(await serializeDocument(editor.document, editor.carry)).toBe(text);
+    expect(await serializeV5Document(editor.document, editor.carry)).toBe(text);
     expect(page(editor.document, editor.carry).black).toBe(484);
     editor.redo();
     expect(routes(editor.document, editor.carry)).toBe(black);
@@ -254,7 +252,7 @@ describe('a line whose box has a height (story E3-52)', () => {
     });
     routes(withPageElements(withPaste, activePage(withPaste).elements.slice(1)), editor.carry);
     expect(await savedBox(withPaste, editor.carry)).toEqual(await savedBox(document, carry));
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('keeps its box in the empty layout a template is saved from, which prints it as the file did', async () => {
@@ -291,16 +289,16 @@ describe('a line whose box has a height (story E3-52)', () => {
 
   it('is read so from a browser entry stored before E3-07', async () => {
     const { text, document } = await open();
-    const stored = storedDocuments.decode(JSON.parse(text));
+    const stored = storedV5Documents.decode(JSON.parse(text));
     expect(stored.document).toEqual(document);
-    expect(await serializeDocument(stored.document, stored.carry)).toBe(text);
+    expect(await serializeV5Document(stored.document, stored.carry)).toBe(text);
   });
 
   it('keeps a line from the line tool before E3-52, in a 0.5 mm box, where it printed', async () => {
     // 20 mm long, drawn level: the SDK printed it 0.5 mm lower at its end than at its start.
     const { text, document, carry } = await open({ x: 5000, y: 9750, width: 20000, height: 500 });
     expect(line(document).transform).toEqual({ x: 4997, y: 9999, width: 20006, height: 2, rotation: 1432 });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     expect(routes(document, carry)).toBeGreaterThan(0);
   });
 });
@@ -428,12 +426,12 @@ async function openDrawn(stroke: Partial<NonNullable<ShapeElement['stroke']>>) {
     stroke: { ...shape.stroke!, ...stroke },
   };
   const read = { type: drawn.type, transform: drawn.transform, stroke: drawn.stroke };
-  const text = await serializeDocument(
+  const text = await serializeV5Document(
     { ...withPageElements(document, [drawn]), lineBoxes: { line: { line: read, box: drawn.transform } } },
     emptyCarry(),
   );
   const carry = emptyCarry();
-  return { text, document: parseDocument(text, carry), carry };
+  return { text, document: parseV5Document(text, carry), carry };
 }
 
 describe('a drawn line whose box has a height (story E3-52, amended by E4 decision 4)', () => {
@@ -450,18 +448,18 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
       expect(drawnParts(text).drawing.type).toBe('svg');
       expect(line(document).transform).toEqual(box);
       expect(document.lineBoxes?.line.box).toEqual(box);
-      expect(await serializeDocument(document, carry)).toBe(text);
+      expect(await serializeV5Document(document, carry)).toBe(text);
       const unedited = inkedRows(document, carry);
       expect(routes(document, carry)).toBeGreaterThan(100);
       // Renamed, it keeps its box and its print.
       const renamed = patchElement('line', { name: 'Rule' }).apply(document);
-      expect(drawnParts(await serializeDocument(renamed, carry)).drawing.transform).toEqual(
+      expect(drawnParts(await serializeV5Document(renamed, carry)).drawing.transform).toEqual(
         drawnParts(text).drawing.transform,
       );
       expect(inkedRows(renamed, carry)).toEqual(unedited);
       // Moved a millimetre right, eight dots at 203 dpi, an edit.
       const edited = patchElement('line', moved(box, { x: 3000 })).apply(document);
-      const saved = await serializeDocument(edited, carry);
+      const saved = await serializeV5Document(edited, carry);
       const { fallback, drawing } = drawnParts(saved);
       // The line: 12 mm long through the middle of its old box, at (3, 8) mm, with no height.
       expect(fallback).toEqual({ x: 3, y: 7.999, width: 12, height: 0.002, rotation: 0 });
@@ -478,10 +476,10 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
       for (const [row, bytes] of printed) expect(bytes, `row ${row}`).toBe(right(unedited.get(row)!));
       // Reopened, it has no height and saves the same bytes.
       const again = emptyCarry();
-      const reopened = parseDocument(saved, again);
+      const reopened = parseV5Document(saved, again);
       expect(line(reopened).transform).toEqual({ x: 3000, y: 7999, width: 12000, height: 2, rotation: 0 });
       expect(reopened.lineBoxes).toBeUndefined();
-      expect(await serializeDocument(reopened, again)).toBe(saved);
+      expect(await serializeV5Document(reopened, again)).toBe(saved);
       expect(inkedRows(reopened, again)).toEqual(printed);
     },
   );
@@ -506,7 +504,7 @@ describe('a drawn line whose box has a height (story E3-52, amended by E4 decisi
       const unedited = inkedRows(document, carry);
       const box = { x: 2000, y: 2000, width: 12000, height: 12000, rotation: 0 };
       const edited = patchElement('line', moved(box, { x: 3000 })).apply(document);
-      const saved = await serializeDocument(edited, carry);
+      const saved = await serializeV5Document(edited, carry);
       // The drawing as tall as the outline, which it declares 8 times its size, for the SDK's 96 dpi raster to hold
       // the outline whole rather than as a hairline, which printed nothing.
       expect(drawnParts(saved).drawing.transform).toMatchObject({ y: 8000 - width / 2, height: width });
@@ -566,12 +564,12 @@ describe('a drawn line of no height that another writer saved (story E3-52)', ()
       const text = readFileSync(resolve(here, `fixtures/flat-drawn-lines/${name}.mbs.json`), 'utf8');
       const file = JSON.parse(text) as { elements: unknown[]; resources: unknown[] };
       const carry = emptyCarry();
-      const document = parseDocument(text, carry);
+      const document = parseV5Document(text, carry);
       const box = { x: 2000, y: 7999, width: 12000, height: name.includes('-h1-') ? 1 : 2, rotation: 0 };
       expect(line(document).transform).toEqual(box);
       // The writer would draw it in a box as tall as its outline, so the document keeps the file's box.
       expect(document.lineBoxes?.line.box).toEqual(box);
-      expect(await serializeDocument(document, carry)).toBe(text);
+      expect(await serializeV5Document(document, carry)).toBe(text);
       // The v5 save path (`toThermalDocument`) prints what that editor printed: the module receives the file's drawing
       // in the file's box.
       const thermal = toThermalDocument(document, carry);
@@ -595,19 +593,19 @@ describe('a drawn line of no height that another writer saved (story E3-52)', ()
       ).toEqual([]);
       // Renamed, it is as it was.
       const renamed = patchElement('line', { name: 'Rule' }).apply(document);
-      expect(await serializeDocument(renamed, carry)).toContain(`"resource": "thermal-svg-line"`);
+      expect(await serializeV5Document(renamed, carry)).toContain(`"resource": "thermal-svg-line"`);
       expect(rowDots(inkedRows(renamed, carry))).toEqual(rows);
       // Moved a millimetre right, an edit, its drawing goes in a box as tall as its outline, and prints whole rows.
       const edited = patchElement('line', moved(box, { x: 3000 })).apply(document);
-      const saved = await serializeDocument(edited, carry);
+      const saved = await serializeV5Document(edited, carry);
       expect(drawnParts(saved).drawing.transform).toMatchObject({ x: 3000, height: width + (box.height % 2) });
       routes(edited, carry);
       expect(rowDots(inkedRows(edited, carry))).toEqual(edits);
       // Reopened, it saves the same bytes, with no entry.
       const again = emptyCarry();
-      const reopened = parseDocument(saved, again);
+      const reopened = parseV5Document(saved, again);
       expect(reopened.lineBoxes).toBeUndefined();
-      expect(await serializeDocument(reopened, again)).toBe(saved);
+      expect(await serializeV5Document(reopened, again)).toBe(saved);
     },
   );
 });

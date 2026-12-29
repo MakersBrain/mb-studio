@@ -2,12 +2,12 @@
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
-import { parseDocument } from '../../src/formats/files.js';
 import { emptyCarry } from '../../src/core/v5-carry.js';
 import { type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
 import { assertStudioDocument, defaultDocument, type LabelDocument } from '../../src/model/model.js';
 import type { StudioDocument } from '../../src/model/generated.js';
 import { studioMethods } from '../helpers/studio-methods.js';
+import { parseV5Document } from '../../src/formats/v5-file.js';
 
 /**
  * Story E3-15: the editor holds a v6 `StudioDocument`. `npm run check` type-checks this file, so each call of `studio`
@@ -49,13 +49,13 @@ describe('the in-memory document is a v6 StudioDocument (story E3-15)', () => {
   });
 
   it.each(corpus)('is for %s as the editor reads it', async (_name, text) => {
-    const document = parseDocument(text, emptyCarry());
+    const document = parseV5Document(text, emptyCarry());
     assertStudioDocument(document);
     expect(await refused(document)).toEqual([]);
   });
 
   it('holds no other field than v6 allows but the line boxes, which v6 refuses', async () => {
-    const withLines = corpus.map(([name, text]) => [name, parseDocument(text, emptyCarry())] as const);
+    const withLines = corpus.map(([name, text]) => [name, parseV5Document(text, emptyCarry())] as const);
     const boxed = withLines.filter(([, document]) => document.lineBoxes);
     expect(boxed.map(([name]) => name)).toContain('common.mbs.json');
     const [, document] = boxed[0];
@@ -68,7 +68,7 @@ describe('the in-memory document is a v6 StudioDocument (story E3-15)', () => {
 describe('assertStudioDocument (story E3-15)', () => {
   /** A document with a frame, its story, an image and its resource, a path, a group and a zone. */
   const sample = (): LabelDocument => {
-    const document = parseDocument(corpus.find(([name]) => name === 'text.mbs.json')![1], emptyCarry());
+    const document = parseV5Document(corpus.find(([name]) => name === 'text.mbs.json')![1], emptyCarry());
     assertStudioDocument(document);
     return document;
   };

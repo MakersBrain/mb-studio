@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as printerNode from '@makersbrain/printer-sdk/node';
 import { readCommittedCorpus } from '../../../../tools/convert-v5-corpus/check.js';
-import { parseDocument, serializeDocument } from '../../src/formats/files.js';
 import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { duplicateElements, patchElement, removeElements, updateDocument } from '../../src/core/commands.js';
 import { storedData } from '../../src/core/v5-data.js';
@@ -13,6 +12,7 @@ import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../..
 import { prepareDocumentForOutput } from '../../src/output/output-preparation.js';
 import { cropField, croppedTo } from '../../src/ui/inspector/fields.js';
 import { activePage, type LabelDocument, type LabelElement } from '../../src/model/model.js';
+import { parseV5Document, serializeV5Document } from '../../src/formats/v5-file.js';
 
 /**
  * Story E3-15 on the v5 corpus: the model holds what v6 allows, and the carry what it does not, so that saving an
@@ -22,7 +22,7 @@ const committed = readCommittedCorpus();
 const open = (name: string) => {
   const text = committed.files.get(`${name}.mbs.json`)!;
   const carry = emptyCarry();
-  return { text, carry, document: parseDocument(text, carry) };
+  return { text, carry, document: parseV5Document(text, carry) };
 };
 interface V5File {
   name: string;
@@ -39,7 +39,7 @@ interface V5File {
   };
 }
 const saved = async (document: LabelDocument, carry = emptyCarry()) =>
-  JSON.parse(await serializeDocument(document, carry)) as V5File;
+  JSON.parse(await serializeV5Document(document, carry)) as V5File;
 const state = (file: V5File, id: string) => file.extensions['makersbrain.editor:state'].elements[id];
 const element = (document: LabelDocument, id: string) => activePage(document).elements.find((item) => item.id === id)!;
 const sdk = () => createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
@@ -68,7 +68,7 @@ describe('constraints (story E3-15, decision W8)', () => {
       { kind: 'zone', value: 'left' },
       { kind: 'inside-media' },
     ]);
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('changes only the entries an edit changes, and keeps the others', async () => {
@@ -120,7 +120,7 @@ describe('data (story E3-15)', () => {
       ],
       previewRecord: 1,
     });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     const previewed = updateDocument({ data: { ...document.data!, previewRecord: 0 } }).apply(document);
     const file = await saved(previewed, carry);
     const before = JSON.parse(text) as V5File;
@@ -171,7 +171,7 @@ describe('what v6 refuses (story E3-15)', () => {
     expect(element(document, id).type).toBe('rectangle');
     expect(activePage(document).elements.some((item) => item.id === 'élément 1')).toBe(false);
     expect(carry.ids).toEqual({ [id]: 'élément 1' });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     // An edit of that element is written under the file's id.
     const edited = patchElement(id, { visible: false }).apply(document);
     const file = await saved(edited, carry);
@@ -183,12 +183,12 @@ describe('what v6 refuses (story E3-15)', () => {
     // The corpus's line in a zone, under an id v6 refuses: its box has a height, which the file keeps (story E3-52).
     const text = committed.files.get('common.mbs.json')!.replaceAll('"line-zone"', '"ligne é"');
     const carry = emptyCarry();
-    const document = parseDocument(text, carry);
+    const document = parseV5Document(text, carry);
     const id = replacementId('ligne é', new Set());
     expect(element(document, id).type).toBe('line');
     expect(Object.keys(document.lineBoxes ?? {})).toContain(id);
     expect(Object.keys(document.lineBoxes ?? {})).not.toContain('ligne é');
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('cuts the title and a name at 256 characters, and writes the file’s while they are unchanged', async () => {
@@ -198,7 +198,7 @@ describe('what v6 refuses (story E3-15)', () => {
     expect([...document.title].length).toBe(256);
     expect(before.name.startsWith(document.title)).toBe(true);
     for (const item of activePage(document).elements) expect([...item.name].length).toBeLessThanOrEqual(256);
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     const renamed = updateDocument({ title: 'Short' }).apply(document);
     expect((await saved(renamed, carry)).name).toBe('Short');
   });
@@ -210,7 +210,7 @@ describe('what v6 refuses (story E3-15)', () => {
     );
     expect(groups.map((group) => group.id)).not.toContain('empty');
     expect(groups.every((group) => group.children.length > 0)).toBe(true);
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     const ids = (await saved(document, carry)).elements.map((item) => item.id);
     expect(ids.indexOf('empty')).toBe((JSON.parse(text) as V5File).elements.findIndex((item) => item.id === 'empty'));
   });
@@ -237,7 +237,7 @@ describe('what v6 refuses (story E3-15)', () => {
     const { text, carry, document } = open('text');
     const frame = element(document, 'on-rectangle');
     expect(frame.type === 'text' && frame.path).toBeUndefined();
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('reads an image’s crop in permille', () => {
@@ -263,16 +263,16 @@ describe('what v6 refuses (story E3-15)', () => {
     } as unknown as LabelElement);
     const onRectangle = element(base, 'on-rectangle');
     if (onRectangle.type === 'text') onRectangle.path = { element: 'chemin é', offset: 100 };
-    const text = await serializeDocument(base, emptyCarry());
+    const text = await serializeV5Document(base, emptyCarry());
     expect(text).toContain('"textPathId": "chemin é"');
 
     const carry = emptyCarry();
-    const document = parseDocument(text, carry);
+    const document = parseV5Document(text, carry);
     const id = replacementId('chemin é', new Set());
     expect(element(document, id).type).toBe('path');
     const frame = element(document, 'on-rectangle');
     expect(frame.type === 'text' && frame.path?.element).toBe(id);
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     // The module prints the model, under the model's ids.
     expect(await moduleElement(document, id)).toBeDefined();
 
@@ -309,7 +309,7 @@ describe('what v6 refuses (story E3-15)', () => {
       let text = `${JSON.stringify(file, null, 2)}\n`;
       if (lineId) text = text.replaceAll('"fit-rule"', JSON.stringify(lineId));
       const carry = emptyCarry();
-      const document = parseDocument(text, carry);
+      const document = parseV5Document(text, carry);
       expect(Object.keys(carry.ids ?? {})).toHaveLength(lineId ? 1 : 0);
       const prepared = await prepareDocumentForOutput(document, { measurer: sdk(), materializer: sdk() });
       const written = await saved(prepared.document, carry);
@@ -326,7 +326,7 @@ describe('what v6 refuses (story E3-15)', () => {
     const origins = document.resources.map((resource) => resource.origin?.source);
     expect(origins).not.toContain('mystery');
     expect(origins).toEqual(expect.arrayContaining(['browser', 'drive', 'library', 'external', 'team']));
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('holds an outlined path’s text and font as outlinedText', async () => {
@@ -335,7 +335,7 @@ describe('what v6 refuses (story E3-15)', () => {
       type: 'path',
       outlinedText: { text: 'A', font: 'font-demo' },
     });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('keeps only other programs’ extensions in the model', () => {
@@ -401,9 +401,9 @@ describe('an image’s crop (story E3-15)', () => {
     image.crop = { x: -100, y: 0, width: 1300, height: 1000 };
     const text = `${JSON.stringify(file, null, 2)}\n`;
     const carry = emptyCarry();
-    const document = parseDocument(text, carry);
+    const document = parseV5Document(text, carry);
     expect(element(document, 'crop-1200')).toMatchObject({ crop: image.crop });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     // The module gets the file's crop, as before E3-15, and prints what the file itself prints.
     expect((await moduleElement(document, 'crop-1200')).crop).toEqual(image.crop);
     const texts = await documentTexts(document);

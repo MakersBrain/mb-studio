@@ -21,8 +21,8 @@
 //   (`createPrinterSdk`: the `Engine`'s `planPrint` of a v6 `PrintSource` of the documents as the adapter writes them,
 //   each page drawn by `renderMonoPageV6`, then the printer module's `plan`), twice: with the record's goldens opened as
 //   the editor opens a v6 file, their bytes in the page's index, and with its v5 files (tools/convert-v5/fixtures/v5)
-//   opened as the editor opens them today (`parseDocument`), a continuous one prepared for output as the print routes
-//   prepare it. Each must give the same plan or error.
+//   opened as the editor opened them until E3-23 (`parseV5Document`), a continuous one prepared for output as the
+//   print routes prepare it. Each must give the same plan or error.
 //
 // The Studio and printer modules are the Node builds of the sibling checkouts (`@makersbrain/studio-sdk/node`,
 // `@makersbrain/printer-sdk/node`), which CI builds at the pinned commits.
@@ -40,7 +40,7 @@ import { StudioSdkError } from '../../packages/studio-editor/src/engine/studio-e
 import { documentBytes } from '../../packages/studio-editor/src/engine/module-engine.js';
 import { resourceData } from '../../packages/studio-editor/src/core/resource-data.js';
 import { emptyCarry } from '../../packages/studio-editor/src/core/v5-carry.js';
-import { parseDocument } from '../../packages/studio-editor/src/formats/files.js';
+import { parseV5Document } from '../../packages/studio-editor/src/formats/v5-file.js';
 import { readFlatFile, takeResourceData } from '../../packages/studio-editor/src/formats/flat-file.js';
 import type { StudioDocument } from '../../packages/studio-editor/src/model/generated.js';
 import { pageShape, type LabelDocument } from '../../packages/studio-editor/src/model/model.js';
@@ -168,7 +168,7 @@ async function prepared(document: LabelDocument, sdk: EditorPrint): Promise<Labe
 
 /** The v5 file `text` opened as the editor opens it today, prepared for output when its label is continuous. */
 async function openedV5(text: string, sdk: EditorPrint): Promise<LabelDocument> {
-  return prepared(parseDocument(text, emptyCarry()), sdk);
+  return prepared(parseV5Document(text, emptyCarry()), sdk);
 }
 
 /** Checks `corpus` with `modules`, as the module's comment says. */

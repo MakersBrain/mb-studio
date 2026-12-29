@@ -29,12 +29,9 @@ import {
   moveToPaintPosition,
   paintIndex,
   parentGroup,
-  parseDocument,
   patchElement,
   removeElements,
   reorderElement,
-  serializeDocument,
-  storedDocuments,
   toThermalDocument,
   ungroup,
   v5PaintOrder,
@@ -44,6 +41,7 @@ import {
   type ShapeElement,
 } from '../src/index.js';
 import { zoneFromMm } from './helpers/page.js';
+import { parseV5Document, serializeV5Document, storedV5Documents } from '../src/formats/v5-file.js';
 
 /**
  * Story E3-09 (decision W2): the element list is the paint order, bottom first, and a group's `children` name its
@@ -65,7 +63,7 @@ const ids = (document: LabelDocument) => activePage(document).elements.map((elem
 
 function open(text: string) {
   const carry = emptyCarry();
-  return { document: parseDocument(text, carry), carry };
+  return { document: parseV5Document(text, carry), carry };
 }
 type FileElement = Record<string, unknown> & { id: string; zOrder: number };
 interface V5File {
@@ -146,7 +144,7 @@ describe('the equivalence guard', () => {
   it('saves a file it opens with the elements reordered and zOrder renumbered, and nothing else', async () => {
     const before = fixture('before.mbs.json');
     const opened = open(before);
-    const saved = await serializeDocument(opened.document, opened.carry);
+    const saved = await serializeV5Document(opened.document, opened.carry);
     expect(saved).toBe(fixture('after.mbs.json'));
     expect(saved).toBe(renumbered(before));
     // The thermal fallback keeps the key order the file held, `groupId` last where a command had added it.
@@ -156,7 +154,7 @@ describe('the equivalence guard', () => {
     // Opened again, it is the same document, and saving keeps its bytes.
     const again = open(saved);
     expect(again.document).toEqual(opened.document);
-    expect(await serializeDocument(again.document, again.carry)).toBe(saved);
+    expect(await serializeV5Document(again.document, again.carry)).toBe(saved);
   });
 
   it('prints the same raster before and after', () => {
@@ -211,7 +209,7 @@ describe('an entry stored before E3-07', () => {
       'ring:25',
       'dot:3',
     ]);
-    const read = storedDocuments.decode(entry);
+    const read = storedV5Documents.decode(entry);
     expect(ids(read.document)).toEqual(['dot', 'under', 'badge', 'base', 'cover', 'tie', 'ring']);
     expect(activePage(read.document).elements.find((element) => element.id === 'badge')).toMatchObject({
       children: ['ring', 'tie'],
@@ -402,7 +400,7 @@ describe('the thermal fallback of an edited element', () => {
     const editor = new EditorStore(document, carry);
     const ring = activePage(editor.document).elements.find((element) => element.id === 'ring') as ShapeElement;
     editor.execute(patchElement('ring', { stroke: { ...ring.stroke!, width: 800 } }));
-    const saved = await serializeDocument(editor.document, editor.carry);
+    const saved = await serializeV5Document(editor.document, editor.carry);
     expect(fallback(saved, 'ring')).toMatchObject({ strokeWidth: 0.8, zIndex: 6, groupId: 'badge' });
     expect(Object.keys(fallback(saved, 'ring'))).toEqual(Object.keys(fallback(fixture('after.mbs.json'), 'ring')));
   });
@@ -414,7 +412,7 @@ describe('the thermal fallback of an edited element', () => {
     editor.execute(command);
     const [copy] = command.copied!.keys();
     editor.execute(moveToGroup(['tie'], undefined));
-    const saved = await serializeDocument(editor.document, editor.carry);
+    const saved = await serializeV5Document(editor.document, editor.carry);
     expect(Object.keys(fallback(saved, copy)).at(-1)).toBe('groupId');
     expect(fallback(saved, copy)).toMatchObject({ id: copy, zIndex: 7, groupId: 'badge' });
     expect(fallback(saved, 'tie')).not.toHaveProperty('groupId');
@@ -427,7 +425,7 @@ describe('the thermal fallback of an edited element', () => {
       { ...rectangle('dashed'), stroke: { paint: { type: 'solid', color: '#000000' }, width: 200, dash: 'dashed' } },
       group('g', ['dashed']),
     ] as LabelElement[];
-    const saved = await serializeDocument(document, emptyCarry());
+    const saved = await serializeV5Document(document, emptyCarry());
     expect(Object.keys(fallback(saved, 'dashed')).slice(0, 7)).toEqual([
       'id',
       'name',

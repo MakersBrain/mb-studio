@@ -20,7 +20,6 @@ import {
 } from '../src/engine/printer-sdk-adapter.js';
 import type { SheetPlan } from '../src/engine/sdk-types.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
-import { parseDocument } from '../src/formats/files.js';
 import { importAsset } from '../src/formats/imports.js';
 import { activePage, documentDpi, pageSizeMm, type ResourceFile } from '../src/model/model.js';
 import { exportLaPostePdf, inspectLaPosteSheet, selectedDocuments } from '../src/output/laposte/workflow.js';
@@ -28,6 +27,7 @@ import { sheetLayoutPresets } from '../src/output/sheets/catalogue.js';
 import { presetToDefinition } from '../src/output/sheets/normalize.js';
 import type { SheetDefinition } from '../src/output/sheets/types.js';
 import { pdfWrapper } from './helpers/pdf-wrapper.js';
+import { parseV5Document } from '../src/formats/v5-file.js';
 
 /**
  * Story E3-21b: the editor reaches the engine only through the v6 `Engine` object. This file holds the criteria that
@@ -156,7 +156,10 @@ describe('the provisional bridge is gone (E3-21b, task 1)', () => {
 describe("every call of the adapter runs on the modules' v6 functions alone (E3-21b, tasks 1 to 5)", () => {
   /** The v5 corpus's `elements` file as the editor opens it: every element kind, on a 62 by 29 mm label. */
   const elements = () =>
-    parseDocument(readFileSync(join(sdkRoot, 'tools/convert-v5/fixtures/v5/elements.mbs.json'), 'utf8'), emptyCarry());
+    parseV5Document(
+      readFileSync(join(sdkRoot, 'tools/convert-v5/fixtures/v5/elements.mbs.json'), 'utf8'),
+      emptyCarry(),
+    );
   const laPostePdf = sdkBytes('fixtures/pdf-import/vector-a4.pdf');
 
   it('counts a call of a v5 function, which then throws', () => {
