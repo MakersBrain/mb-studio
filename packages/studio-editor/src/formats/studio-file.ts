@@ -12,10 +12,13 @@
  * - **After a package opens**, `copyPackageResources` checks the rest of its resources in the engine worker, in the
  *   background, then copies the index's checked bytes into the blob store (`EditorDatabase.storeBlobs`) and moves the
  *   index to the store's copies, which a save, a Drive save and offline use need (S7, "Consequences for the plan").
- *   The worker's open package keeps each resource it checked, so the next save copies it as a slice, unread.
+ *   Until then, and where the browser refuses to store Blobs, the design reads the opened file.
  * - **Save** (`writeStudioFile`) writes the open design as either kind: `v6FileDocument` of the document, with the
- *   index's bytes of each resource. A flat file over 16 MiB is refused with `format.flat_file_too_large`, the caller's
- *   cue to offer a package.
+ *   index's bytes of each resource. A package copies from the open package only the resources the index still holds
+ *   as its slices, which the worker checked or checks first, and takes the rest from the index. A flat file over
+ *   16 MiB is refused with `format.flat_file_too_large`, the caller's cue to offer a package. A file the browser no
+ *   longer reads, because it changed on disk since it was opened, is refused with `file.changed` (E3-28's "The file
+ *   changed while loading. Open it again."), on the page and in the worker alike.
  * - **After a save to the same file handle**, the browser no longer reads the old `File` (S7): `reopenPackage` opens
  *   the saved file and moves the index's slices of the old one to it.
  *
@@ -25,7 +28,7 @@ import { canonicalBytes, resourceData as pageResourceData, type ResourceData } f
 import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
 import type { EditorEngine } from '../engine/editor-engine.js';
 import { isEngineError, type EngineError } from '../engine/engine.js';
-import type { OpenedPackageInfo } from '../engine/package-host.js';
+import { fileChangedError, isFileReadError, type OpenedPackageInfo } from '../engine/package-host.js';
 import {
   PACKAGE_NOTICES,
   PACKAGE_REFUSALS,
@@ -138,7 +141,7 @@ export async function readStudioFile(
     return { kind: 'package', document: fromV6Document(info.document), package: opened };
   } catch (error) {
     await engine.packages.closePackage(info.id).catch(() => {});
-    throw error;
+    throw isFileReadError(error) ? fileChangedError() : error;
   }
 }
 
@@ -221,9 +224,21 @@ export interface PackageCopyOptions {
 /**
  * Checks the resources of `opened` not checked yet, in the engine worker, and copies them into the blob store, as the
  * module's comment says. A resource the worker refuses is checked on the page too, so that the index never stores its
- * bytes; the rest go on. Rejects only where the worker cannot read the file at all, or the package is closed.
+ * bytes; the rest go on. Rejects only where the file can no longer be read at all (`file.changed`), or the package is
+ * closed.
  */
 export async function copyPackageResources(
+  opened: OpenedPackageFile,
+  options: PackageCopyOptions,
+): Promise<PackageCopy> {
+  try {
+    return await copyResources(opened, options);
+  } catch (error) {
+    throw isFileReadError(error) ? fileChangedError() : error;
+  }
+}
+
+async function copyResources(
   opened: OpenedPackageFile,
   { engine, data = pageResourceData, database, signal }: PackageCopyOptions,
 ): Promise<PackageCopy> {
@@ -313,9 +328,22 @@ export interface StudioFileWriteOptions {
  * Writes `document` as a file of `kind`, as the module's comment says. Rejects with `ResourceDataMissingError` while
  * the design uses a resource the index lacks (a resource nothing uses is left out, as every output leaves it out), and
  * with an `EngineError`: the flat writer's (`format.flat_file_too_large` over 16 MiB, `format.resource_data_mismatch`
- * for bytes that are not the resource's), or the package writer's.
+ * for bytes that are not the resource's), the package writer's, or `file.changed` where the bytes of a resource are
+ * still the opened file's, which the browser no longer reads.
  */
 export async function writeStudioFile(
+  document: LabelDocument,
+  kind: StudioFileKind,
+  options: StudioFileWriteOptions,
+): Promise<Blob> {
+  try {
+    return await writeFile(document, kind, options);
+  } catch (error) {
+    throw isFileReadError(error) ? fileChangedError() : error;
+  }
+}
+
+async function writeFile(
   document: LabelDocument,
   kind: StudioFileKind,
   { engine, generatorVersion, opened, data = pageResourceData }: StudioFileWriteOptions,
@@ -347,11 +375,20 @@ export async function writeStudioFile(
         if (bytes) blobs[sha256] = new Blob([bytes], { type: mediaType });
       }
     }
+    // The resources the index still holds as slices of the opened file are copied from the open package, which the
+    // worker checked or checks first; the rest come from `blobs`, the blob store's copies once the background copy
+    // ran. A package written from slices holds them unread, so the file must still be readable: one byte tells.
+    const fromOpened = opened
+      ? resources
+          .map(({ sha256 }) => sha256)
+          .filter((sha256) => opened.slices.has(sha256) && data.blob(sha256) === opened.slices.get(sha256))
+      : [];
+    if (opened && fromOpened.length) await opened.file.slice(0, 1).arrayBuffer();
     const json = new TextEncoder().encode(canonicalDocumentJson(file));
     const written = await engine.packages.writePackage(json, {
       generatorVersion,
       blobs,
-      ...(opened && { opened: opened.info.id }),
+      ...(opened && { opened: opened.info.id, fromOpened }),
     });
     return written.type === STUDIO_FILE_MEDIA_TYPES.package
       ? written

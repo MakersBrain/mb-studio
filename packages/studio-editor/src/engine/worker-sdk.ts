@@ -835,7 +835,7 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
     checkPackageResources: async (...args) => callIn('checkPackageResources', args, pinnedPackage(args[0])),
     async writePackage(json, options) {
       // A package whose worker stopped is written from the page's blobs alone, in the current worker.
-      const { opened, ...rest } = options;
+      const { opened, fromOpened: _fromOpened, ...rest } = options;
       const connection = opened === undefined ? undefined : packages.get(opened);
       if (opened === undefined || !connection || connection.stopped)
         return callIn('writePackage', [json, rest] as TableParameters<'writePackage'>);

@@ -15,14 +15,18 @@
  *   resource's checked bytes, for an entry another zip tool deflated, which no slice holds. The page runs them in the
  *   background after an open (`copyPackageResources`, `formats/studio-file.ts`), as S7's record asks ("Consequences
  *   for the plan").
- * - `writePackage` writes a document as a package: each resource from the open package it was opened from, where it
- *   names one (`openedPackageResources`: a checked entry as a slice, an unchecked one checked first), else from the
- *   `Blob` the page gives for its hash, which the writer reads once and holds to the hash.
+ * - `writePackage` writes a document as a package: each resource the page names (`fromOpened`) from the open package
+ *   it was opened from (`openedPackageResources`: a checked entry as a slice, an unchecked one checked first), else
+ *   from the `Blob` the page gives for its hash, which the writer reads once and holds to the hash. The page names the
+ *   resources it still holds as slices of the opened file: once the background copy moved one to the blob store, its
+ *   bytes come from there, so that a save no longer reads a file that may have changed on disk.
  * - `closePackage` lets an open package go, once the editor no longer holds a document read from it.
  *
  * A refusal of the reader or the writer crosses as an `EngineError` (`packageEngineError`): the contract's code and
  * fixed message, `details.item` as the contract gives it, and `details.field` `/resources` where the contract writes
- * `"resources"` (story E3-17's `errors.ts`: a package error is not an `EngineError` until it is mapped).
+ * `"resources"` (story E3-17's `errors.ts`: a package error is not an `EngineError` until it is mapped). A file the
+ * browser can no longer read, because it changed on disk or went away since it was opened, crosses as
+ * `file.changed` (`fileChangedError`), as the page reports its own reads of it.
  */
 import { canonicalDocument } from '../model/canonical.js';
 import type { Sha256, StudioDocument } from '../model/generated.js';
@@ -65,6 +69,11 @@ export interface WritePackageOptions {
   readonly generatorVersion: string;
   /** The open package the document was read from, whose entries are copied as slices. */
   readonly opened?: string;
+  /**
+   * The resources copied from `opened`, by SHA-256: those the page still holds as slices of the opened file. Every
+   * other resource comes from `blobs`. Absent: every resource the open package has.
+   */
+  readonly fromOpened?: readonly Sha256[];
   /** The bytes of each resource, by SHA-256, where the open package has none: the page's index (`resourceBlobs`). */
   readonly blobs?: Readonly<Record<Sha256, Blob>>;
 }
@@ -93,6 +102,26 @@ export const packageClosedError = (): EngineError => ({
   message: 'The package is no longer open.',
 });
 
+/** The code of the error for a file the browser can no longer read: it changed on disk, or went away. */
+export const FILE_CHANGED = 'file.changed';
+
+/**
+ * The error for a file the browser can no longer read since it was opened, as the module's comment says, with E3-28's
+ * English copy for a file that changed while it was read, the nearest the stories give.
+ */
+export const fileChangedError = (): EngineError => ({
+  version: 1,
+  code: FILE_CHANGED,
+  message: 'The file changed while loading. Open it again.',
+});
+
+/**
+ * Whether `error` is the browser's refusal to read a `File`, or a slice of one, that changed on disk or went away since
+ * it was picked (`NotReadableError`, `NotFoundError`), as Node's `fs.openAsBlob` refuses too.
+ */
+export const isFileReadError = (error: unknown): boolean =>
+  error instanceof DOMException && (error.name === 'NotReadableError' || error.name === 'NotFoundError');
+
 /** A package refusal as an `EngineError`, as the module's comment says. */
 export function packageEngineError(error: PackageError): EngineError {
   const details = error.details && {
@@ -107,9 +136,18 @@ export function packageEngineError(error: PackageError): EngineError {
   };
 }
 
-/** `error` as the package calls reject with it: an `EngineError`, a package refusal mapped, anything else unknown. */
+/**
+ * `error` as the package calls reject with it: an `EngineError`, a package refusal mapped, a file the browser no longer
+ * reads as `file.changed`, anything else unknown.
+ */
 const asEngineError = (error: unknown): EngineError =>
-  isEngineError(error) ? error : isPackageError(error) ? packageEngineError(error) : unknownError();
+  isEngineError(error)
+    ? error
+    : isPackageError(error)
+      ? packageEngineError(error)
+      : isFileReadError(error)
+        ? fileChangedError()
+        : unknownError();
 
 /** What the package methods take. */
 export interface PackageHostOptions {
@@ -196,7 +234,11 @@ export function createPackageMethods(
       const document = JSON.parse(decoder.decode(json)) as StudioDocument;
       const from = write.opened === undefined ? undefined : open.get(write.opened);
       const lookups: PackageResourceSources[] = [];
-      if (from) lookups.push(openedPackageResources(from));
+      if (from) {
+        const copied = openedPackageResources(from);
+        const named = write.fromOpened && new Set(write.fromOpened);
+        lookups.push(named ? (resource) => (named.has(resource.sha256) ? copied(resource) : undefined) : copied);
+      }
       if (write.blobs) {
         const blobs = write.blobs;
         lookups.push((resource) => (Object.hasOwn(blobs, resource.sha256) ? blobs[resource.sha256] : undefined));
