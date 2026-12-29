@@ -828,8 +828,9 @@ instead of after seconds.
      line's text, a line's text being its largest size tall and centred in
      its line box (decision 16). Without `lineHeight` that is the story's
      height; with it, the story's height less the half-leading above its
-     first line and below its last. One line fits when its largest size is
-     as short as the content box, as v5 tests a text without runs
+     first line and below its last (at a line height of 1000 or more; below
+     it, the lowest bottom of any line's text). One line fits when its
+     largest size is as short as the content box, as v5 tests a text without runs
      (`text_embedded`) and the canvas tests every text (`text-fit.ts`,
      `fittedFontSize` and `runsFit`); v5's text with runs counts whole line
      boxes (`runs.rs`), and such a frame bound by its height takes the
@@ -984,19 +985,18 @@ canvas and the print use one layout.
      `request.too_large`, `document.invalid` with `details.field`,
      `template.*`, and `resource.missing` with the field
      `/fonts/<i>/source/resource`). It is synchronous, for the inline host. The
-     layout's own errors (E4-09) join them. Five can come from a valid document,
-     and each gets its case in `fixtures/engine-errors.json` and in mb-studio's
+     layout's own errors (E4-09) join them. Five can come from a request for
+     a valid document, and each gets its case in `fixtures/engine-errors.json` and in mb-studio's
      `STUDIO_ERROR_CODES`, with `details.field` the font's source
      (`/fonts/<i>/source/resource`, or `/fonts/<i>/source/builtin` for the
      bitmap face): `resource.missing`, the code the store's readers give;
      `layout.font_unreadable`; `layout.font_too_large`; `layout.bitmap_pending`,
-     until E4-11 lays out the bitmap face; and `layout.out_of_range`, which a
-     negative content width would reach, so E4-10 clamps the content width at 0.
+     until E4-11 lays out the bitmap face; and `layout.out_of_range`, which only
+     a request's fixed scale outside 1 to 1000 reaches (E4-10 clamps the
+     content width at 0, so an inset never does).
      `layout.unknown_font`, `layout.story_runs` and `resource.hash_mismatch` (a
      document's `dataBase64` without its resource's hash), which validation
      refuses first, map to `document.invalid` with `details.field`.
-     `layout.out_of_range` comes only from a fixed scale outside 1 to 1000,
-     never from an inset.
   2. The record is evaluated as `materialize` evaluates it: its fields,
      then `derived` in order, with the locale and date (E3-03's evaluator).
      The derived columns, which only the editor computes today, are
