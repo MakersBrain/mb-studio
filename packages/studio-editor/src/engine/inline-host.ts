@@ -19,9 +19,6 @@ import { isTrap, unknownError } from './host.js';
 import { parseBuildInfo, type SdkBuildInfo, type StudioSdkWasm } from './printer-sdk-adapter.js';
 import { v6Evaluate, v6Fields, v6ResolveRecord } from './v6-methods.js';
 
-// Where `evaluate` sends `now` (story E3-22 moved it beside the worker's `evaluate`); the engine entry keeps the name.
-export { evaluationContextJson } from './v6-methods.js';
-
 /** A resource the inline host holds: its bytes and media type. */
 export interface InlineResource {
   mediaType: string;
@@ -35,7 +32,8 @@ export interface InlineHost {
   readonly resources: ReadonlyMap<string, InlineResource>;
   /**
    * `Engine.evaluate`: evaluates a `{{field}}` template against a record in the module, synchronously, with the result
-   * of the TypeScript evaluator (`evaluateTemplate`). `now` is sent as `currentDate` (`evaluationContextJson`). It
+   * of the TypeScript evaluator (`evaluateTemplate`). `now` is sent as `currentDate` (`evaluationContextJson`, which
+   * `template-hosts.ts` holds since story E3-22). It
    * throws an `EngineError`: the module's wire error (story E2-36), a `template.*` code where the TypeScript evaluator
    * throws, or `engine.unknown` for any other value; a trap is rethrown as it is, and the instance may not be used
    * again.

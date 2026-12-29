@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The editor's templates evaluated by the engine (story E3-22): the canvas's texts, the Data panel's preview record
+ * and resolved elements, the data sheet's derived columns and formula preview, the template syntax tester and the
+ * field lists of the data mapping. Each call reads the inline host synchronously (`TemplateHosts.inline`); on a page
+ * without one it asks the engine worker, keeps the answer, and gives `undefined` until the answer comes, when what read
+ * the call reads it again. Without a worker there is no engine, and every call gives `undefined`: the canvas then
+ * draws each `{{...}}` expression as written, as it does until the inline host is ready.
+ *
+ * `LabelEditor` gives its components one engine, over the host's `printing.templates` (`setTemplateEngine`); a
+ * component outside it, such as the Data view, makes its own over the services of `setStudioServices`
+ * (`getTemplateEngine`).
+ */
+import { getContext, setContext } from 'svelte';
+import type { EvaluationContext } from '../../core/template/context.js';
+import { isEngineError, type DataRecord, type DocumentFields, type ResolveOptions } from '../../engine/engine.js';
+import {
+  derivedDocument,
+  explainTemplate,
+  explainTemplateInWorker,
+  fieldsDocument,
+  type ExplainedTemplate,
+  type TemplateHosts,
+} from '../../engine/template-hosts.js';
+import type { LabelData, LabelDocument } from '../../model/model.js';
+import { getStudioServices } from '../services-context.js';
+
+/** What a template call gives: its value, or what it threw. */
+export type TemplateOutcome<T> = { value: T } | { error: unknown };
+
+/** The worker's answers kept, the oldest dropped first. */
+const KEPT = 1000;
+/** How long the engine waits to tell its readers of the worker's answers, so that many answers cause one update. */
+const ANSWER_DELAY_MS = 16;
+
+const outcome = <T>(run: () => T): TemplateOutcome<T> => {
+  try {
+    return { value: run() };
+  } catch (error) {
+    return { error };
+  }
+};
+
+export class TemplateEngine {
+  readonly #hosts: () => TemplateHosts | undefined;
+  /** Counts the worker's answers that came, so that what read a call while it was under way reads it again. */
+  #answers = $state(0);
+  #notify: ReturnType<typeof setTimeout> | undefined;
+  /** The worker the kept answers come from: another worker's are dropped. */
+  #worker: TemplateHosts['worker'];
+  // A cache, not state: `#answers` tells what read it that it changed.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  readonly #kept = new Map<string, { outcome?: TemplateOutcome<unknown> }>();
+
+  constructor(hosts: () => TemplateHosts | undefined) {
+    this.#hosts = hosts;
+  }
+
+  /**
+   * The inline host's outcome of `inline`, or the worker's of `worker` once it has come, kept under `key`; `undefined`
+   * while it is under way, and without an engine.
+   */
+  #call<T>(
+    key: () => string,
+    inline: (host: NonNullable<TemplateHosts['inline']>) => T,
+    worker: (host: NonNullable<TemplateHosts['worker']>) => Promise<T>,
+  ): TemplateOutcome<T> | undefined {
+    // Read so that the caller reads again once an answer comes.
+    void this.#answers;
+    const hosts = this.#hosts();
+    if (hosts?.inline) {
+      const host = hosts.inline;
+      return outcome(() => inline(host));
+    }
+    const host = hosts?.worker;
+    if (!host) return undefined;
+    if (host !== this.#worker) {
+      this.#worker = host;
+      this.#kept.clear();
+    }
+    const name = key();
+    const kept = this.#kept.get(name);
+    if (kept) {
+      // The most recently read is kept longest.
+      this.#kept.delete(name);
+      this.#kept.set(name, kept);
+      return kept.outcome as TemplateOutcome<T> | undefined;
+    }
+    const entry: { outcome?: TemplateOutcome<unknown> } = {};
+    this.#kept.set(name, entry);
+    while (this.#kept.size > KEPT) this.#kept.delete(this.#kept.keys().next().value!);
+    worker(host).then(
+      (value) => this.#answered(entry, { value }),
+      (error: unknown) => this.#answered(entry, { error }),
+    );
+    return undefined;
+  }
+
+  #answered(entry: { outcome?: TemplateOutcome<unknown> }, result: TemplateOutcome<unknown>) {
+    entry.outcome = result;
+    this.#notify ??= setTimeout(() => {
+      this.#notify = undefined;
+      this.#answers++;
+    }, ANSWER_DELAY_MS);
+  }
+
+  /** `Engine.evaluate`: `source` evaluated against `context`. */
+  evaluate(source: string, context: EvaluationContext): TemplateOutcome<string> | undefined {
+    return this.#call(
+      () => JSON.stringify(['evaluate', source, context]),
+      (host) => host.evaluate(source, context),
+      (host) => host.evaluate(source, context),
+    );
+  }
+
+  /**
+   * `source` evaluated against `context`, with the text of its error where it fails, as the TypeScript evaluator wrote
+   * it (`explainTemplate`); `undefined` while the worker evaluates it, and without an engine.
+   */
+  explain(source: string, context: EvaluationContext): ExplainedTemplate | undefined {
+    const result = this.#call(
+      () => JSON.stringify(['explain', source, context]),
+      (host) => explainTemplate(host, source, context),
+      (host) => explainTemplateInWorker(host, source, context),
+    );
+    if (!result) return undefined;
+    if ('value' in result) return result.value;
+    const { error } = result;
+    return { error: isEngineError(error) || error instanceof Error ? error.message : String(error) };
+  }
+
+  /** `Engine.fields` of `document` (`fieldsDocument`). */
+  fields(document: LabelDocument): TemplateOutcome<DocumentFields> | undefined {
+    let sent: ReturnType<typeof fieldsDocument> | undefined;
+    const form = () => (sent ??= fieldsDocument(document));
+    return this.#call(
+      () => JSON.stringify(['fields', form()]),
+      (host) => host.fields(form()),
+      (host) => host.fields(form()),
+    );
+  }
+
+  /**
+   * `Engine.resolveRecord`: `record` with the derived columns of `data` computed in order; `record` itself, at once,
+   * where there are none, as the TypeScript `resolveRecord` gave it.
+   */
+  resolveRecord(
+    data: Pick<LabelData, 'derived'> | undefined,
+    record: DataRecord,
+    options: ResolveOptions = {},
+  ): TemplateOutcome<DataRecord> | undefined {
+    const derived = data?.derived;
+    if (!derived?.length) return { value: record };
+    return this.#call(
+      () => JSON.stringify(['resolveRecord', derived, record, options]),
+      (host) => host.resolveRecord(derivedDocument(derived), record, options),
+      (host) => host.resolveRecord(derivedDocument(derived), record, options),
+    );
+  }
+
+  /**
+   * The record `data` previews, its derived columns computed leniently, so that the canvas can always show something
+   * (the TypeScript `currentResolvedRecord`); `undefined` without one, while the worker computes it, and without an
+   * engine.
+   */
+  previewRecord(data: LabelData | undefined): DataRecord | undefined {
+    const record = data?.records[data.previewRecord];
+    if (!record) return undefined;
+    const result = this.resolveRecord(data, record, { lenient: true });
+    return result && 'value' in result ? result.value : undefined;
+  }
+
+  /**
+   * Each of `records` with the derived columns of `data` computed, at once in the inline host and once every answer
+   * has come from the worker: for an action such as a download, which waits. Without an engine, each record as it is.
+   */
+  async resolveRecords(
+    data: Pick<LabelData, 'derived'> | undefined,
+    records: readonly DataRecord[],
+    options: ResolveOptions = {},
+  ): Promise<DataRecord[]> {
+    const derived = data?.derived;
+    const hosts = this.#hosts();
+    if (!derived?.length || !(hosts?.inline ?? hosts?.worker)) return [...records];
+    const document = derivedDocument(derived);
+    if (hosts.inline) {
+      const host = hosts.inline;
+      return records.map((record) => host.resolveRecord(document, record, options));
+    }
+    const worker = hosts.worker!;
+    return Promise.all(records.map((record) => worker.resolveRecord(document, record, options)));
+  }
+}
+
+const key = Symbol('template-engine');
+
+/** Gives the components below the caller one engine over `hosts`. Call it while the component initialises. */
+export function setTemplateEngine(hosts: () => TemplateHosts | undefined): TemplateEngine {
+  return setContext(key, new TemplateEngine(hosts));
+}
+
+/**
+ * The engine an ancestor gave (`setTemplateEngine`), or one over the `printing.templates` of the services an ancestor
+ * gave with `setStudioServices`. Call it while the component initialises.
+ */
+export function getTemplateEngine(): TemplateEngine {
+  const given = getContext<TemplateEngine | undefined>(key);
+  if (given) return given;
+  const services = getStudioServices();
+  return new TemplateEngine(() => services?.printing?.templates);
+}

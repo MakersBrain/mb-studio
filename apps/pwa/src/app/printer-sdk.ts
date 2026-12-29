@@ -18,6 +18,7 @@ import {
   type SdkBuildInfo,
   type SheetDiagnostic,
   type StudioValidator,
+  type TemplateHosts,
 } from '@makersbrain/studio-editor/engine';
 import { resourceData } from '@makersbrain/studio-editor/core';
 
@@ -125,11 +126,26 @@ export function loadPrinterSdk(diagnostics?: (event: SheetDiagnostic) => void): 
 /**
  * The page's inline host (story E2-34), once `loadPrinterSdk` has resolved: its own instance of the Studio module the
  * engine worker posted, or `undefined` where `ready` carried none or the worker could not start. It makes its first
- * `evaluate` calls as it starts (story E2-39); the editor keeps evaluating templates in TypeScript until E3, and the
- * host's resource store stays empty, though each retain reaches it (story E2-47).
+ * `evaluate` calls as it starts (story E2-39), and evaluates the editor's templates since story E3-22
+ * (`templateHosts`); the host's resource store stays empty, though each retain reaches it (story E2-47).
  */
 export function inlineHost(): InlineHost | undefined {
   return inline;
+}
+
+let templates: TemplateHosts | undefined;
+/**
+ * Where the editor evaluates its templates (story E3-22), once `loadPrinterSdk` has resolved with `sdk`: the inline
+ * host, and the engine worker, which answers the same calls for a page without one (the `chromium-module-withheld`
+ * project). `undefined` before, so that the editor shows every `{{...}}` expression as written until then.
+ */
+export function templateHosts(sdk: BrowserSdk | undefined): TemplateHosts | undefined {
+  if (!sdk) return undefined;
+  return (templates ??= { ...(inline && { inline }), worker: sdk as BrowserSdk & StudioValidator });
+}
+/** `templateHosts` once the SDK has loaded, loading it first if it has not (`loadPrinterSdk`). */
+export async function loadTemplateHosts(): Promise<TemplateHosts> {
+  return templateHosts(await loadPrinterSdk())!;
 }
 
 /**

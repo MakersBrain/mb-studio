@@ -41,7 +41,7 @@ function card(change: PageSetup = {}, elements: (LabelElement | V4Text)[] = [], 
   return withElements(document, elements);
 }
 const svgOf = async (document: LabelDocument) =>
-  await printImageSvg(document, createTextFit({ record: () => undefined }));
+  await printImageSvg(document, createTextFit({ record: () => undefined, evaluate: () => undefined }));
 
 describe('SVG export with a bleed', () => {
   it('extends the page and its background past the trim edge and keeps the origin at the trim corner', async () => {

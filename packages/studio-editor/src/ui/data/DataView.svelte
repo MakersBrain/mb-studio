@@ -10,6 +10,7 @@
   import type { DataDraft, FieldMapping } from '../../data/mapping.js';
   import DataGrid from './DataGrid.svelte';
   import DataMapping from './DataMapping.svelte';
+  import { getTemplateEngine } from './template-engine.svelte.js';
 
   let {
     current,
@@ -84,6 +85,14 @@
   let selection = $state.raw<number[]>([]);
   let mapping = $state.raw<FieldMapping>();
   let layout = $state.raw<LabelDocument>();
+  // The engine lists the layout's data inputs (story E3-22): none where it cannot read them, and the mapping waits for
+  // them while the engine worker reads them.
+  const templates = getTemplateEngine();
+  const layoutInputs = $derived.by(() => {
+    if (!layout) return undefined;
+    const fields = templates.fields(layout);
+    return fields && ('value' in fields ? fields.value.inputs : []);
+  });
   let library = $state.raw<LabelDocument[]>([]);
   /** The carry each layout was read with (story E3-07), which the draft laid out from it keeps. */
   const carries = new WeakMap<LabelDocument, V5Carry>();
@@ -473,23 +482,24 @@
           <small>Session only · Closing this tab discards unsaved records.</small>
         </div>
         {#key layout}
-          <DataMapping
-            {layout}
-            table={active.data}
-            ids={selection}
-            saved={mapping}
-            allowRemember={true}
-            onUse={apply}
-            onBack={(fields) => {
-              mapping = fields;
-              back();
-            }}
-            onExclude={(ids) => {
-              const invalid = new Set(ids);
-              selection = selection.filter((id) => !invalid.has(id));
-              if (!selection.length) back();
-            }}
-          />
+          {#if layoutInputs}<DataMapping
+              {layout}
+              inputs={layoutInputs}
+              table={active.data}
+              ids={selection}
+              saved={mapping}
+              allowRemember={true}
+              onUse={apply}
+              onBack={(fields) => {
+                mapping = fields;
+                back();
+              }}
+              onExclude={(ids) => {
+                const invalid = new Set(ids);
+                selection = selection.filter((id) => !invalid.has(id));
+                if (!selection.length) back();
+              }}
+            />{/if}
         {/key}
       {/if}
     {/if}

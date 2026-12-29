@@ -1,9 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { documentInputs } from '../../core/template/placeholders.js';
-  import { materializeRecord } from '../../core/template/materialize.js';
   import { reviewQuantities } from '../../output/print/quantities.js';
+  import { getStudioServices } from '../services-context.js';
   import { exportSvg } from '../../formats/svg-export.js';
   import { activePage, pageSizeMm, type LabelDocument } from '../../model/model.js';
   import type { DataTable } from '../../data/source.js';
@@ -18,6 +17,7 @@
 
   let {
     layout,
+    inputs,
     table,
     ids,
     saved,
@@ -27,6 +27,8 @@
     allowRemember,
   }: {
     layout: LabelDocument;
+    /** The data inputs of `layout`, as the engine lists them (`fields`, story E3-22). */
+    inputs: readonly string[];
     table: DataTable;
     ids: number[];
     saved?: FieldMapping;
@@ -36,9 +38,11 @@
     allowRemember: boolean;
   } = $props();
   const blank = $derived(!activePage(layout).elements.length);
-  const free = $derived(!documentInputs(layout).fields.length);
+  // The engine fills the preview's record (story E3-22).
+  const services = getStudioServices();
+  const free = $derived(!inputs.length);
   const columns = $derived(starterBindings(table.fields, layout));
-  const mapping = $state<FieldMapping>(untrack(() => suggestMapping(layout, table.fields, saved)));
+  const mapping = $state<FieldMapping>(untrack(() => suggestMapping(inputs, table.fields, saved)));
   let picked = $state<string[]>(
     untrack(() => {
       const last = saved?.bindings.map((b) => b.source).filter((s) => table.fields.includes(s));
@@ -76,17 +80,19 @@
   $effect(() => {
     const doc = draft.document;
     const record = sample;
+    const materializer = services?.printing?.materializer;
     picture = '';
     warning = '';
-    if (!record) return;
+    if (!record || !materializer) return;
     let url: string | undefined;
     let stopped = false;
-    try {
-      const resolved = materializeRecord({ ...doc, data: { ...doc.data!, records: [record] } }, 0, {
-        now: new Date(),
-      });
-      // The images' bytes are read from the page's index (story E3-20).
-      void exportSvg(resolved).then(
+    // In English and on today's UTC date, as the preview filled the record before the engine did.
+    const options = { locale: 'en', currentDate: new Date().toISOString().slice(0, 10) };
+    // The images' bytes are read from the page's index (story E3-20).
+    materializer
+      .materializeRecord(doc, record, options)
+      .then(exportSvg)
+      .then(
         (svg) => {
           if (stopped) return;
           url = URL.createObjectURL(new Blob([new Uint8Array(svg)], { type: 'image/svg+xml' }));
@@ -96,9 +102,6 @@
           if (!stopped) warning = e instanceof Error ? e.message : String(e);
         },
       );
-    } catch (e) {
-      warning = e instanceof Error ? e.message : String(e);
-    }
     return () => {
       stopped = true;
       if (url) URL.revokeObjectURL(url);

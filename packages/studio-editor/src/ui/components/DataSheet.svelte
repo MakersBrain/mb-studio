@@ -5,7 +5,9 @@
   import type { EditorStore } from '../store.svelte.js';
   import { updateDocument } from '../../core/commands.js';
   import { fieldKeys, type DerivedField, type LabelData } from '../../model/model.js';
-  import { allFieldNames, resolveRecord, validateDerivedField } from '../../core/template/derived.js';
+  import { allFieldNames, validateDerivedField } from '../../core/template/context.js';
+  import type { DataRecord } from '../../engine/engine.js';
+  import { getTemplateEngine } from '../data/template-engine.svelte.js';
   /** `onChange` is called after every committed change so the host can persist the template. */
   let { editor, onChange = () => {} }: { editor: EditorStore; onChange?: (template: LabelData) => void } = $props();
   let newField = $state('');
@@ -13,10 +15,16 @@
   const pageSize = $derived(Math.min(50, Math.max(5, Math.floor(1000 / (template?.fields.length || 1)))));
   const start = $derived(Math.floor((template?.previewRecord ?? 0) / pageSize) * pageSize);
   const derivedFields = $derived(template?.derived ?? []);
-  /** Rows as the label sees them: raw data plus derivedFields columns, errors shown in the cell. */
-  const resolvedRows = $derived(
-    template ? template.records.map((record) => resolveRecord(template, record, { lenient: true })) : [],
-  );
+  // The engine computes the derived columns (story E3-22).
+  const templates = getTemplateEngine();
+  /**
+   * A row as the label sees it: raw data plus derivedFields columns, errors shown in the cell; without its derived
+   * values until the engine has computed them.
+   */
+  function resolvedRow(record: DataRecord): DataRecord {
+    const result = templates.resolveRecord(template, record, { lenient: true });
+    return result && 'value' in result ? result.value : record;
+  }
   /** The formula being written or edited; `replacing` names the derivedFields column being edited. */
   let formula = $state<{ name: string; expression: string; replacing?: string } | undefined>(undefined);
   let includeDerivedInCsv = $state(true);
@@ -111,10 +119,12 @@
     next?.focus();
   }
   const quote = (value: string) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
-  function exportCsv() {
+  async function exportCsv() {
     if (!template) return;
     const columns = includeDerivedInCsv ? allFieldNames(template) : fieldKeys(template);
-    const rows = includeDerivedInCsv ? resolvedRows : template.records;
+    const rows = includeDerivedInCsv
+      ? await templates.resolveRecords(template, template.records, { lenient: true })
+      : template.records;
     const lines = [
       columns.map(quote).join(','),
       ...rows.map((record) => columns.map((field) => quote(record[field] ?? '')).join(',')),
@@ -161,6 +171,7 @@
       <tbody>
         {#each template.records.slice(start, start + pageSize) as record, offset (start + offset)}
           {@const row = start + offset}
+          {@const resolved = derivedFields.length ? resolvedRow(record) : record}
           <tr class:current={row === template.previewRecord}>
             <th class="num" scope="row"
               ><button
@@ -184,7 +195,7 @@
                 /></td
               >{/each}{#each derivedFields as item (item.name)}<td
                 class="derived"
-                aria-label={`${item.name}, row ${row + 1}`}>{resolvedRows[row]?.[item.name] ?? ''}</td
+                aria-label={`${item.name}, row ${row + 1}`}>{resolved[item.name] ?? ''}</td
               >{/each}
             <td class="actions"
               ><button
@@ -269,9 +280,8 @@
           'Any {{field | transform}} expression; earlier derived columns can be used by later ones. The preview shows the current record.'}
       </p>
       {#if !formulaError && formula.expression && template.records[template.previewRecord]}
-        {@const preview = resolveRecord(
+        {@const preview = templates.resolveRecord(
           {
-            ...template,
             derived: [
               ...derivedFields.filter((item) => item.name !== formula?.replacing),
               { name: '__preview', expression: formula.expression },
@@ -279,8 +289,8 @@
           },
           template.records[template.previewRecord],
           { lenient: true },
-        ).__preview}
-        <output class="preview">= {preview}</output>
+        )}
+        {#if preview && 'value' in preview}<output class="preview">= {preview.value.__preview}</output>{/if}
       {/if}
     </form>
   {/if}

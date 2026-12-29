@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The TypeScript field lists, which the engine's `fields` replaces in the editor since story E3-22 (the root entry
+ * keeps `documentInputs` until E3-26). `SAMPLE_CSV` lives in `context.ts`.
+ */
 import { activePage, type DerivedField, type LabelDocument } from '../../model/model.js';
 import { frameText } from '../text/stories.js';
 
@@ -41,10 +45,3 @@ export function documentInputs(document: LabelDocument): { fields: string[]; der
     .reverse();
   return { fields: [...required], derived };
 }
-
-/** A small catalogue-style CSV for trying the data features without a file at hand. */
-export const SAMPLE_CSV = `name,price,sku
-Strawberry jam,4.50,JAM-001
-Earl Grey tea,3.00,TEA-014
-Wildflower honey,6.25,HON-003
-`;

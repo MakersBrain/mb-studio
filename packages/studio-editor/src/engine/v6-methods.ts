@@ -42,6 +42,7 @@ import {
   type RgbaImage,
 } from './engine.js';
 import { cancelledError, isTrap, unknownError } from './host.js';
+import { evaluationContextJson } from './template-hosts.js';
 import type { ZoneBatchPlan } from './materialization.js';
 import type { PdfCallOptions, PdfSdkWasm, SdkMonoPage, StudioSdkWasm, StudioValidator } from './printer-sdk-adapter.js';
 import type { SheetPlan } from './sdk-types.js';
@@ -121,20 +122,6 @@ async function pdfCall<T>(call: EngineCall | undefined, run: (options: PdfCallOp
     if (signal?.aborted) throw cancelledError();
     throw engineCallError(error);
   }
-}
-
-/**
- * The JSON context the Studio module's `evaluate` takes: the record, the locale and `currentDate`, which is `now`'s
- * UTC date where `currentDate` is absent, as the TypeScript evaluator reads them; the module takes no `now`. Absent
- * values stay absent, and the module then uses `en` and `1970-01-01`, as the TypeScript evaluator does. An invalid
- * `now` is left out: the TypeScript evaluator reads `now` only for `{{@date}}`, so a template without it gives the
- * same result.
- */
-export function evaluationContextJson(context: EvaluationContext): string {
-  const { now } = context;
-  const today = now && Number.isFinite(now.getTime()) ? now.toISOString().slice(0, 10) : undefined;
-  const currentDate = context.currentDate ?? today;
-  return JSON.stringify({ record: context.record, locale: context.locale, currentDate });
 }
 
 /**

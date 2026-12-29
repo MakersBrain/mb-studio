@@ -39,6 +39,7 @@ export * from './template/context.js';
 export * from './template/csv.js';
 export * from './template/derived.js';
 export * from './template/evaluate.js';
+export * from './template/expressions.js';
 export * from './template/layout.js';
 export * from './template/materialize.js';
 export * from './template/placeholders.js';

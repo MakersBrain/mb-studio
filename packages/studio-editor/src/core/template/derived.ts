@@ -1,25 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { fieldKeys, type DerivedField, type LabelData } from '../../model/model.js';
+/**
+ * The TypeScript derived columns, which the engine's `resolveRecord` replaces in the editor since story E3-22 (the root
+ * entry keeps them until E3-26). `DERIVED_NAME`, `validateDerivedField` and `allFieldNames`, which evaluate nothing,
+ * live in `context.ts`.
+ */
+import type { LabelData } from '../../model/model.js';
 import type { EvaluationContext } from './context.js';
 import { evaluateTemplate } from './evaluate.js';
-
-/** A derived field name: like a CSV header, no braces, pipes or leading @ (reserved for built-ins). */
-export const DERIVED_NAME = /^[^\s{}|@][^{}|]*$/;
-
-export function validateDerivedField(data: LabelData, field: DerivedField, replacing?: string): string | undefined {
-  const name = field.name.trim();
-  if (!DERIVED_NAME.test(name)) return 'Use a plain column name without braces, pipes or a leading @.';
-  if (fieldKeys(data).includes(name)) return `${name} is already a data column.`;
-  if (name !== replacing && (data.derived ?? []).some((item) => item.name === name))
-    return `${name} is already a derived column.`;
-  if (!field.expression.includes('{{')) return 'The formula needs at least one {{field}} expression.';
-  return undefined;
-}
-
-/** Every column a record exposes: the data fields, then the derived ones in evaluation order. */
-export function allFieldNames(data: Pick<LabelData, 'fields' | 'derived'> | undefined): string[] {
-  return data ? [...fieldKeys(data), ...(data.derived ?? []).map((item) => item.name)] : [];
-}
 
 /**
  * One record with its derived columns filled in. Fields evaluate in order, so a

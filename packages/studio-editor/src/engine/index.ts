@@ -37,6 +37,8 @@ export * from './resource-retainer.js';
 export * from './sdk-document.js';
 export * from './sdk-executor.js';
 export * from './sdk-types.js';
+// Where the editor evaluates its templates (story E3-22).
+export * from './template-hosts.js';
 export * from './text-runs-svg.js';
 export * from './thermal-qr.js';
 export * from './thermal-svg.js';
