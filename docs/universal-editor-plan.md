@@ -4966,26 +4966,38 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   worker calls of 8 MiB at most and copied into the blob store in the
   background, it opens again from the same file where its worker stopped
   (the user never sees `package.closed`), and from the saved file after a
-  save over it. Save writes a new design as a `.mbs` and a flat file back
-  to its name or handle while it fits in 16 MiB, else asks to save a
-  `.mbs`; a save to a handle whose file another program changed since
-  opens the save picker instead, and a failed write is aborted. **Print**
-  is disabled for a design without a thermal output, and the status line
-  says what the editor cannot show yet. **Export JSON** is **Export flat
-  JSON**. `serializeDocument`, `parseDocument`, `parseDocumentStrict` and
-  `storedDocuments` are v6; the v5 forms are in `formats/v5-file.ts` for
-  the tests and tools that read v5 until E3-25, and `outputDocument` is in
-  `engine/output-document.ts`. Drive stays flat-only (v6, 8 MiB) until
-  E3-28. The four known files are their converted goldens
+  save over it, or after an Upload saved over its own file. Save builds the
+  file before any picker opens, writes a new design as a `.mbs` and a flat
+  file back to its name or handle while it fits in 16 MiB, else asks to save
+  a `.mbs`, and aborts a failed write. A handle whose file has another
+  `lastModified` and another fingerprint (size and SHA-256 of a flat file,
+  or of a package's central directory) asks Save as…, Replace or Cancel (E3
+  decision 20); a time alone moved saves. Nothing prints a design without a
+  thermal output on a label printer: the header's Print, the Print menu's
+  current label, Direct print, Review's Print batch and the Cloud printers
+  dialog are disabled with the reason, and the direct, local service and
+  cloud routes refuse it before they journal or send (`assertThermalOutput`,
+  decision 21); Batch printing…, Label sheet… and the exports stay. The
+  status line says what the editor cannot show yet. A slice that no longer
+  reads is `file.changed` and leaves the page storing blobs. **Export JSON**
+  is **Export flat JSON**. `serializeDocument`, `parseDocument`,
+  `parseDocumentStrict` and `storedDocuments` are v6; the v5 forms are in
+  `formats/v5-file.ts` for the tests and tools that read v5 until E3-25, and
+  `outputDocument` is in `engine/output-document.ts`. Drive stays flat-only
+  (v6, 8 MiB) until E3-28. The four known files are their converted goldens
   (`known-files.test.ts`), and CI runs `check:v6-corpus` in place of
   `check:v5-corpus`. E3-24: the database opens at version 3, whose upgrade
   clears `documents`, `autosaves`, `templates`, `recent`, `blobs` and the
   `makersbrain.sheets.layout` key, keeps the rest, and writes the
   `format-switch` marker; Home shows the notice once at the next start of
-  the editor (`format-switch.spec.ts`). Show cut line and a v5 file's
-  orientation are no longer kept. E3-06's mb-studio half (local-api and
-  cloud through `projectForPrint`, `v4-downgrade.ts`) is still not on main,
-  and E3-25 needs it. Contracts freeze with this PR (task 10): the merge
-  commit is to be named here once it merges, and the one-line mb-studio-sdk
-  change to `VERSIONING.md` is prepared on a local branch,
-  `docs/e3-23-contracts-follow-versioning`, not pushed.
+  the editor (`format-switch.spec.ts`). Nothing is migrated, converted or
+  exported: the owner said no file needs migrating, so the clear runs at the
+  first start of the v6 build. Once this is on Pages, reverting it gives the
+  old build a version-3 database it cannot open, so the only way out is
+  forward. Show cut line and a v5 file's orientation are no longer kept.
+  E3-06's mb-studio half (local-api and cloud through `projectForPrint`,
+  `v4-downgrade.ts`) is still not on main, and E3-25 needs it. Contracts
+  freeze with this PR (task 10): the merge commit is to be named here once
+  it merges, and the one-line mb-studio-sdk change to `VERSIONING.md` is
+  prepared on a local branch, `docs/e3-23-contracts-follow-versioning`, not
+  pushed.

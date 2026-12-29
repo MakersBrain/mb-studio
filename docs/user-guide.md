@@ -57,17 +57,30 @@ Studio flat file (`.mbs.json`) holds the same design as one JSON text, up to
 **Export flat JSON**, or **Export flat JSON with records** for a working copy
 with its data rows. A flat file you opened saves back as a flat file under its
 name. If it has grown past 16 MiB, Studio asks whether to save it as a `.mbs`
-instead. If another program saved over the file since you opened it, Studio
-asks where to save, so that neither its changes nor yours are lost.
+instead.
+
+If another program, tab, device or person saved other content over the file
+since you opened or last saved it here, **Save** writes nothing and asks.
+**Save as…**, the default, saves your design as a new file next to it,
+suggesting "{name} copy", and Studio saves to that file from then on.
+**Replace** writes your design over the file and loses the other changes.
+**Cancel** leaves both as they are, and the next **Save** asks again. A file
+whose date changed but whose content did not, as sync clients and network
+drives leave it, saves without asking. Closing the save dialog without
+choosing a file saves nothing and says nothing. Browsers without the File
+System Access API, such as Firefox and Safari, download the file instead and
+never ask.
 
 **Open** reads both kinds. A large `.mbs` opens at once, and Studio copies its
 images and fonts into the browser in the background. If the file changes on
 disk before that copy ends, Studio says "The file changed while loading. Open
-it again." A design with more than
-one page opens on its first page. A design without a thermal output cannot be
-printed on a label printer yet, and **Print** is disabled for it. The status
-line says so, and the other pages and outputs are kept and saved with the
-design.
+it again." A design with more than one page opens on its first page. A design
+without a thermal output cannot be printed on a label printer yet. **Print**,
+the Print menu's print of the current label, the Direct print panel's **Print
+label**, **Print batch** and the Cloud printers dialog's print are disabled for
+it, and say why. Its exports still work, **Export batch PDF** and the label
+sheet's PDF included. The status line says so, and the other pages and outputs
+are kept and saved with the design.
 
 Files in the older Studio format, which Studio saved before this version, no
 longer open: Studio says that the file uses an older Studio format and cannot
