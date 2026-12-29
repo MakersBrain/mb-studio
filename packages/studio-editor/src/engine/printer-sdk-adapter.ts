@@ -57,6 +57,7 @@ import {
   type ImportedContent,
   type JobOptions,
   type LaPosteStamp,
+  type MaterializedRecord,
   type PrintSource,
   type ResolveOptions,
   type RgbaImage,
@@ -67,14 +68,14 @@ import { cancelledError, isTrap, unknownError } from './host.js';
 import {
   DocumentMaterializationError,
   isZoneBatchPlanForRequest,
-  structuredMaterializationError,
   type DocumentMaterializer,
   type MaterializeOptions,
   type ZoneBatchOptions,
 } from './materialization.js';
 import { printerCall } from './printer-calls.js';
-import { fromSdkDocument, toSdkDocument, ownTexts } from './sdk-document.js';
+import { toSdkDocument, ownTexts } from './sdk-document.js';
 import { combinedDocument, combinedRuns, engineDocument, outputProfile, sheetProfile } from './engine-document.js';
+import { recordDocument, recordError, templateBytes } from './v6-records.js';
 import { StudioSdkError, withStudioErrors } from './studio-errors.js';
 import { createV6Methods, documentBytes, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
@@ -801,52 +802,44 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
         page,
       );
     },
+    // Story E3-22: the records are filled by the engine's v6 functions (`v6-records.ts`), with the module's own wire
+    // errors, as the v6 methods have them, given the v5 codes.
     async materializeRecord(document, record, options, call) {
       throwIfCancelled(call);
       onCall?.('materialize');
-      const data = await moduleTexts([document]);
       try {
-        return materializedDocument(
-          JSON.parse(
-            studio.materializeRecord(
-              JSON.stringify(toSdkDocument(document, moduleCarry(), data)),
-              JSON.stringify(record),
-              JSON.stringify(materializeOptions(options)),
-            ),
-          ) as unknown,
-          document,
-        );
+        const request = { records: { rows: [record] }, ...materializeOptions(options) };
+        const [filled] = JSON.parse(
+          module.materialize(templateBytes(document), JSON.stringify(request)),
+        ) as MaterializedRecord[];
+        if (!filled) throw new DocumentMaterializationError('request.encode_failed');
+        return recordDocument(filled.document, document);
       } catch (error) {
-        throw structuredMaterializationError(error);
+        throw recordError(error, true);
       }
     },
     async planZoneBatch(document, input) {
-      const data = await moduleTexts([document]);
       try {
-        const plan = JSON.parse(
-          studio.planZoneBatch(JSON.stringify(toSdkDocument(document, moduleCarry(), data)), JSON.stringify(input)),
-        ) as unknown;
+        const request = { recordCount: input.recordCount, zones: input.zoneIds };
+        const plan = JSON.parse(module.planZoneBatchV6(templateBytes(document), JSON.stringify(request))) as unknown;
         if (!isZoneBatchPlanForRequest(plan, input)) throw new DocumentMaterializationError('request.encode_failed');
         return plan;
       } catch (error) {
-        throw structuredMaterializationError(error);
+        throw recordError(error);
       }
     },
     async materializeZoneBatch(document, records, options, call) {
       throwIfCancelled(call);
-      const data = await moduleTexts([document]);
       try {
+        const { locale, currentDate } = materializeOptions(options);
+        const request = { records: { rows: records }, zones: options.zoneIds, locale, currentDate };
         const pages = JSON.parse(
-          studio.materializeZoneBatch(
-            JSON.stringify(toSdkDocument(document, moduleCarry(), data)),
-            JSON.stringify(records),
-            JSON.stringify(materializeOptions(options)),
-          ),
+          module.materializeZoneBatchV6(templateBytes(document), JSON.stringify(request)),
         ) as unknown;
         if (!Array.isArray(pages)) throw new DocumentMaterializationError('request.encode_failed');
-        return pages.map((page) => materializedDocument(page, document, true));
+        return (pages as StudioDocument[]).map((page) => recordDocument(page, document, true));
       } catch (error) {
-        throw structuredMaterializationError(error);
+        throw recordError(error);
       }
     },
     async validateCanonical(value) {
@@ -1285,55 +1278,6 @@ function materializeOptions(options?: MaterializeOptions | ZoneBatchOptions) {
     ...('zoneIds' in (options ?? {}) ? { zoneIds: (options as ZoneBatchOptions).zoneIds } : {}),
   };
 }
-function materializedDocument(value: unknown, template: LabelDocument, zoned = false): LabelDocument {
-  const canonical = structuredClone(value) as Record<string, unknown>;
-  const extensions = canonical.extensions;
-  if (extensions && typeof extensions === 'object' && !Array.isArray(extensions)) {
-    const state = (extensions as Record<string, unknown>)['makersbrain.editor:state'];
-    if (state && typeof state === 'object' && !Array.isArray(state)) {
-      const safeState = { ...(state as Record<string, unknown>) };
-      delete safeState.id;
-      delete safeState.template;
-      delete safeState.elements;
-      (extensions as Record<string, unknown>)['makersbrain.editor:state'] = safeState;
-    }
-  }
-  // The model holds no bytes (story E3-20): the record's resources are the template's, whose bytes the page holds, or
-  // the template carries itself, as a document the engine generated does, which the record's then carry too. In the
-  // engine worker such a template's data arrives empty, as does that of a resource of the page's index: the record's
-  // goes back empty, and the page writes back each as it holds it (`engine/resource-store.ts`).
-  const document = fromSdkDocument(canonical);
-  // In the engine worker the module leaves empty the data it read from its store (story E2-35): such a resource has the
-  // size of the template's resource of the same hash.
-  const sizes = new Map(template.resources.map(({ sha256, byteLength }) => [sha256, byteLength]));
-  const own = new Map(
-    template.resources.flatMap((resource) => {
-      const data = (resource as Partial<ResourceFile>).dataBase64;
-      return typeof data === 'string' ? [[resource.sha256, data] as const] : [];
-    }),
-  );
-  for (const resource of document.resources) {
-    if (!resource.byteLength && sizes.has(resource.sha256)) resource.byteLength = sizes.get(resource.sha256)!;
-    if (own.has(resource.sha256)) (resource as ResourceFile).dataBase64 = own.get(resource.sha256)!;
-  }
-  // The SDK keeps quietZone, but fitToBox lives in the stripped editor metadata.
-  // Zone batches append the record and zone to each copy's original element ID.
-  const fitted = new Set(
-    activePage(template)
-      .elements.filter((e) => e.type === 'qr-code' && e.fitToBox)
-      .map((e) => e.id),
-  );
-  if (fitted.size) {
-    for (const element of activePage(document).elements) {
-      if (element.type !== 'qr-code') continue;
-      const id = zoned ? element.id.replace(/:record:\d+:zone:.*$/, '') : element.id;
-      if (fitted.has(id)) element.fitToBox = true;
-    }
-  }
-  delete document.data;
-  return document;
-}
-
 const sdkErrorCode = (error: unknown) =>
   error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
     ? (error as { code: string }).code

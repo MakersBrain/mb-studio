@@ -4,7 +4,6 @@ import type { DocumentMaterializer } from '../../engine/materialization.js';
 import { holdResources } from '../../engine/resource-retainer.js';
 import { outputDocument } from '../../engine/sdk-document.js';
 import type { LabelDocument } from '../../model/model.js';
-import { resolveRecord } from '../../core/template/derived.js';
 import { reviewQuantities } from './quantities.js';
 
 export interface BatchPage {
@@ -25,7 +24,8 @@ export interface BatchPage {
  * `call.onProgress` the labels done, each copy of a record counted once: a count
  * that only rises and ends at the total. The signal also cancels the call under way;
  * whenever it fires, the batch rejects with its reason. The engine keeps the document's resources until the batch
- * ends (`holdResources`, story E2-47).
+ * ends (`holdResources`, story E2-47). Since story E3-22 the engine computes each record's derived columns as it fills
+ * the record, in the batch's language and on its date: the records go to it as the data holds them.
  */
 export async function materializeBatchPages(
   source: LabelDocument,
@@ -63,7 +63,7 @@ async function materializeHeld(
   const now = new Date();
   const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const options = { currentDate, locale: globalThis.navigator?.language };
-  const resolve = (index: number) => resolveRecord(template, template.records[index], options);
+  const resolve = (index: number) => template.records[index];
   const pages: BatchPage[] = [];
   const encoder = new TextEncoder();
   let bytes = 0;

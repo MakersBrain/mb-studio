@@ -74,9 +74,13 @@ describe('materialization for review, PDF and print', () => {
       ['0018', 4, 0],
       ['0072', 2, 2],
     ]);
-    expect(sdk.materializeRecord.mock.calls.map(([layout, row]) => [layout.data?.records, row.price])).toEqual([
-      [[], '41'],
-      [[], '25'],
+    // The rows go as the data holds them, with the template's derived columns, which the engine computes as it fills
+    // each row (story E3-22).
+    expect(
+      sdk.materializeRecord.mock.calls.map(([layout, row]) => [layout.data?.records, layout.data?.derived, row]),
+    ).toEqual([
+      [[], label.data!.derived, label.data!.records[0]],
+      [[], label.data!.derived, label.data!.records[2]],
     ]);
     expect(label.data?.records).toHaveLength(3);
   });

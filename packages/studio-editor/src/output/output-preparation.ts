@@ -10,7 +10,6 @@ import {
   type DocumentMeasurer,
   type ResolvedLabelDocument,
 } from './continuous-media.js';
-import { resolveRecord } from '../core/template/derived.js';
 import type { DocumentMaterializer } from '../engine/materialization.js';
 import { outputDocument } from '../engine/sdk-document.js';
 import { pageShape, type LabelDocument } from '../model/model.js';
@@ -157,5 +156,6 @@ function selectedRecord(
   const data = document.data;
   if (!data?.records.length) return {};
   const index = Math.max(0, Math.min(data.previewRecord, data.records.length - 1));
-  return { record: resolveRecord(data, data.records[index]), index };
+  // The engine computes the record's derived columns as it fills it (story E3-22).
+  return { record: data.records[index], index };
 }

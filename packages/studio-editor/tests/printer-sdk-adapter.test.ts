@@ -166,9 +166,10 @@ function fakeWasm(): FakeWasm {
     renderPage: vi.fn(() => ({ ...RGBA_PAGE, pixels: RGBA_PAGE.pixels.slice() })),
     exportDocument: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
     renderMonoPageV6: vi.fn(() => studioPage()),
-    materializeRecord: vi.fn((document: string) => document),
-    planZoneBatch: vi.fn(() => '{}'),
-    materializeZoneBatch: vi.fn(() => '[]'),
+    // Since story E3-22 the records are the v6 functions': each echoes the template.
+    materialize: vi.fn((document: Uint8Array) => JSON.stringify([{ document: sentDocument(document) }])),
+    planZoneBatchV6: vi.fn(() => '{}'),
+    materializeZoneBatchV6: vi.fn(() => '[]'),
     validateDocument: vi.fn(() => '[]'),
     renderPng: vi.fn(() => RENDERED),
     renderBatchPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
@@ -291,7 +292,11 @@ describe('createPrinterSdk', () => {
     await sdk.exportPdf([document]);
     await sdk.validate(document);
     expect(calls).toEqual(['render', 'measure', 'materialize', 'render']);
-    expect(JSON.parse(wasm.materializeRecord.mock.calls[0][2])).toEqual({ locale: 'en', currentDate: '2026-01-01' });
+    expect(JSON.parse(wasm.materialize.mock.calls[0][1])).toEqual({
+      records: { rows: [{ name: 'Ada' }] },
+      locale: 'en',
+      currentDate: '2026-01-01',
+    });
   });
 
   it('counts a render before refusing an unresolved continuous document', async () => {

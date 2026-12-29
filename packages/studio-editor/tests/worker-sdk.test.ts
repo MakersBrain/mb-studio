@@ -86,9 +86,12 @@ function fakeWasm(): FakeWasm {
         ? new Uint8Array([137, 80, 78, 71])
         : new Uint8Array([37, 80, 68, 70]),
     ),
-    materializeRecord: vi.fn((document: string) => document),
-    planZoneBatch: vi.fn(() => '{}'),
-    materializeZoneBatch: vi.fn(() => '[]'),
+    // The v6 functions that fill records since story E3-22: `materialize` echoes the template.
+    materialize: vi.fn((document: Uint8Array) =>
+      JSON.stringify([{ document: JSON.parse(new TextDecoder().decode(document)) as unknown }]),
+    ),
+    planZoneBatchV6: vi.fn(() => '{}'),
+    materializeZoneBatchV6: vi.fn(() => '[]'),
     validateDocument: vi.fn(() => '[]'),
     renderPng: vi.fn(() => new Uint8Array([137, 80, 78, 71])),
     renderBatchPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
@@ -165,14 +168,14 @@ describe('createWorkerSdk and serveEngine', () => {
     expect(worker.exportDocument).toHaveBeenCalledTimes(2);
     expect(worker.measure).toHaveBeenCalledTimes(1);
     expect(worker.validateDocument).toHaveBeenCalledTimes(1);
-    expect(worker.materializeRecord).toHaveBeenCalledTimes(1);
+    expect(worker.materialize).toHaveBeenCalledTimes(1);
 
     expect((await sdk.printerDefinitions()).map((printer) => printer.id)).toEqual(['m110s']);
     expect(page.printerCapabilities).toHaveBeenCalledTimes(1);
     // The worker's one call is its warm-up's, before it posted its printer module (E2-45a).
     expect(worker.printerCapabilities).toHaveBeenCalledTimes(1);
     expect(sdk.buildInfo).toEqual(BUILD);
-    for (const name of ['exportDocument', 'measure', 'validateDocument', 'materializeRecord'])
+    for (const name of ['exportDocument', 'measure', 'validateDocument', 'materialize'])
       expect(page[name as keyof FakeWasm], name).not.toHaveBeenCalled();
     expect(typeof sdk.executePlan).toBe('function');
     expect(typeof sdk.statusPlan).toBe('function');
@@ -469,8 +472,14 @@ describe('errors from the worker', () => {
 
   it('throws a DocumentMaterializationError with its code and message', async () => {
     const { sdk, worker } = connect();
-    worker.materializeRecord.mockImplementation(() => {
-      throw Object.assign(new Error('template failed'), { version: 1, code: 'materialize.template' });
+    // The engine's `template.*` codes are the v5 module's `materialize.template` (story E3-22).
+    worker.materialize.mockImplementation(() => {
+      throw {
+        version: 1,
+        code: 'template.unknown_field',
+        message: 'A template expression names a field that the record does not have.',
+        details: { item: 0, field: '/data/derived/0/expression' },
+      };
     });
     const error = await sdk.materializeRecord(defaultDocument(), {}).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(DocumentMaterializationError);
@@ -983,7 +992,7 @@ describe('stale calls and long jobs (E2-30)', () => {
     expect((await measured).layoutVersion).toBe('layout-v1');
     expect(worker.renderPage).not.toHaveBeenCalled();
     expect(worker.exportDocument).not.toHaveBeenCalled();
-    expect(worker.materializeRecord).not.toHaveBeenCalled();
+    expect(worker.materialize).not.toHaveBeenCalled();
   });
 
   it('rejects a call whose signal has already fired without posting or counting it', async () => {
@@ -1017,8 +1026,8 @@ describe('stale calls and long jobs (E2-30)', () => {
     const page = createPrinterSdk(inline, inline);
     await page.materializeRecord(document, { name: 'Ada' }, options, { signal });
     await page.materializeZoneBatch(document, [{ name: 'Ada' }], { ...options, zoneIds: ['a'] }, { signal });
-    expect(worker.materializeRecord.mock.calls).toEqual(inline.materializeRecord.mock.calls);
-    expect(worker.materializeZoneBatch.mock.calls).toEqual(inline.materializeZoneBatch.mock.calls);
+    expect(worker.materialize.mock.calls).toEqual(inline.materialize.mock.calls);
+    expect(worker.materializeZoneBatchV6.mock.calls).toEqual(inline.materializeZoneBatchV6.mock.calls);
     expect(worker.exportDocument).toHaveBeenCalledOnce();
     expect(calls).toEqual(['materialize', 'measure']);
   });
@@ -1037,7 +1046,7 @@ describe('stale calls and long jobs (E2-30)', () => {
     ];
     for (const call of calls)
       await expect(call).rejects.toMatchObject({ name: 'AbortError', message: 'The call was cancelled.' });
-    for (const name of ['renderPage', 'measure', 'exportDocument', 'materializeRecord', 'materializeZoneBatch'])
+    for (const name of ['renderPage', 'measure', 'exportDocument', 'materialize', 'materializeZoneBatchV6'])
       expect(inline[name as keyof FakeWasm], name).not.toHaveBeenCalled();
   });
 
@@ -1220,8 +1229,8 @@ describe('a worker that stops (E2-32)', () => {
   it('stops a worker whose module traps inside a call the adapter wraps in an error of its own', async () => {
     // The adapter turns any error of these into a DocumentMaterializationError (`materialize.unknown`).
     const { sdk, workers } = restartable((worker, index) => {
-      if (index === 0) worker.materializeRecord.mockImplementation(trap);
-      if (index === 1) worker.materializeZoneBatch.mockImplementation(trap);
+      if (index === 0) worker.materialize.mockImplementation(trap);
+      if (index === 1) worker.materializeZoneBatchV6.mockImplementation(trap);
     });
     const document = defaultDocument();
     await expect(sdk.materializeRecord(document, {})).rejects.toThrow(STOPPED);
