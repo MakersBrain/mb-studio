@@ -13,6 +13,8 @@
  *   is renamed so that no two clash, and each page keeps its own size, zones and elements.
  * - `sheetProfile`: the `label-sheet` profile the sheet panel exports through (story E3-21, task 5), built from the
  *   `sheet` preference on a copy of the document that is never saved: E3 makes no such profile in a design.
+ * - `combinedRuns`: the outputs' labels in runs whose combined document stays within what the engine reads
+ *   (`V6_DOCUMENT_LIMITS`), where the v5 module counted each document on its own.
  */
 import { printRaster } from '../core/raster.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
@@ -42,6 +44,59 @@ export function engineDocument(document: LabelDocument, texts: ResourceTexts): S
     resources: (v6.resources ?? []).map((resource) => ({ ...resource, dataBase64: texts(resource) ?? '' })),
     outputs: v6.outputs.map((item) => (item.id === profile.id && raster ? { ...item, raster } : item)),
   } as StudioDocument;
+}
+
+/**
+ * The limits the engine holds a v6 document to before it reads it: `DocumentLimits::default()` of
+ * `mb_studio_render::model`, which mb-studio-sdk's `crates/mb-studio-wasm/src/v6.rs` (`parse`) checks; the module
+ * exports none of them. A document past one is refused with `document.limit_exceeded`: its pages, its elements on all
+ * pages together (groups included), and the entries of its `resources`. A combined document counts every label's.
+ */
+export const V6_DOCUMENT_LIMITS = Object.freeze({ pages: 200, elements: 10_000, resources: 1_000 });
+
+/**
+ * `items` in order, in runs whose documents (`documentsOf`), combined into one (`combinedDocument`), stay within
+ * `V6_DOCUMENT_LIMITS`: the pages and the elements of every document of a run together, and its resources' distinct
+ * hashes, which the combined document holds once each. A run has at most `maxItems` items. An item past a limit on
+ * its own makes a run alone, which the engine then refuses with its own error.
+ */
+export function combinedRuns<T>(
+  items: readonly T[],
+  documentsOf: (item: T) => readonly Pick<LabelDocument, 'pages' | 'resources'>[],
+  maxItems = Number.POSITIVE_INFINITY,
+): T[][] {
+  const runs: T[][] = [];
+  let run: T[] = [];
+  let pages = 0;
+  let elements = 0;
+  let resources = new Set<string>();
+  for (const item of items) {
+    const documents = documentsOf(item);
+    const itemPages = documents.reduce((sum, document) => sum + document.pages.length, 0);
+    const itemElements = documents.reduce(
+      (sum, document) => sum + document.pages.reduce((count, page) => count + page.elements.length, 0),
+      0,
+    );
+    const hashes = documents.flatMap((document) => (document.resources ?? []).map((resource) => resource.sha256));
+    const fits =
+      run.length < maxItems &&
+      pages + itemPages <= V6_DOCUMENT_LIMITS.pages &&
+      elements + itemElements <= V6_DOCUMENT_LIMITS.elements &&
+      new Set([...resources, ...hashes]).size <= V6_DOCUMENT_LIMITS.resources;
+    if (run.length && !fits) {
+      runs.push(run);
+      run = [];
+      pages = 0;
+      elements = 0;
+      resources = new Set();
+    }
+    run.push(item);
+    pages += itemPages;
+    elements += itemElements;
+    for (const hash of hashes) resources.add(hash);
+  }
+  if (run.length) runs.push(run);
+  return runs;
 }
 
 /** The renamed ids of one document of a combined one. */

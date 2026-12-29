@@ -74,7 +74,7 @@ import {
 } from './materialization.js';
 import { printerCall } from './printer-calls.js';
 import { fromSdkDocument, toSdkDocument, ownTexts } from './sdk-document.js';
-import { combinedDocument, engineDocument, outputProfile, sheetProfile } from './engine-document.js';
+import { combinedDocument, combinedRuns, engineDocument, outputProfile, sheetProfile } from './engine-document.js';
 import { StudioSdkError, withStudioErrors } from './studio-errors.js';
 import { createV6Methods, documentBytes, jobRequest, printParts, v6PrintPages } from './v6-methods.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
@@ -92,6 +92,7 @@ import {
   type RasterPreview,
   type SdkCall,
   type SdkPlanAction,
+  type SheetDefinition,
   type SheetDiagnostic,
   type SheetExporter,
 } from './sdk-types.js';
@@ -530,6 +531,30 @@ const sheetDpiError = (): EngineError => ({
   message: 'The sheet resolution must be positive.',
 });
 
+/**
+ * `labels`, in slot order, as the sheets of `layout` hold them from slot `firstSlot` of the first sheet on: each
+ * sheet's labels. A layout of no slot past `firstSlot` gives one sheet of them all, for the engine to refuse.
+ */
+function sheetsOf<T>(labels: readonly T[], layout: SheetDefinition, firstSlot: number): T[][] {
+  const slots = layout.kind === 'grid' ? layout.rows * layout.columns : layout.slots.length;
+  const first = slots - firstSlot;
+  if (!(first >= 1) || !Number.isSafeInteger(first)) return [labels.slice()];
+  const sheets = [labels.slice(0, first)];
+  for (let start = first; start < labels.length; start += slots) sheets.push(labels.slice(start, start + slots));
+  return sheets;
+}
+
+/** The pages of `parts`, PDFs, in order in one PDF, with pdf-lib, which loads only for a sheet export of parts. */
+async function joinedPdf(parts: readonly Uint8Array[]): Promise<Uint8Array> {
+  const { PDFDocument } = await import('pdf-lib');
+  const output = await PDFDocument.create({ updateMetadata: false });
+  for (const part of parts) {
+    const source = await PDFDocument.load(part, { updateMetadata: false });
+    for (const page of await output.copyPages(source, source.getPageIndices())) output.addPage(page);
+  }
+  return output.save();
+}
+
 /** The module's functions run to their end once called, so a signal is read only before the call starts. */
 const throwIfCancelled = (call: SdkCall | undefined) => {
   if (call?.signal?.aborted) throw callCancelled();
@@ -905,19 +930,24 @@ export function createStudioMethods(module: StudioSdkWasm, options: PrinterSdkOp
         if (!(options.dpi > 0)) throw new StudioSdkError(sheetDpiError());
         if (!documents.length) throw new StudioSdkError(emptyBatchError());
         documents.forEach(assertDocumentReadyForOutput);
-        // Through a `label-sheet` profile on a copy of the documents, which nothing saves (story E3-21, task 5).
-        const sent = await engineDocuments(documents);
-        const combined = combinedDocument(sent);
-        const profile = sheetProfile(combined, layout, options);
-        const data = studio.exportDocument(
-          documentBytes({ ...combined, outputs: [...combined.outputs, profile] }),
-          JSON.stringify({
-            format: 'pdf',
-            profile: profile.id,
-            pages: firstPages(combined, sent),
-            firstSlot: options.firstSlot,
-          }),
-        );
+        // Through a `label-sheet` profile on a copy of the documents, which nothing saves (story E3-21, task 5). The
+        // labels of one call are one combined document, which the engine reads within its limits, so the sheets go
+        // in runs of whole sheets within them (`combinedRuns`); a run after the first starts at the first slot of
+        // its first sheet, and the runs' PDFs are joined in order.
+        const parts: Uint8Array[] = [];
+        for (const run of combinedRuns(sheetsOf(documents, layout, options.firstSlot), (sheet) => sheet)) {
+          const firstSlot = parts.length ? 0 : options.firstSlot;
+          const sent = await engineDocuments(run.flat());
+          const combined = combinedDocument(sent);
+          const profile = sheetProfile(combined, layout, { ...options, firstSlot });
+          parts.push(
+            studio.exportDocument(
+              documentBytes({ ...combined, outputs: [...combined.outputs, profile] }),
+              JSON.stringify({ format: 'pdf', profile: profile.id, pages: firstPages(combined, sent), firstSlot }),
+            ),
+          );
+        }
+        const data = parts.length === 1 ? parts[0] : await joinedPdf(parts);
         diagnostics?.({
           operation: 'export',
           outcome: 'completed',
