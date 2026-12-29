@@ -24,13 +24,16 @@ export async function readLayout(file: File) {
  * the page's inline host, or in the engine worker where the page has none.
  */
 async function layoutFields(layout: LabelDocument): Promise<DocumentFields> {
+  const hosts = await loadTemplateHosts();
   try {
-    const hosts = await loadTemplateHosts();
     const document = fieldsDocument(layout);
     return hosts.inline ? hosts.inline.fields(document) : await hosts.worker!.fields(document);
-  } catch {
-    // The engine refuses a layout it cannot read, as an open would.
-    throw new Error(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
+  } catch (error) {
+    // The engine refuses a layout it cannot read (`document.invalid`, `document.limit_exceeded`), as an open would.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === 'string' && code.startsWith('document.'))
+      throw new Error(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
+    throw error;
   }
 }
 
