@@ -23,6 +23,7 @@ import {
   type ExplainedTemplate,
   type TemplateHosts,
 } from '../../engine/template-hosts.js';
+import { unknownError } from '../../engine/host.js';
 import type { LabelData, LabelDocument } from '../../model/model.js';
 import type { StudioPrintingServices } from '../../services.js';
 import { getStudioServices } from '../services-context.js';
@@ -221,7 +222,9 @@ export class TemplateEngine {
 
   /**
    * Each of `records` with the derived columns of `data` computed, at once in the inline host and once every answer
-   * has come from the worker: for an action such as a download, which waits. Without an engine, each record as it is.
+   * has come from the worker: for an action such as a download, which waits. Each record as it is where there are no
+   * derived columns; without an engine, a rejection with the engine's generic error (`engine.unknown`), so that no
+   * download leaves the derived columns empty.
    */
   async resolveRecords(
     data: Pick<LabelData, 'derived'> | undefined,
@@ -229,8 +232,9 @@ export class TemplateEngine {
     options: ResolveOptions = {},
   ): Promise<DataRecord[]> {
     const derived = data?.derived;
+    if (!derived?.length) return [...records];
     const hosts = this.#hosts();
-    if (!derived?.length || !(hosts?.inline ?? hosts?.worker)) return [...records];
+    if (!(hosts?.inline ?? hosts?.worker)) throw unknownError();
     const document = derivedDocument(derived);
     if (hosts.inline) {
       const host = hosts.inline;

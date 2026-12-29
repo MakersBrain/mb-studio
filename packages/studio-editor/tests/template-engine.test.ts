@@ -56,7 +56,6 @@ describe('TemplateEngine', () => {
     const derived = [{ name: 'upper', expression: '{{name | upper}}' }];
     expect(none.previewRecord({ fields: [], records: [record], previewRecord: 0 })).toBe(record);
     expect(none.previewRecord({ fields: [], records: [record], previewRecord: 0, derived })).toBeUndefined();
-    expect(await none.resolveRecords({ derived }, [record])).toEqual([record]);
     const host = worker();
     expect(await new TemplateEngine(() => ({ worker: host })).resolveRecords({ derived }, [record])).toEqual([
       { name: 'Ada', upper: 'ADA' },

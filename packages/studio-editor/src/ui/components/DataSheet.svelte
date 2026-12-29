@@ -6,7 +6,8 @@
   import { updateDocument } from '../../core/commands.js';
   import { fieldKeys, type DerivedField, type LabelData } from '../../model/model.js';
   import { allFieldNames, validateDerivedField } from '../../core/template/context.js';
-  import type { DataRecord } from '../../engine/engine.js';
+  import { isEngineError, type DataRecord } from '../../engine/engine.js';
+  import { unknownError } from '../../engine/host.js';
   import { getTemplateEngine } from '../data/template-engine.svelte.js';
   import { templateOptions } from '../../engine/template-hosts.js';
   /** `onChange` is called after every committed change so the host can persist the template. */
@@ -30,6 +31,8 @@
   /** The formula being written or edited; `replacing` names the derivedFields column being edited. */
   let formula = $state<{ name: string; expression: string; replacing?: string } | undefined>(undefined);
   let includeDerivedInCsv = $state(true);
+  /** Why the last CSV export wrote no file: the engine's message, where it could not compute the derived columns. */
+  let csvError = $state('');
   const formulaError = $derived(
     formula && template ? validateDerivedField(template, formula, formula.replacing) : undefined,
   );
@@ -123,10 +126,18 @@
   const quote = (value: string) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
   async function exportCsv() {
     if (!template) return;
+    csvError = '';
     const columns = includeDerivedInCsv ? allFieldNames(template) : fieldKeys(template);
-    const rows = includeDerivedInCsv
-      ? await templates.resolveRecords(template, template.records, { lenient: true, ...templateOptions() })
-      : template.records;
+    let rows: readonly DataRecord[];
+    try {
+      rows = includeDerivedInCsv
+        ? await templates.resolveRecords(template, template.records, { lenient: true, ...templateOptions() })
+        : template.records;
+    } catch (error) {
+      // A formula's own error shows in its cell; any other leaves the derived columns empty, so no file is written.
+      csvError = isEngineError(error) ? error.message : unknownError().message;
+      return;
+    }
     const lines = [
       columns.map(quote).join(','),
       ...rows.map((record) => columns.map((field) => quote(record[field] ?? '')).join(',')),
@@ -244,6 +255,7 @@
       >Add derived column</button
     >
     <button type="button" onclick={exportCsv}>Export CSV</button>
+    {#if csvError}<p class="hint" role="alert">{csvError}</p>{/if}
     {#if derivedFields.length}<label class="csv-option"
         ><input type="checkbox" bind:checked={includeDerivedInCsv} /> Include derived columns</label
       >{/if}
