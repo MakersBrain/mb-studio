@@ -85,16 +85,17 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   document. New: `fileErrorMessage`, `studioFileKindOfName`,
   `studioFileTypes`, `flatFileDocument`, `writeFlatStudioFile`,
   `flatFileSize`, `formatSwitchNotice`, `FORMAT_SWITCH_KEY`,
-  `fileFingerprint`, `FileChangedSinceError`, `assertThermalOutput` and the
-  types `FileFingerprint`, `FormatSwitchRecord`, `OpenedDocumentFile`,
+  `fileFingerprint`, `FileChangedSinceError`, `SaveCancelledError` (the save
+  picker closed, or a write the browser stopped), `assertThermalOutput` and
+  the types `FileFingerprint`, `FormatSwitchRecord`, `OpenedDocumentFile`,
   `SaveDocumentOptions` and `SavedDocumentFile`;
   `EditorDatabase.formatSwitchNoticePending` and `formatSwitchNoticeShown`;
   `ResourceData.settled`, which the writers wait on so that a file holds the
   bytes that hash to each resource; `ResourceData.put` and `rebase` take
   whether a blob is a slice of an opened file, which a check replaces by the
   bytes it read; `EditorEngine.packages.checkPackageResources` gives the
-  checked bytes of the resources it reads; and, on `/engine`,
-  `FILE_CHANGED`, `fileChangedError`, `isFileReadError`, and `readFileBytes`
+  checked bytes of the resources it reads; on `/engine`, `FILE_CHANGED`,
+  `fileChangedError` and `isFileReadError`; and, on `/core`, `readFileBytes`
   and `fileReadError`, which give a failed read of a picked file's bytes as
   a `NotReadableError` in every browser, Firefox's `AbortError` included.
 
