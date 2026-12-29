@@ -6,6 +6,24 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **The preview is called Proof, and allows no edits** (story E3-44; U6,
+  group 2, decision 5). The status bar's rendering mode, **SVG editor** or
+  **Thermal preview**, is **Design** or **Proof**, titled "Show the output's
+  proof", or "Choose a printer to show the proof" while the editor has no
+  engine to draw it; the File menu's **Thermal preview** is **Proof**, and its
+  status reads "Proof: {w} × {h} dots". The proof's canvas is named "Proof of
+  {profile name}", after the profile `renderPage` draws it with, the design's
+  default profile; any error but `render.unsupported` shows "Proof
+  unavailable" on the label, and Proof without an engine says "Choose a
+  printer to show its proof.". While the proof shows, nothing edits the label:
+  the editor's shortcuts act only where they change no document (zoom, fit,
+  rulers, measurements, select all, copy and the shortcut list), the tool
+  rail's select and drawing tools are disabled, a drag on the label pans the
+  view and neither draws nor selects, a click keeps the selection, an asset
+  dropped on the page is not placed, the selection's tool bar is hidden, and
+  the fields of Properties are disabled; choosing Proof puts the armed tool
+  away. A `Canvas` given `previewMode: 'thermal'` pans for a drag as well; the
+  mode's values stay `svg` and `thermal`.
 - **The editor's other engine calls go through the v6 `Engine`** (story
   E3-21b). The editor reaches the engine through one object, the editor's
   `Engine` (`createEditorEngine`, `EditorEngine`, `/engine`;

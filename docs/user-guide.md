@@ -232,8 +232,8 @@ of the box the path covers; a gradient between colours that also fade mixes as
 the print mixes it. A page background that is a gradient or a pattern reaches
 the bleed line, and on a continuous label runs its whole length. Export SVG,
 Export print PNG and the data mapping preview draw them the same way. Printing,
-the thermal preview, Export PNG and Export PDF still draw them the old way for
-now; Export PDF changes in a later release than printing.
+the proof, Export PNG and Export PDF still draw them the old way for now; Export
+PDF changes in a later release than printing.
 
 With elements selected, the arrow keys nudge by 0.1 mm (1 mm with Shift),
 Ctrl+Arrow resizes by the same steps, except across a line, which has no
@@ -243,6 +243,17 @@ and the bracket keys rotate by 15 degrees (one with Shift). Press ? for the
 full shortcut list. The status bar under the label shows the media size, shape
 and dpi, the pointer position in millimetres, the size and position of the
 selection, and the zoom.
+
+The status bar also switches the label between **Design** and **Proof**.
+Design is where you edit. Proof shows the label as its output prints it: the
+design's default output, in the printer's black and white dots at its
+resolution, drawn by the same engine that prints. Proof is available once the
+label engine has started. Nothing can change while the proof shows: the drawing
+tools, the fields in Properties and the shortcuts that edit the label are turned
+off, and a drag on the label pans it instead of moving or drawing anything.
+Zoom, select all, copy and the shortcut list still work. Choose **Design** to
+edit again, with the same selection. **File > Proof** gives the size of the
+proof in printer dots in the status line.
 
 ## QR codes
 
