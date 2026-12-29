@@ -8,6 +8,7 @@
   import { allFieldNames, validateDerivedField } from '../../core/template/context.js';
   import type { DataRecord } from '../../engine/engine.js';
   import { getTemplateEngine } from '../data/template-engine.svelte.js';
+  import { templateOptions } from '../../engine/template-hosts.js';
   /** `onChange` is called after every committed change so the host can persist the template. */
   let { editor, onChange = () => {} }: { editor: EditorStore; onChange?: (template: LabelData) => void } = $props();
   let newField = $state('');
@@ -15,14 +16,15 @@
   const pageSize = $derived(Math.min(50, Math.max(5, Math.floor(1000 / (template?.fields.length || 1)))));
   const start = $derived(Math.floor((template?.previewRecord ?? 0) / pageSize) * pageSize);
   const derivedFields = $derived(template?.derived ?? []);
-  // The engine computes the derived columns (story E3-22).
+  // The engine computes the derived columns (story E3-22), in the locale and on the date every output computes them
+  // with (decision 18).
   const templates = getTemplateEngine();
   /**
    * A row as the label sees it: raw data plus derivedFields columns, errors shown in the cell; without its derived
    * values until the engine has computed them.
    */
   function resolvedRow(record: DataRecord): DataRecord {
-    const result = templates.resolveRecord(template, record, { lenient: true });
+    const result = templates.resolveRecord(template, record, { lenient: true, ...templateOptions() });
     return result && 'value' in result ? result.value : record;
   }
   /** The formula being written or edited; `replacing` names the derivedFields column being edited. */
@@ -123,7 +125,7 @@
     if (!template) return;
     const columns = includeDerivedInCsv ? allFieldNames(template) : fieldKeys(template);
     const rows = includeDerivedInCsv
-      ? await templates.resolveRecords(template, template.records, { lenient: true })
+      ? await templates.resolveRecords(template, template.records, { lenient: true, ...templateOptions() })
       : template.records;
     const lines = [
       columns.map(quote).join(','),
@@ -288,7 +290,7 @@
             ],
           },
           template.records[template.previewRecord],
-          { lenient: true },
+          { lenient: true, ...templateOptions() },
         )}
         {#if preview && 'value' in preview}<output class="preview">= {preview.value.__preview}</output>{/if}
       {/if}

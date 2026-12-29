@@ -365,6 +365,80 @@ test("the canvas shows each record's evaluated text, from the worker where the p
   else expect(worker).not.toContain('evaluate');
 });
 
+// Decision 18 of the E3 stories: the canvas and the panels evaluate in the browser's language and on today's date in
+// its time zone, as every output fills a record, so a derived column shows on the canvas what prints.
+test.describe('in a browser set to French', () => {
+  test.use({ locale: 'fr-FR' });
+
+  test("the canvas, the data panel, the data sheet and the thermal preview show a derived column in the browser's language and on today's date", async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+    const today = await page.evaluate(() => {
+      const now = new Date();
+      const pad = (value: number) => String(value).padStart(2, '0');
+      return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    });
+    const expected = `4,50 ${today}`;
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+    await textField.fill('{{line}}');
+    await textField.press('Tab');
+    await openPanel(page, 'Records');
+    const panel = page.locator('#sidebar-panel-data');
+    await panel
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\n') });
+    await panel.getByRole('button', { name: 'Add derived column' }).click();
+    const form = panel.getByRole('form', { name: 'Derived column' });
+    await form.getByLabel('Column name').fill('line');
+    await form.getByLabel('Formula').fill('{{price | number:2}} {{@date}}');
+    await expect(form.locator('.preview')).toHaveText(`= ${expected}`);
+    await form.getByRole('button', { name: 'Add column' }).click();
+    await expect(page.locator('.element.text span.text-body')).toHaveText(expected);
+    const sheet = panel.getByRole('table', { name: 'Data records' });
+    await expect(sheet.locator('td.derived').first()).toHaveText(expected);
+    await expect(panel.locator('dd', { hasText: expected })).toBeAttached();
+    const download = page.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Export CSV' }).click();
+    const csv = Buffer.concat(await (await (await download).createReadStream()).toArray()).toString();
+    // The CSV quotes the value, whose decimal comma would otherwise split it.
+    expect(csv).toContain(`Jam,4.5,"${expected}"`);
+    // The thermal preview, which the engine fills in the worker, prints what the canvas shows: the same raster as the
+    // text written out.
+    const preview = page.locator('canvas[aria-label="Exact thermal SDK preview"]');
+    const shown = () =>
+      preview.evaluate((node) => {
+        const canvas = node as HTMLCanvasElement;
+        const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+        let ink = 0;
+        let hash = 0;
+        for (let at = 0; at < data.length; at += 4) {
+          if (data[at] < 128) ink++;
+          hash = (Math.imul(hash, 31) + data[at]) | 0;
+        }
+        return { width: canvas.width, height: canvas.height, ink, hash };
+      });
+    const renders = () => page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length);
+    await page.evaluate(() => window.__mbPerf!.reset());
+    await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
+    await expect(preview).toBeAttached({ timeout: 30000 });
+    await expect.poll(renders, { timeout: 30000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const derived = await shown();
+    expect(derived.ink).toBeGreaterThan(0);
+    // The text, still selected, written out in Properties.
+    await openPanel(page, 'Properties');
+    await page.evaluate(() => window.__mbPerf!.reset());
+    await textField.fill(expected);
+    await textField.press('Tab');
+    await expect.poll(renders, { timeout: 30000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(await shown()).toEqual(derived);
+  });
+});
+
 // In a time zone west of UTC, where a `now` late in the evening is on the next day in UTC: the inline host sends `now`
 // as its UTC date, as the TypeScript evaluator reads it, never its local one.
 test.describe('west of UTC', () => {

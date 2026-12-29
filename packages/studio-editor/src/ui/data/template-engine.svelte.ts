@@ -19,6 +19,7 @@ import {
   explainTemplate,
   explainTemplateInWorker,
   fieldsDocument,
+  templateOptions,
   type ExplainedTemplate,
   type TemplateHosts,
 } from '../../engine/template-hosts.js';
@@ -161,13 +162,13 @@ export class TemplateEngine {
 
   /**
    * The record `data` previews, its derived columns computed leniently, so that the canvas can always show something
-   * (the TypeScript `currentResolvedRecord`); `undefined` without one, while the worker computes it, and without an
-   * engine.
+   * (the TypeScript `currentResolvedRecord`), in the locale and on the date every output computes them with
+   * (`templateOptions`, decision 18); `undefined` without one, while the worker computes it, and without an engine.
    */
   previewRecord(data: LabelData | undefined): DataRecord | undefined {
     const record = data?.records[data.previewRecord];
     if (!record) return undefined;
-    const result = this.resolveRecord(data, record, { lenient: true });
+    const result = this.resolveRecord(data, record, { lenient: true, ...templateOptions() });
     return result && 'value' in result ? result.value : undefined;
   }
 

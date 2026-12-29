@@ -4,6 +4,7 @@
   import { reviewQuantities } from '../../output/print/quantities.js';
   import { getStudioServices } from '../services-context.js';
   import { exportSvg } from '../../formats/svg-export.js';
+  import { templateOptions } from '../../engine/template-hosts.js';
   import { activePage, pageSizeMm, type LabelDocument } from '../../model/model.js';
   import type { DataTable } from '../../data/source.js';
   import {
@@ -86,8 +87,8 @@
     if (!record || !materializer) return;
     let url: string | undefined;
     let stopped = false;
-    // In English and on today's UTC date, as the preview filled the record before the engine did.
-    const options = { locale: 'en', currentDate: new Date().toISOString().slice(0, 10) };
+    // In the locale and on the date every output fills the record with (decision 18).
+    const options = templateOptions();
     // The images' bytes are read from the page's index (story E3-20).
     materializer
       .materializeRecord(doc, record, options)

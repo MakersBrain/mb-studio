@@ -11,6 +11,7 @@
   import DataSheet from './DataSheet.svelte';
   import { SAMPLE_CSV, allFieldNames } from '../../core/template/context.js';
   import { getTemplateEngine } from '../data/template-engine.svelte.js';
+  import { templateOptions } from '../../engine/template-hosts.js';
   /** `docked` means the host shows the sheet beside the canvas, so the panel only offers to collapse it. */
   let {
     title = 'Data',
@@ -111,7 +112,8 @@
     // The previewed record with its derived columns, or none where there is no record to preview.
     const record = data?.records[data.previewRecord] ? engine.previewRecord(data) : {};
     if (!record) return source;
-    const result = engine.explain(source, { record });
+    // In the locale and on the date every output prints it with (decision 18).
+    const result = engine.explain(source, { record, ...templateOptions() });
     if (!result) return source;
     return 'value' in result ? result.value : `⚠ ${result.error}`;
   }

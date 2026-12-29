@@ -29,6 +29,7 @@ import {
 import { resourceData } from '../../core/resource-data.js';
 import { fromMicrometres, transformInMm } from '../../model/units.js';
 import { fontStack } from '../../sources/fonts/fonts.js';
+import { templateOptions } from '../../engine/template-hosts.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
 const verticalPlacement: Record<string, string> = { top: 'flex-start', middle: 'center', bottom: 'flex-end' };
@@ -76,7 +77,8 @@ export function runStyle(view: TextView, run: StoryRun, fit: number): string {
 /**
  * `record` reads the selected record whose values the canvas shows, and `evaluate` evaluates a template against it with
  * the engine: its value, or `undefined` while the engine cannot give one (none yet, a worker call under way) or where
- * the template fails, when the canvas shows the text as written.
+ * the template fails, when the canvas shows the text as written. Each template is evaluated in the locale and on the
+ * date every output prints it with (`templateOptions`, decision 18), so `{{@date}}` shows today's date.
  */
 export function createTextFit(options: {
   record(): Record<string, string> | undefined;
@@ -91,7 +93,7 @@ export function createTextFit(options: {
   function merged(source: string): string {
     const currentRecord = options.record();
     if (!currentRecord || !source.includes('{{')) return source;
-    return options.evaluate(source, { record: currentRecord, locale: globalThis.navigator?.language }) ?? source;
+    return options.evaluate(source, { record: currentRecord, ...templateOptions() }) ?? source;
   }
   /** Width in pixels of the widest line, in the story's own face at `size` millimetres. */
   function lineWidth(view: TextView, text: string, size: number): number {
@@ -114,7 +116,7 @@ export function createTextFit(options: {
     const { story } = view;
     const currentRecord = options.record();
     if (!currentRecord || !story.text.includes('{{')) return storyRuns(story);
-    const context = { record: currentRecord, locale: globalThis.navigator?.language };
+    const context = { record: currentRecord, ...templateOptions() };
     const merged = mergeStory(story, (source) => options.evaluate(source, context));
     return storyRuns(merged ? { ...story, ...merged } : story);
   }

@@ -3,6 +3,7 @@
   import Panel from './Panel.svelte';
   import type { EditorStore } from '../store.svelte.js';
   import { getTemplateEngine } from '../data/template-engine.svelte.js';
+  import { templateOptions } from '../../engine/template-hosts.js';
   let { title = 'Template syntax', editor }: { title?: string; editor: EditorStore } = $props();
   /** Sample fields let the tester work before any CSV is loaded. */
   const sample: Record<string, string> = {
@@ -19,7 +20,8 @@
   // The engine evaluates the expression (story E3-22); until it answers, the output stays empty.
   const templates = getTemplateEngine();
   const result = $derived.by(() => {
-    const evaluated = templates.explain(expression, { record, locale: globalThis.navigator?.language });
+    // In the locale and on the date every output prints it with (decision 18).
+    const evaluated = templates.explain(expression, { record, ...templateOptions() });
     if (!evaluated) return { value: '', error: '' };
     return 'value' in evaluated ? { value: evaluated.value, error: '' } : { value: '', error: evaluated.error };
   });

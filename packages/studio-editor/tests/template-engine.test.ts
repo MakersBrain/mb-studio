@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { describe, expect, it, vi } from 'vitest';
-import { fieldsDocument, type TemplateHosts } from '../src/engine/template-hosts.js';
+import * as studioNode from '@makersbrain/studio-sdk/node';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { fieldsDocument, templateOptions, type TemplateHosts } from '../src/engine/template-hosts.js';
+import { createTextFit } from '../src/ui/canvas/text-fit.js';
 import { defaultDocument } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
@@ -94,5 +97,75 @@ describe('fieldsDocument', () => {
     document.resources = [{ sha256: 'a'.repeat(64), name: 'logo', mediaType: 'image/png', byteLength: 0 }];
     expect(fieldsDocument(document)).not.toHaveProperty('resources');
     expect(inline.fields(fieldsDocument(document)).inputs).toEqual(['name']);
+  });
+});
+
+// Decision 18 of the E3 stories: every record is filled, and every template evaluated, in the browser's language and
+// on today's date in its time zone, so that the canvas and the panels show what every output prints.
+describe('the locale and date of every record (decision 18)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  /** A French browser on 2026-12-29, a little before midnight in its time zone. */
+  function frenchEvening() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 29, 23, 30));
+    vi.stubGlobal('navigator', { language: 'fr-FR' });
+  }
+  const derived = [{ name: 'line', expression: '{{price | number:2}} {{@date}}' }];
+
+  it("are the browser's language, else en, and today's date in its time zone", () => {
+    frenchEvening();
+    expect(templateOptions()).toEqual({ locale: 'fr-FR', currentDate: '2026-12-29' });
+    expect(templateOptions(new Date(2027, 0, 2, 0, 5))).toEqual({ locale: 'fr-FR', currentDate: '2027-01-02' });
+    vi.stubGlobal('navigator', undefined);
+    expect(templateOptions().locale).toBe('en');
+  });
+
+  it("fill the canvas's preview record and its texts", () => {
+    frenchEvening();
+    const engine = new TemplateEngine(() => ({ inline }));
+    const data = { fields: [{ key: 'price' }], records: [{ price: '4.5' }], previewRecord: 0, derived };
+    expect(engine.previewRecord(data)).toEqual({ price: '4.5', line: '4,50 2026-12-29' });
+    const evaluate = vi.fn((source: string, context: Parameters<typeof inline.evaluate>[1]) =>
+      inline.evaluate(source, context),
+    );
+    const fit = createTextFit({ record: () => ({ price: '4.5' }), evaluate });
+    expect(fit.merged('{{price | number:2}} {{@date}}')).toBe('4,50 2026-12-29');
+    expect(evaluate).toHaveBeenCalledWith('{{price | number:2}} {{@date}}', {
+      record: { price: '4.5' },
+      locale: 'fr-FR',
+      currentDate: '2026-12-29',
+    });
+    // The engine's own defaults stay for a caller that passes neither.
+    expect(engine.evaluate('{{@date}}', { record: {} })).toEqual({ value: '1970-01-01' });
+  });
+
+  it('fill a record an output prints, as the canvas shows it', async () => {
+    frenchEvening();
+    const document = withElements(defaultDocument('2026-12-29T00:00:00Z'), [
+      {
+        id: 't',
+        name: 't',
+        type: 'text',
+        text: '{{line}}',
+        fontFamily: 'sans-serif',
+        fontSize: 4,
+        fontWeight: 400,
+        horizontalAlign: 'left',
+        verticalAlign: 'top',
+        overflow: 'clip',
+        transform: transformFromMm({ x: 1, y: 1, width: 40, height: 10, rotation: 0 }),
+        visible: true,
+        locked: false,
+      },
+    ]);
+    document.data = { fields: [{ key: 'price' }], records: [{ price: '4.5' }], previewRecord: 0, derived };
+    const filled = await createStudioMethods(studioNode as unknown as StudioSdkWasm).materializeRecord(
+      document,
+      document.data.records[0],
+    );
+    expect(filled.stories.map((story) => story.text)).toEqual(['4,50 2026-12-29']);
   });
 });
