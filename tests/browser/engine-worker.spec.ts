@@ -336,6 +336,35 @@ test('a print renders and plans in the worker, as in one host, and the inline st
   expect(result.inline).toEqual(withholdModule ? undefined : { resources: 0, build: true });
 });
 
+// Story E3-22: the canvas evaluates its texts with the engine, in the inline host, or where the page has none in the
+// worker, whose answer it shows when it comes.
+test("the canvas shows each record's evaluated text, from the worker where the page has no inline host", async ({
+  page,
+  withholdModule,
+}) => {
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  await page.evaluate(() => window.__mbPerf!.reset());
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+  await textField.fill('{{name | upper}} {{price | number:2}}');
+  await textField.press('Tab');
+  await openPanel(page, 'Records');
+  const panel = page.locator('#sidebar-panel-data');
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\nJam,4.5\nTea,3\n') });
+  const text = page.locator('.element.text span.text-body');
+  await expect(text).toHaveText('JAM 4.50');
+  await panel.getByRole('button', { name: 'Preview record 2' }).click();
+  await expect(text).toHaveText('TEA 3.00');
+  // The data panel's record preview (folded), from the same engine.
+  await expect(panel.getByText('Text: TEA 3.00', { exact: true })).toBeAttached();
+  const worker = await page.evaluate(() => [...window.__mbPerf!.worker]);
+  if (withholdModule) expect(worker).toContain('evaluate');
+  else expect(worker).not.toContain('evaluate');
+});
+
 // In a time zone west of UTC, where a `now` late in the evening is on the next day in UTC: the inline host sends `now`
 // as its UTC date, as the TypeScript evaluator reads it, never its local one.
 test.describe('west of UTC', () => {
