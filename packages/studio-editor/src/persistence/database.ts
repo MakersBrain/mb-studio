@@ -412,6 +412,84 @@ export class EditorDatabase {
     return value instanceof Blob ? value : undefined;
   }
   /**
+   * Copies the bytes the page's index holds checked for each of `hashes` into the blob store, as `#storeDocument`
+   * stores a document's, and gives back the store's `Blob` of each hash it holds then (story E3-23): the resources of a
+   * package the editor opened, which the index holds as slices of the opened file until they are copied (S7,
+   * "Consequences for the plan"), so that the design no longer needs the file, which a save to its handle makes
+   * unreadable. No entry names them yet: the clean-up keeps them while the index holds them (`collectBlobs`), and the
+   * next stored document that names them keeps them after. A hash the index holds unchecked, or as text, is left out;
+   * so is every hash where the browser refuses Blobs (`blobsRefused`). Runs in this instance's order of writes.
+   */
+  storeBlobs(hashes: Iterable<string>): Promise<Map<string, Blob>> {
+    const asked = [...new Set(hashes)];
+    const release = this.#data.pin(asked);
+    let turn: (() => void) | undefined;
+    const written = this.#writes
+      .catch(() => {})
+      .then(async () => {
+        const stored = new Map<string, Blob>();
+        if (blobsRefused.has(this.#data)) return stored;
+        const checked = new Map<string, Blob>();
+        for (const sha256 of asked) {
+          const blob = this.#data.checked(sha256) ? this.#data.blob(sha256) : undefined;
+          if (blob) checked.set(sha256, blob);
+        }
+        if (!checked.size) return stored;
+        turn = await tryBlobsAlone(this.#data);
+        if (blobsRefused.has(this.#data)) return stored;
+        const db = await this.open();
+        const transaction = db.transaction('blobs', 'readwrite');
+        const done = transactionComplete(transaction, this.#stallMs);
+        const blobs = transaction.objectStore('blobs');
+        const put: [string, Blob][] = [];
+        let refused = false;
+        for (const [sha256, blob] of checked) {
+          const present = blobs.get(sha256);
+          present.onsuccess = () => {
+            const value = present.result as unknown;
+            if (value instanceof Blob && wasChecked(sha256, value.size)) return;
+            try {
+              blobs.put(blob, sha256).onerror = () => (refused = true);
+              put.push([sha256, blob]);
+            } catch {
+              refused = true;
+              transaction.abort();
+            }
+          };
+        }
+        try {
+          await done;
+        } catch (error) {
+          if (!refused) throw error;
+          if (!blobsRefused.has(this.#data))
+            console.warn('This browser refused to store resource bytes as blobs; storing them in each entry.');
+          blobsRefused.add(this.#data);
+          return stored;
+        }
+        for (const [sha256, blob] of put) markChecked(sha256, blob.size);
+        if (put.length) blobsStored.add(this.#data);
+        // Read back in a transaction of its own: the store's `Blob`s, which the browser keeps on disk.
+        const reading = db.transaction('blobs');
+        const read = transactionComplete(reading, this.#stallMs);
+        const store = reading.objectStore('blobs');
+        for (const sha256 of checked.keys()) {
+          const request = store.get(sha256);
+          request.onsuccess = () => {
+            const value = request.result as unknown;
+            if (value instanceof Blob && wasChecked(sha256, value.size)) stored.set(sha256, value);
+          };
+        }
+        await read;
+        return stored;
+      })
+      .finally(() => {
+        turn?.();
+        release();
+      });
+    this.#writes = written;
+    return written;
+  }
+  /**
    * Deletes the blobs that no stored document or autosave names and no tab holds (stories E3-19 and E3-20). It runs
    * after every change to the library (`saveDocument`, `removeDocument`), in the background, and one call at a time: a
    * call made while one runs runs once more after it, and calls made meanwhile share that run.
