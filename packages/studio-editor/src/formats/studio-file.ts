@@ -145,16 +145,15 @@ export async function readStudioFile(
   }
 }
 
-/** `document` without its resources' bytes, which go into `data`: canonical base64 as checked bytes, other text as it is. */
+/**
+ * `document` without its resources' bytes, which go into `data` checked: `validate` checked them against their hashes
+ * and lengths, and accepts only canonical base64 (the module decodes it strictly), which has one reading.
+ */
 function adoptFlatResources(document: StudioDocument, data: ResourceData): StudioDocument {
   if (!document.resources) return document;
   const resources = document.resources.map(({ dataBase64, ...resource }) => {
-    if (dataBase64 !== undefined) {
-      // `validate` checked the bytes against the hash and length; canonical base64 has one reading, so they are these.
-      const bytes = canonicalBytes(dataBase64);
-      if (bytes) data.putBytes(resource.sha256, bytes, resource.mediaType, true);
-      else data.putText(resource.sha256, dataBase64, resource.mediaType);
-    }
+    const bytes = dataBase64 === undefined ? undefined : canonicalBytes(dataBase64);
+    if (bytes) data.putBytes(resource.sha256, bytes, resource.mediaType, true);
     return resource;
   });
   return { ...document, resources };
@@ -353,7 +352,8 @@ async function writeFile(
   const release = data.pin(resources.map((resource) => resource.sha256));
   try {
     if (kind === 'flat') {
-      // Text a file held that is not canonical base64 is written back as it was.
+      // Text that is not canonical base64, which only a v5 file or a design stored before the switch leaves in the
+      // index, is written back as it was; a v6 file's bytes are always canonical.
       const withText = resources.map((resource) => {
         const text = data.rawText(resource.sha256);
         return text === undefined ? resource : { ...resource, dataBase64: text };
