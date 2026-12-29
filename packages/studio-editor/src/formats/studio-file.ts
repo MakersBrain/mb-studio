@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The v6 files the editor opens and saves (story E3-23): a `.mbs` package (E3-17's reader, E3-18's writer, which run
+ * in the engine worker, `engine/package-host.ts`) or a `.mbs.json` flat file (E3-16's reader and writer, on the page).
+ *
+ * - **Open** (`readStudioFile`) chooses the reader by the file's first bytes, a zip's or not, never by its name. A flat
+ *   file's resource bytes go into the page's index (`core/resource-data.ts`) checked, since `validate` checked them
+ *   against their hashes and lengths. A package opens lazily: the index takes each resource the package stores
+ *   (method 0) as a slice of the opened file, unread, and the first page's resources are read and checked at the open,
+ *   as the reader's `firstPage` reads them (S7, "Lazy open from disk"); one another zip tool deflated is read whole.
+ * - **After a package opens**, `copyPackageResources` checks the rest of its resources in the engine worker, in the
+ *   background, then copies the index's checked bytes into the blob store (`EditorDatabase.storeBlobs`) and moves the
+ *   index to the store's copies, which a save, a Drive save and offline use need (S7, "Consequences for the plan").
+ *   The worker's open package keeps each resource it checked, so the next save copies it as a slice, unread.
+ * - **Save** (`writeStudioFile`) writes the open design as either kind: `v6FileDocument` of the document, with the
+ *   index's bytes of each resource. A flat file over 16 MiB is refused with `format.flat_file_too_large`, the caller's
+ *   cue to offer a package.
+ * - **After a save to the same file handle**, the browser no longer reads the old `File` (S7): `reopenPackage` opens
+ *   the saved file and moves the index's slices of the old one to it.
+ *
+ * Nothing here shows anything: the app gives the messages (`studioFileErrorText`, `openedFileNotices`).
+ */
+import { canonicalBytes, resourceData as pageResourceData, type ResourceData } from '../core/resource-data.js';
+import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
+import type { EditorEngine } from '../engine/editor-engine.js';
+import { isEngineError, type EngineError } from '../engine/engine.js';
+import type { OpenedPackageInfo } from '../engine/package-host.js';
+import {
+  PACKAGE_NOTICES,
+  PACKAGE_REFUSALS,
+  PACKAGE_UNSUPPORTED_BROWSER,
+  packageOpenMessage,
+  type PackageErrorCode,
+} from '../engine/package/errors.js';
+import { PACKAGE_MIMETYPE } from '../engine/package/reader.js';
+import { outputDocument } from '../engine/sdk-document.js';
+import { canonicalDocumentJson } from '../model/canonical.js';
+import type { Sha256, StudioDocument } from '../model/generated.js';
+import type { LabelDocument } from '../model/model.js';
+import type { EditorDatabase } from '../persistence/database.js';
+import { flatFileErrorText, readFlatFile, writeFlatFile } from './flat-file.js';
+
+/** The two kinds of Studio file: a `.mbs` package and a `.mbs.json` flat file. */
+export type StudioFileKind = 'package' | 'flat';
+
+/** Each kind's extension. */
+export const STUDIO_FILE_EXTENSIONS = { package: '.mbs', flat: '.mbs.json' } as const satisfies Record<
+  StudioFileKind,
+  string
+>;
+
+/** Each kind's media type: the package contract's, and JSON's, which a download of a flat file uses. */
+export const STUDIO_FILE_MEDIA_TYPES = {
+  package: PACKAGE_MIMETYPE,
+  flat: 'application/json',
+} as const satisfies Record<StudioFileKind, string>;
+
+/** A type of the browser's file pickers (`showOpenFilePicker`, `showSaveFilePicker`). */
+export interface StudioFilePickerType {
+  description: string;
+  accept: Record<string, string[]>;
+}
+
+/** Each kind's type in the file pickers, with E3-23's English copy. */
+export const STUDIO_FILE_TYPES = {
+  package: { description: 'MakersBrain Studio design', accept: { [PACKAGE_MIMETYPE]: ['.mbs'] } },
+  flat: { description: 'MakersBrain Studio flat file', accept: { 'application/json': ['.mbs.json'] } },
+} as const satisfies Record<StudioFileKind, StudioFilePickerType>;
+
+/**
+ * What a file input accepts: both extensions and both media types, and `.json`, which a flat file downloaded under
+ * another name keeps.
+ */
+export const STUDIO_FILE_ACCEPT = `.mbs,.mbs.json,.json,${PACKAGE_MIMETYPE},application/json`;
+
+/** The zip signatures a file can start with: a local header, an empty archive's end record, a spanning marker. */
+const ZIP_SIGNATURES = [
+  [0x50, 0x4b, 0x03, 0x04],
+  [0x50, 0x4b, 0x05, 0x06],
+  [0x50, 0x4b, 0x07, 0x08],
+];
+
+/**
+ * The kind of `file` by its first bytes: a package when they are a zip's, a flat file otherwise, whatever its name.
+ * A zip that is no package is refused by the package reader, and anything else by the flat reader.
+ */
+export async function studioFileKind(file: Blob): Promise<StudioFileKind> {
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  return ZIP_SIGNATURES.some((signature) => signature.every((byte, index) => head[index] === byte))
+    ? 'package'
+    : 'flat';
+}
+
+/** A package the editor opened, as the engine worker keeps it open. */
+export interface OpenedPackageFile {
+  /** The open package, in the engine worker. */
+  readonly info: OpenedPackageInfo;
+  /** The file it was opened from. */
+  readonly file: Blob;
+  /** The slice of `file` the index took for each resource the package stores, by SHA-256. */
+  readonly slices: ReadonlyMap<Sha256, Blob>;
+}
+
+/** A file `readStudioFile` opened. */
+export interface OpenedStudioFile {
+  readonly kind: StudioFileKind;
+  /** The design, as the editor holds it (`fromV6Document`); its resources' bytes are in the index. */
+  readonly document: LabelDocument;
+  /** For a package: the open package, which a save copies resources from and `closePackage` lets go. */
+  readonly package?: OpenedPackageFile;
+}
+
+/** What opening and saving a file takes of the editor's engine. */
+export type StudioFileEngine = Pick<EditorEngine, 'validate' | 'packages'>;
+
+/**
+ * Opens `file` as the module's comment says. Rejects with an `EngineError`: a flat file's (`FLAT_FILE_ERRORS`), a
+ * package's refusal (`studioFileErrorText` gives the message of both), or the engine's own.
+ */
+export async function readStudioFile(
+  file: Blob,
+  engine: StudioFileEngine,
+  data: ResourceData = pageResourceData,
+): Promise<OpenedStudioFile> {
+  if ((await studioFileKind(file)) === 'flat') {
+    const document = await readFlatFile(file, engine);
+    return { kind: 'flat', document: fromV6Document(adoptFlatResources(document, data)) };
+  }
+  const info = await engine.packages.openPackage(file);
+  try {
+    const slices = adoptPackageSlices(info, file, data);
+    const opened: OpenedPackageFile = { info, file, slices };
+    // The first page's resources, read and checked now, as the reader's `firstPage` reads them: a refusal refuses the
+    // open, and the canvas shows the page at once.
+    await engine.packages.checkPackageResources(info.id, info.firstPage);
+    await adoptChecked(opened, info.firstPage, engine, data);
+    return { kind: 'package', document: fromV6Document(info.document), package: opened };
+  } catch (error) {
+    await engine.packages.closePackage(info.id).catch(() => {});
+    throw error;
+  }
+}
+
+/** `document` without its resources' bytes, which go into `data`: canonical base64 as checked bytes, other text as it is. */
+function adoptFlatResources(document: StudioDocument, data: ResourceData): StudioDocument {
+  if (!document.resources) return document;
+  const resources = document.resources.map(({ dataBase64, ...resource }) => {
+    if (dataBase64 !== undefined) {
+      // `validate` checked the bytes against the hash and length; canonical base64 has one reading, so they are these.
+      const bytes = canonicalBytes(dataBase64);
+      if (bytes) data.putBytes(resource.sha256, bytes, resource.mediaType, true);
+      else data.putText(resource.sha256, dataBase64, resource.mediaType);
+    }
+    return resource;
+  });
+  return { ...document, resources };
+}
+
+/** Puts a slice of `file` into `data` for each resource the package stores, unchecked; returns them by hash. */
+function adoptPackageSlices(info: OpenedPackageInfo, file: Blob, data: ResourceData): Map<Sha256, Blob> {
+  const slices = new Map<Sha256, Blob>();
+  const resources = info.document.resources ?? [];
+  for (const { item, span } of info.resources) {
+    if (!span) continue;
+    const resource = resources[item];
+    const slice = file.slice(span[0], span[1], resource.mediaType);
+    data.put(resource.sha256, slice);
+    slices.set(resource.sha256, slice);
+  }
+  return slices;
+}
+
+/**
+ * Marks checked in `data` the resources `items` of `opened` that the engine worker has just checked: a stored one's
+ * slice, which the index holds unless it held the hash before, and a deflated one's bytes, read from the worker.
+ */
+async function adoptChecked(
+  opened: OpenedPackageFile,
+  items: readonly number[],
+  engine: StudioFileEngine,
+  data: ResourceData,
+) {
+  const resources = opened.info.document.resources ?? [];
+  for (const item of items) {
+    const resource = resources[item];
+    const slice = opened.slices.get(resource.sha256);
+    if (slice) {
+      if (data.blob(resource.sha256) === slice) data.put(resource.sha256, slice, true);
+    } else if (!data.checked(resource.sha256)) {
+      const bytes = await engine.packages.readPackageResource(opened.info.id, item);
+      data.putBytes(resource.sha256, bytes, resource.mediaType, true);
+    }
+  }
+}
+
+/** What `copyPackageResources` did. */
+export interface PackageCopy {
+  /** The hashes the blob store holds now, which the index reads from there. */
+  readonly stored: readonly Sha256[];
+  /** The resources the worker refused, with the refusal: their bytes in the file are not the ones the design names. */
+  readonly refused: readonly { sha256: Sha256; error: EngineError }[];
+}
+
+/** What `copyPackageResources` takes beside the package. */
+export interface PackageCopyOptions {
+  engine: StudioFileEngine;
+  data?: ResourceData;
+  /** The browser's database; without one, the resources are checked and stay slices of the file. */
+  database?: Pick<EditorDatabase, 'storeBlobs'>;
+  /** Stops the copy between its steps, once the design is replaced. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Checks the resources of `opened` not checked yet, in the engine worker, and copies them into the blob store, as the
+ * module's comment says. A resource the worker refuses is checked on the page too, so that the index never stores its
+ * bytes; the rest go on. Rejects only where the worker cannot read the file at all, or the package is closed.
+ */
+export async function copyPackageResources(
+  opened: OpenedPackageFile,
+  { engine, data = pageResourceData, database, signal }: PackageCopyOptions,
+): Promise<PackageCopy> {
+  const resources = opened.info.document.resources ?? [];
+  const byEntry = new Map(opened.info.resources.map((resource) => [resource.entry, resource.item]));
+  // Stored entries in the file's order, so that the worker merges their reads, then the deflated ones.
+  const pending = opened.info.resources
+    .filter(({ sha256 }) => !data.checked(sha256))
+    .sort((a, b) => (a.span?.[0] ?? Infinity) - (b.span?.[0] ?? Infinity) || a.item - b.item)
+    .map(({ item }) => item);
+  const refused: { sha256: Sha256; error: EngineError }[] = [];
+  const checked: number[] = [];
+  while (pending.length && !signal?.aborted) {
+    try {
+      await engine.packages.checkPackageResources(opened.info.id, pending);
+      checked.push(...pending.splice(0));
+    } catch (error) {
+      // The worker checks in order: those before the refused one passed, the rest are tried again.
+      const failed = isEngineError(error) ? refusedItem(error, byEntry) : undefined;
+      const at = failed === undefined ? -1 : pending.indexOf(failed);
+      if (at < 0) throw error;
+      checked.push(...pending.splice(0, at));
+      pending.shift();
+      refused.push({ sha256: resources[failed!].sha256, error: error as EngineError });
+    }
+  }
+  if (signal?.aborted) return { stored: [], refused };
+  await adoptChecked(opened, checked, engine, data);
+  // The index's view of a refused resource's bytes, settled on the page, so that it never goes to the blob store.
+  for (const { sha256 } of refused) await data.check(sha256);
+  if (!database || signal?.aborted) return { stored: [], refused };
+  const hashes = resources.map((resource) => resource.sha256).filter((sha256) => data.checked(sha256));
+  const blobs = await database.storeBlobs(hashes);
+  const stored: Sha256[] = [];
+  for (const [sha256, blob] of blobs) {
+    if (data.blob(sha256) !== blob) data.rebase(sha256, blob, true);
+    if (data.blob(sha256) === blob) stored.push(sha256);
+  }
+  return { stored, refused };
+}
+
+/** The resource a refusal of step 8 names: by its index in `resources`, or by its entry's index in the zip. */
+function refusedItem(error: EngineError, byEntry: ReadonlyMap<number, number>): number | undefined {
+  const item = error.details?.item;
+  if (item === undefined) return undefined;
+  return error.details?.field === '/resources' ? item : byEntry.get(item);
+}
+
+/**
+ * Opens `file`, the package just saved over the one `previous` was opened from through the same file handle, whose old
+ * `File` the browser no longer reads (S7), and moves each slice of the old file the index still holds to the same
+ * resource in the new one, unchecked until `copyPackageResources` checks it. Lets `previous` go.
+ */
+export async function reopenPackage(
+  previous: OpenedPackageFile,
+  file: Blob,
+  engine: StudioFileEngine,
+  data: ResourceData = pageResourceData,
+): Promise<OpenedPackageFile> {
+  const info = await engine.packages.openPackage(file);
+  await engine.packages.closePackage(previous.info.id).catch(() => {});
+  const resources = info.document.resources ?? [];
+  const slices = new Map<Sha256, Blob>();
+  for (const { item, span } of info.resources) {
+    if (!span) continue;
+    const resource = resources[item];
+    const slice = file.slice(span[0], span[1], resource.mediaType);
+    slices.set(resource.sha256, slice);
+    const old = previous.slices.get(resource.sha256);
+    if (old && data.blob(resource.sha256) === old) data.rebase(resource.sha256, slice, false);
+    else if (!data.has(resource.sha256)) data.put(resource.sha256, slice);
+  }
+  return { info, file, slices };
+}
+
+/** What `writeStudioFile` takes beside the design. */
+export interface StudioFileWriteOptions {
+  engine: StudioFileEngine;
+  /** `meta.json`'s `generator.version`: the build's version. */
+  generatorVersion: string;
+  /** The package the design was opened from, whose resources a package copies as slices. */
+  opened?: OpenedPackageFile;
+  data?: ResourceData;
+}
+
+/**
+ * Writes `document` as a file of `kind`, as the module's comment says. Rejects with `ResourceDataMissingError` while
+ * the design uses a resource the index lacks (a resource nothing uses is left out, as every output leaves it out), and
+ * with an `EngineError`: the flat writer's (`format.flat_file_too_large` over 16 MiB, `format.resource_data_mismatch`
+ * for bytes that are not the resource's), or the package writer's.
+ */
+export async function writeStudioFile(
+  document: LabelDocument,
+  kind: StudioFileKind,
+  { engine, generatorVersion, opened, data = pageResourceData }: StudioFileWriteOptions,
+): Promise<Blob> {
+  const file = v6FileDocument(outputDocument(document, data));
+  const resources = file.resources ?? [];
+  const release = data.pin(resources.map((resource) => resource.sha256));
+  try {
+    if (kind === 'flat') {
+      // Text a file held that is not canonical base64 is written back as it was.
+      const withText = resources.map((resource) => {
+        const text = data.rawText(resource.sha256);
+        return text === undefined ? resource : { ...resource, dataBase64: text };
+      });
+      const blobs = new Map<Sha256, Blob>();
+      for (const { sha256 } of resources) {
+        const blob = data.blob(sha256);
+        if (blob) blobs.set(sha256, blob);
+      }
+      const bytes = await writeFlatFile({ ...file, resources: withText }, blobs);
+      return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: STUDIO_FILE_MEDIA_TYPES.flat });
+    }
+    const blobs: Record<Sha256, Blob> = {};
+    for (const { sha256, mediaType } of resources) {
+      const blob = data.blob(sha256);
+      if (blob) blobs[sha256] = blob;
+      else {
+        const bytes = await data.bytes(sha256);
+        if (bytes) blobs[sha256] = new Blob([bytes], { type: mediaType });
+      }
+    }
+    const json = new TextEncoder().encode(canonicalDocumentJson(file));
+    const written = await engine.packages.writePackage(json, {
+      generatorVersion,
+      blobs,
+      ...(opened && { opened: opened.info.id }),
+    });
+    return written.type === STUDIO_FILE_MEDIA_TYPES.package
+      ? written
+      : new Blob([written], { type: STUDIO_FILE_MEDIA_TYPES.package });
+  } finally {
+    release();
+  }
+}
+
+const isPackageCode = (code: string): code is PackageErrorCode =>
+  code === PACKAGE_UNSUPPORTED_BROWSER || Object.hasOwn(PACKAGE_REFUSALS, code) || Object.hasOwn(PACKAGE_NOTICES, code);
+
+/**
+ * What the editor says when the file `name` does not open: E3-16's copy for a flat file's refusals, among them an
+ * older Studio file's ("{name} uses an older Studio format and cannot be opened."), and E3-17's for a package's
+ * ("Could not open {name}: " and the contract's message, or the browser floor's message alone). Undefined for any
+ * other error, which the caller reports as it reports other failures.
+ */
+export function studioFileErrorText(error: unknown, name: string): string | undefined {
+  if (!isEngineError(error)) return undefined;
+  const { code } = error;
+  return flatFileErrorText(error, name) ?? (isPackageCode(code) ? packageOpenMessage(name, { code }) : undefined);
+}
+
+/** Whether `document` has a thermal output, which the label printers print. */
+export const hasThermalOutput = (document: Pick<LabelDocument, 'outputs'>): boolean =>
+  document.outputs.some((output) => output.kind === 'thermal');
+
+/** Why **Print** is disabled for a design without a thermal output, as its title and in the status line. */
+export const NO_THERMAL_OUTPUT =
+  'This design has no thermal output. Its other outputs are kept and saved with it. It cannot be printed on a label printer yet.';
+
+/** What the status line says of a design the editor shows only part of: more than one page. */
+export const morePagesNotice = (pages: number) =>
+  `Showing page 1 of ${pages}. The other pages are kept and saved with the design.`;
+
+/** What the status line says once `document` opens: its pages beyond the first, and a missing thermal output. */
+export function openedFileNotices(document: Pick<LabelDocument, 'pages' | 'outputs'>): string[] {
+  const notices: string[] = [];
+  if (document.pages.length > 1) notices.push(morePagesNotice(document.pages.length));
+  if (!hasThermalOutput(document)) notices.push(NO_THERMAL_OUTPUT);
+  return notices;
+}
