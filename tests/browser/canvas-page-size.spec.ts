@@ -149,9 +149,9 @@ test('Show cut line draws the trim line, takes no undo step, and is not saved wi
   await expect(undo).toBeEnabled();
 });
 
-test('Show cut line alone marks the label unsaved, and the autosave does not keep it', async ({ page }) => {
-  // Story E3-14: switching it changes no document. Since story E3-23 the browser keeps the v6 document, which has no
-  // place for it, so the recovered design shows no trim line.
+test('Show cut line leaves the label saved, and the autosave does not keep it', async ({ page }) => {
+  // Story E3-14: switching it changes no document. Since story E3-23 neither a file nor the v6 document the browser
+  // keeps has a place for it, so nothing is unsaved, and the recovered design shows no trim line.
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   await expect(page.locator('.save-state')).toHaveText('Saved', { timeout: 10000 });
@@ -160,8 +160,8 @@ test('Show cut line alone marks the label unsaved, and the autosave does not kee
   const dialog = page.getByRole('dialog', { name: 'Media & zones' });
   await dialog.getByLabel('Show cut line').check();
   await dialog.getByRole('button', { name: 'Close Media & zones' }).click();
-  await expect(page.locator('.save-state')).toHaveText('Unsaved changes');
-  await expect(page.locator('.save-state')).toHaveText('Saved', { timeout: 10000 });
+  await expect(page.getByLabel('Trim line')).toBeVisible();
+  await expect(page.locator('.save-state')).toHaveText('Saved');
   await page.reload();
   await expect(page.locator('footer')).toContainText('Recovered autosave', { timeout: 20000 });
   await expect(page.getByLabel('Trim line')).toHaveCount(0);

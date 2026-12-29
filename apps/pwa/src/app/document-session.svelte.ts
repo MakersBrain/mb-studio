@@ -71,8 +71,6 @@ export function createDocumentSession({
   /** The name of the flat file the last save found grown past 16 MiB, while the editor asks what to do. */
   let grownFlatFile = $state<string | undefined>();
   let savedDocument = $state.raw<LabelDocument | undefined>();
-  /** Show cut line as the last autosave wrote it: a view setting since E3-14, which the saved file still keeps. */
-  let savedCutLine = $state<boolean | undefined>();
   let armed = $state(false);
   let lastTemplateId: string | undefined;
   let lastTemplate: LabelDocument['data'];
@@ -83,9 +81,8 @@ export function createDocumentSession({
    */
   const initial = untrack(() => editor.document);
   const report = (label: string) => (error: unknown) => status(`${label}: ${message(error)}`);
-  const autosave = createAutosaver(database, 1500, report('Autosave unavailable'), 5000, (document, carry) => {
+  const autosave = createAutosaver(database, 1500, report('Autosave unavailable'), 5000, (document) => {
     savedDocument = document;
-    savedCutLine = carry.document.showCutLine === true;
   });
   const templateSaver = debounced(1500, (id: string, template: NonNullable<LabelDocument['data']>) =>
     database.saveTemplate(id, template).catch(report('Records not saved')),
@@ -93,9 +90,8 @@ export function createDocumentSession({
   $effect(() => {
     if (!armed) return;
     const document = editor.document;
-    // Switching Show cut line changes the saved file but not the document (story E3-14): it is autosaved too, with the
-    // carry's document values as they are now, which go with this document.
-    void editor.view.showCutLine;
+    // Show cut line is a view setting (story E3-14) that v6 files and the stored form no longer keep (story E3-23):
+    // switching it neither autosaves nor marks the design unsaved.
     untrack(() => autosave(document, { ...editor.carry, document: { ...editor.carry.document } }));
   });
   $effect(() => {
@@ -170,11 +166,7 @@ export function createDocumentSession({
       return grownFlatFile;
     },
     get saveState() {
-      return !armed
-        ? ''
-        : editor.document === savedDocument && editor.view.showCutLine === savedCutLine
-          ? 'Saved'
-          : 'Unsaved changes';
+      return !armed ? '' : editor.document === savedDocument ? 'Saved' : 'Unsaved changes';
     },
     async start() {
       try {
