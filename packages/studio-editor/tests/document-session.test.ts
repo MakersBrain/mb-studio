@@ -405,6 +405,29 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.save).toHaveBeenLastCalledWith(next, { ...checked, modified: 8, fingerprint: replaced });
   });
 
+  it('stores the design a file was written for, though another design replaced it during the write', async () => {
+    const f = fixture();
+    const saved = { ...defaultDocument(), title: 'Original file' };
+    f.editor.replace(saved, emptyCarry());
+    flushSync();
+    const write = deferred<Awaited<ReturnType<typeof f.files.save>>>();
+    vi.mocked(f.files.save).mockReturnValueOnce(write.promise);
+    const first = f.session.save();
+    await Promise.resolve();
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    write.resolve({ kind: 'flat', handle: handleOf('Label.mbs.json'), modified: 8 });
+    await first;
+    expect(f.database.saveDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Original file' }),
+      expect.anything(),
+    );
+    expect(f.status).not.toHaveBeenCalledWith('Saved');
+    // The design that replaced it is linked to no file: its Save opens the picker.
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, { kind: 'package' });
+  });
+
   it('keeps the time and content a save wrote where the storage then fails, so the next Save writes without asking', async () => {
     const f = fixture();
     const handle = handleOf('Shelf tags.mbs.json');

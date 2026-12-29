@@ -206,7 +206,11 @@ export function createDocumentSession({
         ...(target === 'copy' && file?.handle && { startIn: file.handle }),
         ...(opened && { opened }),
       });
-      if (editor.documentSession !== session) return;
+      if (editor.documentSession !== session) {
+        // Another design replaced this one while its file was written: the library keeps what was saved all the same.
+        await database.saveDocument(document, carry);
+        return;
+      }
       // The file is written: the link follows it at once, whatever the browser's storage and the reopen below do, so
       // that the next save compares the file with what this one wrote.
       const name = saved.handle?.name ?? (same && target !== 'copy' ? file.name : undefined);
@@ -225,7 +229,7 @@ export function createDocumentSession({
         () => undefined,
         (error: unknown) => ({ error }),
       );
-      if (linked !== next) return;
+      if (linked !== next || editor.documentSession !== session) return;
       // A package written over the file it was opened from, which then no longer reads (S7): through the same
       // handle, or picked in the save picker after an Upload, which only a read of the old file tells. The package
       // opens again from the new file, and its resources are copied from there.
@@ -238,7 +242,7 @@ export function createDocumentSession({
         copying?.abort();
         copying = undefined;
         const reopened = await files.reopen(opened, await saved.handle.getFile());
-        if (linked !== next) return files.close(reopened);
+        if (linked !== next || editor.documentSession !== session) return files.close(reopened);
         linked = { ...next, package: reopened };
         copyResources(linked as LinkedFile & { package: OpenedPackageFile });
       }
