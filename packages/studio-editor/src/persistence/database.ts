@@ -175,17 +175,17 @@ async function throwIfUnreadable(blobs: Iterable<Blob>): Promise<void> {
  * Reads each of `blobs`, by SHA-256, in full, after a write of them failed (story E3-23): Firefox aborts the commit of
  * a slice of a file that changed on disk, whose first byte still reads, so `throwIfUnreadable` passes it. Rejects with
  * the browser's error of the first that no longer reads in full, or with a `NotReadableError` for one whose bytes no
- * longer hash to it: the file changed, as `throwIfUnreadable` says, and no refusal of Blobs. Else gives a copy in
- * memory of each, which the write tries once more: a copy holds bytes, never a reference to a file. Only a write that
- * failed reads its blobs so, one at a time.
+ * longer hash to it: the file changed, as `throwIfUnreadable` says, and no refusal of Blobs. Else gives, where `copy`,
+ * a copy in memory of each, which the write tries once more: a copy holds bytes, never a reference to a file. Only a
+ * write that failed reads its blobs so, one at a time.
  */
-async function readInFull(blobs: Iterable<[string, Blob]>): Promise<Map<string, Blob>> {
+async function readInFull(blobs: Iterable<[string, Blob]>, copy: boolean): Promise<Map<string, Blob>> {
   const copies = new Map<string, Blob>();
   for (const [sha256, blob] of blobs) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if ((await sha256Hex(bytes)) !== sha256)
       throw new DOMException('The bytes changed since they were checked.', 'NotReadableError');
-    copies.set(sha256, new Blob([bytes], { type: blob.type }));
+    if (copy) copies.set(sha256, new Blob([bytes], { type: blob.type }));
   }
   return copies;
 }
@@ -546,7 +546,7 @@ export class EditorDatabase {
         let attempt = await write(checked);
         if (attempt.failed) {
           // Every blob it tried, read in full: one that does not read is the file changed, whatever the browser said.
-          const copies = await readInFull(checked);
+          const copies = await readInFull(checked, !attempt.refused);
           if (!attempt.refused) attempt = await write(copies);
         }
         if (attempt.failed) {
@@ -741,7 +741,7 @@ export class EditorDatabase {
         let attempt = await write(stored);
         if (attempt.failed) {
           // Every blob it tried, read in full, as `storeBlobs` does.
-          const copies = await readInFull(stored);
+          const copies = await readInFull(stored, !attempt.refused);
           if (!attempt.refused) attempt = await write(copies);
         }
         if (!attempt.failed) {

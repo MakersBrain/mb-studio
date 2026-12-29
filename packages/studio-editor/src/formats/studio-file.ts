@@ -162,8 +162,15 @@ async function openPackageFile(file: Blob, engine: StudioFileEngine, data: Resou
   try {
     // The first page's resources, read and checked now in the worker, as the reader's `firstPage` reads them: a
     // refusal refuses the open before the index takes anything, and the canvas shows the page at once, from the
-    // checked bytes the worker gives, which no longer depend on the file.
-    const firstPage = await engine.packages.checkPackageResources(info.id, info.firstPage);
+    // checked bytes the worker gives, which no longer depend on the file. They come in calls of 8 MiB at most, as the
+    // background check's, each call's bytes kept as Blobs at once, so that the page's heap holds one call's.
+    const resources = info.document.resources ?? [];
+    const firstPage: Blob[] = [];
+    for (let at = 0; at < info.firstPage.length;) {
+      const batch = checkBatch(info.firstPage.slice(at), resources);
+      firstPage.push(...ownBlobs(batch, await engine.packages.checkPackageResources(info.id, batch), resources));
+      at += batch.length;
+    }
     const slices = adoptPackageSlices(info, file, data);
     const opened: OpenedPackageFile = { info, file, slices };
     adoptChecked(opened, info.firstPage, firstPage, data);
@@ -218,27 +225,33 @@ function adoptPackageSlices(info: OpenedPackageInfo, file: Blob, data: ResourceD
   return slices;
 }
 
-/**
- * Puts into `data`, checked, the bytes `bytes` of the resources `items` of `opened`, which the engine worker has just
- * checked (`checkPackageResources`), as `Blob`s of their own: in place of the slice of the file the index holds, and of
- * whatever bytes it holds for the hash unchecked, as those a refused open of a damaged copy left. The design then no
- * longer reads the file for them: a slice of a file that changed on disk no longer reads, and some browsers store a
- * slice in IndexedDB as a reference to the file, not a copy (Chromium's private windows, S7). Text the index holds,
- * which only a v5 file leaves, stays.
- */
-function adoptChecked(
-  opened: OpenedPackageFile,
+/** The checked `bytes` of the resources `items`, which the engine worker gave, as Blobs of their media types. */
+function ownBlobs(
   items: readonly number[],
   bytes: readonly Uint8Array[],
-  data: ResourceData,
-) {
+  resources: readonly { mediaType: string }[],
+): Blob[] {
+  return items.map(
+    (item, index) => new Blob([bytes[index] as Uint8Array<ArrayBuffer>], { type: resources[item].mediaType }),
+  );
+}
+
+/**
+ * Puts into `data`, checked, the Blobs `blobs` of the resources `items` of `opened`, made of the bytes the engine
+ * worker has just checked (`checkPackageResources`, `ownBlobs`): in place of the slice of the file the index holds,
+ * and of whatever bytes it holds for the hash unchecked, as those a refused open of a damaged copy left. The design
+ * then no longer reads the file for them: a slice of a file that changed on disk no longer reads, and some browsers
+ * store a slice in IndexedDB as a reference to the file, not a copy (Chromium's private windows, S7). Text the index
+ * holds, which only a v5 file leaves, stays.
+ */
+function adoptChecked(opened: OpenedPackageFile, items: readonly number[], blobs: readonly Blob[], data: ResourceData) {
   const resources = opened.info.document.resources ?? [];
   items.forEach((item, index) => {
-    const { sha256, mediaType } = resources[item];
+    const { sha256 } = resources[item];
     const slice = opened.slices.get(sha256);
-    const own = () => new Blob([bytes[index] as Uint8Array<ArrayBuffer>], { type: mediaType });
-    if (slice && data.blob(sha256) === slice) data.rebase(sha256, own(), true);
-    else if (!data.checked(sha256) && (!slice || data.rawText(sha256) === undefined)) data.put(sha256, own(), true);
+    if (slice && data.blob(sha256) === slice) data.rebase(sha256, blobs[index], true);
+    else if (!data.checked(sha256) && (!slice || data.rawText(sha256) === undefined))
+      data.put(sha256, blobs[index], true);
   });
 }
 
@@ -301,6 +314,8 @@ async function copyResources(
   };
   const checkedOf = (items: readonly number[]) =>
     items.map((item) => resources[item].sha256).filter((sha256) => data.checked(sha256));
+  // The bytes the index holds checked already first, the first page's that the open kept in memory among them.
+  await store(checkedOf(resources.map((_, item) => item)));
   while (pending.length && !signal?.aborted) {
     const batch = checkBatch(pending, resources);
     let bytes: Uint8Array[];
@@ -318,14 +333,14 @@ async function copyResources(
     }
     pending.splice(0, batch.length);
     if (signal?.aborted) break;
-    adoptChecked(opened, batch, bytes, data);
+    adoptChecked(opened, batch, ownBlobs(batch, bytes, resources), data);
     // Stored at once, so that the page holds the bytes of one call in memory at most, not the whole package's.
     await store(checkedOf(batch));
   }
   if (signal?.aborted) return { stored, refused };
   // The index's view of a refused resource's bytes, settled on the page, so that it never goes to the blob store.
   for (const { sha256 } of refused) await data.check(sha256);
-  // The rest the index holds checked: the first page's, which the open checked, and those checked before.
+  // Those the page checked meanwhile, as an autosave does.
   await store(checkedOf(resources.map((_, item) => item)).filter((sha256) => !stored.includes(sha256)));
   return { stored, refused };
 }
