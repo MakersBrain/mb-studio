@@ -177,6 +177,22 @@ async function centralDirectoryStart(file: Blob): Promise<number> {
 }
 
 /**
+ * A save the user stopped (story E3-23): the save picker closed without a choice, or a write the browser stopped,
+ * whose `AbortError` is its `cause`. Nothing was written, and the editor says nothing. Any other `AbortError`, as a
+ * read the browser aborted, is no cancel, and is said.
+ */
+export class SaveCancelledError extends Error {
+  constructor(cause: unknown) {
+    super('The save was cancelled.', { cause });
+    this.name = 'SaveCancelledError';
+  }
+}
+
+/** `error` as the save picker or a writable rejects with it: an `AbortError` is the save cancelled. */
+const cancelled = (error: unknown): unknown =>
+  error instanceof DOMException && error.name === 'AbortError' ? new SaveCancelledError(error) : error;
+
+/**
  * Save found the file it would write over changed since the design was opened from it or last saved to it: both its
  * `lastModified` and its content (story E3-23, question 20). Nothing was written; the editor asks whether to replace
  * the file or save the design as a new one.
@@ -308,7 +324,11 @@ async function lastModified(handle: FileSystemFileHandle): Promise<number | unde
  * so a refusal after it (`format.flat_file_too_large`, a package's, `file.changed`, `ResourceDataMissingError`, a
  * worker that stopped) would leave an empty file where the user chose. The picker offers the flat type only where the
  * flat file fits, and a name of the other kind writes that kind once picked. A write that fails is aborted, so the
- * browser leaves the file as it was; one that cannot read the opened file rejects with `file.changed`.
+ * browser leaves the file as it was; one that cannot read the opened file rejects with `file.changed`. The picker
+ * closed without a choice, or a write the browser stopped, rejects with `SaveCancelledError`.
+ *
+ * The fingerprint of what is written is taken before the write: a package written over the file it was opened from
+ * holds slices of that file, which no longer read once the write replaced it.
  */
 export async function saveDocument(document: LabelDocument, options: SaveDocumentOptions): Promise<SavedDocumentFile> {
   const {
@@ -336,12 +356,19 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
         ? { types: studioFileTypes(options.kind) }
         : { types: [STUDIO_FILE_TYPES.package], excludeAcceptAllOption: true }),
       ...(startIn && { startIn }),
+    }).catch((error: unknown) => {
+      throw cancelled(error);
     });
   }
   const kind = (handle && handle !== existing && studioFileKindOfName(handle.name)) || options.kind;
   const contents = built[kind] ?? (await writeStudioFile(document, kind, write));
   if (handle) {
-    const writable = await handle.createWritable();
+    const writtenFingerprint = await fileFingerprint(contents, kind).catch((error: unknown) => {
+      throw isFileReadError(error) ? fileChangedError() : error;
+    });
+    const writable = await handle.createWritable().catch((error: unknown) => {
+      throw cancelled(error);
+    });
     try {
       await writable.write(contents);
       await writable.close();
@@ -349,16 +376,15 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
       await Promise.resolve()
         .then(() => writable.abort())
         .catch(() => {});
-      throw isFileReadError(error) ? fileChangedError() : error;
+      throw isFileReadError(error) ? fileChangedError() : cancelled(error);
     }
     const written = await lastModified(handle);
-    return {
-      kind,
-      handle,
-      ...(written !== undefined && { modified: written, fingerprint: await fileFingerprint(contents, kind) }),
-    };
+    return { kind, handle, ...(written !== undefined && { modified: written, fingerprint: writtenFingerprint }) };
   }
-  downloadBytes(new Uint8Array(await contents.arrayBuffer()), {
+  const bytes = await readFileBytes(contents).catch((error: unknown) => {
+    throw isFileReadError(error) ? fileChangedError() : error;
+  });
+  downloadBytes(new Uint8Array(bytes), {
     filename: suggestedName,
     mimeType: STUDIO_FILE_MEDIA_TYPES[kind],
   });

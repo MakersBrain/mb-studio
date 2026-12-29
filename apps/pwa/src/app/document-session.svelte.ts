@@ -6,6 +6,7 @@ import {
   fileErrorMessage,
   FileChangedSinceError,
   type FileFingerprint,
+  SaveCancelledError,
   missingBytesNotice,
   openedFileNotices,
   studioFileErrorText,
@@ -224,28 +225,37 @@ export function createDocumentSession({
         ...(opened && { package: opened }),
       };
       linked = next;
-      // A failure of the storage is said beside "Saved": the file holds the design.
-      const stored = await database.saveDocument(document, carry).then(
-        () => undefined,
-        (error: unknown) => ({ error }),
-      );
-      if (linked !== next || editor.documentSession !== session) return;
       // A package written over the file it was opened from, which then no longer reads (S7): through the same
-      // handle, or picked in the save picker after an Upload, which only a read of the old file tells. The package
-      // opens again from the new file, and its resources are copied from there.
+      // handle, or picked in the save picker after an Upload, which only a read of the old file tells. The copy from
+      // the old file stops at once, and the package opens again from the saved file before the design is stored, so
+      // that the storage, which checks the bytes it has not, and then the copy read the saved file, never the old one.
+      let current = next;
       if (
         saved.kind === 'package' &&
         saved.handle &&
         opened &&
         (saved.handle === file?.handle || !(await stillReads(opened.file)))
       ) {
-        copying?.abort();
-        copying = undefined;
+        if (linked === next) {
+          copying?.abort();
+          copying = undefined;
+        }
         const reopened = await files.reopen(opened, await saved.handle.getFile());
-        if (linked !== next || editor.documentSession !== session) return files.close(reopened);
-        linked = { ...next, package: reopened };
-        copyResources(linked as LinkedFile & { package: OpenedPackageFile });
+        // Replaced or saved again meanwhile: the package opened again goes; a replaced design is stored all the same.
+        if (linked !== next || editor.documentSession !== session) {
+          files.close(reopened);
+          if (editor.documentSession !== session) await database.saveDocument(document, carry);
+          return;
+        }
+        current = linked = { ...next, package: reopened };
       }
+      // A failure of the storage is said beside "Saved": the file holds the design.
+      const stored = await database.saveDocument(document, carry).then(
+        () => undefined,
+        (error: unknown) => ({ error }),
+      );
+      if (linked !== current || editor.documentSession !== session) return;
+      if (current !== next) copyResources(current as LinkedFile & { package: OpenedPackageFile });
       status(stored ? `Saved. Autosave unavailable: ${message(stored.error)}` : 'Saved');
     } catch (error) {
       if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
@@ -256,8 +266,9 @@ export function createDocumentSession({
         changedFile = file.name;
         return;
       }
-      // The save picker closed without a choice: nothing was written, and there is nothing to say.
-      if (error instanceof DOMException && error.name === 'AbortError') return;
+      // The save picker closed without a choice, or the browser stopped the write: nothing was written, and there is
+      // nothing to say. Any other AbortError is said.
+      if (error instanceof SaveCancelledError) return;
       status(message(error));
     }
   }

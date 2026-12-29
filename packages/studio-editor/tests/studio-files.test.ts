@@ -14,6 +14,7 @@ import {
   studioFileName,
   studioFileTypes,
   StudioFileOpenError,
+  SaveCancelledError,
 } from '../src/formats/files.js';
 import { STUDIO_FILE_MEDIA_TYPES, STUDIO_FILE_TYPES, type StudioFileEngine } from '../src/formats/studio-file.js';
 import { crashedError, type EngineError, type ValidationResult } from '../src/engine/engine.js';
@@ -499,7 +500,7 @@ describe('saving a Studio file (story E3-23)', () => {
     expect(other.abort).toHaveBeenCalledOnce();
   });
 
-  it("says Firefox's aborted read of a file as Chromium's, and leaves a writable's AbortError as it is", async () => {
+  it("says Firefox's aborted read of a file as Chromium's, and a writable's AbortError as a save cancelled", async () => {
     vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
     // Firefox rejects every failed read of a Blob with AbortError: the fingerprint's reads say NotReadableError, which
     // the open and the save report as file.changed.
@@ -518,9 +519,11 @@ describe('saving a Studio file (story E3-23)', () => {
       expect(failure, kind).toBeInstanceOf(DOMException);
       expect((failure as DOMException).name, kind).toBe('NotReadableError');
     }
-    // A write the browser stops is no read of the file: its AbortError stays, and is no file.changed.
+    // A write the browser stops is no read of the file: a save cancelled, which the editor does not say, and no
+    // file.changed.
+    const aborted = new DOMException('The write was aborted.', 'AbortError');
     const stopped = async () => {
-      throw new DOMException('The write was aborted.', 'AbortError');
+      throw aborted;
     };
     const { handle, abort } = timedHandle('Shelf.mbs.json', [10], stopped);
     const { engine } = recorder();
@@ -531,9 +534,137 @@ describe('saving a Studio file (story E3-23)', () => {
       engine,
       generatorVersion: 't',
     }).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(DOMException);
-    expect((failure as DOMException).name).toBe('AbortError');
+    expect(failure).toBeInstanceOf(SaveCancelledError);
+    expect((failure as Error).cause).toBe(aborted);
     expect(abort).toHaveBeenCalledOnce();
+  });
+
+  it('says a save cancelled only for the save picker closed and a write stopped, never for another AbortError', async () => {
+    const { engine } = recorder();
+    // The picker closed without a choice.
+    const closed = new DOMException('The user aborted a request.', 'AbortError');
+    vi.stubGlobal('window', {
+      showSaveFilePicker: async () => {
+        throw closed;
+      },
+    });
+    const cancel = await saveDocument(defaultDocument(), { kind: 'flat', engine, generatorVersion: 't' }).catch(
+      (error: unknown) => error,
+    );
+    expect(cancel).toBeInstanceOf(SaveCancelledError);
+    expect((cancel as Error).cause).toBe(closed);
+    // An AbortError of the engine, before any picker, is no cancel: it rejects as it is.
+    const engineAbort = new DOMException('The call was cancelled.', 'AbortError');
+    vi.mocked(engine.packages.writePackage).mockRejectedValueOnce(engineAbort);
+    expect(
+      await saveDocument(defaultDocument(), { kind: 'package', engine, generatorVersion: 't' }).catch(
+        (error: unknown) => error,
+      ),
+    ).toBe(engineAbort);
+    // A writable the browser refuses to open, the user having stopped it, is a save cancelled too.
+    const refused = new DOMException('The request was aborted.', 'AbortError');
+    const handle = {
+      name: 'Shelf.mbs.json',
+      getFile: async () => new File(['{}'], 'Shelf.mbs.json', { lastModified: 10 }),
+      createWritable: async () => {
+        throw refused;
+      },
+    } as unknown as FileSystemFileHandle;
+    const stopped = await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: handle,
+      engine,
+      generatorVersion: 't',
+    }).catch((error: unknown) => error);
+    expect(stopped).toBeInstanceOf(SaveCancelledError);
+    expect((stopped as Error).cause).toBe(refused);
+    // Another refusal of the picker, or of the writable, is no cancel: it rejects as it is, and is said.
+    const blocked = new DOMException('Not allowed here.', 'SecurityError');
+    vi.stubGlobal('window', {
+      showSaveFilePicker: async () => {
+        throw blocked;
+      },
+    });
+    expect(
+      await saveDocument(defaultDocument(), { kind: 'flat', engine, generatorVersion: 't' }).catch(
+        (error: unknown) => error,
+      ),
+    ).toBe(blocked);
+    const full = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    const { handle: quota } = timedHandle('Shelf.mbs.json', [10], async () => {
+      throw full;
+    });
+    expect(
+      await saveDocument(defaultDocument(), {
+        kind: 'flat',
+        existing: quota,
+        modified: 10,
+        engine,
+        generatorVersion: 't',
+      }).catch((error: unknown) => error),
+    ).toBe(full);
+  });
+
+  it("says file.changed where a download's read of the package aborts, as Firefox, which has no save picker, does", async () => {
+    vi.stubGlobal('window', {});
+    const { engine } = recorder();
+    class AbortedPackage extends Blob {
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        return Promise.reject(new DOMException('The operation was aborted. ', 'AbortError'));
+      }
+    }
+    vi.mocked(engine.packages.writePackage).mockResolvedValueOnce(
+      new AbortedPackage(['PK'], { type: STUDIO_FILE_MEDIA_TYPES.package }) as never,
+    );
+    expect(
+      await saveDocument(defaultDocument(), { kind: 'package', engine, generatorVersion: 't' }).catch(
+        (error: unknown) => error,
+      ),
+    ).toEqual(fileChangedError());
+  });
+
+  it('takes the fingerprint of what it writes before the write, which a package over its own file makes unreadable', async () => {
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
+    // A package written from the file it was opened from holds slices of it: once the write replaced the file, they no
+    // longer read, as in Chromium.
+    let replaced = false;
+    class FromTheOpenedFile extends Blob {
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        return replaced
+          ? Promise.reject(new DOMException('The file changed.', 'NotReadableError'))
+          : super.arrayBuffer();
+      }
+      override slice(...args: Parameters<Blob['slice']>): Blob {
+        return new FromTheOpenedFile([super.slice(...args)]);
+      }
+    }
+    const bytes = new Uint8Array(4096).map((_, at) => (at * 13) & 255);
+    const { engine } = recorder();
+    vi.mocked(engine.packages.writePackage).mockResolvedValueOnce(
+      new FromTheOpenedFile([bytes], { type: STUDIO_FILE_MEDIA_TYPES.package }) as never,
+    );
+    const handle = {
+      name: 'Shelf.mbs',
+      getFile: vi.fn(async () => new File([bytes], 'Shelf.mbs', { lastModified: 20 })),
+      createWritable: async () => ({
+        write: async () => {},
+        close: async () => void (replaced = true),
+        abort: vi.fn(),
+      }),
+    };
+    const saved = await saveDocument(defaultDocument(), {
+      kind: 'package',
+      existing: handle as unknown as FileSystemFileHandle,
+      engine,
+      generatorVersion: 't',
+    });
+    expect(replaced).toBe(true);
+    expect(saved).toEqual({
+      kind: 'package',
+      handle,
+      modified: 20,
+      fingerprint: await fileFingerprint(new Blob([bytes]), 'package'),
+    });
   });
 
   it('writes through a handle without a time to compare, and opens no picker, as Replace does', async () => {

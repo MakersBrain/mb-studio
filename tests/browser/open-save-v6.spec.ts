@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { canonicalDocument, canonicalJson } from '../../packages/studio-editor/src/model/canonical.js';
@@ -17,6 +18,8 @@ import { openPanel } from './panels.js';
  * with more than the editor shows opens on its first page and saves the rest back as it was; a design without a thermal
  * output cannot be printed on a label printer. A v5 file does not open, and says why.
  */
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
 
 /** The no-thermal-output sentence (`NO_THERMAL_OUTPUT`, packages/studio-editor/src/formats/studio-file.ts). */
 const NO_THERMAL_OUTPUT =
@@ -103,6 +106,17 @@ function noisePng(width: number, height: number, seed: number) {
 async function fileAction(page: Page, name: string) {
   await page.getByLabel('Editor menus').getByText('File', { exact: true }).click();
   await page.getByLabel('Editor menus').getByRole('button', { name, exact: true }).click();
+}
+/** The status line's message alone: the footer without its online state and its build. */
+function statusLine(page: Page) {
+  return page.locator('footer').evaluate((footer) => {
+    const copy = footer.cloneNode(true) as HTMLElement;
+    copy.querySelector('.build')?.remove();
+    return copy
+      .textContent!.replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[^·]*· /, '');
+  });
 }
 /** Opens `buffer` as the file `name` through the File menu's Upload. */
 async function upload(page: Page, name: string, buffer: Buffer) {
@@ -686,8 +700,8 @@ for (const profile of ['private', 'on disk'] as const)
       expect(await exportFlat(opener)).toBe(before);
       await fileAction(opener, 'Save');
       await opener.getByRole('dialog', { name: 'Save' }).getByRole('button', { name: 'Replace' }).click();
-      await expect(opener.locator('footer')).toContainText('Saved');
-      await expect(opener.locator('footer')).not.toContainText('could not be read');
+      await expect.poll(() => statusLine(opener), { timeout: 20000 }).not.toBe('Exported flat JSON.');
+      expect(await statusLine(opener)).toBe('Saved');
       const saved = await opener.evaluate(async () =>
         Array.from(
           new Uint8Array(
@@ -700,6 +714,131 @@ for (const profile of ['private', 'on disk'] as const)
         ),
       );
       expect(saved).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    } finally {
+      await context.close();
+      if (folder) await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+for (const profile of ['private', 'on disk'] as const)
+  test(`a package saved over its own file before its copy ends says Saved, and saves again (${profile} profile)`, async ({
+    browser,
+    baseURL,
+  }) => {
+    // Story E3-23: the background copy of an opened package reads slices of its file, which the save over that same
+    // file replaces. The save takes its fingerprint before it writes, stops the copy, and opens the package again from
+    // the saved file before the design is stored: the status says Saved alone, and the next save writes. The second
+    // page's 96 MiB keep the copy running when Save is chosen.
+    test.setTimeout(300000);
+    const folder = profile === 'on disk' ? await mkdtemp(join(tmpdir(), 'mb-studio-profile-')) : undefined;
+    const context: BrowserContext = folder
+      ? await chromium.launchPersistentContext(folder, {
+          baseURL,
+          args: ['--no-sandbox'],
+          ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+        })
+      : await browser.newContext({ baseURL });
+    try {
+      await context.addInitScript(() => {
+        localStorage.setItem('mb-studio:view', 'editor');
+        const directory = () => navigator.storage.getDirectory();
+        Object.defineProperty(window, 'showOpenFilePicker', {
+          configurable: true,
+          value: async () => [await (await directory()).getFileHandle('Large.mbs')],
+        });
+        Object.defineProperty(window, 'showSaveFilePicker', {
+          configurable: true,
+          value: async (options: { suggestedName: string }) =>
+            (await directory()).getFileHandle(options.suggestedName, { create: true }),
+        });
+      });
+      // A two-page package, written with the editor's own writer into the origin private file system. A new browser,
+      // for the profile on disk, compiles the engine without the first browser's cache.
+      const builder = await context.newPage();
+      await builder.goto('/');
+      await expect(builder.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 120000 });
+      const hashes = await builder.evaluate(async (base) => {
+        const { loadPrinterSdk } = await import(`${base}apps/pwa/src/app/printer-sdk.ts`);
+        const { writeStudioFile } = await import(`${base}packages/studio-editor/src/formats/studio-file.ts`);
+        const { ResourceData } = await import(`${base}packages/studio-editor/src/core/resource-data.ts`);
+        const { defaultDocument } = await import(`${base}packages/studio-editor/src/model/index.ts`);
+        const { withPage } = await import(`${base}packages/studio-editor/src/model/model.ts`);
+        const { engine } = await loadPrinterSdk();
+        const data = new ResourceData();
+        const resources: { sha256: string; name: string; mediaType: string; byteLength: number }[] = [];
+        const elements = [];
+        for (let index = 0; index < 8; index++) {
+          const bytes = new Uint8Array(12 * 1024 * 1024);
+          for (let at = 0; at < bytes.length; at += 65536) crypto.getRandomValues(bytes.subarray(at, at + 65536));
+          bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+          const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+            byte.toString(16).padStart(2, '0'),
+          ).join('');
+          data.putBytes(sha256, bytes, 'image/png', true);
+          resources.push({ sha256, name: `photo-${index}.png`, mediaType: 'image/png', byteLength: bytes.length });
+          elements.push({
+            ...{ id: `photo-${index}`, name: `photo-${index}`, visible: true, locked: false, type: 'image' },
+            ...{ resource: sha256, fit: 'contain' },
+            transform: { x: 2000, y: 2000, width: 20000, height: 12000, rotation: 0 },
+          });
+        }
+        const first = withPage(defaultDocument('2026-12-29T00:00:00.000Z'), {});
+        const design = {
+          ...first,
+          title: 'Large',
+          pages: [first.pages[0], { ...first.pages[0], id: 'page-2', elements }],
+          resources,
+        };
+        const saved: Blob = await writeStudioFile(design, 'package', { engine, generatorVersion: '0.1.0-test', data });
+        const writable = await (
+          await (await navigator.storage.getDirectory()).getFileHandle('Large.mbs', { create: true })
+        ).createWritable();
+        await writable.write(saved);
+        await writable.close();
+        return resources.map((resource) => resource.sha256);
+      }, `/@fs${root}`);
+      await builder.close();
+
+      const page = await context.newPage();
+      await page.goto('/');
+      await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 120000 });
+      await fileAction(page, 'Open picker');
+      await expect(page.locator('footer')).toContainText('Opened Large', { timeout: 60000 });
+      const opened = await statusLine(page);
+      await page.getByLabel('Document title', { exact: true }).fill('Large edited');
+      await page.getByLabel('Document title', { exact: true }).press('Enter');
+      // The copy of the second page still runs.
+      const copied = Object.keys(await storedBlobs(page)).filter((key) => hashes.includes(key));
+      expect(copied.length).toBeLessThan(hashes.length);
+      await fileAction(page, 'Save');
+      await expect.poll(() => statusLine(page), { timeout: 120000 }).not.toBe(opened);
+      expect(await statusLine(page)).toBe('Saved');
+
+      // The copy, from the saved file, ends: every image's bytes are stored, and read.
+      await expect
+        .poll(
+          async () => {
+            const stored = await storedBlobs(page);
+            return hashes.filter((hash) => stored[hash] === hash).length;
+          },
+          { timeout: 120000 },
+        )
+        .toBe(hashes.length);
+      // The next save writes over the file, and says Saved alone.
+      const svg = page.waitForEvent('download');
+      await fileAction(page, 'Export SVG');
+      await svg;
+      await expect.poll(() => statusLine(page)).toBe('Exported SVG.');
+      await page.getByLabel('Document title', { exact: true }).fill('Large edited twice');
+      await page.getByLabel('Document title', { exact: true }).press('Enter');
+      await fileAction(page, 'Save');
+      await expect.poll(() => statusLine(page), { timeout: 120000 }).not.toBe('Exported SVG.');
+      expect(await statusLine(page)).toBe('Saved');
+      const check = await context.newPage();
+      await check.goto('/');
+      await expect(check.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 120000 });
+      await fileAction(check, 'Open picker');
+      await expect(check.locator('footer')).toContainText('Opened Large edited twice', { timeout: 60000 });
     } finally {
       await context.close();
       if (folder) await rm(folder, { recursive: true, force: true });

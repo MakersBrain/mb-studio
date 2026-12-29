@@ -67,6 +67,7 @@
   "STUDIO_FILE_EXTENSIONS",
   "STUDIO_FILE_MEDIA_TYPES",
   "STUDIO_FILE_TYPES",
+  "SaveCancelledError",
   "SheetPanel",
   "StatusBar",
   "StudioFileOpenError",
