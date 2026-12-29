@@ -12,7 +12,7 @@ import {
   type LabelElement,
   type ResourceFile,
 } from '../model/model.js';
-import { encodeBarcode, encodeQr } from '../core/codes/encoders.js';
+import { barcodeModules, encodeBarcode, encodeQr } from '../core/codes/encoders.js';
 import { elementRootBounds } from '../core/geometry/zones.js';
 import { shapeOutline, shapePathData, shapeVertices } from '../core/geometry/shape-geometry.js';
 import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
@@ -194,13 +194,14 @@ function renderElement(
     const encoded = encodeBarcode(element.data, element.symbology);
     const textHeight = element.humanReadable ? Math.min(height * 0.25, 4) : 0;
     const barHeight = height - textHeight;
-    const unit = width / encoded.pattern.length;
+    // The modules share the box's width, as the engine's scene draws a barcode at its box size (story E4-08): each bar
+    // runs from the edge of its first module to the edge after its last, both measured from the box's side.
+    const modules = barcodeModules(element.data, element.symbology);
+    const edge = (module: number) => n(x + (width * module) / modules.length);
     let path = '';
-    let cursor = x;
-    for (let index = 0; index < encoded.pattern.length; index += 1) {
-      const barWidth = Number(encoded.pattern[index]) * unit;
-      if (index % 2 === 0) path += `M${n(cursor)} ${n(y)}h${n(barWidth)}v${n(barHeight)}h-${n(barWidth)}z`;
-      cursor += barWidth;
+    for (let start = 0, end = 0; start < modules.length; start = end) {
+      while (end < modules.length && modules[end] === modules[start]) end += 1;
+      if (modules[start]) path += `M${edge(start)} ${n(y)}H${edge(end)}V${n(y + barHeight)}H${edge(start)}z`;
     }
     const label = element.humanReadable
       ? `<text x="${n(x + width / 2)}" y="${n(y + height - 0.4)}" text-anchor="middle" font-family="sans-serif" font-size="${n(Math.max(1, textHeight * 0.7))}" fill="${escapeXml(element.color ?? 'black')}">${escapeXml(encoded.text)}</text>`

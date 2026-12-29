@@ -4753,3 +4753,23 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   does not name; `editor.spec.ts`'s asset drag test fails here on main
   too, and `local-api-process.spec.ts` needs cargo, which the web shell
   lacks.
+- 2026-12-29 — Export SVG draws barcodes at their box's width (a fix found
+  in the review of E4-08). The export read `encodeBarcode`'s pattern as one
+  run width a character, which only Code 128's is: EAN-13 and UPC-A give
+  module bits and Code 39 gave module bits with wide elements two modules
+  wide. In a 40 mm box their bars filled 19 to 22 mm and did not read as
+  the code, and Code 128's ran to 73 mm. Each bar now runs between its
+  modules' edges across the box (`barcodeModules`, `core/codes/`), the
+  vector rule of the engine's scene, and Code 39's wide elements are three
+  modules, the engine's. The print shop PNG and the data mapping preview,
+  which draw the SVG, change with it; printing, the thermal preview and
+  Export PNG and PDF send the barcode to the engine and do not change. No
+  thumbnail is drawn from the SVG yet. What changes for users: a barcode in
+  Export SVG, the print shop PNG and the data mapping preview fills its
+  box with the code's bars, and a Code 39's wide bars are three modules
+  wide. Left open, in mb-studio-sdk: the engine's Code 39 table
+  (`codes/barcode.rs`, from v5) draws the start and stop `*` as `%`, and
+  `$`, `/`, `+` and `%` as other characters, so every Code 39 it prints
+  starts and ends with `%`; the SVG draws the standard `*`. Not run here:
+  the visual baselines, which show no barcode, and Firefox and WebKit,
+  which run none of the specs this touches.
