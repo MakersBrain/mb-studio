@@ -247,9 +247,11 @@
   onMount(() => {
     const update = () => (updateAvailable = true);
     window.addEventListener('mb-pwa-update', update);
-    // After the clear of story E3-24, Home tells the user once why the designs kept here are gone.
+    // After the clear of story E3-24, Home tells the user once why the designs kept here are gone. A start that waited
+    // (another tab held the database) leaves alone work begun meanwhile: Home shows the notice when next opened.
+    const before = editor.document;
     void app.start().then(() => {
-      if (app.formatSwitchPending && !routes.home && !routes.launch) routes.openHome();
+      if (app.formatSwitchPending && !routes.home && !routes.launch && editor.document === before) routes.openHome();
     });
     return () => {
       app.dispose();
