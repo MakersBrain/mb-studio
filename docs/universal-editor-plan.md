@@ -4773,3 +4773,51 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   starts and ends with `%`; the SVG draws the standard `*`. Not run here:
   the visual baselines, which show no barcode, and Firefox and WebKit,
   which run none of the specs this touches.
+- 2026-12-29 — E4-50: gradients and patterns on the canvas as they print
+  (decisions 17 and 18 of the E4 stories). The Studio SDK pin moves from
+  499590d to 32fe1ef, E4-06's merge (schema and error codes unchanged).
+  `core/paint-layout.ts` lays out a gradient or a pattern as the scene's
+  `scene/paint.rs` does, a path's box with the cancellation-free roots
+  that mb-studio-sdk's main later took for `cubic_extremes`, and writes
+  each as an SVG paint server in `userSpaceOnUse` millimetres, with stops
+  added between two stops whose colour and alpha both change so that a
+  renderer mixing SVG stops premultiplied stays within about 1/255 of
+  straight mixing (Chromium mixes them straight, CSS premultiplied). Each
+  shape's drawing on the canvas paints its fill and outline with it
+  (`PaintServers.svelte`, `drawingPaints`, kept per drawing by
+  `createDrawingPaints` while the element's type, paints, size and
+  commands are the same, so a move or a nudge does not redraw a drawing's
+  `<defs>`), a path's mapped to its drawing's unit square rather than
+  written in `objectBoundingBox` units, which gives the same layout and
+  the element's box where the geometry spans no width or no height, as the
+  scene does; the CSS background (`--mb-fill`, `fillPaint`, `fillColour`,
+  the radius and polygon clips) is gone. A gradient or pattern page
+  background is drawn by an SVG in the bleed box over the paper colour and
+  the grid (`pageBackgroundPaint`), laid out at the height the page is
+  shown at, a continuous label's prepared length, as the print lays it out
+  on the resolved page; a solid one is drawn as before, and like every
+  page background covers the grid. `formats/svg-export.ts` writes every
+  gradient and pattern with the same layout in page millimetres, a path's
+  too, and an outline's and a background's, which Export SVG, the print
+  shop PNG and the data mapping preview (after E3-22, through the engine's
+  filled record) draw; `engine/thermal-svg.ts` is unchanged.
+  `tests/browser/canvas-paints.spec.ts` draws the shape sampler's `paints`
+  page at 200 % through a test host (`?test-host=document`, since the
+  editor opens no v6 file before E3-23) and holds every pixel inside its
+  49 gradient and pattern shapes, away from edges and 1.5 pixels from a
+  pattern's tile and marks, to the scene fixture within 4/255 (largest
+  3.01 on the canvas, 1.00 for the export in Chromium); a line's outline
+  is left out, its span until E4-05's item 5, and so is the canvas's path
+  outline past its narrower side, as the canvas stretches a path's drawing
+  to its box. resvg (0.47, local, `RESVG` set) draws the export's
+  gradients within 2.15/255 but repeats a pattern's tile at whole pixels
+  (`render_pattern_pixmap`), so 11 of the 19 pattern cases drift past the
+  tolerance at 200 %; CI skips that test. A rectangle with a gradient fill
+  and a pattern outline is held to the scene on the canvas too, each
+  server under an id of its own, and a path whose curves follow a close
+  (the path box restarts at the subpath's start) to the SDK's native
+  scene. No thumbnail is drawn yet (E3-29, E3-35). For users: gradients
+  and patterns show on every shape, outline and background as they print,
+  and the three exports match the canvas; the thermal print changes at
+  E4-22 and Export PDF at E4-28. Not run here: Firefox, WebKit and the
+  visual baselines, none of which shows a gradient, pattern or shape.

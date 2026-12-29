@@ -19,10 +19,18 @@ import { pathSubpaths } from '../core/geometry/canvas-geometry.js';
 import { resolveRun, runLines, storyAlign, storyLineHeight, storyRuns } from '../core/text/text-runs.js';
 import { fontFace } from '../core/text/faces.js';
 import { storyOf, type Bounds, type Story, type StoryRun, type TextElement } from '../model/model.js';
-import { fromMicrometres, fromMillidegrees, fromPermille, fromThousandths } from '../model/units.js';
+import { fromMicrometres, fromMillidegrees, fromPermille } from '../model/units.js';
 import { colourAlpha, colourHex, opaqueHex } from '../core/colour.js';
-import { isPainted, type Painted } from '../core/v5-paint.js';
-import type { ColorRef, Paint, Stroke } from '../model/model.js';
+import {
+  backgroundLayout,
+  elementPaintLayout,
+  layOutPaint,
+  svgPaintServer,
+  type PaintLayout,
+  type SvgPaintServer,
+} from '../core/paint-layout.js';
+import { isPainted } from '../core/v5-paint.js';
+import type { ColorRef, Paint } from '../model/model.js';
 import { documentTexts } from '../engine/sdk-document.js';
 
 /**
@@ -66,14 +74,20 @@ export async function exportSvg(
       element.type !== 'group' && isEffectivelyVisible(document, element),
   );
   const fill = pageBackground(document);
-  const background = fill ? `<rect data-mb="background"${pageRect} fill="${escapeXml(fill)}"/>` : '';
-  const body = `${background}${visible.map((element) => renderElement(document, element, resources, sourceById.get(element.id), options.text)).join('')}${printsRegistrationMarks(document) ? registrationMarks(pageSizeMm(document).width, pageSizeMm(document).height) : ''}`;
+  const paints = new Map(visible.map((element) => [element, elementPaints(document, element)]));
+  const backgroundPaint = pagePaint(document);
+  const background = fill
+    ? `<rect data-mb="background"${pageRect} fill="${escapeXml(fill)}"/>`
+    : backgroundPaint
+      ? `<rect data-mb="background"${pageRect} ${backgroundPaint.attributes}/>`
+      : '';
+  const body = `${background}${visible.map((element) => renderElement(document, element, paints.get(element)!, resources, sourceById.get(element.id), options.text)).join('')}${printsRegistrationMarks(document) ? registrationMarks(pageSizeMm(document).width, pageSizeMm(document).height) : ''}`;
   const clip = pageShape(document) === 'round' ? ' clip-path="url(#media-clip)"' : '';
   const defs = `${options.css ? `<style>${options.css}</style>` : ''}${
     pageShape(document) === 'round'
       ? `<clipPath id="media-clip"><rect${pageRect} rx="${n(Math.min(page.width, page.height) / 2)}"/></clipPath>`
       : ''
-  }${visible.flatMap((element) => gradientDefinition(element)).join('')}${visible.flatMap((element) => patternDefinition(element)).join('')}${visible.flatMap((element) => textPathDefinition(document, element)).join('')}`;
+  }${backgroundPaint?.definition ?? ''}${visible.map((element) => paints.get(element)!.definitions).join('')}${visible.flatMap((element) => textPathDefinition(document, element)).join('')}`;
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${n(page.width)}mm" height="${n(page.height)}mm" viewBox="${n(page.x)} ${n(page.y)} ${n(page.width)} ${n(page.height)}">${defs}<g${clip}>${body}</g></svg>\n`;
   return new TextEncoder().encode(svg);
 }
@@ -81,14 +95,14 @@ export async function exportSvg(
 function renderElement(
   document: LabelDocument,
   element: Exclude<LabelElement, { type: 'group' }>,
+  paints: ElementPaints,
   resources: Map<string, ResourceFile>,
   source?: LabelElement,
   drawText?: (element: TextElement, box: Bounds) => string,
 ): string {
   const { x, y, width, height } = elementRootBounds(document, element);
   const transform = `transform="rotate(${n(fromMillidegrees(element.transform.rotation))} ${n(x + width / 2)} ${n(y + height / 2)})" opacity="${n(opacity(document, element))}"`;
-  const stroke = isPainted(element) ? strokeAttributes(element.stroke) : '';
-  const fill = isPainted(element) && element.fill ? fillAttributes(element, element.fill) : 'fill="none"';
+  const { stroke, fill } = paints;
   const shape = (content: string, extra = '') => `<g ${transform} ${extra}>${content}</g>`;
   if (element.type === 'rectangle')
     return shape(
@@ -273,11 +287,13 @@ function dashArray(dash: 'solid' | 'dashed' | 'dotted' | undefined): string {
  * `effectiveOpacity`); the model holds permille (story E3-10).
  */
 const opacity = (document: LabelDocument, element: LabelElement) => fromPermille(effectiveOpacity(document, element));
-function gradientId(element: LabelElement): string {
-  return `mb-gradient-${element.id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
-}
-function patternId(element: LabelElement): string {
-  return `mb-pattern-${element.id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+/**
+ * The id of the paint server of an element's fill (`mb-gradient-<id>`, `mb-pattern-<id>`) or outline
+ * (`mb-stroke-gradient-<id>`, `mb-stroke-pattern-<id>`).
+ */
+function serverId(element: LabelElement, use: 'fill' | 'stroke', server: SvgPaintServer): string {
+  const kind = server.kind === 'pattern' ? 'pattern' : 'gradient';
+  return `mb-${use === 'stroke' ? 'stroke-' : ''}${kind}-${element.id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
 }
 function textPathDefinition(document: LabelDocument, element: LabelElement): string {
   if (element.type !== 'text' || !element.path) return '';
@@ -293,52 +309,90 @@ function colourAttributes(attribute: 'fill' | 'stroke' | 'stop', colour: ColorRe
   const name = attribute === 'stop' ? 'stop-color' : attribute;
   return `${name}="${opaqueHex(colour)}"${alpha < 1 ? ` ${attribute === 'stop' ? 'stop' : attribute}-opacity="${n(alpha)}"` : ''}`;
 }
-/** The colour a stroke's paint draws a line in: a solid's, a gradient's first stop's, a pattern's foreground. */
-function strokeColour(paint: Paint): ColorRef {
-  return paint.type === 'solid'
-    ? paint.color
-    : paint.type === 'pattern'
-      ? paint.foreground
-      : (paint.stops[0]?.color ?? '#000000');
+/** An element's fill and outline as SVG attributes, and the paint servers they name. */
+interface ElementPaints {
+  fill: string;
+  stroke: string;
+  definitions: string;
 }
-function strokeAttributes(stroke: Stroke | undefined): string {
-  if (!stroke) return 'stroke="none"';
-  return `${colourAttributes('stroke', strokeColour(stroke.paint))} stroke-width="${n(fromMicrometres(stroke.width))}" stroke-dasharray="${dashArray(stroke.dash)}" stroke-linecap="${stroke.cap ?? 'butt'}" stroke-linejoin="${stroke.join ?? 'miter'}"`;
+/** A paint as the value of an SVG attribute, with its paint server when it is a gradient or a pattern. */
+interface ServerPaint {
+  attributes: string;
+  definition: string;
 }
-function fillAttributes(element: LabelElement, fill: Paint): string {
-  if (fill.type === 'pattern') return `fill="url(#${patternId(element)})"`;
-  if (fill.type === 'solid') return colourAttributes('fill', fill.color);
-  return fill.stops.length >= 2
-    ? `fill="url(#${gradientId(element)})"`
-    : colourAttributes('fill', fill.stops[0]?.color ?? '#000000');
+/**
+ * A paint laid out as `layout` says, as every output prints it (story E4-50, decisions 17 and 18 of the E4 stories): a
+ * solid as its colour, a gradient or a pattern as a paint server in `userSpaceOnUse` units, the page's millimetres,
+ * named `id`. A gradient's stops are written so that renderers mix them with straight alpha (`svgStops`).
+ */
+function serverPaint(
+  attribute: 'fill' | 'stroke',
+  paint: Paint,
+  layout: PaintLayout,
+  id: (server: SvgPaintServer) => string,
+): ServerPaint {
+  const laid = layOutPaint(paint, layout);
+  if (laid.type === 'solid') return { attributes: colourAttributes(attribute, laid.color), definition: '' };
+  const server = svgPaintServer(laid);
+  const name = id(server);
+  return { attributes: `${attribute}="url(#${name})"`, definition: paintServerXml(name, server) };
 }
-function gradientDefinition(element: LabelElement): string {
-  const fill = isPainted(element) ? element.fill : undefined;
-  if (!fill || (fill.type !== 'linear' && fill.type !== 'radial') || fill.stops.length < 2) return '';
-  const stops = fill.stops
+/**
+ * The fill and the outline of an element as the export writes them, each paint laid out as the scene lays it out
+ * (`core/paint-layout.ts`): in the element's box on the page for every type but a path, in the box a path's geometry
+ * spans for a path. The element is drawn in page millimetres, turned about its centre by its group's transform, so the
+ * paint turns with it.
+ */
+function elementPaints(document: LabelDocument, element: Exclude<LabelElement, { type: 'group' }>): ElementPaints {
+  if (!isPainted(element)) return { fill: '', stroke: '', definitions: '' };
+  const bounds = elementRootBounds(document, element);
+  // The page's millimetres to micrometres, to the nanometre: the root bounds are micrometres divided by 1,000.
+  const micrometres = (mm: number) => Math.round(mm * 1_000_000) / 1000;
+  const layout = elementPaintLayout(element, {
+    x: micrometres(bounds.x),
+    y: micrometres(bounds.y),
+    width: micrometres(bounds.width),
+    height: micrometres(bounds.height),
+  });
+  const fill = element.fill
+    ? serverPaint('fill', element.fill, layout, (server) => serverId(element, 'fill', server))
+    : { attributes: 'fill="none"', definition: '' };
+  const stroke = element.stroke
+    ? serverPaint('stroke', element.stroke.paint, layout, (server) => serverId(element, 'stroke', server))
+    : { attributes: 'stroke="none"', definition: '' };
+  return {
+    fill: fill.attributes,
+    stroke: element.stroke
+      ? `${stroke.attributes} stroke-width="${n(fromMicrometres(element.stroke.width))}" stroke-dasharray="${dashArray(element.stroke.dash)}" stroke-linecap="${element.stroke.cap ?? 'butt'}" stroke-linejoin="${element.stroke.join ?? 'miter'}"`
+      : stroke.attributes,
+    definitions: fill.definition + stroke.definition,
+  };
+}
+/** A page's background that is a gradient or a pattern, laid out in the page's bleed box as it prints. */
+function pagePaint(document: LabelDocument): ServerPaint | undefined {
+  const page = activePage(document);
+  if (!page.background || page.background.type === 'solid') return undefined;
+  return serverPaint('fill', page.background, backgroundLayout(page.size, page.bleed ?? 0), () => 'mb-background');
+}
+/** A paint server as SVG. */
+function paintServerXml(id: string, server: SvgPaintServer): string {
+  const name = escapeXml(id);
+  const colour = (attribute: string, value: { colour: string; opacity: number }) =>
+    `${attribute}="${escapeXml(value.colour)}"${value.opacity < 1 ? ` ${attribute}-opacity="${n(value.opacity)}"` : ''}`;
+  if (server.kind === 'pattern') {
+    const transform = server.transform ? ` patternTransform="${escapeXml(server.transform)}"` : '';
+    return `<pattern id="${name}" patternUnits="userSpaceOnUse" x="${server.x}" y="${server.y}" width="${server.size}" height="${server.size}"${transform}><rect width="${server.size}" height="${server.size}" ${colour('fill', server.background)}/><path d="${server.marks}" ${colour('fill', server.foreground)}/></pattern>`;
+  }
+  const transform = server.transform ? ` gradientTransform="${escapeXml(server.transform)}"` : '';
+  const stops = server.stops
     .map(
       (stop) =>
-        `<stop offset="${n(Math.max(0, Math.min(1000, stop.offset)) / 10)}%" ${colourAttributes('stop', stop.color)}/>`,
+        `<stop offset="${stop.offset}" stop-color="${escapeXml(stop.colour)}"${stop.opacity < 1 ? ` stop-opacity="${n(stop.opacity)}"` : ''}/>`,
     )
     .join('');
-  return fill.type === 'radial'
-    ? `<radialGradient id="${gradientId(element)}" cx="50%" cy="50%" r="50%">${stops}</radialGradient>`
-    : `<linearGradient id="${gradientId(element)}" x1="0%" y1="0%" x2="100%" y2="0%" gradientTransform="rotate(${n(fromMillidegrees(fill.angle ?? 0))} .5 .5)">${stops}</linearGradient>`;
-}
-function patternDefinition(element: LabelElement): string {
-  const pattern = isPainted(element) ? (element as Painted).fill : undefined;
-  if (!pattern || pattern.type !== 'pattern') return '';
-  const scale = Math.max(0.5, Math.min(20, fromThousandths(pattern.scale ?? 1000)));
-  const dots = colourAttributes('fill', pattern.foreground);
-  const lines = colourAttributes('stroke', pattern.foreground);
-  const background = colourAttributes('fill', pattern.background);
-  const content =
-    pattern.pattern === 'dots'
-      ? `<rect width="${n(scale)}" height="${n(scale)}" ${background}/><circle cx="${n(scale / 2)}" cy="${n(scale / 2)}" r="${n(scale * 0.12)}" ${dots}/>`
-      : pattern.pattern === 'diagonal'
-        ? `<rect width="${n(scale)}" height="${n(scale)}" ${background}/><path d="M-${n(scale * 0.25)} ${n(scale * 0.25)}L${n(scale * 0.25)} -${n(scale * 0.25)}M0 ${n(scale)}L${n(scale)} 0M${n(scale * 0.75)} ${n(scale * 1.25)}L${n(scale * 1.25)} ${n(scale * 0.75)}" ${lines} stroke-width="${n(scale * 0.2)}"/>`
-        : `<rect width="${n(scale)}" height="${n(scale)}" ${background}/><path d="M0 0H${n(scale)}M0 0V${n(scale)}" ${lines} stroke-width="${n(scale * 0.1)}"/>`;
-  return `<pattern id="${patternId(element)}" patternUnits="userSpaceOnUse" width="${n(scale)}" height="${n(scale)}">${content}</pattern>`;
+  return server.kind === 'linearGradient'
+    ? `<linearGradient id="${name}" gradientUnits="userSpaceOnUse" x1="${server.x1}" y1="${server.y1}" x2="${server.x2}" y2="${server.y2}"${transform}>${stops}</linearGradient>`
+    : `<radialGradient id="${name}" gradientUnits="userSpaceOnUse" cx="${server.cx}" cy="${server.cy}" r="${server.r}"${transform}>${stops}</radialGradient>`;
 }
 function pathData(
   element: Extract<LabelElement, { type: 'path' }>,
