@@ -244,6 +244,42 @@ describe('TemplateEngine and the worker', () => {
     expect(engine.evaluate('{{name}}', context)).toEqual({ error: crashed });
   });
 
+  it('asks once more for a call whose crash it kept, once the worker answers another call', async () => {
+    let crashing = true;
+    const host = {
+      ...worker(),
+      evaluate: vi.fn(async (source: string, context: Parameters<typeof inline.evaluate>[1]) => {
+        if (crashing && source === '{{name}}') throw crashed;
+        return inline.evaluate(source, context);
+      }),
+    };
+    const engine = new TemplateEngine(() => ({ worker: host }));
+    for (let read = 0; read < 5; read++) {
+      engine.evaluate('{{name}}', context);
+      await answered();
+    }
+    expect(engine.evaluate('{{name}}', context)).toEqual({ error: crashed });
+    expect(host.evaluate).toHaveBeenCalledTimes(4);
+    // Another call answered: the crash is dropped and the call asked once more, its next crash kept at once.
+    engine.evaluate('{{price}}', context);
+    await answered();
+    expect(engine.evaluate('{{name}}', context)).toBeUndefined();
+    await answered();
+    expect(engine.evaluate('{{name}}', context)).toEqual({ error: crashed });
+    expect(host.evaluate).toHaveBeenCalledTimes(6);
+    // A template's own error is no sign that the worker answers again.
+    engine.evaluate('{{nme}}', context);
+    await answered();
+    expect(engine.evaluate('{{name}}', context)).toEqual({ error: crashed });
+    crashing = false;
+    engine.evaluate('{{price | number:2}}', context);
+    await answered();
+    expect(engine.evaluate('{{name}}', context)).toBeUndefined();
+    await answered();
+    expect(engine.evaluate('{{name}}', context)).toEqual({ value: 'Ada' });
+    expect(host.evaluate).toHaveBeenCalledTimes(9);
+  });
+
   it("keeps a document's error, which the engine gives the same call again", async () => {
     const host = worker();
     const engine = new TemplateEngine(() => ({ worker: host }));

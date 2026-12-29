@@ -37,7 +37,8 @@ const KEPT = 1000;
 const KEY_LENGTH = 256;
 /**
  * How many times in a row a call whose worker failed it for a reason of its own (a worker that stopped, a cancelled or
- * an undescribed call) is asked again before its error is kept, so that a call that stops every worker asks no more.
+ * an undescribed call) is asked again before its error is kept, so that a call that stops every worker asks no more
+ * until the worker answers another call.
  */
 const RETRIES = 3;
 /** How long the engine waits to tell its readers of the worker's answers, so that many answers cause one update. */
@@ -126,7 +127,11 @@ export class TemplateEngine {
     }
     const entry: { outcome?: TemplateOutcome<unknown> } = {};
     this.#kept.set(name, entry);
-    while (this.#kept.size > KEPT) this.#kept.delete(this.#kept.keys().next().value!);
+    while (this.#kept.size > KEPT) {
+      const oldest = this.#kept.keys().next().value!;
+      this.#kept.delete(oldest);
+      this.#failures.delete(oldest);
+    }
     worker(host).then(
       (value) => this.#answered(name, entry, { value }),
       (error: unknown) => this.#answered(name, entry, { error }),
@@ -137,7 +142,8 @@ export class TemplateEngine {
   /**
    * Keeps the worker's answer `result` to the call `name`, and tells what read the call to read it again. An error of
    * the worker's own is not kept, up to `RETRIES` times in a row, so that the read asks again, as of a worker started
-   * again since (`settled`).
+   * again since (`settled`). Such an error kept after them is dropped once the worker answers another call, and the call
+   * asked once more: its next such error is kept at once.
    */
   #answered(name: string, entry: { outcome?: TemplateOutcome<unknown> }, result: TemplateOutcome<unknown>) {
     const failures = 'error' in result && !settled(result.error) ? (this.#failures.get(name) ?? 0) + 1 : 0;
@@ -145,9 +151,13 @@ export class TemplateEngine {
       this.#failures.set(name, failures);
       if (this.#kept.get(name) === entry) this.#kept.delete(name);
     } else {
-      this.#failures.delete(name);
+      if (failures) this.#failures.set(name, RETRIES);
+      else this.#failures.delete(name);
       entry.outcome = result;
     }
+    if ('value' in result)
+      for (const [key, kept] of this.#kept)
+        if (kept.outcome && 'error' in kept.outcome && !settled(kept.outcome.error)) this.#kept.delete(key);
     this.#notify ??= setTimeout(() => {
       this.#notify = undefined;
       this.#answers++;
