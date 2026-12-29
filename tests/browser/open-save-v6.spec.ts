@@ -114,7 +114,7 @@ test('a design made in Studio saves as a .mbs that opens again with the same doc
   expect(await exportFlat(other)).toBe(before);
 });
 
-test('a flat file opened and saved keeps its name, and its file handle', async ({ page }) => {
+test('a flat file opened and saved keeps its name, and its handle while the file is unchanged', async ({ page }) => {
   const fixture = await readFile(
     new URL('../../packages/studio-editor/tests/fixtures/sdk-v5-text.mbs.json', import.meta.url),
     'utf8',
@@ -132,12 +132,14 @@ test('a flat file opened and saved keeps its name, and its file handle', async (
   // With a file handle from the open picker: Save writes through it, without asking where.
   const picked = await page.context().newPage();
   await picked.addInitScript((source) => {
-    const state = { writes: [] as string[], savePickers: 0 };
+    // The file's time, which another program saving over it changes.
+    const state = { writes: [] as string[], savePickers: 0, modified: 1 };
     Object.assign(window, { pickedFile: state });
     const handle = {
       kind: 'file',
       name: 'Picked.mbs.json',
-      getFile: async () => new File([source], 'Picked.mbs.json', { type: 'application/json' }),
+      getFile: async () =>
+        new File([source], 'Picked.mbs.json', { type: 'application/json', lastModified: state.modified }),
       createWritable: async () => ({
         write: async (contents: Blob | string) =>
           void state.writes.push(typeof contents === 'string' ? contents : await contents.text()),
@@ -164,6 +166,11 @@ test('a flat file opened and saved keeps its name, and its file handle', async (
   await expect.poll(async () => (await state()).writes.length).toBe(1);
   expect((await state()).savePickers).toBe(0);
   expect(JSON.parse((await state()).writes[0])).toMatchObject({ version: 6, title: 'Picked again' });
+  // Another program saves over the file: Save asks where, rather than write over its changes.
+  await picked.evaluate(() => void ((Reflect.get(window, 'pickedFile') as { modified: number }).modified = 2));
+  await fileAction(picked, 'Save');
+  await expect.poll(async () => (await state()).savePickers).toBe(1);
+  expect((await state()).writes).toHaveLength(1);
 });
 
 for (const name of ['leaflet-a5', 'shape-sampler-sheets', 'sticker-print-and-cut'])

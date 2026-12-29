@@ -14,6 +14,7 @@ import {
 } from '../src/formats/files.js';
 import type { StudioFileEngine } from '../src/formats/studio-file.js';
 import type { ValidationResult } from '../src/engine/engine.js';
+import { fileChangedError } from '../src/engine/package-host.js';
 import type { StudioDocument } from '../src/model/generated.js';
 
 describe('MakersBrain Studio filenames (story E3-23)', () => {
@@ -134,6 +135,73 @@ describe('saving a Studio file (story E3-23)', () => {
     expect(saved).toEqual({ kind: 'flat', handle });
     expect(written[0].type).toBe('application/json');
     expect(JSON.parse(await written[0].text())).toMatchObject({ format: 'makersbrain.studio', version: 6 });
+  });
+
+  /** A handle of `name` whose file has the times `times`, one per `getFile`, the last one after that. */
+  function timedHandle(name: string, times: number[], write?: (data: Blob | string) => Promise<void>) {
+    const written: Blob[] = [];
+    const abort = vi.fn(async () => {});
+    const handle = {
+      name,
+      getFile: vi.fn(async () => new File(['x'], name, { lastModified: times.length > 1 ? times.shift() : times[0] })),
+      createWritable: async () => ({
+        write: write ?? (async (data: Blob | string) => void written.push(data as Blob)),
+        close: async () => {},
+        abort,
+      }),
+    };
+    return { handle, written, abort };
+  }
+
+  it('writes through the handle while its file is unchanged, and gives the time it has after', async () => {
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
+    const { handle, written } = timedHandle('Shelf.mbs.json', [10, 20]);
+    const { engine } = recorder();
+    const saved = await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: handle,
+      modified: 10,
+      engine,
+      generatorVersion: 't',
+    });
+    expect(saved).toEqual({ kind: 'flat', handle, modified: 20 });
+    expect(written).toHaveLength(1);
+  });
+
+  it('opens the save picker, with the name of the file, where another program saved over it since', async () => {
+    const picked = timedHandle('Shelf copy.mbs.json', [30]);
+    const picker = vi.fn(async (_options: unknown) => picked.handle);
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    const changed = timedHandle('Shelf.mbs.json', [11]);
+    const { engine } = recorder();
+    const saved = await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: changed.handle,
+      modified: 10,
+      engine,
+      generatorVersion: 't',
+    });
+    expect(picker.mock.calls[0][0]).toMatchObject({ suggestedName: 'Shelf.mbs.json' });
+    expect(changed.written).toEqual([]);
+    expect(saved).toEqual({ kind: 'flat', handle: picked.handle, modified: 30 });
+    expect(picked.written).toHaveLength(1);
+  });
+
+  it('aborts a write that fails, so the browser keeps the file, and says the opened file changed', async () => {
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
+    const unreadable = async () => {
+      throw new DOMException('The file could not be read.', 'NotReadableError');
+    };
+    const { handle, abort } = timedHandle('Shelf.mbs.json', [10], unreadable);
+    const { engine } = recorder();
+    const options = { kind: 'flat' as const, existing: handle, modified: 10, engine, generatorVersion: 't' };
+    await expect(saveDocument(defaultDocument(), options)).rejects.toEqual(fileChangedError());
+    expect(abort).toHaveBeenCalledOnce();
+    const other = timedHandle('Other.mbs.json', [10], async () => {
+      throw new Error('Disk full');
+    });
+    await expect(saveDocument(defaultDocument(), { ...options, existing: other.handle })).rejects.toThrow('Disk full');
+    expect(other.abort).toHaveBeenCalledOnce();
   });
 
   it('downloads with the media type of the kind where there is no picker', async () => {

@@ -13,7 +13,7 @@ import {
   type OpenedPackageFile,
   type StudioFileKind,
 } from '@makersbrain/studio-editor';
-import { isEngineError } from '@makersbrain/studio-editor/engine';
+import { PACKAGE_CLOSED, crashedError, isEngineError } from '@makersbrain/studio-editor/engine';
 import type { DocumentFileHandle, DocumentFileService } from './document-files.js';
 import { debounced } from './persistence-timer.js';
 
@@ -41,6 +41,8 @@ interface LinkedFile {
   kind: StudioFileKind;
   name: string;
   handle?: DocumentFileHandle;
+  /** The `lastModified` of the handle's file when the design was opened from it or last saved to it. */
+  modified?: number;
   package?: OpenedPackageFile;
 }
 
@@ -122,20 +124,36 @@ export function createDocumentSession({
   /**
    * Copies the linked package's resources into the blob store in the background (S7, "Consequences for the plan"),
    * which saving and working offline need. A resource whose bytes in the file are not the design's is said in the
-   * status line with E3-17's message; the design stays open, and a save refuses it until it is replaced.
+   * status line with E3-17's message; the design stays open, and a save refuses it until it is replaced. Where the
+   * engine worker that held the package stopped (`package.closed`), the package opens again from the same file in the
+   * next worker and the copy goes on there, once; the user is never told the package closed.
    */
-  function copyResources(file: LinkedFile & { package: OpenedPackageFile }) {
+  function copyResources(file: LinkedFile & { package: OpenedPackageFile }, reopened = false) {
     copying?.abort();
     const controller = (copying = new AbortController());
+    const current = () => !controller.signal.aborted && linked === file;
     files
       .copyResources(file.package, controller.signal)
       .then(({ refused }) => {
         if (controller.signal.aborted || !refused.length) return;
         status(studioFileErrorText(refused[0].error, file.name) ?? message(refused[0].error));
       })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted && linked === file)
-          status(studioFileErrorText(error, file.name) ?? message(error));
+      .catch(async (error: unknown) => {
+        if (!current()) return;
+        if (!reopened && isEngineError(error) && error.code === PACKAGE_CLOSED) {
+          try {
+            const next = await files.reopen(file.package, file.package.file);
+            if (!current()) return files.close(next);
+            linked = { ...file, package: next };
+            return copyResources(linked as LinkedFile & { package: OpenedPackageFile }, true);
+          } catch (again) {
+            error = again;
+            if (!current()) return;
+          }
+        }
+        // A worker that stopped again says so as any stopped call does.
+        if (isEngineError(error) && error.code === PACKAGE_CLOSED) error = crashedError();
+        status(studioFileErrorText(error, file.name) ?? message(error));
       });
   }
   function rememberRecent(id: string) {
@@ -191,6 +209,7 @@ export function createDocumentSession({
           kind: opened.kind,
           name: opened.name,
           ...(opened.handle && { handle: opened.handle }),
+          ...(opened.modified !== undefined && { modified: opened.modified }),
           ...(opened.package && { package: opened.package }),
         };
         status(openedStatus(opened.document));
@@ -221,7 +240,11 @@ export function createDocumentSession({
         const prepared = await prepare(document);
         const saved = await files.save(prepared.document, {
           kind: writing,
-          ...(same && file.handle && { existing: file.handle }),
+          ...(same &&
+            file.handle && {
+              existing: file.handle,
+              ...(file.modified !== undefined && { modified: file.modified }),
+            }),
           ...(same && !file.handle && { suggestedName: file.name }),
           ...(file?.package && { opened: file.package }),
         });
@@ -233,6 +256,7 @@ export function createDocumentSession({
           kind: saved.kind,
           name: name ?? file?.name ?? '',
           ...(saved.handle && { handle: saved.handle }),
+          ...(saved.modified !== undefined && { modified: saved.modified }),
           ...(file?.package && { package: file.package }),
         };
         // A package written over the one it was opened from through the same handle: the old file no longer reads

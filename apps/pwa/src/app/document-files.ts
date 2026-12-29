@@ -26,6 +26,8 @@ export interface DocumentSaveOptions {
   suggestedName?: string;
   /** The package the design was opened from, whose resources a package copies (S7). */
   opened?: OpenedPackageFile;
+  /** The `lastModified` of `existing`'s file when the design was opened from it or last saved to it (`saveDocument`). */
+  modified?: number;
 }
 
 /** The editor's Open and Save of Studio files (story E3-23): a `.mbs` package or a `.mbs.json` flat file of v6. */
@@ -41,8 +43,11 @@ export interface DocumentFileService {
   save(document: LabelDocument, options: DocumentSaveOptions): Promise<SavedDocumentFile>;
   /** Checks an opened package's resources and copies them into the blob store, in the background (S7). */
   copyResources(opened: OpenedPackageFile, signal?: AbortSignal): Promise<PackageCopy>;
-  /** Opens the package just saved through the handle `previous` was opened from, whose old file no longer reads. */
-  reopen(previous: OpenedPackageFile, file: File): Promise<OpenedPackageFile>;
+  /**
+   * Opens `file` as a package in place of `previous`: the package just saved through the handle `previous` was opened
+   * from, whose old file no longer reads, or `previous`'s own file, once the worker that held it stopped.
+   */
+  reopen(previous: OpenedPackageFile, file: Blob): Promise<OpenedPackageFile>;
   /** Lets an opened package go, in the engine worker. */
   close(opened: OpenedPackageFile): void;
 }

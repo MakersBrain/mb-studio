@@ -351,6 +351,54 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.close).toHaveBeenCalledWith(again);
   });
 
+  it("passes the file's time back on a save to its handle, and keeps the time the save gives", async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf' };
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Shelf.mbs.json', handle, modified: 5 }));
+    await f.session.open();
+    f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 9 });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 5 });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 9 });
+  });
+
+  it('opens a package again where the worker that held it stopped, and never says it closed', async () => {
+    const closed = { version: 1 as const, code: 'package.closed', message: 'The package is no longer open.' };
+    const f = fixture();
+    const first = packageFile('first');
+    const again = packageFile('again');
+    f.files.copyResources.mockRejectedValueOnce(closed);
+    f.files.reopen.mockResolvedValueOnce(again);
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    // The same file opens again in the next worker, and the copy goes on from there.
+    await vi.waitFor(() => expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal)));
+    expect(f.files.reopen).toHaveBeenCalledWith(first, first.file);
+    f.files.save.mockResolvedValueOnce({ kind: 'package' });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
+      kind: 'package',
+      suggestedName: 'Design.mbs',
+      opened: again,
+    });
+    // A worker that stops again is said as any stopped call is.
+    const g = fixture();
+    g.files.copyResources.mockRejectedValue(closed);
+    g.files.reopen.mockResolvedValueOnce(again);
+    g.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await g.session.open();
+    await vi.waitFor(() => expect(g.status).toHaveBeenLastCalledWith('The label engine stopped. Try again.'));
+    expect(g.files.reopen).toHaveBeenCalledOnce();
+    for (const call of [...f.status.mock.calls, ...g.status.mock.calls])
+      expect(call[0]).not.toContain('no longer open');
+  });
+
   it('says so when a resource of the package is refused in the background', async () => {
     const f = fixture();
     const refusal = { version: 1 as const, code: 'package.resource_hash', message: 'hash' };

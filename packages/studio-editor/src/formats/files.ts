@@ -11,6 +11,7 @@ import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
 import { readFlatFile, type DocumentValidator } from './flat-file.js';
 import { isEngineError } from '../engine/engine.js';
+import { fileChangedError, isFileReadError } from '../engine/package-host.js';
 import {
   STUDIO_FILE_EXTENSIONS,
   STUDIO_FILE_MEDIA_TYPES,
@@ -34,7 +35,11 @@ import {
 interface FileSystemFileHandle {
   readonly name: string;
   getFile(): Promise<File>;
-  createWritable(): Promise<{ write(data: Blob | string): Promise<void>; close(): Promise<void> }>;
+  createWritable(): Promise<{
+    write(data: Blob | string): Promise<void>;
+    close(): Promise<void>;
+    abort(reason?: unknown): Promise<void>;
+  }>;
 }
 interface PickerWindow extends Window {
   showOpenFilePicker?: (options: unknown) => Promise<FileSystemFileHandle[]>;
@@ -121,6 +126,8 @@ export interface OpenedDocumentFile extends OpenedStudioFile {
   readonly carry: V5Carry;
   readonly name: string;
   readonly handle?: FileSystemFileHandle;
+  /** The file's `lastModified` where it has a handle: a save to the handle passes it back (`SaveDocumentOptions`). */
+  readonly modified?: number;
 }
 
 /** The message of an error of a file or of the engine: an `EngineError` is a plain value with its own `message`. */
@@ -162,7 +169,12 @@ export async function openDocument(
   beforeCheck?.();
   try {
     const opened = await readStudioFile(selected, engine);
-    return { ...opened, carry: emptyCarry(), name: selected.name, ...(handle && { handle }) };
+    return {
+      ...opened,
+      carry: emptyCarry(),
+      name: selected.name,
+      ...(handle && { handle, modified: selected.lastModified }),
+    };
   } catch (error) {
     throw new StudioFileOpenError(selected.name, error);
   }
@@ -176,35 +188,63 @@ export interface SaveDocumentOptions extends StudioFileWriteOptions {
   existing?: FileSystemFileHandle;
   /** The name the picker or the download suggests; `studioFileName` of the title by default. */
   suggestedName?: string;
+  /**
+   * The `lastModified` of the file behind `existing` when the design was opened from it or last saved to it
+   * (`OpenedDocumentFile`, `SavedDocumentFile`). Where the file has another one now, another program or tab saved over
+   * it, and the save picker opens as for a new file, suggesting its name, so that neither its changes nor the
+   * design's are lost.
+   */
+  modified?: number;
 }
 
 /** What `saveDocument` wrote: the kind, and the handle where it wrote through one (undefined for a download). */
 export interface SavedDocumentFile {
   kind: StudioFileKind;
   handle?: FileSystemFileHandle;
+  /** The `lastModified` of the file written through `handle`, for the next save to it (`SaveDocumentOptions`). */
+  modified?: number;
+}
+
+/** The `lastModified` of the file behind `handle`, undefined where the browser cannot read it. */
+async function lastModified(handle: FileSystemFileHandle): Promise<number | undefined> {
+  try {
+    return (await handle.getFile()).lastModified;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * Writes `document` as a file of `options.kind` (`writeStudioFile`): to `existing`, or to the file the save picker
- * gives, which offers both kinds, the asked one first, and writes the kind of the name chosen; or, without a picker,
- * as a download of the kind's media type.
+ * Writes `document` as a file of `options.kind` (`writeStudioFile`): to `existing`, unless the file changed since
+ * (`modified`), or to the file the save picker gives, which offers both kinds, the asked one first, and writes the kind
+ * of the name chosen; or, without a picker, as a download of the kind's media type. A write that fails is aborted, so
+ * the browser leaves the file as it was; one that cannot read the opened file rejects with `file.changed`.
  */
 export async function saveDocument(document: LabelDocument, options: SaveDocumentOptions): Promise<SavedDocumentFile> {
-  const { existing, suggestedName = studioFileName(document.title, '', options.kind), ...write } = options;
+  const { existing, modified, suggestedName = studioFileName(document.title, '', options.kind), ...write } = options;
   assertResolved(document);
-  let handle = existing;
+  const changed = !!existing && modified !== undefined && (await lastModified(existing)) !== modified;
+  let handle = changed ? undefined : existing;
   if (!handle && typeof window !== 'undefined' && (window as PickerWindow).showSaveFilePicker)
     handle = await (window as PickerWindow).showSaveFilePicker!({
-      suggestedName,
+      suggestedName: changed && existing ? existing.name : suggestedName,
       types: studioFileTypes(options.kind),
     });
-  const kind = (handle && !existing && studioFileKindOfName(handle.name)) || options.kind;
+  const kind = (handle && handle !== existing && studioFileKindOfName(handle.name)) || options.kind;
   const contents = await writeStudioFile(document, kind, write);
   if (handle) {
     const writable = await handle.createWritable();
-    await writable.write(contents);
-    await writable.close();
-    return { kind, handle };
+    try {
+      await writable.write(contents);
+      await writable.close();
+    } catch (error) {
+      await Promise.resolve()
+        .then(() => writable.abort())
+        .catch(() => {});
+      throw isFileReadError(error) ? fileChangedError() : error;
+    }
+    const written = await lastModified(handle);
+    return { kind, handle, ...(written !== undefined && { modified: written }) };
   }
   downloadBytes(new Uint8Array(await contents.arrayBuffer()), {
     filename: suggestedName,
