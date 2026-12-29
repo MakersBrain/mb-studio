@@ -4804,9 +4804,11 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   wide. Left open, in mb-studio-sdk: the engine's Code 39 table
   (`codes/barcode.rs`, from v5) draws the start and stop `*` as `%`, and
   `$`, `/`, `+` and `%` as other characters, so every Code 39 it prints
-  starts and ends with `%`; the SVG draws the standard `*`. Not run here:
-  the visual baselines, which show no barcode, and Firefox and WebKit,
-  which run none of the specs this touches.
+  starts and ends with `%`; the SVG draws the standard `*`. (Closed the
+  same day: mb-studio-sdk #54 gives the table the standard's order, and
+  the re-pin to its merge, `933582d`, below, drops the test's workaround.)
+  Not run here: the visual baselines, which show no barcode, and Firefox
+  and WebKit, which run none of the specs this touches.
 - 2026-12-29 — E4-50: gradients and patterns on the canvas as they print
   (decisions 17 and 18 of the E4 stories). The Studio SDK pin moves from
   499590d to 32fe1ef, E4-06's merge (schema and error codes unchanged).
@@ -4958,3 +4960,45 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   package per document session, runs the copy after an open and
   `reopenPackage` after a save to the same handle, and closes the package
   when the design is replaced; the meta.json version is the build tag.
+- 2026-12-29 — The Studio SDK pin moves from `946573c` to `933582d`, the
+  merge of mb-studio-sdk #54, which puts the engine's Code 39 table in the
+  standard's order (the point the Export SVG line above left open), over
+  #49 (E4-14: `measureText`'s pieces in the bitmap face carry `bitmap`, and
+  the result their `cells` as a `Uint8Array`) and #50 (E4-23's PDF
+  backend, which the Studio module builds but does not reach). Nothing
+  mb-studio calls changes: `measureText` is not wired (E4-15) and
+  `TextMetrics` has no pieces yet; the schema is the same, so the
+  generated types change only by the commit they name; `STUDIO_ERROR_CODES`
+  keeps its 56 codes, since the SDK's new error case, Code 39 data that
+  holds `*`, answers `render.barcode`; and the package reference changes
+  only its pin. The Studio module is 4,837,401 bytes raw and 1,397,990
+  brotli in the SDK's CI (npm-wasm-runtime of #54; 4,837,151 and 1,397,974
+  at main's `a577589`), 4,270 and 2,379 more than the 4,833,131 and
+  1,395,611 recorded above at `946573c` (built as that figure was, it is
+  4,836,745 and 1,398,665); the PDF module keeps 3,496,554 and 1,329,039.
+  No record of mb-studio's own moves: no mb-studio fixture holds a Code 39.
+  The records #54 rewrites are the SDK's, which the tests read at the pin
+  and pass: `print-through-pages.test.ts` prints the 33 changed plan
+  records of `records.json` through the editor's print, `check:v6-corpus`
+  the new `elements` raster and its plans, `engine-v6-outputs.test.ts` the
+  3 changed plans of `engine-print.json`, and `engine-v6.test.ts` and the
+  engine worker spec the `elements` page of `engine-v6.json`.
+  `svg-barcode.test.ts` drops its workaround for the old table and holds
+  `A`, `MB-2026 LOT.7` and `A$B/C+D%E` to the engine's modules (all three
+  fail against `946573c`'s build); `encoders.ts` drops its notes on that
+  table. The E4 stories record the fix as a third deliberate change to v5,
+  beside E3-11 and the ellipse fix. For users: printed Code 39 barcodes
+  scan; the thermal print, its preview and Export PNG and PDF of every
+  label with a Code 39 change on purpose. Left open:
+  `print-through-pages.test.ts` fails its case `defaults
+  thermal-plan/tape-12mm p12`, in one host and through the worker: the
+  printer SDK's `page-plans.json` at the printer pin, `13fe0f7`, records
+  that label's page with the old start and stop characters (the page
+  differs only there, by 576 dots). As for the ellipse fix
+  (mb-printer-sdk #59), mb-printer-sdk re-records that case in both copies
+  of the file and `printer-sdk-ref` moves to it; its main is past #60
+  (E4-20), whose error codes E4-21 takes. mb-printer-cli prints the old
+  Code 39 until it re-pins the Studio SDK at or past `933582d`, which
+  rewrites 5 of its plan records. Not run here: Firefox and WebKit, whose
+  engine worker spec renders the `elements` page in CI's engines job, and
+  the visual baselines, which show no barcode.

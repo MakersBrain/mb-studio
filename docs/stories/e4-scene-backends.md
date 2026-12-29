@@ -66,18 +66,26 @@ so whichever of E3-46 and E4-16 lands second changes one path.
   fixtures are re-baselined once, in phase 4, and stay byte-identical from
   then on. Two deliberate breaks land before E4: E3-11's "print matches the
   canvas everywhere" for edited shapes, and the ellipse outline fix (plan 9,
-  settled 2026-12-28). Decision 3 adds four other differences between the
-  canvas and the print to the one re-baseline: unfitted QR codes, 96 dpi
-  drawings, `cover` images and crops. Decision 17 adds a fifth, gradients and
-  patterns laid out as the canvas lays them out, on the one corpus page those
-  drawings already change. In the code, the thermal records are records of v5
-  (`fixtures/v6/converted/README.md`: they "never change, because they record
-  v5"), and v5 does not change in E4. So the v5 records stay as they are; E4
-  adds records of the scene path, and the re-baseline is the list of records
-  where the scene path differs from its reference: the v5 record, or, for the
-  two goldens that print their `v6` raster on purpose (`images` and
-  `image-crop-small`), that raster and its 18 plans in
-  `fixtures/engine-print.json` ("Thermal records", below).
+  settled 2026-12-28). A third deliberate change to v5 lands during E4, after
+  E4-16: the Code 39 fix (mb-studio-sdk #54, merged 2026-12-29) puts v5's
+  Code 39 table in the standard's order, so that every Code 39 starts and
+  stops with `*`, where it printed `%`. It re-records the v5 records of the
+  labels with a Code 39 (`elements.thermal.json`'s `editor`, `saved` and `v6`
+  rasters, and the plan records of `v5/elements`, `golden/codes` and
+  `thermal-plan/tape-12mm`); the scene path draws the fixed table too, so
+  `rebaseline-e4.json` gains nothing. Decision 3 adds four other differences
+  between the canvas and the print to the one re-baseline: unfitted QR codes,
+  96 dpi drawings, `cover` images and crops. Decision 17 adds a fifth,
+  gradients and patterns laid out as the canvas lays them out, on the one
+  corpus page those drawings already change. In the code, the thermal records
+  are records of v5 (`fixtures/v6/converted/README.md`: they "never change,
+  because they record v5"), and v5 changes in E4 only by the Code 39 fix. So
+  the v5 records stay as they are, apart from that fix's; E4 adds records of
+  the scene path, and the re-baseline is the list of records where the scene
+  path differs from its reference: the v5 record, or, for the two goldens
+  that print their `v6` raster on purpose (`images` and `image-crop-small`),
+  that raster and its 18 plans in `fixtures/engine-print.json` ("Thermal
+  records", below).
 - **parley, carried in a MakersBrain fork.** S2 chose parley 0.14. The owner
   decided on 2026-12-28 (plan 9) that E4 pins a MakersBrain fork branch,
   linebender/parley#999's head plus the one-line first-opportunity fix and
@@ -232,7 +240,7 @@ does to it. Paths are mb-studio-sdk's unless marked.
 | Fixture | What it guards | E4 |
 | --- | --- | --- |
 | `fixtures/thermal-plan/records.json` (397 records) | v5 documents through the v5 renderer and the plan (`crates/mb-studio-render/tests/thermal_plan.rs`, reading `tools/convert-v5/fixtures/v5/`, `:96-108`) | Unchanged. Of the 284 records whose documents all have a v6 conversion (the 18 corpus files), E4-16 compares 266 with this file; the 18 that name `v5/images` or `v5/image-crop-small` it compares with `fixtures/engine-print.json`, since the v6 path prints those goldens' `v6` raster on purpose and 13 of their 18 plans differ from this file. The other 113 name v5-only documents (6 render goldens `golden/*`, 2 labels `thermal-plan/*`, 7 `derived/*`); `thermal_plan.rs` keeps guarding them on v5 and E4 does not compare them. |
-| `tools/convert-v5/fixtures/expected/*.thermal.json` (18; `fixtures/v6/corpus/` after E3-46) | v5 rasters: `editor`, `saved`, `editorDrawings`, and a `v6` raster for `images` and `image-crop-small` (`tools/convert-v5/tests/thermal_records.rs`, `projection.rs`; `crates/mb-studio-render/tests/project.rs`) | Unchanged (the ellipse fix re-records them only because it changes v5). E4-16 compares the scene path with `editor`, or `v6` for those two. |
+| `tools/convert-v5/fixtures/expected/*.thermal.json` (18; `fixtures/v6/corpus/` after E3-46) | v5 rasters: `editor`, `saved`, `editorDrawings`, and a `v6` raster for `images` and `image-crop-small` (`tools/convert-v5/tests/thermal_records.rs`, `projection.rs`; `crates/mb-studio-render/tests/project.rs`) | Unchanged (the ellipse fix re-records them only because it changes v5, and the Code 39 fix, mb-studio-sdk #54, re-records `elements.thermal.json` for the same reason). E4-16 compares the scene path with `editor`, or `v6` for those two. |
 | `fixtures/v6/converted/*.thermal.json` (4 copies) | the same records; the README says they never change | Unchanged. |
 | `fixtures/wasm/render-goldens.json` (6 cases) | the v5 renderer | Unchanged. |
 | `fixtures/engine-v6.json` | the Studio module's v6 functions, `renderPage` of each golden held to its thermal record (`crates/mb-studio-wasm/tests/engine_v6.rs`, the Node and Chromium equivalence runs) | E4-22 re-records the `pages` entries whose scene output differs; the test holds `renderPage` to `engine-scene.json` instead of the v5 record. |
