@@ -30,7 +30,7 @@
   import { resolveRun } from '../../core/text/text-runs.js';
   import type { EditorStore } from '../store.svelte.js';
   import {
-    drawingPaints,
+    createDrawingPaints,
     insetOutline,
     outlineViewBox,
     pathD,
@@ -73,6 +73,8 @@
   }: Props = $props();
   /** Makes the ids of the drawings' gradients and patterns unique in the page (story E4-50). */
   const paintIds = $props.id();
+  // A drawing's paints are laid out again only when what they are laid out from changes, not on each move (E4-50).
+  const drawingPaints = createDrawingPaints();
   const drag = $derived(interactions.drag);
   const dragPreviewDelta = $derived(interactions.dragPreviewDelta);
   let cycleState: { x: number; y: number; ids: string[]; index: number } | undefined;

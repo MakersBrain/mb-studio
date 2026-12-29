@@ -8,7 +8,7 @@ import {
   type LabelElement,
 } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
-import { drawingPaints, styleFor } from '../src/ui/canvas/element-style.js';
+import { createDrawingPaints, drawingPaints, styleFor } from '../src/ui/canvas/element-style.js';
 import { CANVAS_PX_PER_MM } from '../src/core/geometry/canvas-geometry.js';
 
 const base = (id: string, opacity?: number) => ({
@@ -168,5 +168,20 @@ describe('the paints of a shape’s drawing', () => {
     expect(paints.stroke.server?.server.kind).toBe('pattern');
   });
 
+  it('gives back the same paints for a moved copy of the element, and lays them out again when they change', () => {
+    const paintsOf = createDrawingPaints();
+    const first = paintsOf(both(), 'p-4');
+    // Every command copies the page, and a move changes only the box's place.
+    const moved = structuredClone(both());
+    moved.transform.x += 5000;
+    expect(paintsOf(moved, 'p-4')).toBe(first);
+    const wider = structuredClone(moved);
+    wider.transform.width += 1000;
+    const resized = paintsOf(wider, 'p-4');
+    expect(resized).not.toBe(first);
+    expect(resized.fill.server?.server).toMatchObject({ x1: 0, x2: 21 });
+    const repainted = { ...wider, stroke: { ...wider.stroke, paint: { ...dots, scale: 3000 } } };
+    expect(paintsOf(repainted, 'p-4').stroke.server?.server).toMatchObject({ size: 3 });
+    expect(paintsOf(repainted, 'p-5')).not.toBe(paintsOf(repainted, 'p-4'));
+  });
 });
-

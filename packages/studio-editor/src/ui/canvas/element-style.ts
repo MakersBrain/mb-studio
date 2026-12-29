@@ -10,6 +10,7 @@ import { elementRootBounds } from '../../core/geometry/zones.js';
 import { colourHex } from '../../core/colour.js';
 import { paintColour, strokeWidthMm } from '../../core/paint.js';
 import { elementPaintLayout, layOutPaint, svgPaintServer, type SvgPaintServer } from '../../core/paint-layout.js';
+import { sameValue } from '../../core/same-value.js';
 import {
   activePage,
   effectiveOpacity,
@@ -102,6 +103,30 @@ export function drawingPaints(
     return { paint: `url(#${server.id})`, server };
   };
   return { fill: drawn(element.fill, 'fill'), stroke: drawn(element.stroke?.paint, 'stroke') };
+}
+/**
+ * `drawingPaints`, which gives back the paints it gave a drawing's `id` last while what they are laid out from is the
+ * same: the element's type, fill, outline paint, width, height and, for a path, its commands. Every command copies the
+ * page, and a move gives each moved element a new place, neither of which changes a drawing's paints, which are laid out
+ * in its own box; the same paints then leave its `<defs>` as they are.
+ */
+export function createDrawingPaints(): typeof drawingPaints {
+  const kept = new Map<string, { from: unknown[]; paints: ReturnType<typeof drawingPaints> }>();
+  return (element, id) => {
+    const from = [
+      element.type,
+      element.fill,
+      element.stroke?.paint,
+      element.transform.width,
+      element.transform.height,
+      element.type === 'path' ? element.commands : undefined,
+    ];
+    const last = kept.get(id);
+    if (last && sameValue(last.from, from)) return last.paints;
+    const paints = drawingPaints(element, id);
+    kept.set(id, { from, paints });
+    return paints;
+  };
 }
 /**
  * The drawing a shape's outline is drawn in on the canvas: its box in millimetres, so that the outline's width, dashes
