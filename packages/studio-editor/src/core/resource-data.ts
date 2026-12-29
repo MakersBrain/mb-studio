@@ -16,9 +16,10 @@
  * Bytes are checked against their hash at most once (`check`), and only checked bytes go to the blob store. The first
  * bytes put under a hash are kept: a checked entry is never replaced, since bytes that hash to a SHA-256 are the only
  * bytes it can name, and an unchecked one only by checked bytes, or by any bytes once its own failed their check, which
- * only a damaged file's do. Other text for an unchecked hash, as a second file holding it gives, has the first form
- * checked: it stays if its bytes hash to the SHA-256, and the new text, if its bytes do, replaces it otherwise, so a
- * damaged file opened first does not damage a good one opened after it. `text`, `bytes` and `check` wait for that.
+ * only a damaged file's do; `rebase` only moves an entry to another blob of the same bytes, as a package's resource
+ * moves from the opened file to the blob store (story E3-23). Other text for an unchecked hash, as a second file
+ * holding it gives, has the first form checked: it stays if its bytes hash to the SHA-256, and the new text, if its
+ * bytes do, replaces it otherwise, so a damaged file opened first does not damage a good one opened after it. `text`, `bytes` and `check` wait for that.
  * So one hash has one form in a page: a file that held the same bytes as other base64 text than the design opened
  * before it, which the Studio module reads alike, is written with the first one's text, as story E3-13 writes the
  * second of two such resources of one file.
@@ -88,6 +89,19 @@ export class ResourceData {
     }
     if (entry && (entry.checked === true || (!checked && entry.checked !== false))) return;
     this.#set(sha256, { mediaType: blob.type, blob, ...(checked ? { checked } : {}) });
+  }
+  /**
+   * Moves the bytes of `sha256` to `blob`, which holds them elsewhere (story E3-23): the blob store's copy of a resource
+   * of an opened package, which the index held as a slice of the file, or the same resource in the package saved over
+   * that file, whose old `File` the browser no longer reads. Only a blob of the same size as the one kept moves, and
+   * `checked` says whether `blob` is checked: the blob store's copy is, the saved file's slice is not until it is
+   * checked again. Returns whether the entry moved; one of text, or of a blob of another size, stays.
+   */
+  rebase(sha256: string, blob: Blob, checked: boolean): boolean {
+    const entry = this.#entries.get(sha256);
+    if (!entry?.blob || entry.blob === blob || entry.blob.size !== blob.size) return false;
+    this.#set(sha256, { mediaType: entry.mediaType, blob, ...(checked ? { checked } : {}) });
+    return true;
   }
   /** Keeps `bytes` under `sha256` as a `Blob` of `mediaType` (`put`). */
   putBytes(sha256: string, bytes: Uint8Array, mediaType: string, checked = false): void {
