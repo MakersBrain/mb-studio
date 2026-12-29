@@ -8,6 +8,7 @@ import {
   type TableParameters,
 } from '../src/engine/engine-methods.js';
 import type { RecordFill } from '../src/engine/module-engine.js';
+import type { OpenedPackageInfo, PackageMethods, WritePackageOptions } from '../src/engine/package-host.js';
 import {
   isEngineError,
   type BuildInfo,
@@ -454,15 +455,33 @@ describe('engine host types', () => {
   type CloneTable<T extends MethodTable> = {
     [M in MethodOf<T>]: [IsStructuredClone<T[M]['args']>, IsStructuredClone<T[M]['result']>];
   };
+  /** The package methods of story E3-23, which take and give a package as a `Blob` and never send it into WASM. */
+  type PackageMethod = keyof PackageMethods;
 
   it('carries only structured-clone data in every request and result of both tables', () => {
     expectTypeOf<CloneTable<EngineMethods>>().toEqualTypeOf<{
       [M in WorkerMethod | WorkerInlineMethod]: [true, true];
     }>();
-    expectTypeOf<CloneTable<TableMethods>>().toEqualTypeOf<{ [M in TableMethod]: [true, true] }>();
+    // `IsStructuredClone` leaves out the `Blob`, which `postMessage` clones but WASM cannot take as JSON: a package
+    // crosses as one, the file opened and the file written, with the blobs of the resources it writes, and the methods
+    // that carry them read and write the package in the worker, never in WASM (story E3-23). The rest is JSON.
+    expectTypeOf<CloneTable<Omit<TableMethods, PackageMethod>>>().toEqualTypeOf<{
+      [M in Exclude<TableMethod, PackageMethod>]: [true, true];
+    }>();
+    expectTypeOf<
+      CloneTable<Pick<TableMethods, 'readPackageResource' | 'checkPackageResources' | 'closePackage'>>
+    >().toEqualTypeOf<{
+      readPackageResource: [true, true];
+      checkPackageResources: [true, true];
+      closePackage: [true, true];
+    }>();
+    expectTypeOf<IsStructuredClone<OpenedPackageInfo>>().toEqualTypeOf<true>();
+    expectTypeOf<IsStructuredClone<Omit<WritePackageOptions, 'blobs'>>>().toEqualTypeOf<true>();
     expectTypeOf<IsStructuredClone<LabelDocument>>().toEqualTypeOf<true>();
     expectTypeOf<IsStructuredClone<HostMessage<EngineMethods>>>().toEqualTypeOf<true>();
-    expectTypeOf<IsStructuredClone<HostMessage<TableMethods, SdkBuildInfo>>>().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsStructuredClone<HostMessage<Omit<TableMethods, PackageMethod>, SdkBuildInfo>>
+    >().toEqualTypeOf<true>();
     expectTypeOf<IsStructuredClone<HostCallContext>>().toEqualTypeOf<false>();
   });
 
@@ -491,6 +510,7 @@ describe('engine host types', () => {
       | 'dropPrint'
       | 'planPages'
       | 'validateCanonical'
+      | PackageMethod
     >();
     expect(new Set(WORKER_TABLE).size).toBe(WORKER_TABLE.length);
     // No v5 method, nor a name of the v6 bridge, which ended in V6, is left in the table.
@@ -527,6 +547,12 @@ describe('engine host types', () => {
     expectTypeOf<Extract<HostRequest<TableMethods>, { method: 'measure' }>['args']>().toEqualTypeOf<
       EngineMethods['measure']['args']
     >();
+    // A package crosses as a `Blob`, and a document to write as the bytes of its JSON (story E3-23).
+    expectTypeOf<TableMethods['openPackage']>().toEqualTypeOf<{ args: [file: Blob]; result: OpenedPackageInfo }>();
+    expectTypeOf<TableMethods['writePackage']>().toEqualTypeOf<{
+      args: [json: Uint8Array, options: WritePackageOptions];
+      result: Blob;
+    }>();
   });
 
   it('finds the EngineCall where CALL_PARAMETERS says, and leaves it out of the arguments that cross (E2-30)', () => {
@@ -534,8 +560,10 @@ describe('engine host types', () => {
     expectTypeOf<{ [M in keyof Calls]: TableParameters<M>[Calls[M]] }>().toEqualTypeOf<{
       [M in keyof Calls]: EngineCall | undefined;
     }>();
-    // Every method that takes call options but the three that never cross with a signal.
-    expectTypeOf<Exclude<TableMethod, keyof Calls>>().toEqualTypeOf<'dropPrint' | 'planPages' | 'validateCanonical'>();
+    // Every method that takes call options but the three that never cross with a signal, and the package methods.
+    expectTypeOf<Exclude<TableMethod, keyof Calls>>().toEqualTypeOf<
+      'dropPrint' | 'planPages' | 'validateCanonical' | PackageMethod
+    >();
     expectTypeOf<{ -readonly [M in keyof Calls]: TableMethods[M]['args']['length'] }>().toEqualTypeOf<{
       putResource: 3;
       retainResources: 1;

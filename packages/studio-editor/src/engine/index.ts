@@ -33,6 +33,8 @@ export * from './package/floor.js';
 export * from './package/reader.js';
 export * from './package/source.js';
 export * from './package/writer.js';
+// The packages the editor opens and saves, where the engine runs (story E3-23).
+export * from './package-host.js';
 export * from './printer-error.js';
 export * from './printer-sdk-adapter.js';
 export * from './resource-retainer.js';
