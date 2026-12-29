@@ -1,15 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, type Page } from '@playwright/test';
 import { test } from './engine-fixture.js';
+import { drawShape } from './draw-shape.js';
 import { openPanel } from './panels.js';
 
 /**
  * Story E3-44: the status bar's rendering mode is Design or Proof. Proof shows the default profile's output, drawn by
- * the engine's `renderPage`, and allows no edits: the keyboard commands, the pointer tools and the inspector's fields
- * are disabled while it shows.
+ * the engine's `renderPage`, and allows no edits: the keyboard commands, the pointer tools, the inspector's fields, the
+ * menus, the history and the panels change nothing while it shows, and choosing the record shown is the one change.
  */
 
 const modes = (page: Page) => page.getByRole('group', { name: 'Rendering mode' });
+const tools = (page: Page) => page.getByRole('navigation', { name: 'Drawing tools' });
+const menus = (page: Page) => page.getByLabel('Editor menus');
+
+/** Shows the proof and waits for its raster. */
+async function showProof(page: Page) {
+  await modes(page).getByRole('button', { name: 'Proof', exact: true }).click();
+  await expect(page.locator('canvas[aria-label^="Proof of "]')).toBeAttached({ timeout: 30000 });
+}
+/** Opens the editor's menu `name` and returns its sheet; `closeMenu` closes it again. */
+async function openMenu(page: Page, name: string) {
+  await menus(page).getByText(name, { exact: true }).click();
+  return menus(page).locator('details[open] .sheet');
+}
+const closeMenu = (page: Page, name: string) => menus(page).getByText(name, { exact: true }).click();
+/** The proof's dark pixels, counted and summed by position, so that two rasters of other text differ. */
+const rasterKey = (page: Page) =>
+  page.locator('canvas[aria-label^="Proof of "]').evaluate((node) => {
+    const canvas = node as HTMLCanvasElement;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let dark = 0;
+    let sum = 0;
+    for (let index = 0; index < data.length; index += 4)
+      if (data[index + 3] > 0 && data[index] < 128) {
+        dark++;
+        sum = (sum + index) % 1_000_000_007;
+      }
+    return `${dark}:${sum}`;
+  });
 
 /** What an edit would change: each element's box and text, the number of elements, and the selection's size. */
 const label = (page: Page) =>
@@ -20,14 +49,15 @@ const label = (page: Page) =>
     selection: document.querySelector('.statusbar .selection')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
   }));
 
-/** Opens the editor with a text element, selected and copied, once the engine is ready. */
-async function textOnLabel(page: Page) {
+/** Opens the editor once the engine is ready. */
+async function openEditor(page: Page) {
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-  await page
-    .getByRole('navigation', { name: 'Drawing tools' })
-    .getByRole('button', { name: 'Text', exact: true })
-    .click();
+}
+/** Opens the editor with a text element, selected and copied, once the engine is ready. */
+async function textOnLabel(page: Page) {
+  await openEditor(page);
+  await tools(page).getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.locator('.element.selected')).toHaveCount(1);
   await page.getByRole('application', { name: 'Label canvas' }).focus();
   await page.keyboard.press('ControlOrMeta+C');
@@ -125,4 +155,150 @@ test('in Proof, the keyboard shortcuts, a drag, the drawing tools and the inspec
   await expect.poll(async () => (await label(page)).selection).not.toBe(before.selection);
   await page.keyboard.press('ControlOrMeta+V');
   await expect(page.locator('.element')).toHaveCount(2);
+});
+
+test('in Proof, the menus, the history buttons and the Layers panel change nothing', async ({ page }) => {
+  await textOnLabel(page);
+  await drawShape(page, 'Rectangle');
+  await openPanel(page, 'Layers');
+  const layers = page.locator('#sidebar-panel-layers');
+  const names = () => layers.locator('button.name').allInnerTexts();
+  await expect.poll(names).toEqual(['Rectangle', 'Text']);
+  await showProof(page);
+  const before = await label(page);
+
+  // Edit: what would change the label is disabled; what changes nothing is not.
+  const edit = await openMenu(page, 'Edit');
+  for (const item of [/^Undo/, /^Redo/, 'Paste', /Group$/, /Ungroup$/, /Delete$/])
+    await expect(edit.getByRole('button', { name: item })).toBeDisabled();
+  await expect(edit.getByRole('button', { name: 'Select all', exact: true })).toBeEnabled();
+  await expect(edit.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
+  await closeMenu(page, 'Edit');
+  // Insert, Arrange and Label's Media & zones; Label's Data stays, to choose the record shown.
+  const inserts = await openMenu(page, 'Insert');
+  for (const item of ['Text', 'Rectangle', 'Pen'])
+    await expect(inserts.getByRole('button', { name: item, exact: true })).toBeDisabled();
+  await closeMenu(page, 'Insert');
+  const arrange = await openMenu(page, 'Arrange');
+  await expect(arrange.getByRole('button', { name: 'Bring to front', exact: true })).toBeDisabled();
+  await closeMenu(page, 'Arrange');
+  const labelMenu = await openMenu(page, 'Label');
+  await expect(labelMenu.getByRole('button', { name: 'Media & zones…', exact: true })).toBeDisabled();
+  await expect(labelMenu.getByRole('button', { name: 'Data…', exact: true })).toBeEnabled();
+  await closeMenu(page, 'Label');
+  // The history buttons, though there is a step to undo.
+  const history = page.getByRole('group', { name: 'History' });
+  await expect(history.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(history.getByRole('button', { name: 'Redo' })).toBeDisabled();
+  await expect(page.getByLabel('Document title', { exact: true })).not.toBeEditable();
+
+  // Layers: the keys that reorder and rename do nothing, and the row's edits are disabled.
+  await layers.locator('button.name').first().focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.keyboard.press('F2');
+  await expect(layers.getByLabel('Rename layer')).toHaveCount(0);
+  await expect(layers.getByRole('button', { name: 'Hide' }).first()).toBeDisabled();
+  await expect(layers.getByRole('button', { name: 'Lower' }).first()).toBeDisabled();
+  await expect(layers.getByRole('button', { name: '+ Group' })).toBeDisabled();
+  expect(await names()).toEqual(['Rectangle', 'Text']);
+  // Select all still selects, and nothing it could delete is offered.
+  await page.getByRole('application', { name: 'Label canvas' }).focus();
+  await page.keyboard.press('ControlOrMeta+A');
+  await expect(page.locator('.element.selected')).toHaveCount(2);
+  const selected = await openMenu(page, 'Edit');
+  await expect(selected.getByRole('button', { name: /Delete$/ })).toBeDisabled();
+  await closeMenu(page, 'Edit');
+  expect((await label(page)).elements).toEqual(before.elements);
+
+  // Back in Design, the same controls edit.
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(history.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  await layers.locator('button.name').first().focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(names).toEqual(['Text', 'Rectangle']);
+});
+
+test('Proof puts an armed tool away and arms none', async ({ page }) => {
+  await openEditor(page);
+  const rectangle = tools(page).getByRole('button', { name: 'Rectangle', exact: true });
+  const pen = tools(page).getByRole('button', { name: 'Pen', exact: true });
+  await rectangle.click();
+  await expect(rectangle).toHaveAttribute('aria-pressed', 'true');
+  await showProof(page);
+  await expect(rectangle).toHaveAttribute('aria-pressed', 'false');
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(rectangle).toHaveAttribute('aria-pressed', 'false');
+  // The Insert menu's Pen arms the pen in Design, and Proof puts it away and offers it no more.
+  const insert = await openMenu(page, 'Insert');
+  await insert.getByRole('button', { name: 'Pen', exact: true }).click();
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
+  await showProof(page);
+  await expect(pen).toHaveAttribute('aria-pressed', 'false');
+  const again = await openMenu(page, 'Insert');
+  await expect(again.getByRole('button', { name: 'Pen', exact: true })).toBeDisabled();
+  await closeMenu(page, 'Insert');
+  await page.keyboard.press('p');
+  await expect(pen).toHaveAttribute('aria-pressed', 'false');
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(pen).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('an asset dropped on the page in Proof places nothing', async ({ page }) => {
+  await openEditor(page);
+  await showProof(page);
+  await openPanel(page, 'Assets');
+  const chooser = page.locator('#sidebar-panel-assets .asset-chooser');
+  await chooser.getByLabel('Asset source', { exact: true }).selectOption('browser');
+  const tile = chooser.getByRole('button', { name: /^Synthetic plus,/ });
+  const media = page.locator('.media');
+  // Picked, it is offered with no Insert.
+  await tile.click();
+  await expect(
+    chooser.getByRole('group', { name: 'Chosen asset' }).getByRole('button', { name: 'Insert', exact: true }),
+  ).toBeDisabled();
+  await tile.dragTo(media);
+  await page.waitForTimeout(1000);
+  await expect(page.locator('.element')).toHaveCount(0);
+  // In Design the same drop places the graphic.
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await tile.dragTo(media);
+  await expect(page.locator('.element.svg')).toHaveCount(1);
+});
+
+test('in Proof, choosing another record shows it, and the records cannot be edited', async ({ page }) => {
+  await openEditor(page);
+  await tools(page).getByRole('button', { name: 'Text', exact: true }).click();
+  const text = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
+  await text.fill('{{name}}');
+  await text.press('Tab');
+  await openPanel(page, 'Records');
+  const panel = page.locator('#sidebar-panel-data');
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from('name\nJam\nTea\n') });
+  await expect(page.locator('.element.text span.text-body')).toHaveText('Jam');
+  await showProof(page);
+  await expect.poll(async () => (await rasterKey(page)).split(':')[0]).not.toBe('0');
+  // Let the proof settle on record 1.
+  await page.waitForTimeout(500);
+  const first = await rasterKey(page);
+
+  // The sheet is read only, and its edits are disabled.
+  const sheet = panel.getByRole('table', { name: 'Data records' });
+  await expect(sheet.getByRole('textbox', { name: 'name, row 1' })).not.toBeEditable();
+  await expect(panel.getByRole('button', { name: 'Add row' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Delete row 1' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Clear data' })).toBeDisabled();
+
+  // Choosing record 2 shows it in the proof.
+  await panel.getByRole('button', { name: 'Preview record 2' }).click();
+  await expect(panel.getByRole('button', { name: 'Preview record 2' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => rasterKey(page), { timeout: 20000 }).not.toBe(first);
+  // And choosing record 1 again shows the first proof again.
+  await panel.getByRole('button', { name: 'Preview record 1' }).click();
+  await expect.poll(() => rasterKey(page), { timeout: 20000 }).toBe(first);
+
+  // Back in Design, the records edit again.
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(sheet.getByRole('textbox', { name: 'name, row 1' })).toBeEditable();
 });

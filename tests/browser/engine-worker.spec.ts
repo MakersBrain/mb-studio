@@ -1563,6 +1563,28 @@ function switchPrinter(page: Page, count: number, delayMs: number) {
   );
 }
 
+/**
+ * Chooses the record shown once per delay, `count` times, through the Records panel's record slider, cycling through
+ * the records, and returns the last index. Each choice changes the document, the one change Proof allows (story E3-44).
+ */
+function chooseRecords(page: Page, count: number, delayMs: number) {
+  return page.evaluate(
+    async ({ count, delayMs }) => {
+      const slider = document.querySelector<HTMLInputElement>('#sidebar-panel-data input[type=range]')!;
+      const records = Number(slider.max) + 1;
+      let index = Number(slider.value);
+      for (let step = 0; step < count; step++) {
+        if (step) await new Promise((resolve) => setTimeout(resolve, delayMs));
+        index = (index + 1) % records;
+        slider.value = String(index);
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return index;
+    },
+    { count, delayMs },
+  );
+}
+
 const workerRenders = (page: Page) =>
   page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length);
 
@@ -1575,6 +1597,22 @@ test('ten changes within the debounce cause at most two worker renders', async (
   expect(await workerRenders(page)).toBeLessThanOrEqual(2);
   // The changes landed.
   await expect(page.getByLabel('Printer model')).toHaveValue(last);
+});
+
+test('ten edits of the document within the debounce cause at most two worker renders, and the proof shows the last', async ({
+  page,
+}) => {
+  await thermalPreviewWithSelection(page, { records: true });
+  // Each choice of the record shown 40 ms after the last, inside the preview's 120 ms debounce.
+  const last = await chooseRecords(page, 10, 40);
+  await expect.poll(() => workerRenders(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(1000);
+  expect(await workerRenders(page)).toBeLessThanOrEqual(2);
+  // The edits landed, and the render after them prepared the last record.
+  await expect(
+    page.locator('#sidebar-panel-data').getByRole('button', { name: `Preview record ${last + 1}` }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.__mbPerf!.worker.includes('materialize'))).toBe(true);
 });
 
 /**
