@@ -183,12 +183,19 @@ async function throwIfUnreadable(blobs: Iterable<Blob>): Promise<void> {
   }
 }
 /**
+ * Whether a write whose commit failed reads the blobs it tried in full, and writes once more where the browser refused
+ * none (`readInFull`, story E3-23): not one that tried no blob, nor one the browser refused for its quota, which the
+ * same bytes would meet again, after reading and copying every one of them at each autosave.
+ */
+const retryable = (attempt: { put: readonly unknown[]; error: unknown }): boolean =>
+  attempt.put.length > 0 && !(attempt.error instanceof DOMException && attempt.error.name === 'QuotaExceededError');
+/**
  * Reads each of `blobs`, by SHA-256, in full, after a write of them failed (story E3-23): a commit can fail on a slice
  * of a file that changed on disk past its first byte, which `throwIfUnreadable` passes. Rejects with the read error of
  * the first that no longer reads in full (`readError`), or with a `NotReadableError` for one whose bytes no longer
  * hash to it: the file changed, as `throwIfUnreadable` says, and no refusal of Blobs. Else gives, where `copy`,
  * a copy in memory of each, which the write tries once more: a copy holds bytes, never a reference to a file. Only a
- * write that failed reads its blobs so, one at a time.
+ * write that failed reads its blobs so, those it tried alone, one at a time.
  */
 async function readInFull(blobs: Iterable<[string, Blob]>, copy: boolean): Promise<Map<string, Blob>> {
   const copies = new Map<string, Blob>();
@@ -545,9 +552,9 @@ export class EditorDatabase {
             present.onsuccess = () => {
               const value = present.result as unknown;
               if (value instanceof Blob && wasChecked(sha256, value.size)) return;
+              put.push([sha256, blob]);
               try {
                 blobs.put(blob, sha256).onerror = () => (refused = true);
-                put.push([sha256, blob]);
               } catch {
                 refused = true;
                 transaction.abort();
@@ -560,10 +567,10 @@ export class EditorDatabase {
           );
         };
         let attempt = await write(checked);
-        if (attempt.failed) {
-          // Every blob it tried, read in full: one that does not read is the file changed, whatever the browser said.
-          const copies = await readInFull(checked, !attempt.refused);
-          if (!attempt.refused) attempt = await write(copies);
+        if (attempt.failed && retryable(attempt)) {
+          // The blobs it tried, read in full: one that does not read is the file changed, whatever the browser said.
+          const copies = await readInFull(attempt.put, !attempt.refused);
+          if (!attempt.refused) attempt = await write(new Map([...checked, ...copies]));
         }
         if (attempt.failed) {
           if (!attempt.refused) throw attempt.error;
@@ -739,9 +746,9 @@ export class EditorDatabase {
             present.onsuccess = () => {
               const value = present.result as unknown;
               if (value instanceof Blob && wasChecked(sha256, value.size)) return;
+              put.push([sha256, blob]);
               try {
                 blobs.put(blob, sha256).onerror = () => (refused = true);
-                put.push([sha256, blob]);
               } catch {
                 refused = true;
                 transaction.abort();
@@ -755,10 +762,10 @@ export class EditorDatabase {
           );
         };
         let attempt = await write(stored);
-        if (attempt.failed) {
-          // Every blob it tried, read in full, as `storeBlobs` does.
-          const copies = await readInFull(stored, !attempt.refused);
-          if (!attempt.refused) attempt = await write(copies);
+        if (attempt.failed && retryable(attempt)) {
+          // The blobs it tried, read in full, as `storeBlobs` does.
+          const copies = await readInFull(attempt.put, !attempt.refused);
+          if (!attempt.refused) attempt = await write(new Map([...stored, ...copies]));
         }
         if (!attempt.failed) {
           // Only bytes the store now holds count as checked there.

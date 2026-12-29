@@ -936,6 +936,14 @@ class AbortedSlice extends Blob {
     return this.past ? super.slice(...args) : new AbortedSlice([], {});
   }
 }
+/** A blob that counts its reads in full: the write after a failed commit reads only those it tried. */
+class CountedReads extends Blob {
+  reads = 0;
+  override arrayBuffer(): Promise<ArrayBuffer> {
+    this.reads++;
+    return super.arrayBuffer();
+  }
+}
 /** A slice that reads in full, but other bytes than those checked: the file changed under it, keeping its length. */
 class OtherBytes extends Blob {
   override async arrayBuffer(): Promise<ArrayBuffer> {
@@ -1041,28 +1049,135 @@ describe('a write whose bytes no longer read, or whose commit fails (story E3-23
     expect(await storesBlobs(data, database, 146)).toBe(true);
   });
 
-  it('reads every blob it tried where the browser refuses one, not only the one refused', async () => {
+  it('reads in full the blobs it tried where the browser refuses one, the one refused among them, and no other', async () => {
     const { data, database } = v6Tab();
-    const [good, changed] = [someBytes(147), someBytes(148)];
-    const [goodHash, changedHash] = [await sha256(good), await sha256(changed)];
-    data.putBytes(goodHash, good, 'image/png', true);
+    const [first, changed, never] = [someBytes(147), someBytes(148), someBytes(162)];
+    const [firstHash, changedHash, neverHash] = [await sha256(first), await sha256(changed), await sha256(never)];
+    data.putBytes(firstHash, first, 'image/png', true);
     data.put(changedHash, new ChangedSlice([changed], { type: 'image/png' }), true);
+    const untried = new CountedReads([never], { type: 'image/png' });
+    data.put(neverHash, untried, true);
     const put = IDBObjectStore.prototype.put;
-    // The good one's put throws, and the transaction aborts before the changed one is put.
+    // The changed one's put throws, and the transaction aborts before the last one is tried.
     const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
       this: IDBObjectStore,
       ...args: Parameters<IDBObjectStore['put']>
     ) {
-      if (args[0] instanceof Blob && !(args[0] instanceof ChangedSlice))
-        throw new DOMException('Blobs are not supported here.', 'DataCloneError');
+      if (args[0] instanceof ChangedSlice) throw new DOMException('Blobs are not supported here.', 'DataCloneError');
       return put.apply(this, args);
     });
     try {
-      expect(await readFailure(database.storeBlobs([goodHash, changedHash]))).toBe('NotReadableError');
+      expect(await readFailure(database.storeBlobs([firstHash, changedHash, neverHash]))).toBe('NotReadableError');
     } finally {
       spy.mockRestore();
     }
+    expect(untried.reads).toBe(0);
     expect(await storesBlobs(data, database, 149)).toBe(true);
+  });
+
+  it('rejects at once a commit the browser refuses for its quota: it reads no blob in full, and writes no copy', async () => {
+    const { data, database } = v6Tab();
+    const bytes = someBytes(163);
+    const hash = await sha256(bytes);
+    const blob = new CountedReads([bytes], { type: 'image/png' });
+    data.put(hash, blob, true);
+    const quota = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    const put = IDBObjectStore.prototype.put;
+    const puts = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      const request = put.apply(this, args);
+      request.addEventListener('success', () => {
+        Object.defineProperty(this.transaction, 'error', { configurable: true, get: () => quota });
+        this.transaction.abort();
+      });
+      return request;
+    });
+    try {
+      expect(await readFailure(database.storeBlobs([hash]))).toBe('QuotaExceededError');
+      expect(puts).toHaveBeenCalledOnce();
+    } finally {
+      puts.mockRestore();
+    }
+    expect(blob.reads).toBe(0);
+    expect(await blobKeys(database)).toEqual([]);
+  });
+
+  it('rejects at once a commit that failed with no blob tried, every one already stored', async () => {
+    const { data, database } = v6Tab();
+    const bytes = someBytes(164);
+    const hash = await sha256(bytes);
+    data.putBytes(hash, bytes, 'image/png', true);
+    await database.storeBlobs([hash]);
+    const blob = new CountedReads([bytes], { type: 'image/png' });
+    data.rebase(hash, blob, true);
+    const get = IDBObjectStore.prototype.get;
+    let commits = 0;
+    const failing = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['get']>
+    ) {
+      const request = get.apply(this, args);
+      if (this.transaction.mode === 'readwrite') {
+        commits++;
+        request.addEventListener('success', () => this.transaction.abort());
+      }
+      return request;
+    });
+    try {
+      expect(await readFailure(database.storeBlobs([hash]))).toBe('Error: IndexedDB transaction aborted');
+    } finally {
+      failing.mockRestore();
+    }
+    // One write, not tried again.
+    expect(commits).toBe(1);
+    expect(blob.reads).toBe(0);
+  });
+
+  it('writes once more every blob of a commit that failed before it tried them all, the untried as they were', async () => {
+    const { data, database } = v6Tab();
+    const [first, second] = [someBytes(165), someBytes(166)];
+    const [firstHash, secondHash] = [await sha256(first), await sha256(second)];
+    data.putBytes(firstHash, first, 'image/png', true);
+    // The second, never tried, is never read in full: the second write writes it as it is.
+    const untried = new CountedReads([second], { type: 'image/png' });
+    data.put(secondHash, untried, true);
+    // The commit fails before the second is tried: the browser has not answered its lookup when the first put's
+    // success aborts it.
+    const [get, put] = [IDBObjectStore.prototype.get, IDBObjectStore.prototype.put];
+    let failing = true;
+    const lookups = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['get']>
+    ) {
+      if (failing && this.transaction.mode === 'readwrite' && args[0] === secondHash) return {} as IDBRequest;
+      return get.apply(this, args);
+    });
+    const puts = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      const request = put.apply(this, args);
+      if (failing && args[1] === firstHash)
+        request.addEventListener('success', () => {
+          failing = false;
+          this.transaction.abort();
+        });
+      return request;
+    });
+    let stored: Map<string, Blob>;
+    try {
+      stored = await database.storeBlobs([firstHash, secondHash]);
+      expect(failing).toBe(false);
+    } finally {
+      lookups.mockRestore();
+      puts.mockRestore();
+    }
+    expect(untried.reads).toBe(0);
+    expect([...stored.keys()].sort()).toEqual([firstHash, secondHash].sort());
+    expect(await blobBytes(database, firstHash)).toEqual(first);
+    expect(await blobBytes(database, secondHash)).toEqual(second);
   });
 
   it('stores a copy of the bytes once more where every blob of a commit that failed reads in full', async () => {
