@@ -765,6 +765,23 @@ describe('the La Poste stamp cache', () => {
     expect(wasm.importLaPoste).toHaveBeenCalledTimes(4);
   });
 
+  it('makes a stamp inspected again the newest, so that the next stamp evicts another (E3-21b review)', async () => {
+    const wasm = fakeWasm();
+    const sdk = createPrinterSdk(wasm, wasm, { loadPdf: () => wasm });
+    const inspected = await sdk.inspectLaPoste(pdf, 'L24A');
+    // Slots 2 to 9 are kept, slot 2 the oldest. Inspecting it again, alone, makes it the newest.
+    wasm.importLaPoste.mockResolvedValueOnce(stamps().slice(2, 3));
+    expect((await sdk.inspectLaPoste(pdf, 'L24A', { pages: [1] })).map((item) => item.id)).toEqual(['L24A:1:2']);
+    // One more stamp evicts the oldest, now slot 3, and keeps slot 2.
+    wasm.importLaPoste.mockResolvedValueOnce(stamps().slice(0, 1));
+    await sdk.inspectLaPoste(pdf, 'L12A', { pages: [1], dpi: 300 });
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(3);
+    expect(imageBytes(await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 2)))).toEqual(stampPng(2));
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(3);
+    await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 3));
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(4);
+  });
+
   it('keeps each adapter’s cache to itself', async () => {
     const other = fakeWasm();
     const first = createPrinterSdk(other, other, { loadPdf: () => other });

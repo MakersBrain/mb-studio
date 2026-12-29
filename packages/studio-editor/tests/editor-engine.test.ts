@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import * as printerNode from '@makersbrain/printer-sdk/node';
+import * as studioNode from '@makersbrain/studio-sdk/node';
+import { readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEditorEngine, type InlineCalls, type WorkerCalls } from '../src/engine/editor-engine.js';
-import { isEngineError, type EngineError } from '../src/engine/engine.js';
+import { resourceData } from '../src/core/resource-data.js';
+import {
+  createEditorEngine,
+  createLocalEngine,
+  type InlineCalls,
+  type WorkerCalls,
+} from '../src/engine/editor-engine.js';
+import { isEngineError, type EngineError, type JobOptions, type PrintSource } from '../src/engine/engine.js';
 import { PRINT_PART_DOCUMENTS } from '../src/engine/module-engine.js';
+import type { PrinterSdkWasm, StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { hostToday } from '../src/engine/template-hosts.js';
 import type { StudioDocument } from '../src/model/generated.js';
 
@@ -11,7 +23,8 @@ import type { StudioDocument } from '../src/model/generated.js';
  * page's inline host. Each of its asynchronous methods calls the worker's method of its name, a call that fills records
  * with the page's language and today's date where it names neither (decision 18 of the E3 stories, story E3-22's
  * handoff); its synchronous methods call the inline host, or throw `engine.unknown` without one; and a font it is
- * given goes to both hosts' stores.
+ * given goes to both hosts' stores. In one host (`createLocalEngine`), a resource a document holds without its data is
+ * read from the page's index, in each part of a print too.
  */
 
 const BUILD = { version: '0.0.0', commit: 'abc', protocolVersion: 1, schemaVersion: 6 } as never;
@@ -186,5 +199,50 @@ describe("the editor's Engine reaches each host", () => {
     worker.renderPage.mockRejectedValue(error);
     const { engine } = make(worker);
     await expect(engine.renderPage(document, 'p', { dpi: 203, profile: 'thermal' })).rejects.toBe(error);
+  });
+});
+
+describe("the editor's Engine in one host reads a resource held without its data from the page's index", () => {
+  const require = createRequire(import.meta.url);
+  const sdkRoot = join(dirname(realpathSync(require.resolve('@makersbrain/studio-sdk/node'))), '../../../..');
+  /** A converted golden with one image, which prints on the QL-1100 (an E2-02 plan record prints it there). */
+  const golden = JSON.parse(
+    readFileSync(join(sdkRoot, 'tools/convert-v5/fixtures/expected/media-rectangle.mbs.json'), 'utf8'),
+  ) as StudioDocument;
+  const images = (golden.resources ?? []).filter((resource) => resource.mediaType.startsWith('image/'));
+  /** The golden as the editor holds it: each resource's bytes in the page's index, the document without them. */
+  const detached = {
+    ...golden,
+    resources: (golden.resources ?? []).map((resource) => {
+      const { dataBase64: _data, ...rest } = resource as typeof resource & { dataBase64?: string };
+      return rest;
+    }),
+  } as StudioDocument;
+  const options: JobOptions = { copies: 1, streaming: false, lzo: false, batch: true };
+  const engine = () =>
+    createLocalEngine(studioNode as unknown as StudioSdkWasm, {
+      printers: () => printerNode as unknown as PrinterSdkWasm,
+    });
+  const print = (source: PrintSource) => engine().planPrint(source, 'ql-1100', options);
+  const rows = [{ name: 'a' }, { name: 'b' }];
+  /** More documents than one part sends, so that the parts before the last go through `renderPrintPart`. */
+  const batch = (document: StudioDocument) => Array.from({ length: PRINT_PART_DOCUMENTS + 1 }, () => document);
+
+  it('prints a template and a batch of 17 as it prints them from documents that carry the data (E3-21b review)', async () => {
+    expect(images).toHaveLength(1);
+    expect(detached.resources!.some((resource) => 'dataBase64' in resource)).toBe(false);
+    for (const resource of golden.resources ?? [])
+      resourceData.putText(resource.sha256, (resource as { dataBase64: string }).dataBase64, resource.mediaType);
+    // The documents without their data print first, before any call could leave the image in the module's store.
+    const fromIndex = {
+      template: await print({ template: detached, records: { rows } }),
+      batch: await print({ documents: batch(detached) }),
+    };
+    const carried = {
+      template: await print({ template: golden, records: { rows } }),
+      batch: await print({ documents: batch(golden) }),
+    };
+    expect(fromIndex.template.totalBytes).toBeGreaterThan(0);
+    expect(fromIndex).toEqual(carried);
   });
 });
