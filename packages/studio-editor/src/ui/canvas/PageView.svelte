@@ -1,18 +1,21 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  One page of the label: the media frame with its paper, grid, bleed, trim line and safe area, the
-  continuous roll's margins, cut line and continuation, and asset drops onto the page. The page's
-  content (the proof preview, elements and overlays in label space) comes in as children.
+  One page of the label: the media frame with its paper, background, grid, bleed, trim line and safe
+  area, the continuous roll's margins, cut line and continuation, and asset drops onto the page. The
+  page's content (the proof preview, elements and overlays in label space) comes in as children.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { pageBackground, pageBleedMm, pageShape, pageSizeMm } from '../../model/model.js';
+  import { activePage, pageBackground, pageBleedMm, pageShape, pageSizeMm } from '../../model/model.js';
+  import { backgroundLayout, layOutPaint, svgPaintServer } from '../../core/paint-layout.js';
+  import { colourHex } from '../../core/colour.js';
   import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
   import { continuousSettings } from '../../output/continuous-media.js';
   import { safeAreaForResizedMedia } from '../../core/page-setup.js';
   import { assetDrag } from '../assets/asset-drag.svelte.js';
   import { shownPaperColour } from '../../core/v5-media.js';
   import type { EditorStore } from '../store.svelte.js';
+  import PaintServers from './PaintServers.svelte';
   interface Props {
     editor: EditorStore;
     /** Height in mm the page is shown at: the prepared length once a continuous label's preview is ready. */
@@ -26,6 +29,21 @@
   const pxPerMm = CANVAS_PX_PER_MM;
   const rollSettings = $derived(continuousSettings(editor.document));
   const paperColor = $derived(shownPaperColour(editor.document, editor.carry));
+  const backgroundId = $props.id();
+  /**
+   * A background that is a gradient or a pattern, laid out in the page's bleed box as CSS reads it, as it prints (story
+   * E4-50): drawn by an SVG under the page's content, in millimetres from the page's corner, where a solid one is the
+   * page's own background colour.
+   */
+  const background = $derived.by(() => {
+    const page = activePage(editor.document);
+    const paint = page.background;
+    if (!paint || paint.type === 'solid') return undefined;
+    const laid = layOutPaint(paint, backgroundLayout(page.size, page.bleed ?? 0));
+    if (laid.type === 'solid') return { fill: colourHex(laid.color), server: undefined };
+    const server = { id: `${backgroundId}-background`, server: svgPaintServer(laid) };
+    return { fill: `url(#${server.id})`, server };
+  });
   const mediaSafeArea = $derived(
     safeAreaForResizedMedia(editor.document, pageSizeMm(editor.document).width, displayHeight),
   );
@@ -69,6 +87,21 @@
   style={`width:${pageSizeMm(editor.document).width * pxPerMm}px;height:${displayHeight * pxPerMm}px;--grid:${editor.view.gridSize * pxPerMm}px;--bleed-size:${(pageBleedMm(editor.document) ?? 0) * pxPerMm}px`}
   style:background={pageBackground(editor.document) ?? paperColor}
 >
+  {#if background}{@const bleed = pageBleedMm(editor.document) ?? 0}{@const width =
+      pageSizeMm(editor.document).width + 2 * bleed}{@const height = displayHeight + 2 * bleed}<svg
+      class="page-background"
+      style={`inset:-${bleed * pxPerMm}px`}
+      viewBox={`${-bleed} ${-bleed} ${width} ${height}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      ><PaintServers servers={[background.server]} /><rect
+        x={-bleed}
+        y={-bleed}
+        {width}
+        {height}
+        fill={background.fill}
+      /></svg
+    >{/if}
   {#if (pageBleedMm(editor.document) ?? 0) > 0}<div
       class="bleed-boundary"
       style={`inset:-${(pageBleedMm(editor.document) ?? 0) * pxPerMm}px`}
@@ -118,6 +151,14 @@
       linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
     --grid-line: color-mix(in srgb, var(--mble-guide) 14%, transparent);
     background-size: var(--grid) var(--grid);
+  }
+  /* Under every guide and element, which come after it; over the paper colour and the grid, as the print has no grid. */
+  .page-background {
+    position: absolute;
+    display: block;
+    width: calc(100% + 2 * var(--bleed-size));
+    height: calc(100% + 2 * var(--bleed-size));
+    pointer-events: none;
   }
   .bleed-boundary,
   .trim-boundary,
