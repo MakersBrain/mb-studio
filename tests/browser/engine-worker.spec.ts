@@ -1522,11 +1522,12 @@ test("a superseded preview's preparation never materializes its record in the wo
     posted: window.__mbPerf!.materialize,
     worker: [...window.__mbPerf!.worker],
   }));
-  // Two materializations were asked for, and only the second ran, after the batch, before its render.
+  // Two materializations were asked for, and only the second ran, after the batch, before its render: in the module's
+  // v6 `materialize` since story E3-22.
   expect(log.posted).toBe(2);
-  expect(log.worker.filter((name) => name === 'materializeRecord')).toEqual(['materializeRecord']);
-  expect(log.worker.lastIndexOf('exportDocument')).toBeLessThan(log.worker.indexOf('materializeRecord'));
-  expect(log.worker.indexOf('materializeRecord')).toBeLessThan(log.worker.indexOf('renderPage'));
+  expect(log.worker.filter((name) => name === 'materialize')).toEqual(['materialize']);
+  expect(log.worker.lastIndexOf('exportDocument')).toBeLessThan(log.worker.indexOf('materialize'));
+  expect(log.worker.indexOf('materialize')).toBeLessThan(log.worker.indexOf('renderPage'));
 });
 
 test('a 300-record batch export reports rising progress, stops within one chunk, and lets a preview in', async ({
@@ -1767,7 +1768,8 @@ test('each resource goes to the worker and its module once: a later call of the 
     expect(json.length, name).toBeGreaterThan(0);
     expect(Math.max(...json), name).toBeLessThanOrEqual(4_096);
   }
-  const batch = result.batchModule.filter(({ name }) => name === 'materializeRecord');
+  // Each record filled by the module's v6 `materialize` since story E3-22.
+  const batch = result.batchModule.filter(({ name }) => name === 'materialize');
   expect(batch).toHaveLength(1_000);
   expect(result.batchModule.some(({ name }) => name === 'putResource')).toBe(false);
   expect(Math.max(...batch.map(({ json }) => json))).toBeLessThanOrEqual(4_096);
@@ -1799,7 +1801,7 @@ test("a worker killed during a preview's preparation fails it once, and the next
   await panel.getByRole('button', { name: 'Load sample CSV' }).click();
   await expect(panel.getByText('3 records · 3 columns')).toBeVisible();
   await expect(page.locator('.element.selected')).toHaveCount(1);
-  await expect.poll(() => page.evaluate(() => window.__mbPerf!.worker.includes('materializeRecord'))).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__mbPerf!.worker.includes('materialize'))).toBe(true);
   await page.waitForTimeout(500);
   const alert = page.getByRole('alert').filter({ hasText: 'Fit preview unavailable' });
   await expect(alert).toHaveCount(0);
@@ -1812,7 +1814,7 @@ test("a worker killed during a preview's preparation fails it once, and the next
       if (text !== (shown.at(-1) ?? '')) shown.push(text);
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
     window.__mbPerf!.reset();
-    window.__mbPerf!.crashOn = 'materializeRecord';
+    window.__mbPerf!.crashOn = 'materialize';
   });
 
   await nudge(page, 1, 0);
@@ -1824,7 +1826,7 @@ test("a worker killed during a preview's preparation fails it once, and the next
   const result = await page.evaluate(() => ({
     shown: (window as unknown as { __shown: string[] }).__shown,
     workers: window.__mbPerf!.workers,
-    materialized: window.__mbPerf!.worker.filter((name) => name === 'materializeRecord').length,
+    materialized: window.__mbPerf!.worker.filter((name) => name === 'materialize').length,
     crashOn: window.__mbPerf!.crashOn,
   }));
   // The error showed once, and went with the next preview, which a new worker prepared.
