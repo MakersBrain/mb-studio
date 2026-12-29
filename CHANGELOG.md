@@ -27,12 +27,21 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   elements or resources would pass what the engine reads of one document
   (200, 10,000 and 1,000, `V6_DOCUMENT_LIMITS`, `combinedRuns`), and the
   sheet PDF goes in runs of whole sheets within them, the later runs from
-  slot 0, joined with pdf-lib. What users see change: a diagonal
-  line of a v5 file prints in the same place with v6's stroke, slightly
-  thinner, as an edited one already did (story E3-52; `elements` prints
-  64,170 dots where it printed 64,192); an image crop a v5 file held
-  outside v6's range prints clamped, as the converter writes it; a
-  fit-content roll is measured with the line the model holds; and a valid
+  slot 0, joined with pdf-lib. What users see change, in a v5 file left
+  unedited, which still saves byte for byte (decision 17 of the E3
+  stories): a line the SDK drew along its box's diagonal still runs along
+  that diagonal, about the same centre, but is drawn turned with its
+  outline's own width, as an edited line has printed since story E3-52, so
+  it prints slightly fewer dots (the corpus's `colours`, `elements` and
+  `media-continuous-fit` labels 27, 22 and 10 fewer); a fit-content roll
+  is measured from what prints, so one whose lowest ink is such a line can
+  come out one dot row longer, 0.125 mm at 203 dpi (`media-continuous-fit`
+  23.271 mm where it was 23.146 mm); a dashed, dotted or capped line in a
+  box of no height, saved by an editor before story E3-52 or by another
+  writer, prints its outline where it printed a hairline or nothing; and
+  an image crop outside v6's range prints clamped, as the converter writes
+  it, so the corpus's `images` label prints other pixels and
+  `image-crop-small` prints where it was refused as too large. A valid
   design the engine cannot draw yet, such as justified text, shows a
   "Preview not available yet" badge in the thermal preview's label and,
   above the label and below the quantity review's preview, "This design is
@@ -107,44 +116,46 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   length of a fit-content label on every route, the engine worker's
   included, and so does a file from an editor before E3-52 or another writer
   with a dashed, dotted or capped line in a box of no height, whose drawing
-  keeps its box and size. The outputs drawn from the canvas rather than the
-  thermal print follow the canvas: Export SVG, Export print PNG, drawn from
-  it, and the data mapping preview draw such a line along its box's
-  diagonal, where it prints, rather than level across the middle of its box
-  (a line in a 12 by 12 mm box at (2, 2) mm runs from (2, 2) to (14, 14) mm,
-  not from (2, 8) to (14, 8) mm). Renaming, locking, hiding or constraining
-  a line leaves its print and its box alone. Once its box, outline (paint,
-  width, dash, cap or join) or opacity changes, it is saved in a box of no
-  height through the middle of its box, dashed, dotted and capped lines too,
-  and prints the line the canvas shows. A line along its box's diagonal then
-  prints with its outline's own width: a 0.3 mm line across a 12 by 12 mm
-  box printed 484 dots and prints 374, and with every line edited in place
-  the corpus's `colours` label prints 28,193 black dots for 28,220 (293 dots
-  differ), `elements` 64,170 for 64,192 (148) and `media-continuous-fit`
-  3,175 for 3,185 (226), its length 23.271 mm for 23.146 mm. A dashed,
-  dotted or capped line, which prints as a drawing, keeps its place: its
-  drawing goes in a box as tall as its outline, so the 0.3 mm line above,
-  dashed, keeps its two middle rows dot for dot and loses the two its 12 mm
-  drawing also printed below them (224 dots, then 126); the four drawn lines
-  of `shapes-drawn`, edited, print 24,864 dots for 24,798 (66 differ). The
-  SDK draws a drawing at 96 dpi, where an outline no wider than a pixel
-  (0.2646 mm) is a faint hairline that so thin a box loses, so the drawing
-  of such a line declares 8 times its size: a dashed or capped line 0.1 to
-  0.25 mm wide prints whole rows where the SDK places its outline, as it
-  places a solid line that thin, at most a dot from the outline, where its
-  12 mm drawing printed scattered rows, some outside the outline. The canvas
-  draws a line across the middle of its box and turns it about the box's
-  centre, where it drew the line along the top, and still takes clicks a few
-  screen pixels either side of it, only between its ends when Alt-clicking
-  through elements. Resizing keeps a line's height and its row: Mod+Arrow
-  and the resize handles change only the axis they move, Mod+Up and Mod+Down
-  leave a level line as it is, and Mod+Arrow an upright one, which have no
-  size across, and `resizeElement` gives a line only its width. The Line
-  tool and the Line button make a line in a box of no height. A line drawn
-  with the Line tool before, in a 0.5 mm box, opens as its box's diagonal: a
-  20 mm line is 20.006 mm long, turned 1.432 degrees, with its ends a
-  quarter millimetre from where the canvas showed them, and prints as
-  before.
+  keeps its box and size. From story E3-21 (above) the outputs send v6, and
+  such an unedited line previews, prints, exports and is measured as v6
+  draws it; the file still keeps its bytes. The outputs drawn from the
+  canvas rather than the thermal print follow the canvas: Export SVG, Export
+  print PNG, drawn from it, and the data mapping preview draw such a line
+  along its box's diagonal, where it prints, rather than level across the
+  middle of its box (a line in a 12 by 12 mm box at (2, 2) mm runs from
+  (2, 2) to (14, 14) mm, not from (2, 8) to (14, 8) mm). Renaming, locking,
+  hiding or constraining a line leaves its print and its box alone. Once its
+  box, outline (paint, width, dash, cap or join) or opacity changes, it is
+  saved in a box of no height through the middle of its box, dashed, dotted
+  and capped lines too, and prints the line the canvas shows. A line along
+  its box's diagonal then prints with its outline's own width: a 0.3 mm line
+  across a 12 by 12 mm box printed 484 dots and prints 374, and with every
+  line edited in place the corpus's `colours` label prints 28,193 black dots
+  for 28,220 (293 dots differ), `elements` 64,170 for 64,192 (148) and
+  `media-continuous-fit` 3,175 for 3,185 (226), its length 23.271 mm for
+  23.146 mm. A dashed, dotted or capped line, which prints as a drawing,
+  keeps its place: its drawing goes in a box as tall as its outline, so the
+  0.3 mm line above, dashed, keeps its two middle rows dot for dot and loses
+  the two its 12 mm drawing also printed below them (224 dots, then 126);
+  the four drawn lines of `shapes-drawn`, edited, print 24,864 dots for
+  24,798 (66 differ). The SDK draws a drawing at 96 dpi, where an outline no
+  wider than a pixel (0.2646 mm) is a faint hairline that so thin a box
+  loses, so the drawing of such a line declares 8 times its size: a dashed
+  or capped line 0.1 to 0.25 mm wide prints whole rows where the SDK places
+  its outline, as it places a solid line that thin, at most a dot from the
+  outline, where its 12 mm drawing printed scattered rows, some outside the
+  outline. The canvas draws a line across the middle of its box and turns it
+  about the box's centre, where it drew the line along the top, and still
+  takes clicks a few screen pixels either side of it, only between its ends
+  when Alt-clicking through elements. Resizing keeps a line's height and its
+  row: Mod+Arrow and the resize handles change only the axis they move,
+  Mod+Up and Mod+Down leave a level line as it is, and Mod+Arrow an upright
+  one, which have no size across, and `resizeElement` gives a line only its
+  width. The Line tool and the Line button make a line in a box of no
+  height. A line drawn with the Line tool before, in a 0.5 mm box, opens as
+  its box's diagonal: a 20 mm line is 20.006 mm long, turned 1.432 degrees,
+  with its ends a quarter millimetre from where the canvas showed them, and
+  prints as before.
 - **A PDF that would take the PDF reader past its bounds is refused, and
   the editor keeps working** (story E3-51, with the Studio SDK pinned at
   8270e78). Each PDF and La Poste import runs in a worker of its own,
