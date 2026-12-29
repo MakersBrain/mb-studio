@@ -4,7 +4,7 @@ import { storedData } from '../core/v5-data.js';
 import { base64ByteLength, modelOrigin, portableOrigins, portableResource } from '../core/resources.js';
 import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
-import { adoptDocument, resourceData, type ResourceData } from '../core/resource-data.js';
+import { adoptDocument, resourceData, sha256Hex, type ResourceData } from '../core/resource-data.js';
 import { usedFaces } from '../core/template/layout.js';
 import { blobChecked, markChecked, wasChecked } from './blob-store.js';
 import { COLLECT_LOCK, leasedHashes, leasesOf, pageLocks, withLock, type BlobLocks } from './blob-leases.js';
@@ -170,6 +170,24 @@ async function throwIfUnreadable(blobs: Iterable<Blob>): Promise<void> {
       );
     if (failure instanceof DOMException) throw failure;
   }
+}
+/**
+ * Reads each of `blobs`, by SHA-256, in full, after a write of them failed (story E3-23): Firefox aborts the commit of
+ * a slice of a file that changed on disk, whose first byte still reads, so `throwIfUnreadable` passes it. Rejects with
+ * the browser's error of the first that no longer reads in full, or with a `NotReadableError` for one whose bytes no
+ * longer hash to it: the file changed, as `throwIfUnreadable` says, and no refusal of Blobs. Else gives a copy in
+ * memory of each, which the write tries once more: a copy holds bytes, never a reference to a file. Only a write that
+ * failed reads its blobs so, one at a time.
+ */
+async function readInFull(blobs: Iterable<[string, Blob]>): Promise<Map<string, Blob>> {
+  const copies = new Map<string, Blob>();
+  for (const [sha256, blob] of blobs) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if ((await sha256Hex(bytes)) !== sha256)
+      throw new DOMException('The bytes changed since they were checked.', 'NotReadableError');
+    copies.set(sha256, new Blob([bytes], { type: blob.type }));
+  }
+  return copies;
 }
 async function tryBlobsAlone(data: ResourceData): Promise<(() => void) | undefined> {
   for (;;) {
@@ -500,35 +518,45 @@ export class EditorDatabase {
         turn = await tryBlobsAlone(this.#data);
         if (blobsRefused.has(this.#data)) return stored;
         const db = await this.open();
-        const transaction = db.transaction('blobs', 'readwrite');
-        const done = transactionComplete(transaction, this.#stallMs);
-        const blobs = transaction.objectStore('blobs');
-        const put: [string, Blob][] = [];
-        let refused = false;
-        for (const [sha256, blob] of checked) {
-          const present = blobs.get(sha256);
-          present.onsuccess = () => {
-            const value = present.result as unknown;
-            if (value instanceof Blob && wasChecked(sha256, value.size)) return;
-            try {
-              blobs.put(blob, sha256).onerror = () => (refused = true);
-              put.push([sha256, blob]);
-            } catch {
-              refused = true;
-              transaction.abort();
-            }
-          };
+        const write = async (candidates: ReadonlyMap<string, Blob>) => {
+          const transaction = db.transaction('blobs', 'readwrite');
+          const done = transactionComplete(transaction, this.#stallMs);
+          const blobs = transaction.objectStore('blobs');
+          const put: [string, Blob][] = [];
+          let refused = false;
+          for (const [sha256, blob] of candidates) {
+            const present = blobs.get(sha256);
+            present.onsuccess = () => {
+              const value = present.result as unknown;
+              if (value instanceof Blob && wasChecked(sha256, value.size)) return;
+              try {
+                blobs.put(blob, sha256).onerror = () => (refused = true);
+                put.push([sha256, blob]);
+              } catch {
+                refused = true;
+                transaction.abort();
+              }
+            };
+          }
+          return done.then(
+            () => ({ put, failed: false as const }),
+            (error: unknown) => ({ put, failed: true as const, refused, error }),
+          );
+        };
+        let attempt = await write(checked);
+        if (attempt.failed) {
+          // Every blob it tried, read in full: one that does not read is the file changed, whatever the browser said.
+          const copies = await readInFull(checked);
+          if (!attempt.refused) attempt = await write(copies);
         }
-        try {
-          await done;
-        } catch (error) {
-          await throwIfUnreadable(put.map(([, blob]) => blob));
-          if (!refused) throw error;
+        if (attempt.failed) {
+          if (!attempt.refused) throw attempt.error;
           if (!blobsRefused.has(this.#data))
             console.warn('This browser refused to store resource bytes as blobs; storing them in each entry.');
           blobsRefused.add(this.#data);
           return stored;
         }
+        const { put } = attempt;
         for (const [sha256, blob] of put) markChecked(sha256, blob.size);
         if (put.length) blobsStored.add(this.#data);
         // Read back in a transaction of its own: the store's `Blob`s, which the browser keeps on disk.
@@ -682,36 +710,46 @@ export class EditorDatabase {
         await throwIfUnreadable(stored.values());
         const entry = structuredClone(wrap(codec.encode(portable, carry, (resource) => texts.get(resource.sha256)!)));
         const db = await this.open();
-        const transaction = db.transaction([store, 'blobs'], 'readwrite');
-        const done = transactionComplete(transaction, this.#stallMs);
-        const blobs = transaction.objectStore('blobs');
-        let refused = false;
-        const put: [string, Blob][] = [];
-        for (const [sha256, blob] of stored) {
-          // A blob this page checked stays; one it did not, which may hold other bytes, as in a damaged profile, gives
-          // way to the checked bytes. Reading a stored Blob reads none of its bytes.
-          const present = blobs.get(sha256);
-          present.onsuccess = () => {
-            const value = present.result as unknown;
-            if (value instanceof Blob && wasChecked(sha256, value.size)) return;
-            try {
-              blobs.put(blob, sha256).onerror = () => (refused = true);
-              put.push([sha256, blob]);
-            } catch {
-              refused = true;
-              transaction.abort();
-            }
-          };
+        const write = async (candidates: ReadonlyMap<string, Blob>) => {
+          const transaction = db.transaction([store, 'blobs'], 'readwrite');
+          const done = transactionComplete(transaction, this.#stallMs);
+          const blobs = transaction.objectStore('blobs');
+          let refused = false;
+          const put: [string, Blob][] = [];
+          for (const [sha256, blob] of candidates) {
+            // A blob this page checked stays; one it did not, which may hold other bytes, as in a damaged profile,
+            // gives way to the checked bytes. Reading a stored Blob reads none of its bytes.
+            const present = blobs.get(sha256);
+            present.onsuccess = () => {
+              const value = present.result as unknown;
+              if (value instanceof Blob && wasChecked(sha256, value.size)) return;
+              try {
+                blobs.put(blob, sha256).onerror = () => (refused = true);
+                put.push([sha256, blob]);
+              } catch {
+                refused = true;
+                transaction.abort();
+              }
+            };
+          }
+          transaction.objectStore(store).put(entry, document.id);
+          return done.then(
+            () => ({ put, failed: false as const }),
+            (error: unknown) => ({ put, failed: true as const, refused, error }),
+          );
+        };
+        let attempt = await write(stored);
+        if (attempt.failed) {
+          // Every blob it tried, read in full, as `storeBlobs` does.
+          const copies = await readInFull(stored);
+          if (!attempt.refused) attempt = await write(copies);
         }
-        transaction.objectStore(store).put(entry, document.id);
-        try {
-          await done;
+        if (!attempt.failed) {
           // Only bytes the store now holds count as checked there.
-          for (const [sha256, blob] of put) markChecked(sha256, blob.size);
-          if (put.length) blobsStored.add(this.#data);
-        } catch (error) {
-          await throwIfUnreadable(put.map(([, blob]) => blob));
-          if (!refused) throw error;
+          for (const [sha256, blob] of attempt.put) markChecked(sha256, blob.size);
+          if (attempt.put.length) blobsStored.add(this.#data);
+        } else {
+          if (!attempt.refused) throw attempt.error;
           // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
           // later one of the page with its bytes, as before E3-19. The index's blobs, in memory, are then the open document's
           // only copy of its bytes.

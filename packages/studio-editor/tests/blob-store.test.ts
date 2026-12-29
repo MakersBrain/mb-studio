@@ -905,6 +905,226 @@ describe("copying an opened package's resources into the blob store (story E3-23
   });
 });
 
+/** A slice of a file that changed on disk, as Firefox reads it: its first byte reads, the whole of it does not. */
+class ChangedSlice extends Blob {
+  override arrayBuffer(): Promise<ArrayBuffer> {
+    return Promise.reject(new DOMException('The file changed.', 'NotReadableError'));
+  }
+}
+/** A slice of a file that changed on disk, as Chromium reads it: not even its first byte reads. */
+class GoneSlice extends Blob {
+  override slice(): Blob {
+    return new ChangedSlice([]);
+  }
+}
+/** A slice that reads in full, but other bytes than those checked: the file changed under it, keeping its length. */
+class OtherBytes extends Blob {
+  override async arrayBuffer(): Promise<ArrayBuffer> {
+    return new Uint8Array(this.size).fill(7).buffer;
+  }
+}
+/**
+ * Aborts the transaction of each put of a Blob that `when` names once the put has succeeded, as Firefox aborts the
+ * commit of a slice of a file that changed on disk; `times` puts at most.
+ */
+function abortCommits(when: (blob: Blob) => boolean, times = Infinity) {
+  const put = IDBObjectStore.prototype.put;
+  let left = times;
+  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args: Parameters<IDBObjectStore['put']>
+  ) {
+    const request = put.apply(this, args);
+    if (args[0] instanceof Blob && when(args[0]) && left-- > 0)
+      request.addEventListener('success', () => this.transaction.abort());
+    return request;
+  });
+}
+/** Whether `promise` rejects with a file read error, as the file paths report `file.changed`, and its name. */
+const readFailure = (promise: Promise<unknown>) =>
+  promise.then(
+    () => 'resolved',
+    (error: unknown) => (error instanceof DOMException ? error.name : String(error)),
+  );
+
+describe('a write whose bytes no longer read, or whose commit fails (story E3-23)', () => {
+  /** Whether the page still stores Blobs: a copy of other bytes stores one. */
+  async function storesBlobs(data: ResourceData, database: EditorDatabase, seed: number) {
+    const bytes = someBytes(seed);
+    const hash = await sha256(bytes);
+    data.putBytes(hash, bytes, 'image/png', true);
+    return (await database.storeBlobs([hash])).get(hash) instanceof Blob;
+  }
+
+  it('refuses a copy whose first byte no longer reads before it writes, and goes on storing Blobs', async () => {
+    const { data, database } = v6Tab();
+    const bytes = someBytes(140);
+    const hash = await sha256(bytes);
+    data.put(hash, new GoneSlice([bytes], { type: 'image/png' }), true);
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    try {
+      expect(await readFailure(database.storeBlobs([hash]))).toBe('NotReadableError');
+      expect(put).not.toHaveBeenCalled();
+    } finally {
+      put.mockRestore();
+    }
+    expect(await storesBlobs(data, database, 141)).toBe(true);
+  });
+
+  it('deletes a stored copy that does not read back, and refuses the copy', async () => {
+    const { data, database } = v6Tab();
+    const bytes = someBytes(142);
+    const hash = await sha256(bytes);
+    data.putBytes(hash, bytes, 'image/png', true);
+    // Chromium stores a slice of a file that changes meanwhile without an error; its copy does not read.
+    const slice = Blob.prototype.slice;
+    let committed = false;
+    const put = IDBObjectStore.prototype.put;
+    const puts = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      const request = put.apply(this, args);
+      request.addEventListener('success', () => (committed = true));
+      return request;
+    });
+    const slices = vi.spyOn(Blob.prototype, 'slice').mockImplementation(function (
+      this: Blob,
+      ...args: Parameters<Blob['slice']>
+    ) {
+      return committed ? new ChangedSlice([]) : slice.apply(this, args);
+    });
+    try {
+      expect(await readFailure(database.storeBlobs([hash]))).toBe('NotReadableError');
+      expect(puts).toHaveBeenCalledOnce();
+    } finally {
+      slices.mockRestore();
+      puts.mockRestore();
+    }
+    expect(await blobKeys(database)).toEqual([]);
+    expect(await storesBlobs(data, database, 143)).toBe(true);
+  });
+
+  it('reads every blob of a commit that failed in full: one that does not read is the file changed, not Blobs refused', async () => {
+    const { data, database } = v6Tab();
+    const [good, changed] = [someBytes(144), someBytes(145)];
+    const [goodHash, changedHash] = [await sha256(good), await sha256(changed)];
+    data.putBytes(goodHash, good, 'image/png', true);
+    data.put(changedHash, new ChangedSlice([changed], { type: 'image/png' }), true);
+    // As Firefox: the requests succeed, and the commit aborts.
+    const aborting = abortCommits((blob) => blob.size > 0);
+    try {
+      expect(await readFailure(database.storeBlobs([goodHash, changedHash]))).toBe('NotReadableError');
+    } finally {
+      aborting.mockRestore();
+    }
+    expect(await blobKeys(database)).toEqual([]);
+    expect(await storesBlobs(data, database, 146)).toBe(true);
+  });
+
+  it('reads every blob it tried where the browser refuses one, not only the one refused', async () => {
+    const { data, database } = v6Tab();
+    const [good, changed] = [someBytes(147), someBytes(148)];
+    const [goodHash, changedHash] = [await sha256(good), await sha256(changed)];
+    data.putBytes(goodHash, good, 'image/png', true);
+    data.put(changedHash, new ChangedSlice([changed], { type: 'image/png' }), true);
+    const put = IDBObjectStore.prototype.put;
+    // The good one's put throws, and the transaction aborts before the changed one is put.
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (args[0] instanceof Blob && !(args[0] instanceof ChangedSlice))
+        throw new DOMException('Blobs are not supported here.', 'DataCloneError');
+      return put.apply(this, args);
+    });
+    try {
+      expect(await readFailure(database.storeBlobs([goodHash, changedHash]))).toBe('NotReadableError');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await storesBlobs(data, database, 149)).toBe(true);
+  });
+
+  it('stores a copy of the bytes once more where every blob of a commit that failed reads in full', async () => {
+    const { data, database } = v6Tab();
+    const bytes = someBytes(150);
+    const hash = await sha256(bytes);
+    data.putBytes(hash, bytes, 'image/png', true);
+    const aborting = abortCommits(() => true, 1);
+    let stored: Map<string, Blob>;
+    try {
+      stored = await database.storeBlobs([hash]);
+      expect(aborting).toHaveBeenCalledTimes(2);
+    } finally {
+      aborting.mockRestore();
+    }
+    expect(new Uint8Array(await stored.get(hash)!.arrayBuffer())).toEqual(bytes);
+    expect(await blobBytes(database, hash)).toEqual(bytes);
+  });
+
+  it('refuses bytes that read in full but no longer hash, and rejects as the browser did where the second commit fails', async () => {
+    const { data, database } = v6Tab();
+    const [other, kept] = [someBytes(151), someBytes(152)];
+    const [otherHash, keptHash] = [await sha256(other), await sha256(kept)];
+    data.put(otherHash, new OtherBytes([other], { type: 'image/png' }), true);
+    data.putBytes(keptHash, kept, 'image/png', true);
+    const aborting = abortCommits(() => true);
+    try {
+      expect(await readFailure(database.storeBlobs([otherHash]))).toBe('NotReadableError');
+      expect(await readFailure(database.storeBlobs([keptHash]))).toBe('Error: IndexedDB transaction aborted');
+    } finally {
+      aborting.mockRestore();
+    }
+    expect(await blobKeys(database)).toEqual([]);
+    expect(await storesBlobs(data, database, 153)).toBe(true);
+  });
+
+  it('refuses a document whose bytes no longer read, before and after its commit fails, and goes on storing Blobs', async () => {
+    const { data, database } = v6Tab();
+    const cases = [
+      ['before', GoneSlice, 154],
+      ['after', ChangedSlice, 155],
+    ] as const;
+    for (const [when, Slice, seed] of cases) {
+      const image = await resource(`${when}.png`, someBytes(seed));
+      const document = design(when, [image], [], data);
+      data.put(image.sha256, new Slice([someBytes(seed)], { type: 'image/png' }), true);
+      const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+      const aborting = when === 'after' ? abortCommits((blob) => blob instanceof ChangedSlice) : put;
+      try {
+        expect(await readFailure(database.saveDocument(document, emptyCarry()))).toBe('NotReadableError');
+        expect(await readFailure(database.autosave(document, emptyCarry()))).toBe('NotReadableError');
+        if (when === 'before') expect(put).not.toHaveBeenCalled();
+      } finally {
+        aborting.mockRestore();
+        put.mockRestore();
+      }
+      expect(await database.get('documents', document.id)).toBeUndefined();
+      expect(await database.get('autosaves', document.id)).toBeUndefined();
+    }
+    expect(await blobKeys(database)).toEqual([]);
+    expect(await storesBlobs(data, database, 156)).toBe(true);
+  });
+
+  it('stores a document once more, with copies of its bytes, where its commit failed and every blob reads', async () => {
+    const { data, database } = v6Tab();
+    const image = await resource('again.png', someBytes(157));
+    const document = design('Again', [image], [], data);
+    expect(await data.check(image.sha256)).toBe(true);
+    const aborting = abortCommits(() => true, 1);
+    try {
+      await database.saveDocument(document, emptyCarry());
+      // The blob and the entry, twice.
+      expect(aborting.mock.calls.filter(([value]) => value instanceof Blob)).toHaveLength(2);
+    } finally {
+      aborting.mockRestore();
+    }
+    expect(await database.get('documents', document.id)).toBeDefined();
+    expect(await blobBytes(database, image.sha256)).toEqual(someBytes(157));
+  });
+});
+
 describe('cleaning up the blob store (stories E3-19 and E3-20)', () => {
   it('deletes the blobs no stored document or autosave names when the library changes, and keeps print jobs whole', async () => {
     const { data, database } = tab();
