@@ -4983,38 +4983,43 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   private windows keep in IndexedDB as references to the file (E3-23 task 1
   amended); the first page's are kept the same way at the open, in calls of
   8 MiB, and a slice the page checks keeps the bytes it read. A blob that no
-  longer reads, at its first byte or in full after a failed commit
-  (Firefox), is `file.changed` and leaves the page storing blobs; where
-  every blob reads, the write tries once more with copies. A save links the
-  file before the browser's storage answers, and a storage failure says
-  "Saved. Autosave unavailable: {message}". Measured in Chromium under a
-  load average of 67 to 109, as the PSS of the browser's processes over the
-  idle editor, the previous build's in brackets: a 36 MB package whose three
-  images are on the first page opens in 0.3 to 1.3 s and is copied by 0.8 to
-  1.3 s, at a peak of +273 to +280 MiB (+115 to +240); a 300 MB package with
-  24 of its 25 images on a second page is copied by 6.8 s in a private
-  context and 19.1 s in a profile on disk (7.5 and 6.3 s), at a peak of +765
-  and +456 MiB (+275 and +135), settling at +765 and +117 MiB (+226 and
-  +111). A private window keeps the copies in memory, so its memory grows
-  with the package; no limit is set. **Export JSON** is **Export flat
-  JSON**. `serializeDocument`, `parseDocument`, `parseDocumentStrict` and
-  `storedDocuments` are v6; the v5 forms are in `formats/v5-file.ts` for the
-  tests and tools that read v5 until E3-25, and `outputDocument` is in
-  `engine/output-document.ts`. Drive stays flat-only (v6, 8 MiB) until
-  E3-28. The four known files are their converted goldens
-  (`known-files.test.ts`), and CI runs `check:v6-corpus` in place of
-  `check:v5-corpus`. E3-24: the database opens at version 3, whose upgrade
-  clears `documents`, `autosaves`, `templates`, `recent`, `blobs` and the
-  `makersbrain.sheets.layout` key, keeps the rest, and writes the
-  `format-switch` marker; Home shows the notice once at the next start of
-  the editor (`format-switch.spec.ts`). Nothing is migrated, converted or
-  exported: the owner said no file needs migrating, so the clear runs at the
-  first start of the v6 build. Once this is on Pages, reverting it gives the
-  old build a version-3 database it cannot open, so the only way out is
-  forward. Show cut line and a v5 file's orientation are no longer kept.
-  E3-06's mb-studio half (local-api and cloud through `projectForPrint`,
-  `v4-downgrade.ts`) is still not on main, and E3-25 needs it. Contracts
-  freeze with this PR (task 10): the merge commit is to be named here once
-  it merges, and the one-line mb-studio-sdk change to `VERSIONING.md` is
-  prepared on a local branch, `docs/e3-23-contracts-follow-versioning`, not
-  pushed.
+  longer reads (Chromium says `NotReadableError` and Firefox `AbortError`,
+  both at its first byte), or no longer reads in full after a failed commit,
+  is `file.changed` and leaves the page storing blobs; where every blob
+  reads, the write tries once more with copies. Open: Firefox's `AbortError`
+  for a file it can no longer read is mapped in the blob store only; the
+  file paths' `isFileReadError` takes `NotReadableError` and
+  `NotFoundError`, so a changed file in Firefox is said as an unknown engine
+  error, or in the browser's words on the page, until the reads of a picked
+  file map it too. A save links the file before the browser's storage
+  answers, and a storage failure says "Saved. Autosave unavailable:
+  {message}". Measured in Chromium under a load average of 67 to 109, as the
+  PSS of the browser's processes over the idle editor, the previous build's
+  in brackets: a 36 MB package whose three images are on the first page
+  opens in 0.3 to 1.3 s and is copied by 0.8 to 1.3 s, at a peak of +273 to
+  +280 MiB (+115 to +240); a 300 MB package with 24 of its 25 images on a
+  second page is copied by 6.8 s in a private context and 19.1 s in a
+  profile on disk (7.5 and 6.3 s), at a peak of +765 and +456 MiB (+275 and
+  +135), settling at +765 and +117 MiB (+226 and +111). A private window
+  keeps the copies in memory, so its memory grows with the package; no limit
+  is set. **Export JSON** is **Export flat JSON**. `serializeDocument`,
+  `parseDocument`, `parseDocumentStrict` and `storedDocuments` are v6; the
+  v5 forms are in `formats/v5-file.ts` for the tests and tools that read v5
+  until E3-25, and `outputDocument` is in `engine/output-document.ts`. Drive
+  stays flat-only (v6, 8 MiB) until E3-28. The four known files are their
+  converted goldens (`known-files.test.ts`), and CI runs `check:v6-corpus`
+  in place of `check:v5-corpus`. E3-24: the database opens at version 3,
+  whose upgrade clears `documents`, `autosaves`, `templates`, `recent`,
+  `blobs` and the `makersbrain.sheets.layout` key, keeps the rest, and
+  writes the `format-switch` marker; Home shows the notice once at the next
+  start of the editor (`format-switch.spec.ts`). Nothing is migrated,
+  converted or exported: the owner said no file needs migrating, so the
+  clear runs at the first start of the v6 build. Once this is on Pages,
+  reverting it gives the old build a version-3 database it cannot open, so
+  the only way out is forward. Show cut line and a v5 file's orientation are
+  no longer kept. E3-06's mb-studio half (local-api and cloud through
+  `projectForPrint`, `v4-downgrade.ts`) is still not on main, and E3-25
+  needs it. Contracts freeze with this PR (task 10): the merge commit is to
+  be named here once it merges, and the one-line mb-studio-sdk change to
+  `VERSIONING.md` is prepared on a local branch,
+  `docs/e3-23-contracts-follow-versioning`, not pushed.

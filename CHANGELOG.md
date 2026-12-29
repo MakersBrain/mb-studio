@@ -36,8 +36,8 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   Studio format and cannot be opened." and leaves the open design as it was;
   a file that no longer reads while it opens, or a `.mbs` that changes on
   disk before its copy ends, says "The file changed while loading. Open it
-  again." (E3-28's string), as the status line now says for any file the
-  browser can no longer read, never in the browser's words, and the browser
+  again." (E3-28's string), as the status line now says for any file
+  Chromium can no longer read, never in the browser's words, and the browser
   keeps storing resources as blobs. A package opened through Upload and
   saved over itself opens again from the saved file. A text keeps the font
   it names through saving, opening and the autosave: embedding a bold face
