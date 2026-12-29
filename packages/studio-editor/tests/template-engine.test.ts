@@ -8,7 +8,10 @@ import { defaultDocument } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
 import { printingTemplateHosts, TemplateEngine } from '../src/ui/data/template-engine.svelte.js';
-import { engine as inline } from './helpers/template-engine.js';
+import { engine as inline, thrown } from './helpers/template-engine.js';
+import { derivedValue } from './helpers/runes.svelte.js';
+import { explainTemplate } from '../src/engine/template-hosts.js';
+import { unknownError } from '../src/engine/host.js';
 
 /** The worker host over the inline host, each call answered a turn later, counted. */
 function worker() {
@@ -70,6 +73,9 @@ describe('printingTemplateHosts', () => {
     const sdk = { ...worker(), render: vi.fn() };
     expect(printingTemplateHosts({ sdk: sdk as never })).toEqual({ worker: sdk });
     expect(printingTemplateHosts({ sdk: { render: vi.fn() } as never })).toBeUndefined();
+    // An SDK that answers only some of the three calls is no host.
+    const { resolveRecord: _resolveRecord, ...partial } = sdk;
+    expect(printingTemplateHosts({ sdk: partial as never })).toBeUndefined();
     expect(printingTemplateHosts(undefined)).toBeUndefined();
   });
 });
@@ -166,5 +172,193 @@ describe('the locale and date of every record (decision 18)', () => {
       document.data.records[0],
     );
     expect(filled.stories.map((story) => story.text)).toEqual(['4,50 2026-12-29']);
+  });
+});
+
+// The review of E3-22: what the worker answers is kept per call, a failure of the worker's own is asked again, and a
+// reader reads again once an answer comes.
+describe('TemplateEngine and the worker', () => {
+  const crashed = { version: 1, code: 'engine.crashed', message: 'The label engine stopped. Try again.' };
+
+  it("asks again after a failure of the worker's own, and keeps a template's error", async () => {
+    let calls = 0;
+    const host = {
+      ...worker(),
+      evaluate: vi.fn(async (source: string, context: Parameters<typeof inline.evaluate>[1]) => {
+        if (++calls === 1) throw crashed;
+        return inline.evaluate(source, context);
+      }),
+    };
+    const engine = new TemplateEngine(() => ({ worker: host }));
+    expect(engine.evaluate('{{name}}', context)).toBeUndefined();
+    await answered();
+    // The crash is not kept: the read asks the worker, started again, once more.
+    expect(engine.evaluate('{{name}}', context)).toBeUndefined();
+    await answered();
+    expect(engine.evaluate('{{name}}', context)).toEqual({ value: 'Ada' });
+    expect(host.evaluate).toHaveBeenCalledTimes(2);
+    // A template's own error is the engine's answer to the call, and is kept.
+    expect(engine.evaluate('{{nme}}', context)).toBeUndefined();
+    await answered();
+    expect(engine.evaluate('{{nme}}', context)).toEqual({
+      error: expect.objectContaining({ code: 'template.unknown_field' }),
+    });
+    expect(host.evaluate).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the error of a call that stops every worker after three more tries', async () => {
+    const host = { ...worker(), evaluate: vi.fn(async () => Promise.reject(crashed)) };
+    const engine = new TemplateEngine(() => ({ worker: host }));
+    for (let read = 0; read < 6; read++) {
+      engine.evaluate('{{name}}', context);
+      await answered();
+    }
+    expect(host.evaluate).toHaveBeenCalledTimes(4);
+    expect(engine.evaluate('{{name}}', context)).toEqual({ error: crashed });
+  });
+
+  it('drops the answers kept when its worker changes', async () => {
+    let host = worker();
+    const engine = new TemplateEngine(() => ({ worker: host }));
+    engine.evaluate('{{name}}', context);
+    await answered();
+    expect(engine.evaluate('{{name}}', context)).toEqual({ value: 'Ada' });
+    const first = host;
+    host = worker();
+    expect(engine.evaluate('{{name}}', context)).toBeUndefined();
+    expect(first.evaluate).toHaveBeenCalledOnce();
+    expect(host.evaluate).toHaveBeenCalledOnce();
+  });
+
+  it('tells a reader to read again once the worker has answered', async () => {
+    const host = worker();
+    const engine = new TemplateEngine(() => ({ worker: host }));
+    const shown = derivedValue(() => engine.evaluate('{{name | upper}}', context));
+    expect(shown.current).toBeUndefined();
+    await answered();
+    expect(shown.current).toEqual({ value: 'ADA' });
+  });
+
+  it('keeps a call of a long document under a digest, telling two documents apart', async () => {
+    const host = worker();
+    const engine = new TemplateEngine(() => ({ worker: host }));
+    const layout = (field: string) =>
+      withElements(defaultDocument('2026-12-29T00:00:00Z'), [
+        {
+          id: 't',
+          name: 'x'.repeat(300),
+          type: 'text',
+          text: `{{${field}}}`,
+          fontFamily: 'sans-serif',
+          fontSize: 4,
+          fontWeight: 400,
+          horizontalAlign: 'left',
+          verticalAlign: 'top',
+          overflow: 'clip',
+          transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
+          visible: true,
+          locked: false,
+        },
+      ]);
+    const [name, sku] = [layout('name'), layout('sku')];
+    engine.fields(name);
+    engine.fields(sku);
+    await answered();
+    const inputs = (document: typeof name) => {
+      const result = engine.fields(document);
+      return result && 'value' in result ? result.value.inputs : undefined;
+    };
+    expect([inputs(name), inputs(sku)]).toEqual([['name'], ['sku']]);
+    expect(host.fields).toHaveBeenCalledTimes(2);
+  });
+
+  it("computes the preview record leniently, each failing column's error in its cell", () => {
+    const engine = new TemplateEngine(() => ({ inline }));
+    const data = {
+      fields: [{ key: 'name' }],
+      records: [{ name: 'Ada' }],
+      previewRecord: 0,
+      derived: [{ name: 'broken', expression: '{{nme}}' }],
+    };
+    expect(engine.previewRecord(data)).toEqual({ name: 'Ada', broken: '⚠ unknown field: nme' });
+  });
+
+  it('rejects a download of derived columns without an engine, which would leave them empty', async () => {
+    const derived = [{ name: 'upper', expression: '{{name | upper}}' }];
+    const none = new TemplateEngine(() => undefined);
+    await expect(none.resolveRecords({ derived }, [{ name: 'Ada' }])).rejects.toEqual(unknownError());
+    expect(await none.resolveRecords({ derived: [] }, [{ name: 'Ada' }])).toEqual([{ name: 'Ada' }]);
+  });
+});
+
+describe('TemplateEngine.explain', () => {
+  it("gives the message of an error that is not a template's", () => {
+    const failing = (error: unknown) =>
+      new TemplateEngine(() => ({
+        inline: {
+          ...inline,
+          evaluate: () => {
+            throw error;
+          },
+        },
+      }));
+    expect(failing(unknownError()).explain('{{name}}', context)).toEqual({ error: unknownError().message });
+    expect(failing(new Error('A trap.')).explain('{{name}}', context)).toEqual({ error: 'A trap.' });
+    expect(failing('broken').explain('{{name}}', context)).toEqual({ error: 'broken' });
+  });
+});
+
+describe('explainTemplate', () => {
+  it("throws an error that is not a template's", () => {
+    const host = {
+      ...inline,
+      evaluate: () => {
+        throw unknownError();
+      },
+    };
+    expect(thrown(() => explainTemplate(host, '{{name}}', context))).toEqual(unknownError());
+  });
+
+  it('gives the engine message of a source longer than a derived column, without asking for its text', () => {
+    const host = { ...inline, resolveRecord: vi.fn(inline.resolveRecord) };
+    const source = `{{nme}}${' '.repeat(5000)}`;
+    expect(explainTemplate(host, source, context)).toEqual({
+      error: 'A template expression names a field that the record does not have.',
+    });
+    expect(host.resolveRecord).not.toHaveBeenCalled();
+    expect(explainTemplate(host, '{{nme}}', context)).toEqual({ error: 'unknown field: nme' });
+    expect(host.resolveRecord).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the zone batch (decision 18)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the locale and date it is given, else those of the browser', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 29, 12, 0));
+    vi.stubGlobal('navigator', { language: 'de-CH' });
+    const refused = { version: 1, code: 'document.invalid', message: 'The label document is invalid.' };
+    const materializeZoneBatchV6 = vi.fn((_bytes: Uint8Array, _json: string): string => {
+      throw refused;
+    });
+    const module = { ...studioNode, materializeZoneBatchV6 } as unknown as StudioSdkWasm;
+    const methods = createStudioMethods(module);
+    const document = defaultDocument('2026-12-29T00:00:00Z');
+    const records = [{ name: 'Ada' }];
+    await expect(
+      methods.materializeZoneBatch(document, records, { zoneIds: ['z'], locale: 'fr', currentDate: '2026-01-02' }),
+    ).rejects.toMatchObject({ code: 'materialize.invalid_document' });
+    await expect(methods.materializeZoneBatch(document, records, { zoneIds: ['z'] })).rejects.toMatchObject({
+      code: 'materialize.invalid_document',
+    });
+    const sent = materializeZoneBatchV6.mock.calls.map(([, json]) => JSON.parse(json) as Record<string, unknown>);
+    expect(sent).toEqual([
+      { records: { rows: records }, zones: ['z'], locale: 'fr', currentDate: '2026-01-02' },
+      { records: { rows: records }, zones: ['z'], locale: 'de-CH', currentDate: '2026-12-29' },
+    ]);
   });
 });
