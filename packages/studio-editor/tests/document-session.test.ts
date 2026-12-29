@@ -291,7 +291,8 @@ describe('opening and saving v6 files (story E3-23)', () => {
     const saved = handleOf('Big.mbs');
     f.files.save.mockResolvedValueOnce({ kind: 'package', handle: saved });
     await f.session.answerGrownFlatFile(true);
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package' });
+    // One picker, which suggests the file's name as a package's.
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package', suggestedName: 'Big.mbs' });
     await f.session.save();
     expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package', existing: saved });
   });
@@ -397,6 +398,86 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(g.files.reopen).toHaveBeenCalledOnce();
     for (const call of [...f.status.mock.calls, ...g.status.mock.calls])
       expect(call[0]).not.toContain('no longer open');
+  });
+
+  it('saves with the package the copy opened again while the save was being prepared', async () => {
+    const closed = { version: 1 as const, code: 'package.closed', message: 'The package is no longer open.' };
+    const f = fixture();
+    const first = packageFile('first');
+    const again = packageFile('again');
+    const gate = deferred<void>();
+    f.prepare.mockImplementationOnce(async (document: LabelDocument) => {
+      await gate.promise;
+      return { document };
+    });
+    let fail!: (error: unknown) => void;
+    f.files.copyResources.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    f.files.reopen.mockResolvedValueOnce(again);
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    const saving = f.session.save();
+    fail(closed);
+    await vi.waitFor(() => expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal)));
+    gate.resolve();
+    await saving;
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, expect.objectContaining({ opened: again }));
+  });
+
+  it('stops the background copy once another design replaces the one it copies', async () => {
+    const f = fixture();
+    let signal: AbortSignal | undefined;
+    f.files.copyResources.mockImplementationOnce(async (_opened, given) => {
+      signal = given;
+      return new Promise(() => {});
+    });
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: packageFile('first') }),
+    );
+    await f.session.open();
+    expect(signal?.aborted).toBe(false);
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('opens the package again from the saved file where a save over it, after an Upload, made the old one unreadable', async () => {
+    const f = fixture();
+    // Opened through Upload: no handle. Its File no longer reads once the save picker writes over it.
+    let reads = true;
+    const file = {
+      slice: () => ({
+        arrayBuffer: async () => {
+          if (reads) return new ArrayBuffer(1);
+          throw new DOMException('The file could not be read.', 'NotReadableError');
+        },
+      }),
+    } as unknown as Blob;
+    const first = { info: { id: 'first' }, file, slices: new Map() } as unknown as OpenedPackageFile;
+    const again = packageFile('again');
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    // Saved to another file: the old one still reads, and stays the package.
+    const other = handleOf('Other.mbs');
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: other });
+    await f.session.save();
+    expect(f.files.reopen).not.toHaveBeenCalled();
+    // Saved over the file it came from, picked again: the package opens from what the save wrote.
+    const picked = handleOf('Design.mbs');
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: picked });
+    f.files.reopen.mockResolvedValueOnce(again);
+    reads = false;
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    await f.session.save();
+    expect(picked.getFile).toHaveBeenCalled();
+    expect(f.files.reopen).toHaveBeenCalledWith(first, expect.any(File));
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal));
   });
 
   it('says so when a resource of the package is refused in the background', async () => {

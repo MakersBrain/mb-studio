@@ -9,7 +9,7 @@ import { resourceData } from '../core/resource-data.js';
 import { usedFaces } from '../core/template/layout.js';
 import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
 import type { StoredDocumentCodec } from '../persistence/database.js';
-import { readFlatFile, type DocumentValidator } from './flat-file.js';
+import { MAX_FLAT_FILE_BYTES, readFlatFile, type DocumentValidator } from './flat-file.js';
 import { isEngineError } from '../engine/engine.js';
 import { fileChangedError, isFileReadError } from '../engine/package-host.js';
 import {
@@ -17,6 +17,7 @@ import {
   STUDIO_FILE_MEDIA_TYPES,
   STUDIO_FILE_TYPES,
   flatFileDocument,
+  flatFileSize,
   readStudioFile,
   studioFileErrorText,
   writeFlatStudioFile,
@@ -217,21 +218,32 @@ async function lastModified(handle: FileSystemFileHandle): Promise<number | unde
 /**
  * Writes `document` as a file of `options.kind` (`writeStudioFile`): to `existing`, unless the file changed since
  * (`modified`), or to the file the save picker gives, which offers both kinds, the asked one first, and writes the kind
- * of the name chosen; or, without a picker, as a download of the kind's media type. A write that fails is aborted, so
- * the browser leaves the file as it was; one that cannot read the opened file rejects with `file.changed`.
+ * of the name chosen; or, without a picker, as a download of the kind's media type.
+ *
+ * The file is written before any picker opens: the browser creates or empties the file picked as the picker returns,
+ * so a refusal after it (`format.flat_file_too_large`, a package's, `file.changed`, `ResourceDataMissingError`, a
+ * worker that stopped) would leave an empty file where the user chose. The picker offers the flat type only where the
+ * flat file fits, and a name of the other kind writes that kind once picked. A write that fails is aborted, so the
+ * browser leaves the file as it was; one that cannot read the opened file rejects with `file.changed`.
  */
 export async function saveDocument(document: LabelDocument, options: SaveDocumentOptions): Promise<SavedDocumentFile> {
   const { existing, modified, suggestedName = studioFileName(document.title, '', options.kind), ...write } = options;
   assertResolved(document);
-  const changed = !!existing && modified !== undefined && (await lastModified(existing)) !== modified;
+  const built: Partial<Record<StudioFileKind, Blob>> = {
+    [options.kind]: await writeStudioFile(document, options.kind, write),
+  };
+  // Where another program or tab saved over the file since, the save goes where the user picks, as a new file's.
+  const changed = await changedSince(existing, modified);
   let handle = changed ? undefined : existing;
-  if (!handle && typeof window !== 'undefined' && (window as PickerWindow).showSaveFilePicker)
+  if (!handle && typeof window !== 'undefined' && (window as PickerWindow).showSaveFilePicker) {
+    const flatFits = options.kind === 'flat' || flatFileSize(document, write.data) <= MAX_FLAT_FILE_BYTES;
     handle = await (window as PickerWindow).showSaveFilePicker!({
       suggestedName: changed && existing ? existing.name : suggestedName,
-      types: studioFileTypes(options.kind),
+      types: flatFits ? studioFileTypes(options.kind) : [STUDIO_FILE_TYPES.package],
     });
+  }
   const kind = (handle && handle !== existing && studioFileKindOfName(handle.name)) || options.kind;
-  const contents = await writeStudioFile(document, kind, write);
+  const contents = built[kind] ?? (await writeStudioFile(document, kind, write));
   if (handle) {
     const writable = await handle.createWritable();
     try {
@@ -251,6 +263,14 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
     mimeType: STUDIO_FILE_MEDIA_TYPES[kind],
   });
   return { kind };
+}
+
+/**
+ * Whether the file behind `existing` has another `lastModified` than `modified`, the one it had when the design was
+ * opened from it or last saved to it. False without a handle or without a time to compare.
+ */
+async function changedSince(existing: FileSystemFileHandle | undefined, modified: number | undefined) {
+  return !!existing && modified !== undefined && (await lastModified(existing)) !== modified;
 }
 export async function sha256(data: ArrayBuffer) {
   const digest = await crypto.subtle.digest('SHA-256', data);

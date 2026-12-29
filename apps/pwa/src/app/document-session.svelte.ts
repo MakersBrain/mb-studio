@@ -7,6 +7,7 @@ import {
   missingBytesNotice,
   openedFileNotices,
   studioFileErrorText,
+  studioFileName,
   type EditorDatabase,
   type EditorStore,
   type LabelDocument,
@@ -230,6 +231,8 @@ export function createDocumentSession({
       grownFlatFile = undefined;
       try {
         const prepared = await prepare(document);
+        // The package as it is now: the background copy opens it again once the worker that held it stopped.
+        const opened = (linked?.session === session ? linked : file)?.package;
         const saved = await files.save(prepared.document, {
           kind: writing,
           ...(same &&
@@ -237,8 +240,10 @@ export function createDocumentSession({
               existing: file.handle,
               ...(file.modified !== undefined && { modified: file.modified }),
             }),
-          ...(same && !file.handle && { suggestedName: file.name }),
-          ...(file?.package && { opened: file.package }),
+          // The file's own name, or, for the other kind, its name with that kind's extension ("Grown.mbs").
+          ...(file &&
+            !(same && file.handle) && { suggestedName: same ? file.name : studioFileName(file.name, '', writing) }),
+          ...(opened && { opened }),
         });
         await database.saveDocument(document, carry);
         if (editor.documentSession !== session) return;
@@ -249,22 +254,27 @@ export function createDocumentSession({
           name: name ?? file?.name ?? '',
           ...(saved.handle && { handle: saved.handle }),
           ...(saved.modified !== undefined && { modified: saved.modified }),
-          ...(file?.package && { package: file.package }),
+          ...(opened && { package: opened }),
         };
-        // A package written over the one it was opened from through the same handle: the old file no longer reads
-        // (S7), so the package is opened again from the new one, and its resources are copied from there.
-        if (saved.kind === 'package' && saved.handle && file?.package && saved.handle === file.handle) {
+        // A package written over the file it was opened from, which then no longer reads (S7): through the same
+        // handle, or picked in the save picker after an Upload, which only a read of the old file tells. The package
+        // opens again from the new file, and its resources are copied from there.
+        if (
+          saved.kind === 'package' &&
+          saved.handle &&
+          opened &&
+          (saved.handle === file?.handle || !(await stillReads(opened.file)))
+        ) {
           copying?.abort();
           copying = undefined;
-          next.package = await files.reopen(file.package, await saved.handle.getFile());
+          next.package = await files.reopen(opened, await saved.handle.getFile());
         }
         if (editor.documentSession !== session) {
-          if (next.package && next.package !== file?.package) files.close(next.package);
+          if (next.package && next.package !== opened) files.close(next.package);
           return;
         }
         linked = next;
-        if (next.package && next.package !== file?.package)
-          copyResources(next as LinkedFile & { package: OpenedPackageFile });
+        if (next.package && next.package !== opened) copyResources(next as LinkedFile & { package: OpenedPackageFile });
         status('Saved');
       } catch (error) {
         if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
@@ -287,3 +297,12 @@ export function createDocumentSession({
   };
 }
 const message = fileErrorMessage;
+/** Whether the browser still reads `file`: one picked before a save over it no longer does. */
+const stillReads = (file: Blob) =>
+  file
+    .slice(0, 1)
+    .arrayBuffer()
+    .then(
+      () => true,
+      () => false,
+    );

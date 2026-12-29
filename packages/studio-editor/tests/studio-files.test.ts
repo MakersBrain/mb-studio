@@ -12,9 +12,12 @@ import {
   studioFileTypes,
   StudioFileOpenError,
 } from '../src/formats/files.js';
-import type { StudioFileEngine } from '../src/formats/studio-file.js';
-import type { ValidationResult } from '../src/engine/engine.js';
+import { STUDIO_FILE_MEDIA_TYPES, STUDIO_FILE_TYPES, type StudioFileEngine } from '../src/formats/studio-file.js';
+import { crashedError, type EngineError, type ValidationResult } from '../src/engine/engine.js';
 import { fileChangedError } from '../src/engine/package-host.js';
+import { ResourceData } from '../src/core/resource-data.js';
+import { ResourceDataMissingError } from '../src/engine/output-document.js';
+import { withPage, type ImageElement, type LabelDocument } from '../src/model/model.js';
 import type { StudioDocument } from '../src/model/generated.js';
 
 describe('MakersBrain Studio filenames (story E3-23)', () => {
@@ -57,7 +60,9 @@ function recorder() {
       order.push('check');
       return { valid: true, document: JSON.parse(new TextDecoder().decode(json)) as StudioDocument };
     }),
-    packages: {} as StudioFileEngine['packages'],
+    packages: {
+      writePackage: vi.fn(async () => new Blob(['PK'], { type: STUDIO_FILE_MEDIA_TYPES.package })),
+    } as unknown as StudioFileEngine['packages'],
   } satisfies StudioFileEngine;
   return { order, engine, beforeCheck: () => order.push('before check') };
 }
@@ -202,6 +207,108 @@ describe('saving a Studio file (story E3-23)', () => {
     });
     await expect(saveDocument(defaultDocument(), { ...options, existing: other.handle })).rejects.toThrow('Disk full');
     expect(other.abort).toHaveBeenCalledOnce();
+  });
+
+  it('writes through a handle without a time to compare, and opens no picker', async () => {
+    const picker = vi.fn();
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    const { handle, written } = timedHandle('Shelf.mbs.json', [10, 20]);
+    const { engine } = recorder();
+    const saved = await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: handle,
+      engine,
+      generatorVersion: 't',
+    });
+    expect(picker).not.toHaveBeenCalled();
+    expect(saved).toEqual({ kind: 'flat', handle, modified: 10 });
+    expect(written).toHaveLength(1);
+  });
+
+  /** A design with an image of `bytes`, which `data` holds checked, or lacks where `bytes` is undefined. */
+  async function withImage(bytes: Uint8Array<ArrayBuffer> | undefined, data: ResourceData): Promise<LabelDocument> {
+    const content = bytes ?? new Uint8Array([1, 2, 3]);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', content));
+    const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (bytes) data.putBytes(sha256, bytes, 'application/octet-stream', true);
+    const image = {
+      id: 'big',
+      name: 'Big',
+      visible: true,
+      locked: false,
+      type: 'image',
+      resource: sha256,
+      fit: 'contain',
+      transform: { x: 1000, y: 1000, width: 10000, height: 10000, rotation: 0 },
+    } as ImageElement;
+    const document = defaultDocument('2026-12-29T00:00:00.000Z');
+    return {
+      ...withPage(document, { elements: [image] }),
+      resources: [{ sha256, name: 'big', mediaType: 'application/octet-stream', byteLength: content.length }],
+    };
+  }
+
+  it('builds the file before any save picker opens, so that a refusal leaves no file where the user chose', async () => {
+    const picker = vi.fn(async () => timedHandle('Picked.mbs', [1]).handle);
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    const data = new ResourceData();
+    // Over 16 MiB as a flat file: the grown-file question comes before any picker.
+    const large = await withImage(
+      new Uint8Array(13 * 1024 * 1024).map((_, at) => (at * 7919) & 255),
+      data,
+    );
+    const refusals: [string, Promise<unknown>][] = [
+      ['too large', saveDocument(large, { kind: 'flat', engine: recorder().engine, generatorVersion: 't', data })],
+      [
+        'missing bytes',
+        saveDocument(await withImage(undefined, data), {
+          kind: 'package',
+          engine: recorder().engine,
+          generatorVersion: 't',
+          data,
+        }),
+      ],
+    ];
+    // The package writer's refusals, a file that changed, and a worker that stopped.
+    const refusing = (error: EngineError) => {
+      const { engine } = recorder();
+      engine.packages.writePackage = vi.fn(async () => Promise.reject(error));
+      return engine;
+    };
+    const packageRefusal = { version: 1 as const, code: 'package.resource_hash', message: 'hash' };
+    for (const [name, error] of [
+      ['package', packageRefusal],
+      ['file changed', fileChangedError()],
+      ['worker stopped', crashedError()],
+    ] as const)
+      refusals.push([
+        name,
+        saveDocument(defaultDocument(), { kind: 'package', engine: refusing(error), generatorVersion: 't' }),
+      ]);
+    const outcomes = await Promise.all(
+      refusals.map(([, saving]) =>
+        saving.then(
+          () => 'saved',
+          (error: unknown) => error,
+        ),
+      ),
+    );
+    expect((outcomes[0] as EngineError).code).toBe('format.flat_file_too_large');
+    expect(outcomes[1]).toBeInstanceOf(ResourceDataMissingError);
+    expect(outcomes.slice(2)).toEqual([packageRefusal, fileChangedError(), crashedError()]);
+    expect(picker).not.toHaveBeenCalled();
+    // The same large design as a package: the picker opens once, offering the package type alone.
+    const saved = await saveDocument(large, {
+      kind: 'package',
+      engine: recorder().engine,
+      generatorVersion: 't',
+      data,
+    });
+    expect(picker).toHaveBeenCalledOnce();
+    expect(picker.mock.calls[0]).toEqual([
+      expect.objectContaining({ suggestedName: 'Untitled label.mbs', types: [STUDIO_FILE_TYPES.package] }),
+    ]);
+    expect(saved.kind).toBe('package');
   });
 
   it('downloads with the media type of the kind where there is no picker', async () => {
