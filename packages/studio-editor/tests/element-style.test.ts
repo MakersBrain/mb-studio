@@ -3,13 +3,17 @@ import { describe, expect, it } from 'vitest';
 import {
   activePage,
   defaultDocument,
+  pageSizeMm,
   withPageElements,
   type LabelDocument,
   type LabelElement,
 } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
-import { createDrawingPaints, drawingPaints, styleFor } from '../src/ui/canvas/element-style.js';
+import { createDrawingPaints, drawingPaints, pageBackgroundPaint, styleFor } from '../src/ui/canvas/element-style.js';
 import { CANVAS_PX_PER_MM } from '../src/core/geometry/canvas-geometry.js';
+import { backgroundLayout, layOutPaint, svgPaintServer } from '../src/core/paint-layout.js';
+import { resolveContinuousDocument } from '../src/output/continuous-media.js';
+import { setPage } from './helpers/page.js';
 
 const base = (id: string, opacity?: number) => ({
   id,
@@ -183,5 +187,56 @@ describe('the paints of a shape’s drawing', () => {
     const repainted = { ...wider, stroke: { ...wider.stroke, paint: { ...dots, scale: 3000 } } };
     expect(paintsOf(repainted, 'p-4').stroke.server?.server).toMatchObject({ size: 3 });
     expect(paintsOf(repainted, 'p-5')).not.toBe(paintsOf(repainted, 'p-4'));
+  });
+});
+
+/** A page's gradient or pattern background, drawn by an SVG in its bleed box (story E4-50). */
+describe('the canvas’s page background', () => {
+  const gradient = {
+    type: 'linear' as const,
+    stops: [
+      { offset: 0, color: '#2E5E4E' },
+      { offset: 1000, color: '#FFFFFF' },
+    ],
+  };
+  const fixed = (lengthMm: number) =>
+    setPage(defaultDocument('2026-12-29T00:00:00Z'), {
+      width: 40,
+      height: 30,
+      bleedMm: 1,
+      shape: 'continuous',
+      continuous: {
+        version: 1,
+        lengthMode: 'fixed',
+        fixedLengthMm: lengthMm,
+        leadingMarginMm: 2,
+        trailingMarginMm: 3,
+        batchLengthMode: 'per-record',
+      },
+    });
+
+  it('lays a continuous label’s background out at the length it is shown at, the length the print resolves', () => {
+    const document = fixed(80);
+    activePage(document).background = gradient;
+    const resolved = resolveContinuousDocument(document).document;
+    // The canvas shows the prepared page, 80 mm long, where the label is stored 30 mm long.
+    expect([pageSizeMm(document).height, pageSizeMm(resolved).height]).toEqual([30, 80]);
+    const shown = pageBackgroundPaint(document, pageSizeMm(resolved).height, 'page-bg');
+    const page = activePage(resolved);
+    expect(shown?.server?.server).toEqual(
+      svgPaintServer(layOutPaint(gradient, backgroundLayout(page.size, page.bleed ?? 0))),
+    );
+    // Up at 0, as CSS reads the bleed box: from its bottom edge, 81 mm down, to its top, 1 mm above the page.
+    expect(shown).toEqual({
+      paint: 'url(#page-bg)',
+      server: { id: 'page-bg', server: expect.objectContaining({ x1: 20, y1: 81, x2: 20, y2: -1 }) },
+    });
+  });
+
+  it('leaves a solid background, or none, to the page’s own colour', () => {
+    const document = fixed(80);
+    expect(pageBackgroundPaint(document, 30, 'page-bg')).toBeUndefined();
+    activePage(document).background = { type: 'solid', color: '#F4E9DF' };
+    expect(pageBackgroundPaint(document, 30, 'page-bg')).toBeUndefined();
   });
 });

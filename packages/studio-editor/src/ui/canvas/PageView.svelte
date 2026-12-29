@@ -6,9 +6,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { activePage, pageBackground, pageBleedMm, pageShape, pageSizeMm } from '../../model/model.js';
-  import { backgroundLayout, layOutPaint, svgPaintServer } from '../../core/paint-layout.js';
-  import { colourHex } from '../../core/colour.js';
+  import { pageBackground, pageBleedMm, pageShape, pageSizeMm } from '../../model/model.js';
   import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
   import { continuousSettings } from '../../output/continuous-media.js';
   import { safeAreaForResizedMedia } from '../../core/page-setup.js';
@@ -16,6 +14,7 @@
   import { shownPaperColour } from '../../core/v5-media.js';
   import type { EditorStore } from '../store.svelte.js';
   import PaintServers from './PaintServers.svelte';
+  import { pageBackgroundPaint } from './element-style.js';
   interface Props {
     editor: EditorStore;
     /** Height in mm the page is shown at: the prepared length once a continuous label's preview is ready. */
@@ -30,20 +29,8 @@
   const rollSettings = $derived(continuousSettings(editor.document));
   const paperColor = $derived(shownPaperColour(editor.document, editor.carry));
   const backgroundId = $props.id();
-  /**
-   * A background that is a gradient or a pattern, laid out in the page's bleed box as CSS reads it, as it prints (story
-   * E4-50): drawn by an SVG under the page's content, in millimetres from the page's corner, where a solid one is the
-   * page's own background colour.
-   */
-  const background = $derived.by(() => {
-    const page = activePage(editor.document);
-    const paint = page.background;
-    if (!paint || paint.type === 'solid') return undefined;
-    const laid = layOutPaint(paint, backgroundLayout(page.size, page.bleed ?? 0));
-    if (laid.type === 'solid') return { fill: colourHex(laid.color), server: undefined };
-    const server = { id: `${backgroundId}-background`, server: svgPaintServer(laid) };
-    return { fill: `url(#${server.id})`, server };
-  });
+  /** A gradient or pattern background, drawn by an SVG in the bleed box at the height shown (story E4-50). */
+  const background = $derived(pageBackgroundPaint(editor.document, displayHeight, `${backgroundId}-background`));
   const mediaSafeArea = $derived(
     safeAreaForResizedMedia(editor.document, pageSizeMm(editor.document).width, displayHeight),
   );
@@ -99,7 +86,7 @@
         y={-bleed}
         {width}
         {height}
-        fill={background.fill}
+        fill={background.paint}
       /></svg
     >{/if}
   {#if (pageBleedMm(editor.document) ?? 0) > 0}<div

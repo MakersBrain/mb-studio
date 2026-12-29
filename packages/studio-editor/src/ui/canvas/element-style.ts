@@ -2,14 +2,20 @@
 /**
  * How the canvas draws an element: its box, the click area of triangles, the SVG drawings of shapes in millimetres and
  * the paints they fill and stroke with, and the SVG path data of paths, including a path in label space for text set
- * along it.
+ * along it; and a page's background where it is a gradient or a pattern.
  */
 import { CANVAS_PX_PER_MM } from '../../core/geometry/canvas-geometry.js';
 import { shapeOutline, shapePathData } from '../../core/geometry/shape-geometry.js';
 import { elementRootBounds } from '../../core/geometry/zones.js';
 import { colourHex } from '../../core/colour.js';
 import { paintColour, strokeWidthMm } from '../../core/paint.js';
-import { elementPaintLayout, layOutPaint, svgPaintServer, type SvgPaintServer } from '../../core/paint-layout.js';
+import {
+  backgroundLayout,
+  elementPaintLayout,
+  layOutPaint,
+  svgPaintServer,
+  type SvgPaintServer,
+} from '../../core/paint-layout.js';
 import { sameValue } from '../../core/same-value.js';
 import {
   activePage,
@@ -22,7 +28,7 @@ import {
   type ShapeElement,
   type ShapeNumbers,
 } from '../../model/model.js';
-import { fromMicrometres, fromPermille, transformInMm } from '../../model/units.js';
+import { fromMicrometres, fromPermille, toMicrometres, transformInMm } from '../../model/units.js';
 
 const pxPerMm = CANVAS_PX_PER_MM;
 type PaintedElement = Extract<
@@ -127,6 +133,22 @@ export function createDrawingPaints(): typeof drawingPaints {
     kept.set(id, { from, paints });
     return paints;
   };
+}
+/**
+ * A page's background where it is a gradient or a pattern, as the canvas draws it under the page's content (story
+ * E4-50): laid out as CSS reads the page's bleed box, at the height the page is shown at, `heightMm`, in millimetres
+ * from the page's corner. A continuous label is shown at the length its preparation resolved, the page the print lays
+ * its background out on (`resolveContinuousMedia`). A solid background, or none, is the page's own CSS background, and
+ * gives `undefined`.
+ */
+export function pageBackgroundPaint(document: LabelDocument, heightMm: number, id: string): DrawingPaint | undefined {
+  const page = activePage(document);
+  const paint = page.background;
+  if (!paint || paint.type === 'solid') return undefined;
+  const size = { width: page.size.width, height: toMicrometres(heightMm) };
+  const laid = layOutPaint(paint, backgroundLayout(size, page.bleed ?? 0));
+  if (laid.type === 'solid') return { paint: colourHex(laid.color) };
+  return { paint: `url(#${id})`, server: { id, server: svgPaintServer(laid) } };
 }
 /**
  * The drawing a shape's outline is drawn in on the canvas: its box in millimetres, so that the outline's width, dashes
