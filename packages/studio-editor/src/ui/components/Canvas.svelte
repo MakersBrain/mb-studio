@@ -27,6 +27,7 @@
     materializer?: Pick<DocumentMaterializer, 'materializeRecord'>;
     /** Folds the selection bar's alignment tools into a menu on narrow screens. */
     compact?: boolean;
+    /** Design (`svg`), or Proof (`thermal`): the output's proof, which allows no edits (story E3-44). */
     previewMode?: 'svg' | 'thermal';
   }
   let { editor, sdk, printer, materializer, compact: _compact = false, previewMode = 'svg' }: Props = $props();
@@ -70,10 +71,12 @@
     }
     previousTool = tool;
   });
+  /** Proof allows no edits (story E3-44): a drag on the label pans and zooms the view, and draws or selects nothing. */
+  const proof = $derived(previewMode === 'thermal');
   function gestureStart(event: PointerEvent) {
     if (event.target !== event.currentTarget && !(event.target as HTMLElement).classList.contains('media')) return;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    interactions.gestureStart(event, !!viewportElement);
+    interactions.gestureStart(event, !!viewportElement && !proof);
   }
   function viewportPoint(event: Pick<PointerEvent, 'clientX' | 'clientY'>): Point {
     const rect = viewportElement?.getBoundingClientRect();
@@ -85,7 +88,8 @@
     interactions.cancel(event);
   }
   function clearSelection(event: MouseEvent) {
-    if (interactions.consumeDrawClick()) return;
+    // The selection the proof hides is the design's, kept for the return to Design.
+    if (proof || interactions.consumeDrawClick()) return;
     // Clicks on canvas chrome (the selection bar, zoom control, rulers and the node editor, whose node marquee
     // ends in a click) are not clicks on empty label space.
     if (!(event.target as Element).closest('.element,.selection-box,.selection-bar,.zoom-control,.ruler,.path-editor'))
@@ -158,7 +162,7 @@
   onguidemove={(event) => guides?.move(event)}
   onguideend={(event) => guides?.end(event)}
 >
-  <PageView {editor} {displayHeight} bind:element={mediaElement}>
+  <PageView {editor} {displayHeight} readOnly={proof} bind:element={mediaElement}>
     <ProofPreview
       {editor}
       {sdk}

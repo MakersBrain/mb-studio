@@ -200,6 +200,61 @@ describe('editor keys: guards', () => {
     expect(press(keys, 'x').defaultPrevented).toBe(false);
     expect(editor.executed).toEqual(['Add rectangle', 'Add ellipse']);
   });
+
+  it('changes nothing in Proof, which allows no edits, and still zooms, selects, copies and shows the shortcuts', () => {
+    const editor = plainEditor();
+    const toggleShortcuts = vi.fn();
+    let proof = false;
+    const keys = createEditorKeys({ editor, root: () => undefined, readOnly: () => proof, toggleShortcuts });
+    const a = insertElement(editor, 'rectangle');
+    press(keys, 'c', { ctrlKey: true });
+    proof = true;
+    const before = editor.document;
+    const edits: [string, Init?][] = [
+      ['Delete'],
+      ['Backspace'],
+      ['ArrowRight'],
+      ['ArrowDown', { shiftKey: true }],
+      ['ArrowRight', { ctrlKey: true }],
+      ['ArrowLeft', { ctrlKey: true, altKey: true }],
+      [']'],
+      ['v', { ctrlKey: true }],
+      ['v', { metaKey: true }],
+      ['g', { ctrlKey: true }],
+      ['G', { ctrlKey: true, shiftKey: true }],
+      ['z', { ctrlKey: true }],
+      ['Z', { metaKey: true, shiftKey: true }],
+      ['y', { ctrlKey: true }],
+      ['r'],
+      ['p'],
+    ];
+    for (const [key, init] of edits) expect(press(keys, key, init).defaultPrevented, key).toBe(false);
+    expect(editor.document).toBe(before);
+    expect(editor.executed).toEqual(['Add rectangle']);
+    expect(editor.undo).not.toHaveBeenCalled();
+    expect(editor.redo).not.toHaveBeenCalled();
+    expect(editor.tool).toBeUndefined();
+    expect(editor.selection).toEqual(new Set([a.id]));
+    // What changes no document still acts.
+    press(keys, '=', { ctrlKey: true });
+    press(keys, '0', { metaKey: true, code: 'Digit0' });
+    press(keys, '!', { shiftKey: true, code: 'Digit1' });
+    press(keys, 'R', { shiftKey: true, code: 'KeyR' });
+    press(keys, 'm');
+    press(keys, '?', { shiftKey: true, code: 'Slash' });
+    expect(editor.setZoom).toHaveBeenCalledTimes(2);
+    expect(editor.setView).toHaveBeenCalledWith({ zoomMode: 'fit' });
+    expect(editor.view).toMatchObject({ showRulers: false, showMeasure: true });
+    expect(toggleShortcuts).toHaveBeenCalledTimes(1);
+    editor.clearSelection();
+    expect(press(keys, 'a', { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(editor.selection).toEqual(new Set([a.id]));
+    // Design again: the same keys edit.
+    proof = false;
+    press(keys, 'ArrowRight');
+    press(keys, 'v', { ctrlKey: true });
+    expect(editor.executed).toEqual(['Add rectangle', 'Move elements', 'Add rectangle']);
+  });
 });
 
 describe('editor keys: shortcuts', () => {

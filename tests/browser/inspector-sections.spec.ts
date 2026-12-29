@@ -91,7 +91,8 @@ test('an older file’s filled shape without an outline still prints once untick
     });
   await expect.poll(inked, { timeout: 20000 }).toBe(true);
   await expect(page.locator('.error[title]')).toHaveCount(0);
-  // Ticked again, it is filled with its own colour, not the tool's.
+  // Ticked again in Design, since Proof allows no edits (story E3-44), it is filled with its own colour, not the tool's.
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Design' }).click();
   await filled.check();
   await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
 });

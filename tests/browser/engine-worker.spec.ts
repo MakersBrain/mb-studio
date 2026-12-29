@@ -428,14 +428,16 @@ test.describe('in a browser set to French on 2026-12-29', () => {
     await page.waitForTimeout(500);
     const derived = await shown();
     expect(derived.ink).toBeGreaterThan(0);
-    // The text, still selected, written out in Properties.
+    // The text, still selected, written out in Properties, back in Design: Proof allows no edits (story E3-44).
+    const modes = page.getByRole('group', { name: 'Rendering mode' });
+    await modes.getByRole('button', { name: 'Design' }).click();
     await openPanel(page, 'Properties');
-    await page.evaluate(() => window.__mbPerf!.reset());
     await textField.fill(expected);
     await textField.press('Tab');
+    await page.evaluate(() => window.__mbPerf!.reset());
+    await modes.getByRole('button', { name: 'Proof' }).click();
     await expect.poll(renders, { timeout: 30000 }).toBeGreaterThan(0);
-    await page.waitForTimeout(500);
-    expect(await shown()).toEqual(derived);
+    await expect.poll(shown, { timeout: 30000 }).toEqual(derived);
   });
 
   test("the canvas, the data panel, the template syntax reference and the data mapping evaluate a text in the browser's language and on today's date", async ({
@@ -1541,20 +1543,38 @@ function nudge(page: Page, count: number, delayMs: number) {
     { count, delayMs },
   );
 }
+/**
+ * Switches the printer model in the toolbar once per delay, `count` times, between two models, and returns the last.
+ * Each switch prepares the label again for its printer and asks the proof for a new raster, as an edit does in
+ * Design; Proof allows no edits (story E3-44), so the tests that need the proof change the printer instead.
+ */
+function switchPrinter(page: Page, count: number, delayMs: number) {
+  return page.evaluate(
+    async ({ count, delayMs }) => {
+      const list = document.querySelector<HTMLSelectElement>('select[aria-label="Printer model"]')!;
+      for (let index = 0; index < count; index++) {
+        if (index) await new Promise((resolve) => setTimeout(resolve, delayMs));
+        list.value = list.value === 'm110' ? 'ql-1110nwb' : 'm110';
+        list.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return list.value;
+    },
+    { count, delayMs },
+  );
+}
 
 const workerRenders = (page: Page) =>
   page.evaluate(() => window.__mbPerf!.worker.filter((name) => name === 'renderPage').length);
 
-test('ten edits within the debounce cause at most two worker renders', async ({ page }) => {
+test('ten changes within the debounce cause at most two worker renders', async ({ page }) => {
   await thermalPreviewWithSelection(page);
-  const before = await page.locator('.element.selected').getAttribute('style');
-  // Each edit 40 ms after the last, inside the preview's 120 ms debounce.
-  await nudge(page, 10, 40);
+  // Each change 40 ms after the last, inside the preview's 120 ms debounce.
+  const last = await switchPrinter(page, 10, 40);
   await expect.poll(() => workerRenders(page)).toBeGreaterThan(0);
   await page.waitForTimeout(1000);
   expect(await workerRenders(page)).toBeLessThanOrEqual(2);
-  // The edits landed.
-  expect(await page.locator('.element.selected').getAttribute('style')).not.toBe(before);
+  // The changes landed.
+  await expect(page.getByLabel('Printer model')).toHaveValue(last);
 });
 
 /**
@@ -1630,10 +1650,10 @@ test('a preview superseded while the worker is busy never renders there', async 
   await page.addInitScript(recordEngineMessages);
   await thermalPreviewWithSelection(page);
   await keepWorkerBusy(page);
-  // Two edits, each past the debounce: the first preview's render waits behind the batch, and the second replaces it.
-  await nudge(page, 1, 0);
+  // Two changes, each past the debounce: the first preview's render waits behind the batch, and the second replaces it.
+  await switchPrinter(page, 1, 0);
   await expect.poll(() => page.evaluate(() => window.__mbPerf!.render)).toBe(1);
-  await nudge(page, 1, 0);
+  await switchPrinter(page, 1, 0);
   // The worker dropped the first render from its queue while it still had batch chunks to start...
   await expect.poll(() => droppedBehindBatch(page, 'renderPage')).toBe('dropped');
   // ...and the second is asked for while chunks remain queued.
@@ -1652,11 +1672,11 @@ test("a superseded preview's preparation never materializes its record in the wo
   await page.addInitScript(recordEngineMessages);
   await thermalPreviewWithSelection(page, { records: true });
   await keepWorkerBusy(page);
-  // Two edits, each past the debounce: the first preparation's materialization waits behind the batch, and the
-  // second edit cancels that preparation.
-  await nudge(page, 1, 0);
+  // Two changes, each past the debounce: the first preparation's materialization waits behind the batch, and the
+  // second change cancels that preparation.
+  await switchPrinter(page, 1, 0);
   await expect.poll(() => page.evaluate(() => window.__mbPerf!.materialize)).toBe(1);
-  await nudge(page, 1, 0);
+  await switchPrinter(page, 1, 0);
   // The worker dropped the first materialization from its queue while it still had batch chunks to start...
   await expect.poll(() => droppedBehindBatch(page, 'materialize')).toBe('dropped');
   // ...and the second is asked for while chunks remain queued.
@@ -1990,10 +2010,10 @@ test("a trap in the thermal preview's render stops the worker, and the next rend
   await expect(unavailable).toHaveCount(0);
   // The module throws what a trap throws as the next render starts in the worker.
   await page.evaluate(() => window.__mbPerf!.trapNext('renderPage'));
-  await nudge(page, 1, 0);
+  await switchPrinter(page, 1, 0);
   await expect(unavailable).toHaveAttribute('title', 'The label engine stopped. Try again.');
   await page.waitForTimeout(300);
-  await nudge(page, 1, 0);
+  await switchPrinter(page, 1, 0);
   await expect(unavailable).toHaveCount(0);
   await expect(page.locator('.media canvas')).toBeAttached();
   const log = await page.evaluate(() => ({ workers: window.__mbPerf!.workers, worker: [...window.__mbPerf!.worker] }));
