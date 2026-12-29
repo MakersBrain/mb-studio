@@ -280,7 +280,7 @@ describe('TemplateEngine and the worker', () => {
       previewRecord: 0,
       derived: [{ name: 'broken', expression: '{{nme}}' }],
     };
-    expect(engine.previewRecord(data)).toEqual({ name: 'Ada', broken: '⚠ unknown field: nme' });
+    expect(engine.previewRecord(data)).toEqual({ name: 'Ada', broken: '\u26a0 unknown field: nme' });
   });
 
   it('rejects a download of derived columns without an engine, which would leave them empty', async () => {
