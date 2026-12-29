@@ -34,7 +34,7 @@ export function templateBytes(template: LabelDocument): Uint8Array {
   const document = toV6Document(template);
   if (document.data) {
     const { records: _records, previewRecord: _preview, ...data } = document.data;
-    document.data = { ...data, fields: [] } as LabelDocument['data'];
+    document.data = { ...data, fields: [] as NonNullable<LabelDocument['data']>['fields'] } as LabelDocument['data'];
   }
   return documentBytes(document as StudioDocument, false);
 }
