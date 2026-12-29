@@ -26,12 +26,16 @@ const BOX = { x: 3.7, y: 2, width: 40, height: 12 };
 /** Rounding to the SVG's thousandths of a millimetre, and a little more. */
 const TOLERANCE = 0.0006;
 
-/** Each symbology the inspector offers, with a short and a long value. EAN-13 and UPC-A take one without its check. */
+/**
+ * Each symbology the inspector offers, with a short and a long value, and a Code 39 holding `$`, `/`, `+` and `%`,
+ * which the engine printed as other characters before mb-studio-sdk #54. EAN-13 and UPC-A take one without its check.
+ */
 const CASES = [
   ['code128', '42'],
   ['code128', 'MakersBrain #2026-42'],
   ['code39', 'A'],
   ['code39', 'MB-2026 LOT.7'],
+  ['code39', 'A$B/C+D%E'],
   ['ean13', '590123412345'],
   ['ean13', '4006381333931'],
   ['upc-a', '03600029145'],
@@ -119,10 +123,6 @@ function expectedBars(modules: string) {
   }));
 }
 
-/** Code 39's start and stop character, `*`, and `%`, which the engine draws in its place. */
-const CODE39_STAR = '100010111011101';
-const CODE39_PERCENT = '101000100010001';
-
 describe('Export SVG barcodes', () => {
   it.each(CASES)('draws %s %j across the whole box and inside it', async (symbology, data) => {
     for (const humanReadable of [false, true]) {
@@ -141,14 +141,7 @@ describe('Export SVG barcodes', () => {
   it.each(CASES)("draws each bar of %s %j where the engine's modules put it", async (symbology, data) => {
     // The engine takes EAN-13 and UPC-A with their check digit only.
     const full = symbology === 'ean13' || symbology === 'upc-a' ? encodeBarcode(data, symbology).text : data;
-    let modules = await engineModules(label(symbology, full));
-    if (symbology === 'code39') {
-      // The engine's Code 39 table (mb-studio-render `codes/barcode.rs`) draws the start and stop `*` as `%`, and `$`,
-      // `/`, `+` and `%` as other characters, none of which these values hold. The SVG draws the standard's `*`; every
-      // other character is the engine's.
-      expect([modules.slice(0, 15), modules.slice(-15)]).toEqual([CODE39_PERCENT, CODE39_PERCENT]);
-      modules = `${CODE39_STAR}${modules.slice(15, -15)}${CODE39_STAR}`;
-    }
+    const modules = await engineModules(label(symbology, full));
     expect(modules).toBe(barcodeModules(data, symbology).map(Number).join(''));
     const drawn = bars(await svgOf(label(symbology, data)));
     const expected = expectedBars(modules);

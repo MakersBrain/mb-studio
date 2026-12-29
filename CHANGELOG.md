@@ -6,6 +6,27 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **Printed Code 39 barcodes now scan.** With the Studio SDK pinned at its
+  Code 39 fix (mb-studio-sdk#54, 933582d), the engine draws Code 39 as the
+  standard does. Its table put `*`, the start and stop character, in the
+  wrong place, so five characters printed another's pattern: every Code 39
+  started and stopped with `%`, and `$`, `/`, `+` and `%` printed as `*`,
+  `$`, `/` and `+`, so no scanner read one. The thermal print, the thermal
+  preview, and Export PNG and PDF had it; Export SVG, the print shop PNG
+  and the data mapping preview already drew the standard's bars and do not
+  change. This deliberately changes the thermal output of every label with
+  a Code 39: a barcode keeps its width, and only the bars of its first and
+  last character, and of any `$`, `/`, `+` and `%`, move. The engine now
+  refuses Code 39 data that holds `*` as data its barcode type cannot
+  encode (`render.barcode`), where it printed `%`; the editor's own check
+  (`encodeBarcode`) already refused it. The printer SDK is pinned at
+  53b838f (MakersBrain/mb-printer-sdk#61), which records the new page of
+  the 12 mm tape label in `page-plans.json`. The Studio SDK pin also
+  brings E4-14's bitmap cells in `measureText`, which the editor does not
+  call yet (E4-15), and E4-23's PDF backend, which the Studio module does
+  not reach. For users: Code 39 barcodes print and export so that scanners
+  read them.
+
 - **The paths that open and save v6 files** (story E3-23, first half;
   nothing users see changes until the switch). `/formats` gains
   `readStudioFile`, which opens a `.mbs` package or a `.mbs.json` flat file
