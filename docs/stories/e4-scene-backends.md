@@ -68,14 +68,16 @@ so whichever of E3-46 and E4-16 lands second changes one path.
   canvas everywhere" for edited shapes, and the ellipse outline fix (plan 9,
   settled 2026-12-28). Decision 3 adds four other differences between the
   canvas and the print to the one re-baseline: unfitted QR codes, 96 dpi
-  drawings, `cover` images and crops. In the code, the thermal
-  records are records of v5 (`fixtures/v6/converted/README.md`: they "never
-  change, because they record v5"), and v5 does not change in E4. So the
-  v5 records stay as they are; E4 adds records of the scene path, and the
-  re-baseline is the list of records where the scene path differs from its
-  reference: the v5 record, or, for the two goldens that print their `v6`
-  raster on purpose (`images` and `image-crop-small`), that raster and its
-  18 plans in `fixtures/engine-print.json` ("Thermal records", below).
+  drawings, `cover` images and crops. Decision 17 adds a fifth, gradients and
+  patterns laid out as the canvas lays them out, on the one corpus page those
+  drawings already change. In the code, the thermal records are records of v5
+  (`fixtures/v6/converted/README.md`: they "never change, because they record
+  v5"), and v5 does not change in E4. So the v5 records stay as they are; E4
+  adds records of the scene path, and the re-baseline is the list of records
+  where the scene path differs from its reference: the v5 record, or, for the
+  two goldens that print their `v6` raster on purpose (`images` and
+  `image-crop-small`), that raster and its 18 plans in
+  `fixtures/engine-print.json` ("Thermal records", below).
 - **parley, carried in a MakersBrain fork.** S2 chose parley 0.14. The owner
   decided on 2026-12-28 (plan 9) that E4 pins a MakersBrain fork branch,
   linebender/parley#999's head plus the one-line first-opportunity fix and
@@ -237,7 +239,7 @@ does to it. Paths are mb-studio-sdk's unless marked.
 | `fixtures/engine-print.json` (18 records) | `renderMonoPageV6` and the plan for `images` and `image-crop-small` (`crates/mb-studio-wasm/tests/engine_print.rs`; plans or error texts only, no head raster) | Unchanged: it is E4-16's reference for those 18 records, as `records.json` is for the other 266. When E4-34 removes `renderMonoPageV6`, `engine_print.rs` goes and the file stays as that reference. |
 | `fixtures/engine-outputs.json`, `engine-outputs-today.json` | exports byte-equal to today's v5 PDF and PNG (`engine_outputs.rs`) | E4-25 and E4-28 re-record the exports they change (a vector PDF; a mono PDF if its writer changes). |
 | `fixtures/engine-scene.json` (new) | the scene path: for each corpus page, its dots (dither, width, height, black dots, SHA-256); for each of the 284 records, its head rasters and plan as `records.json` holds them, or the error text | Written by E4-16, completed by E4-22; byte-identical from then on. |
-| `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from its reference (`records.json`, or `engine-print.json` for the 18), each with its cause (decision 3) and dot count | Starts empty in E4-16; E4-22 fills it. |
+| `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from its reference (`records.json`, or `engine-print.json` for the 18), each with its causes (decisions 3 and 17) and dot count | Starts empty in E4-16; E4-22 fills it. |
 | mb-studio `npm run check:v6-corpus` (E3-21 task 6) | `renderPage` and `planPrint` of each golden against the pinned SDK's thermal and plan records | E4-22 makes it read `engine-scene.json` from the pinned commit; E3-46 changes where the goldens are. |
 | mb-studio `packages/studio-editor/tests/print-through-pages.test.ts:158` | the corpus's plans (v5 inputs until E3-46, then the v6 corpus through `planPrint`) | E4-22 holds it to `engine-scene.json`'s plans. |
 
@@ -255,7 +257,7 @@ Track D, files                E4-47 -> E4-02 -> E4-23 (needs E4-05 to E4-07) -> 
 (mb-studio-sdk)               E4-23 -> E4-25 (needs E4-19), E4-26; E4-24 -> E4-27
                               E4-24 + E4-25 + E4-26 + E4-27 -> E4-28
                               E4-29 (needs E4-05 to E4-08) -> E4-30 (needs E4-12, E4-24)
-Track E, editor               E4-36 (owner, now); E4-40 (spike, now); E4-49 (now)
+Track E, editor               E4-36 (owner, now); E4-40 (spike, now); E4-49 and E4-50 (now)
 (mb-studio)                   after E3: E4-15, E4-21 -> E4-22 + E4-37 (one release)
                               E4-21 -> E4-25's worker half; E4-28 -> E4-32
                               E4-37 -> E4-38, E4-39; E4-33 -> E4-31; E4-34, E4-35
@@ -266,16 +268,15 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
 - **Can start now** (work that needs nothing from E3 still being built):
   E4-01 and E4-02 (E4-02's separations test waits for E4-47's tools),
   E4-03, E4-04, E4-16 (with its rebase notes), E4-20, E4-47, E4-36 (the
-  owner's phone run), E4-40 (a spike on a kept branch) and E4-49.
-  Then, inside the SDK tracks, E4-05 to E4-14, E4-17 to E4-19 and E4-23 to
-  E4-30 as their E4 predecessors land, with their mb-studio halves:
-  E4-19's `greyOf`, E4-24's notice, E4-27's attachment from E3-18's
-  writer (merged), E4-28's offline export and E4-30's request type. Of
-  these, only two parts need an E3 story still being built: E4-05 rebases
-  on E3-52's line rule (and on the ellipse fix, also in progress), and
-  E4-25's mb-studio half, the worker's mono export, needs E4-21 and so
-  E3-21. Track D, the vector PDF export E4-28 included, does not wait for
-  E3.
+  owner's phone run), E4-40 (a spike on a kept branch), E4-49 and E4-50. Then,
+  inside the SDK tracks, E4-05 to E4-14, E4-17 to E4-19 and E4-23 to E4-30 as
+  their E4 predecessors land, with their mb-studio halves: E4-19's `greyOf`,
+  E4-24's notice, E4-27's attachment from E3-18's writer (merged), E4-28's
+  offline export and E4-30's request type. Of these, only two parts need an E3
+  story still being built: E4-05 rebases on E3-52's line rule (and on the
+  ellipse fix, also in progress), and E4-25's mb-studio half, the worker's mono
+  export, needs E4-21 and so E3-21. Track D, the vector PDF export E4-28
+  included, does not wait for E3.
 - **Waits for E3:** E4-15 and E4-37 need the editor to hold v6 text frames
   and stories (E3-12) and to evaluate templates in the engine (E3-22),
   E4-37 also the switch to v6 files (E3-23); E4-38, E4-39, E4-41 to E4-45
@@ -300,17 +301,20 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
   if E4-41 to E4-44 and E4-48 pass 15 developer days without meeting their
   criteria, the editor moves to 1.1.
 - **Three agents** fit the SDK work: one on tracks A and C, one on track B,
-  one on track D. A fourth starts track E's spike and E4-49, and joins the
-  editor stories when E3 allows.
-- **Decisions:** the thirteen questions at the end were decided on 2026-12-28
-  ("Decisions on the open questions"). The stories that read a decision are
-  E4-36, E4-37, E4-40 to E4-45 and E4-48 (decision 1), E4-12, E4-14 and E4-35
-  (decision 2), E4-07, E4-08, E4-17, E4-22 and E4-46 (decision 3), E4-05 and
-  E3-52 (decision 4), E4-27, E5-20 and E7-13a (decision 5), E4-30 and E5-15
-  (decision 6), E4-07, E4-19, E4-28 and E4-45 (decision 7), E4-01 and E4-02
-  (decision 8), E4-04, E4-23 and E4-49 (decision 9), E4-09, E4-14 and E4-37
-  (decision 10), E4-01, E4-09, E4-46 and E4-48 (decision 11), Appendix A
-  (decision 12) and E4-47 (decision 13).
+  one on track D. A fourth starts track E's spike, E4-49 and E4-50, and joins
+  the editor stories when E3 allows.
+- **Decisions:** the thirteen questions at the end were decided on 2026-12-28,
+  and questions 14 to 18 on 2026-12-29 ("Decisions on the open questions"). The
+  stories that read a decision are E4-36, E4-37, E4-40 to E4-45 and E4-48
+  (decision 1), E4-12, E4-14 and E4-35 (decision 2), E4-07, E4-08, E4-17, E4-22
+  and E4-46 (decision 3), E4-05, E4-17 and E3-52 (decision 4), E4-27, E5-20 and
+  E7-13a (decision 5), E4-30 and E5-15 (decision 6), E4-07, E4-19, E4-28 and
+  E4-45 (decision 7), E4-01 and E4-02 (decision 8), E4-04, E4-23 and E4-49
+  (decision 9), E4-09, E4-14 and E4-37 (decision 10), E4-01, E4-09, E4-46 and
+  E4-48 (decision 11), Appendix A (decision 12) and E4-47 (decision 13), and
+  E4-10, E4-12, E4-14, E4-22, E4-32, E4-37, E4-38, E4-42 and E4-46 (decisions 14
+  to 16), E4-06, E4-22, E4-35, E4-37, E4-46 and E4-50 (decision 17), and E4-06,
+  E4-29, E4-31, E4-37, E4-50, E5-18 and E5-28 (decision 18).
 
 ## Stories
 
@@ -461,8 +465,9 @@ push the editor's start past X2 without anyone noticing.
      module passes 2 MB brotli.
   3. Record today's sizes in the PR. When parley and krilla are in, the
      module carries two copies of the font readers (krilla 0.8.2's skrifa
-     0.42 and read-fonts 0.39, the fork's read-fonts 0.47 and skrifa 0.50,
-     to confirm with `cargo tree -d`); the record names their share until
+     0.42 and read-fonts 0.39, and the fork's read-fonts 0.47; with `std`
+     alone the fork brings no skrifa, and `cargo tree -d` lists read-fonts
+     0.39 and 0.47 and font-types 0.11 and 0.12); the record names their share until
      krilla moves up.
 - **Acceptance criteria:**
   - The check fails on a module built 1 byte over a test ceiling and
@@ -500,8 +505,9 @@ can compare scenes instead of pixels (plan 3.2).
   3. Opacity multiplies down the chain of groups and is applied to each
      item, with no isolated group (`schema/studio-v6.md:137`: "Opacities
      multiply down the chain of groups"; v5 does the same,
-     `v5/render.rs:845-869`). A group carries no opacity of its own in the
-     scene; every backend draws each item with its multiplied alpha
+     `v5/render.rs:845-869`). A group of the document carries no opacity of its
+     own in the scene (only a group inside a placed SVG's items does, the SVG's
+     own, E4-07); every backend draws each item with its multiplied alpha
      (decision 9, which E1 question 11, S8, had already settled).
   4. The builder walks a materialized page in paint order, with visibility
      and locking through groups (as `project.rs:854-872` reads them), group
@@ -526,8 +532,9 @@ can compare scenes instead of pixels (plan 3.2).
     the PR for paint order, groups and clips.
   - In the `groups` golden, each child's alpha in the scene is its own
     opacity times its groups', and no group item has an opacity.
-  - A colour with alpha and a gradient page background reach the scene
-    unchanged.
+  - A colour with alpha reaches the scene unchanged, and a gradient page
+    background keeps its stops and their alpha, laid out in the bleed box as
+    E4-06 lays out a shape's paint in its box.
   - The scene builder makes no `project.unsupported` refusal; what it
     cannot draw yet is a typed error of its own until the story that draws
     it lands, and none is left after E4-13.
@@ -553,29 +560,38 @@ inside its box as the canvas draws it, so that what I see is what prints.
      (`element-style.ts:80-92`); a triangle's, polygon's and star's is
      centred on its edges (`element-style.ts:104-142`); caps and joins as
      the schema's `stroke.cap` and `stroke.join`.
-  3. A line is the segment through the middle of its box. E3-52, as decision 4
-     amends it, writes every line the editor edits with a box of no height. A
-     line whose stored box has a height, from older data, is read as E3-52
-     reads it: a solid, butt-capped line is its box's diagonal, and any other
-     line (dashed or round-capped) runs through the middle of its box
-     (decision 4).
+  3. A line is the segment through the middle of its box, from the middle of
+     its left edge to the middle of its right edge, turned with the box about
+     its centre, whatever its cap, dash or height, as the projection
+     (`project/drawing.rs` `line_box`) and the canvas (`--mb-middle`,
+     `element-style.ts`) draw it. E3-52, as decision 4 amends it, writes
+     every line the editor edits with a box of no height. v5's diagonal is
+     not read here: the converter (`printed_line`) and the editor's reader of
+     v5 and stored v4 files (`diagonalLine`) turn a v5 line into a box of no
+     height along it (decision 4).
   4. Solid fills and strokes with alpha. A zero-width stroke draws
      nothing; a shape with neither fill nor stroke draws nothing (E3-11,
      settled 2026-12-28).
   5. The schema's `line` gets a description (`schema/studio-v6.schema.json`
      `$defs/line`, its mirror in `crates/mb-studio-render/schema/`, and
-     `schema/studio-v6.md`): writers write a line with a box of no height, and
-     a box with a height is a reading of older data, task 3's rule (decision
-     4).
+     `schema/studio-v6.md`): a line is the segment through the middle of its
+     box, whatever its outline; writers write it in a box of no height; a box
+     with a height draws the same segment (decision 4). `studio-v6.md`'s v5
+     table gets a row for a v5 line whose box has a height: a line of no
+     height along the diagonal v5 drew (`printed_line`).
 - **Acceptance criteria:**
-  - A solid, butt-capped line in a 12 by 12 mm box is drawn along its
-    diagonal, a dashed one in the same box through its middle, as E3-52's
-    canvas shows them.
+  - A line in a 12 by 12 mm box is drawn through its middle whether it is
+    solid and butt-capped, dashed or round-capped, as the canvas draws it,
+    and its segment lies on the middle of the box the projection writes for
+    it: (2, 8) to (14, 8) mm for the box at (2, 2) mm, whose projected box
+    is (2000, 7999, 12000, 2) µm.
   - The scene fixtures of `shapes-drawn` and `elements` show every kind
     with the geometry above.
-  - Rendered by E4-18 at 4 px per mm, each shape of the shape sampler is
-    within one pixel of the canvas's drawing in the browser test E4-37 adds
-    (the shape check runs there, since the canvas draws shapes in the DOM).
+  - Rendered by E4-18 at the canvas's scale (3.78 px per mm at 100 %; E4-37
+    compares at 200 %, 192 dpi), each shape of the shape sampler
+    (`fixtures/v6/sampler/shape-sampler.mbs.json`) is within one pixel of the
+    canvas's drawing in the browser test E4-37 adds (the shape check runs there,
+    since the canvas draws shapes in the DOM).
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-04; the ellipse fix and E3-52 (rebase on them).
@@ -599,9 +615,26 @@ vector PDF and prints without being turned into a picture first.
   3. Dashes in millimetres, as the canvas (`element-style.ts:149-152`) and
      the projection (`drawing.rs:305-308`) draw them: dashed 3 mm on and
      2 mm off, dotted 0.6 mm on and 1.4 mm off, not scaled to the width.
+  4. (Added by decision 18, after this story merged as mb-studio-sdk #41.)
+     The schema's `paint` gets descriptions (`schema/studio-v6.schema.json`
+     `$defs/paint`, its mirror in `crates/mb-studio-render/schema/`, and
+     `schema/studio-v6.md`), in a follow-up pull request: a gradient's
+     `angle` in both of the canvas's readings, the radial gradient's circle
+     or ellipse, straight-alpha mixing between stops, and a pattern's tile
+     and the range its scale is drawn in.
 - **Acceptance criteria:**
-  - The gradient, pattern and dash cases of the shape sampler build their
-    scene and render in E4-18 within one pixel of the canvas.
+  - The gradient, pattern and dash cases of the shape sampler build their scene
+    and render in E4-18 within one pixel of the canvas. Leave out of the pixel
+    comparison, until mb-studio fixes the canvas, the cases where the canvas
+    differs: gradient or pattern triangles, polygons and stars (Appendix A):
+    `linear-triangle`, `radial-polygon`, `linear-star`, `diagonal-triangle`,
+    `grid-polygon`, `dots-star`; a path's radial gradient (`path-radial`) and
+    pattern (`path-pattern`); gradient and pattern outlines (E3-11's limit):
+    every `outline-*` case and `path-gradient-outline`; E4-05's line, linecap
+    and path-dash defects: `dashed-line`, `dotted-line-round`,
+    `dashed-line-square`, `outline-linear-line`, `dotted-rectangle-round`,
+    `dotted-pattern-fill`, `dashed-path`, `dotted-path-two-squares`; the
+    crossings of `grid-translucent`.
   - A gradient stroke is drawn as a gradient, where the canvas shows
     E3-11's limit (Appendix A).
 - **Test level:** unit, contract.
@@ -643,7 +676,8 @@ crop is not rounded to whole source pixels.
   - The `images` and `image-crop-small` goldens' scenes hold the crop in
     exact source coordinates and the `cover` fit.
   - A placed SVG reaches the PDF as vector paths (E4-23 checks it with
-    `pdfimages -list`, which lists none for it).
+    `pdfimages -list`, which lists none for it but the PNG and JPEG images it
+    embeds).
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-04.
@@ -667,15 +701,38 @@ every output.
      segmentation and mask (`v5/render.rs:1891-1933`), as decision 3,
      cause (a), settles. Checked with qrcode 0.14 against
      `npm-qrcode.json`: `{{qr}}` at level M and `{{reference}}` give the
-     same matrix, so `example-label` and `product-label` do not change;
-     `common`'s code, `makersbrain.com/l`, `makersbrain.com/m` and
-     `{{name}}` differ, so the `common` and `elements` goldens do, and
-     E4-22 checks that each re-baselined code decodes.
+     same matrix, so `example-label` and `product-label` do not change. The
+     corpus QR codes whose npm matrix differs from the qrcode crate's are
+     `common` M (`common`), `hidden` M (`groups`, inside a hidden group, never
+     drawn), `https://makersbrain.com/l` L and `https://makersbrain.com/m` M
+     (`elements`), `{{name}}` M (`template`, fitted, so the editor already
+     prints the npm matrix), and `https://example.com/p/MUG-001` M
+     (`fixtures/v6/valid/label-thermal.json`, which has no thermal record). Only
+     `common`'s `qr-zone` and `elements`' `qr-l` and `qr-m` change printed dots:
+     480 and 1,628 grey dots, which are 324 and 1,628 mono dots under the
+     records' dithers (Auto and Threshold(160)). E4-22 checks that each
+     re-baselined code decodes.
   3. A fitted code keeps its modules snapped to whole dots at the
      profile's dpi (`qr.rs:450-491`, `:493`), so its thermal bytes stay as
-     today; a code for a vector output is drawn at its box size.
+     today. A fitted QR code in a scene with a dpi keeps the opaque white square
+     v5 pastes the editor's drawing in (decoded on white), drawn under its
+     modules when the code is upright. When it is turned, v5 merges the drawing
+     darken-only, so the scene draws no square, and no modules when they print
+     white. In a scene without a dpi a code is drawn at its box size, a QR
+     code as `formats/svg-export.ts` draws it; a barcode is not drawn as that
+     file draws it, since it reads the bar pattern as run lengths (E4-08's
+     review). A barcode's modules share the box's
+     width, and its human-readable line takes min(h/4, 4 mm), set in the bitmap
+     face on a dot a tenth of that band. A QR code's modules and quiet zone
+     share the box's shorter side, centred, fitted or not.
   4. Barcode and QR groups carry their kind and data on the scene item,
      for the SVG backend's `data-mb` markers (E4-29).
+  5. The scene refuses data a barcode type cannot encode with `scene.barcode`,
+     empty or too-long QR data with `scene.qr`, and a fitted QR code with fewer
+     dots than its modules and quiet zone with `scene.qr_too_small`, whose
+     `SceneError::dots` gives the dots it needs. `scene.code_pending` goes.
+     These codes are internal; E4-19 maps them to the engine's `render.barcode`,
+     `render.qr` and `render.qr_too_small`.
 - **Acceptance criteria:**
   - Every corpus QR code has the matrix of
     `crates/mb-studio-render/fixtures/qr/npm-qrcode.json`
@@ -762,26 +819,54 @@ instead of after seconds.
   2. `overflow`: `no-wrap` (one line per paragraph), `word-wrap`, `clip`
      (lines whose baseline lies inside the content box are kept, as v5
      keeps them, `v5/render.rs:1350-1358`, and drawn clipped to the
-     frame), `shrink-to-fit` and `auto-height`.
+     frame), `shrink-to-fit` (one line per paragraph, as `no-wrap`; it
+     never wraps, decision 14) and `auto-height`.
   3. `shrink-to-fit` searches the largest scale in permille, at most 1000,
      at which the story fits, by bisection on one scale of every run's
      size, in at most 11 layouts; v5 steps down one dot at a time, which
-     takes seconds on a large body (E3-04, left open). `TextMetrics.scale`
-     reports it.
+     takes seconds on a large body (E3-04, left open). The story fits when
+     every line is as narrow as the content box, no line after the first
+     has its baseline below it, and its text height is as short as it:
+     from the top of its first line's text to the lowest bottom of any
+     line's text, a line's text being its largest size tall and centred in
+     its line box (decision 16). Without `lineHeight` that is the story's
+     height; with it, the story's height less the half-leading above its
+     first line and below its last (at a line height of 1000 or more; below
+     it, the lowest bottom of any line's text). One line fits when its
+     largest size is as short as the content box, as v5 tests a text without
+     runs
+     (`text_embedded`) and the canvas tests every text (`text-fit.ts`,
+     `fittedFontSize` and `runsFit`); v5's text with runs counts whole line
+     boxes (`runs.rs`), and such a frame bound by its height takes the
+     canvas's size. `TextMetrics.scale` reports the scale.
   4. `auto-height`: `TextMetrics.height` is the story's height plus both
-     insets, the size the editor gives the frame (E4-38) and the size the
-     scene draws.
-  5. `TextMetrics.overflows` is true when a line is dropped or the story
-     was shrunk.
+     insets, the size the editor gives the frame (E4-38) and the size the scene
+     draws. An auto-height frame's height is `TextMetrics.height` whether that
+     is taller or shorter than its stored box.
+  5. `TextMetrics.overflows` is true when a line is dropped, the story was
+     shrunk, or a frame that clips keeps a line wider than its content box.
   6. For the editor's shrink-to-fit fallback (E4-40's record): a layout at
      a scale the caller gives, one layout, so that a keystroke in a frame
-     that wraps lays out at the frame's current scale and the search runs
-     when typing pauses.
+     whose search misses the keystroke budget, such as a story of many
+     paragraphs, lays out at the frame's current scale and the search runs
+     when typing pauses. E4-40 measured the fallback on `body-shrink`, a
+     frame that wraps, which `shrink-to-fit` never does (decision 14).
 - **Acceptance criteria:**
-  - Each overflow mode and vertical alignment has a scene fixture.
-  - Shrink-to-fit of a 5,000-word story into an A6 frame takes under 50 ms
-    natively and gives the same scale on two runs.
+  - Each overflow mode and vertical alignment has a scene fixture, and so
+    does a one-line shrink-to-fit frame bound by its height.
+  - Shrink-to-fit of a 5,000-word story, in 50 paragraphs of 100 words,
+    into an A6 frame takes under 50 ms natively and gives the same scale
+    on two runs. The same words as one paragraph, a single unwrapped line,
+    are timed and reported, not held to 50 ms (decision 15).
   - A frame with an inset lays out at its width less both insets.
+  - A one-line frame bound by its height keeps the size the canvas shows
+    and v5 prints a text without runs at (decision 16): "Mug" at 4 mm in a
+    30 x 4 mm frame fits at 1000 with `lineHeight` 1200, 1100 or absent,
+    with runs or without, and a 5 mm size with `lineHeight` 600 shrinks to
+    800. Without runs, such frames at 1000 to 1200 permille are within one
+    dot of v5's dot stepping at 203 dpi.
+  - At the scale the search finds, no line is dropped, at line heights
+    from 500 to 2000 permille.
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-09.
@@ -844,11 +929,20 @@ set it, so that a coloured headline does not print black.
      brings (0.50, with read-fonts 0.47), so the dots, RGBA, PDF and SVG
      backends draw the same curves; krilla keeps its own (skrifa 0.42)
      for subsetting until it moves up (E4-03 records the duplicate).
+  6. A frame is drawn clipped to its box in every overflow but
+     `auto-height` (E4-10's `FrameLayout::clipped`), as v5 clips text
+     (`render.rs`, `draw_embedded_line`). A one-line shrink-to-fit frame
+     bound by its height keeps the size v5 prints (decision 16), so its
+     descenders can fall below the box, and they are clipped as v5 clips
+     them.
 - **Acceptance criteria:**
   - The `text` golden's runs (`font-demo`, `font-demo-italic`) and the
     `resources` golden's `shared-face` story build glyph runs whose text,
     from the clusters, equals the story's.
   - A red run is red in the RGBA render and in the PDF (`pdftoppm`).
+  - E4-10's shrink-to-fit frame bound by its height builds glyph runs at
+    the size v5 prints it, within one dot at 203 dpi, and is clipped to its
+    box (decision 16).
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-10.
@@ -894,8 +988,22 @@ canvas and the print use one layout.
      (`docs/engine-api.md:771-818`: `request.invalid_json`,
      `request.too_large`, `document.invalid` with `details.field`,
      `template.*`, and `resource.missing` with the field
-     `/fonts/<i>/source/resource`). It is synchronous, for the inline
-     host.
+     `/fonts/<i>/source/resource`). It is synchronous, for the inline host.
+     The request takes an optional `scale`, in permille from 1 to 1000, which
+     lays a shrink-to-fit frame out at that scale in one layout (E4-10's
+     `FrameContext::scale`, the editor's fallback of E4-40). The
+     layout's own errors (E4-09) join them. Five can come from a request for
+     a valid document, and each gets its case in `fixtures/engine-errors.json` and in mb-studio's
+     `STUDIO_ERROR_CODES`, with `details.field` the font's source
+     (`/fonts/<i>/source/resource`, or `/fonts/<i>/source/builtin` for the
+     bitmap face): `resource.missing`, the code the store's readers give;
+     `layout.font_unreadable`; `layout.font_too_large`; `layout.bitmap_pending`,
+     until E4-11 lays out the bitmap face; and `layout.out_of_range`, which only
+     a request's fixed scale outside 1 to 1000 reaches (E4-10 clamps the
+     content width at 0, so an inset never does).
+     `layout.unknown_font`, `layout.story_runs` and `resource.hash_mismatch` (a
+     document's `dataBase64` without its resource's hash), which validation
+     refuses first, map to `document.invalid` with `details.field`.
   2. The record is evaluated as `materialize` evaluates it: its fields,
      then `derived` in order, with the locale and date (E3-03's evaluator).
      The derived columns, which only the editor computes today, are
@@ -930,6 +1038,10 @@ canvas and the print use one layout.
   - On S2's keystroke set at 4x in Chromium, `measureText` for the edited
     frame has a p95 under 6 ms, the layout share of the 16 ms keystroke
     budget (S2 measured 5.5 ms for layout and repaint).
+  - The p95 of `measureText` searching each of S2's 45 shrink-to-fit
+    frames, without a fixed scale, at 4x in Chromium, is reported; above
+    6 ms, a closed-form first probe for E4-10's search becomes a story
+    (decision 15).
 - **Test level:** unit, contract, perf.
 - **Size:** M.
 - **Depends on:** E4-10.
@@ -994,8 +1106,9 @@ so that E4 changes thermal output only where the re-baseline list says.
      `mb_printer_core::page::plan_pages` with the printer module's limits
      and error texts. `thermal_plan.rs`'s case list and planning step move
      to `tests/support/`, so both tests run the same code. Each record's
-     head rasters and plan are compared, or, for the 140 records that hold
-     an error (127 of the 266 and 13 of the 18), the error text.
+     head rasters and plan are compared, or, for the 133 records that hold an
+     error (127 of the 266 and 6 of the 18, whose reference is
+     `engine-print.json`), the error text.
   3. The reference for 266 of those records is
      `fixtures/thermal-plan/records.json`. For the 18 that name
      `v5/images` or `v5/image-crop-small` it is `fixtures/engine-print.json`
@@ -1049,11 +1162,13 @@ shapes v5 could not draw print sharp at the printer's resolution.
      profile's dpi. The v5 primitives move into it and v5 calls them, so
      the two cannot drift until C2: the rectangle's inset rule
      (`v5/render.rs:1257-1272`), the ellipse after its fix, the triangle
-     (`:1293-1310`), the line (`:1230-1255`), nearest-neighbour images
-     (`:1182-1229`), the barcodes and QR codes (E4-08), the bitmap cells
-     (E4-11), grey from colour by v5's `rec709_luma` (`v5/resources.rs:80-82`),
-     opacity multiplied down the groups and blended back (`render.rs:845-869`)
-     and rotation on a layer by CORDIC (`:553-607`, `:1081-1129`).
+     (`:1293-1310`), the line (`:1230-1255`), which joins two dots: v5 gives it
+     its box's corners, the scene the ends of its segment through the middle of
+     its box (decision 4), nearest-neighbour images (`:1182-1229`), the barcodes
+     and QR codes (E4-08), the bitmap cells (E4-11), grey from colour by v5's
+     `rec709_luma` (`v5/resources.rs:80-82`), opacity multiplied down the groups
+     and blended back (`render.rs:845-869`) and rotation on a layer by CORDIC
+     (`:553-607`, `:1081-1129`).
   2. What v5 never drew natively (polygons, stars, paths, rounded
      rectangles, gradients, patterns, dashes and caps other than butt),
      which the projection sends as an SVG sized in millimetres
@@ -1063,8 +1178,11 @@ shapes v5 could not draw print sharp at the printer's resolution.
      dpi with tiny-skia (already in the module through resvg), without
      anti-aliasing, as v5 draws its native shapes: each dot is inside or
      outside the path, never a partly covered edge (decision 3, cause
-     (c)). Fitted QR codes are already drawn in dots
-     (`project/qr.rs:450-491`) and stay as they are.
+     (c)). Fitted QR codes are already drawn in dots (`project/qr.rs:450-491`)
+     and stay as they are. A placed SVG, which v5 rasterises at its own size in
+     CSS pixels and scales by nearest neighbour (`v5/resources.rs`,
+     `decode_svg`), is drawn from its scene items the same way (cause (c),
+     E4-07).
   3. Outline glyph runs are drawn from their outlines (E4-12) with
      tiny-skia into the grey raster, anti-aliased: glyphs keep their
      coverage (decision 3).
@@ -1095,6 +1213,9 @@ shapes v5 could not draw print sharp at the printer's resolution.
     list.
   - A black star at full opacity gives only black and white dots before
     dithering, with no grey edge; a glyph run keeps grey edges.
+  - A line in a 12 by 12 mm box, solid with butt caps, prints dot for dot as
+    the projection prints it, across the middle of its box (decision 4). No
+    corpus record holds such a line, so E4-16's records do not guard it.
 - **Test level:** unit, contract.
 - **Size:** L.
 - **Depends on:** E4-16, E4-05, E4-06, E4-07, E4-08, E4-11, E4-12.
@@ -1113,7 +1234,9 @@ and transparent where my design is, so that they look like the canvas.
      `engine.ts:321-328`), anti-aliased, with tiny-skia 0.11: shapes,
      gradients, patterns, dashes, images, glyph runs, bitmap cells and
      clips, each item drawn with its multiplied alpha (E4-04, decision 9),
-     never as an isolated group.
+     never as an isolated group. A placed SVG's own group opacity
+     (`Group::opacity`, E4-07) is the exception: its items are drawn as one and
+     composited at that opacity, as SVG, resvg and the canvas draw a placed SVG.
   2. Where nothing is drawn the pixels are transparent; `paperColor` is
      never drawn, since the schema says it is "never printed", and the
      caller shows it.
@@ -1283,16 +1406,28 @@ so that the text I see is the text that prints.
      `project_page` for print).
   2. The one re-baseline, in the scene records only: every compared record
      whose scene output differs from its reference (v5's record, or
-     `engine-print.json` for the 18; outline-font text, and decision 3's
-     causes: unfitted QR codes, 96 dpi drawings, `cover` images and crops)
-     is listed in `fixtures/rebaseline-e4.json` with its cause
-     and dot count, and its scene output is kept in
-     `fixtures/engine-scene.json`. Each gets a before and after PNG in the
-     PR. The v5 records (`fixtures/thermal-plan/records.json`, the
-     corpus's `.thermal.json`, `fixtures/v6/converted/`,
-     `fixtures/wasm/render-goldens.json`) are not touched, since v5 does
-     not change, and nor is `fixtures/engine-print.json`, E4-16's
-     reference for the 18.
+     `engine-print.json` for the 18; outline-font text, decision 3's causes:
+     unfitted QR codes, 96 dpi drawings, `cover` images and crops, and decision
+     17's: gradients and patterns laid out as the canvas lays them out) is
+     listed in `fixtures/rebaseline-e4.json` with its causes (decisions 3 and 17)
+     and dot count, and
+     its scene output is kept in `fixtures/engine-scene.json`. Each gets a
+     before and after PNG in the PR. The v5 records
+     (`fixtures/thermal-plan/records.json`, the corpus's `.thermal.json`,
+     `fixtures/v6/converted/`, `fixtures/wasm/render-goldens.json`) are not
+     touched, since v5 does not change, and nor is `fixtures/engine-print.json`,
+     E4-16's reference for the 18. Two layout changes of E4-10 have no corpus
+     record: a shrink-to-fit frame with runs bound by its height prints at the
+     size the canvas shows, larger than v5's text with runs printed it (decision
+     16), and a text without runs in a frame that does not wrap prints one line
+     per paragraph, as the canvas shows it, where v5 drew its paragraphs on one
+     line. A record that shows either is listed under `outline-text`, and the
+     release notes name both (E4-46). Decision 17's cause is `paint-layout`: it
+     joins `CAUSES` in `tests/thermal_identity.rs` and the description of
+     `rebaseline-e4.json`. It adds no record to the list: `shapes-drawn`, the
+     one corpus page with a gradient or pattern (elements 0 to 4), and its five
+     records that print are listed for 96 dpi drawings already, and give both
+     causes.
   3. The engine fixture that guards the engine path is re-recorded where
      the scene changes it: the `pages` of `fixtures/engine-v6.json`, with
      `engine_v6.rs` holding `renderPage` to `engine-scene.json` (table
@@ -1319,8 +1454,19 @@ so that the text I see is the text that prints.
     `engine-print.json`.
   - The emulator prints every golden byte for byte as its scene record.
   - Every re-baselined QR code decodes to its data at its profile's dpi.
+  - `shapes-drawn` and its five records that print list `paint-layout`
+    beside `drawing-96dpi`; `thermal_identity.rs` refuses `paint-layout`
+    on a page or record whose documents print no gradient or pattern.
+  - The PR's before and after PNGs of `shapes-drawn` show elements 0 to 4
+    laid out as the canvas lays them out (decision 17): the linear
+    gradient black at the bottom-left corner, the radial one a circle to
+    the farthest corner, the diagonal stripes from top left to bottom
+    right.
   - The plan's handoff line gives the number of records re-baselined for
     each cause.
+  - A one-line shrink-to-fit frame bound by its height, without runs and
+    with `lineHeight` 1200, prints at the size v5 printed it, within one
+    dot (decision 16).
 - **Test level:** unit, contract, browser, emulator.
 - **Size:** L.
 - **Depends on:** E4-17, E4-21; E3-21, E3-23. It works on
@@ -1345,7 +1491,9 @@ prints it sharp.
      Opacity is each item's multiplied alpha (E4-04, decision 9), never a
      transparency group: every backend, the dots one included, combines
      opacity the same way, and isolated groups would come only as one
-     change to all of them and the canvas (decision 9's follow-up).
+     change to all of them and the canvas (decision 9's follow-up). A placed
+     SVG's own group opacity (`Group::opacity`, E4-07) is a transparency group
+     at that opacity, as SVG composites it.
   3. Images embedded once per resource hash in the document: a JPEG passed
      through without decoding where krilla allows, others compressed
      without loss, the crop as a clip.
@@ -1360,8 +1508,8 @@ prints it sharp.
   - Each corpus page's PDF passes `qpdf --check`, has the boxes above in
     `pdfinfo -box`, and its poppler render at 4 px per mm is within a
     tolerance of E4-18's render.
-  - A placed SVG adds no image (`pdfimages -list`), and an image used on
-    ten pages is embedded once.
+  - A placed SVG adds no image but those it embeds (`pdfimages -list`), and an
+    image used on ten pages is embedded once.
   - The `groups` golden's poppler render matches E4-18's render where its
     translucent children overlap.
   - The PDF checks run in the CI job E4-47 equips.
@@ -1590,8 +1738,9 @@ elsewhere and bring it back.
   2. Shapes as SVG elements with fills, strokes and dashes; gradients and
      patterns in `<defs>`; clips. Each item's multiplied alpha (E4-04,
      decision 9) is its `fill-opacity` and `stroke-opacity`, or `opacity`
-     on an `<image>`, never `<g opacity>`, which composites a group's
-     children in isolation.
+     on an `<image>`, never `<g opacity>`, which composites a group's children
+     in isolation. A placed SVG's own group opacity (`Group::opacity`, E4-07) is
+     written as `<g opacity>`, as the SVG had it.
   3. Images as `<image>` with a data URL of their bytes, the crop as a
      nested viewport; a placed SVG as an `<image>` data URL or a
      re-serialised usvg tree, never its markup inline (E5-15).
@@ -1604,8 +1753,10 @@ elsewhere and bring it back.
   5. `export` with `svg` is no longer refused
      (`crates/mb-studio-wasm/src/outputs.rs:268-273`).
 - **Acceptance criteria:**
-  - Each corpus page's SVG rendered by resvg is within a tolerance of
-    E4-18's render.
+  - Each corpus page's SVG, and the shape sampler's `paints` page, rendered
+    by resvg is within a tolerance of E4-18's render; every gradient is
+    written in `userSpaceOnUse` units from the scene's page-space end
+    points, whatever the element type (decision 18).
   - The SVG of a page with a QR code and a barcode, imported by today's
     reader, gives back both with their data.
   - No exported SVG contains `<script>`, an external reference or the
@@ -1681,6 +1832,8 @@ fitted as the print does.
     import of `svg-export` or `print-image` is left.
   - The print shop PNG of a leaflet page has the page size plus bleed at
     300 DPI and its text wrapped as the canvas shows it.
+  - Export SVG and the print shop PNG of the shape sampler's `paints` page,
+    now from the engine, meet E4-50's comparison with the scene's paints.
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E4-19, E4-29, E4-30, E4-33 (which moves the last user of
@@ -1725,6 +1878,10 @@ export, so that it does not take seconds of merging in the browser.
   - `npm ls pdf-lib --omit=dev` finds nothing, and the production build
     holds no pdf-lib code.
   - The Sheets review's export gives the same pages as before, one PDF.
+  - The PR reports the 1,000-record export's time for a design whose
+    frames shrink to fit, and for the same design with those frames set to
+    `no-wrap`; if the first is slower by a tenth or more, a closed-form
+    first probe for E4-10's search becomes a story (decision 15).
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E4-28; E3-21.
@@ -1789,7 +1946,8 @@ printed with the same lines as through Bluetooth, so that the route does not
 change the label.
 
 - **Repository:** mb-studio-sdk, then mb-studio.
-- **Serves:** labels unchanged (outline text, every route).
+- **Serves:** labels unchanged (outline text, gradients and patterns, every
+  route).
 - **Tasks:**
   1. Agent route (v5, the projection's print form for the agent, E3-06): each
      line piece of an outline text frame, from E4-14's pieces, becomes its own
@@ -1820,6 +1978,20 @@ change the label.
      same number of lines, the same text on each line, and each baseline
      within one dot. Differences in glyph dots (v5 draws the glyphs with its
      own shaping and rasteriser) are recorded with their cause, not failed.
+  5. The agent's and the cloud's forms lay out gradients and patterns as
+     the scene does (decision 17), so that the route does not turn a
+     gradient. The projection's drawings (`project/drawing.rs:443-485`)
+     take their end points, radii and tiles from `scene::paint`. Every
+     kind but a path uses `userSpaceOnUse` units of the drawing's
+     millimetres; a path's `objectBoundingBox` gradient already matches,
+     and its pattern takes the scene's tile in the box its geometry spans.
+     A gradient or pattern outline, which the projection refuses today
+     (`drawing.rs:332-334`, `project.rs:1080-1082`), is drawn as a drawing
+     with the fill's layout, as the scene draws it. The projection's tests
+     that hold its drawings to v5's records
+     (`tools/convert-v5/tests/projection.rs`, `tests/project.rs`) expect
+     `shapes-drawn`'s new drawings of elements 0 to 4, with cause
+     `paint-layout`, and nothing else changes.
 - **Acceptance criteria:**
   - The emulator check passes for every golden with outline text.
   - A white text frame over a filled shape prints white through the agent
@@ -1827,6 +1999,9 @@ change the label.
   - A justified paragraph and a shrunk frame keep the engine's lines and scale
     on the agent route.
   - No import of `text-runs-svg` is left.
+  - The projection's drawings of the shape sampler's gradient and pattern
+    cases, rendered by resvg, match E4-18's render of the scene within
+    E4-50's tolerance (4/255 per channel, away from edges).
 - **Test level:** unit, contract, emulator.
 - **Size:** M.
 - **Depends on:** E4-22, E4-14; E3-06's mb-studio half.
@@ -1872,6 +2047,10 @@ spacing the print has, so that nothing reflows when I print.
      lines and the line's hyphen character from the piece (U+2010, U+002D
      or none; S2 says the canvas must not always draw U+2010), instead of
      the DOM spans of `ui/canvas/ElementLayer.svelte:227-241`.
+     Each frame is clipped as the engine's layout says (`clipped`: every
+     overflow but `auto-height`), one-line shrink-to-fit frames included,
+     which `text-fit.ts`'s `clipsText` leaves unclipped today; so a
+     descender the print clips is clipped on the canvas too (decision 16).
   2. Fonts are registered as `FontFace` from the same bytes the engine lays
      out with (`ui/canvas/text-fit.ts:134-155` does it today). A character the
      frame's fonts lack shows as the engine draws it (decision 10): a
@@ -1892,9 +2071,27 @@ spacing the print has, so that nothing reflows when I print.
      browser that decision 1's gates keep on it.
   6. The text inspector shows the notice below while the selected frame has a
      `missing` piece (decision 10).
-  7. A browser test compares, for each corpus page, the canvas with
-     `renderPage` at 200 %: text, and the shapes and text on a path of
-     E4-05, E4-06 and E4-13. Group opacity is E4-49's.
+  7. A browser test compares, for each corpus page and the shape sampler's
+     two pages, the canvas with `renderPage` at 200 %: text, and the shapes
+     and text on a path of E4-05, E4-06 and E4-13. Group opacity is
+     E4-49's, and gradients and patterns are E4-50's: CSS's reading of the
+     box for every kind but a path, SVG's `objectBoundingBox` reading of the
+     box a path's geometry spans (decision 18); E4-37 changes neither. A
+     case the canvas is known to draw otherwise is listed in the test with
+     its reason and the story that removes it, and a listed case that
+     matches fails until its entry goes, so the list only shrinks. Until
+     E4-50 lands, the list holds the cases of E4-06's review (mb-studio-sdk
+     #41, "For E4-37 and E4-18"):
+     - a gradient or pattern triangle, polygon or star in one colour;
+     - a path's radial gradient drawn linear;
+     - a path's pattern drawn solid;
+     - gradient and pattern outlines in one colour;
+     - premultiplied mixing (`shapes-drawn`'s element 0);
+     - a translucent pattern's crossings.
+
+     After E4-50 it holds a line's outline paint (the canvas draws a line
+     as a span, E4-05's item 5), and E4-05's own list as its review left
+     it.
 - **Acceptance criteria:**
   - Each glyph lands within 1 px of the engine's render at 200 % (S2: 0.88
     px at 100 %).
@@ -1905,6 +2102,9 @@ spacing the print has, so that nothing reflows when I print.
     E4-41 to E4-44 or E4-48 (decision 1).
   - A frame with a character its fonts lack shows the `.notdef` box on
     the canvas, as in the engine's render, and the notice.
+  - The gradient and pattern cases of the shape sampler and `shapes-drawn`'s
+    elements 0 to 4 match the engine's render within E4-50's tolerance, or
+    are listed with their reason.
 - **Test level:** browser, perf.
 - **Size:** L.
 - **Depends on:** E4-15, E4-13; E3-12, E3-22, E3-23.
@@ -1931,6 +2131,9 @@ canvas, the inspector and the print agree on its size.
   - Typing into an auto-height frame grows it, and one undo removes the
     text and the growth together.
   - The inspector shows the frame's new height.
+  - A one-line shrink-to-fit frame bound by its height shows at the size
+    `text-fit.ts` gave it, the frame's height, with runs or without, at
+    `lineHeight` 1200 (decision 16).
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E4-37.
@@ -2054,7 +2257,9 @@ jumping, so that what I edit is what prints.
      has today (bold, italic, underline).
   2. A keystroke relays out the edited paragraph and repaints the frame;
      an auto-height frame grows as you type (E4-38); a shrink-to-fit frame
-     follows E4-40's fallback if it needs it.
+     follows E4-40's fallback if its search misses the budget, as a story
+     of many paragraphs can (shrink-to-fit never wraps, decision 14;
+     E4-40 measured the fallback on a wrapping frame, `body-shrink`).
   3. Edits commit through `patchElement` as today
      (`TextEditOverlay.svelte:53-63`), one history step per typing burst.
   4. A frame set along a path keeps today's editor (E4-40, deferred).
@@ -2182,16 +2387,22 @@ that I know why a label's text moved once and how to export SVG and PDF.
 - **Repository:** mb-studio, mb-studio-sdk, mb-printer-sdk.
 - **Serves:** A, B, labels unchanged.
 - **Tasks:**
-  1. User guide: text (justify, line spacing, soft hyphens, shrink and
-     auto-height); the scripts 1.0 lays out, Latin, Greek and Cyrillic, with
-     CJK breaking between characters and right-to-left text not tested
-     (decision 11); the one change to labels, for outline text and decision
-     3's four causes (unfitted QR codes, 96 dpi drawings, `cover` images and
-     crops), which the release notes name too; the vector PDF (selectable
-     text, fonts drawn as shapes when their licence says so, and the Studio
-     design included only when asked, decision 5); SVG with outlines by
-     default or kept text (decision 6); and the editor's new text editing on
-     the browsers it reaches.
+  1. User guide: text (justify, line spacing, soft hyphens, shrink, which keeps
+     the lines as typed and fits one line by its size, so that in a tight box
+     its descenders can be clipped (decisions 14 and 16), and auto-height); the
+     scripts 1.0 lays out, Latin, Greek and Cyrillic, with CJK breaking between
+     characters and right-to-left text not tested (decision 11); the one change
+     to labels, for outline text, including a shrink-to-fit frame with styled
+     text that fills its height, which prints at the size the canvas shows
+     (decision 16), decision 3's four causes (unfitted QR codes, 96 dpi
+     drawings, `cover` images and crops) and decision 17's gradients and
+     patterns, which print as the canvas shows them (a gradient on a shape runs
+     where the canvas shows it, and patterns take the canvas's dots, stripes and
+     lines), which the release notes name too, as they do for the exports that
+     change with them; the vector PDF (selectable text, fonts drawn as shapes
+     when their licence says so, and the Studio design included only when asked,
+     decision 5); SVG with outlines by default or kept text (decision 6); and
+     the editor's new text editing on the browsers it reaches.
   2. `docs/engine-api.md`, `docs/printer-client-api.md`,
      `schema/studio-v6.md` and the schema's font description (which puts
      `font8x8` in mb-printer-core, Appendix D), the converted fixtures'
@@ -2225,13 +2436,13 @@ the dev shell.
      changed.
   3. The shared dev shell does not change (decision 13). For local runs, the
      SDK's testing notes name `nix shell nixpkgs#ghostscript
-     nixpkgs#poppler_utils nixpkgs#qpdf -c ...` inside the dev shell; if `nix
+     nixpkgs#poppler-utils nixpkgs#qpdf -c ...` inside the dev shell; if `nix
      shell` is refused, the PDF tests run in CI only. The owner may ask for
      the shell change later.
 - **Acceptance criteria:**
   - `rust-tests` runs a test that calls each tool and passes.
-  - Locally, a PDF test that cannot find a tool fails with a message that
-    names the `nix shell` line; in CI it never lacks one.
+  - A PDF test without its tools skips locally with the `nix shell` line; it
+    fails under `MB_STUDIO_REQUIRE_PDF_TOOLS`, which CI sets.
 - **Test level:** contract.
 - **Size:** S.
 - **Depends on:** none.
@@ -2302,6 +2513,75 @@ it prints, so that what I see matches the print.
 - **Depends on:** none.
 - **English copy:** none.
 
+### E4-50 Draw gradients and patterns on the canvas as they print
+
+As a maker, I want every gradient and pattern on the canvas drawn as it
+prints and exports, on every shape, so that a gradient star or a dotted path
+does not show one flat colour.
+
+- **Repository:** mb-studio.
+- **Serves:** A, B.
+- **Tasks:**
+  1. A TypeScript module lays out a gradient or pattern as E4-06's scene
+     does (`scene/paint.rs`; decision 18):
+     - every kind but a path, and the page background: CSS's reading of its
+       box, which gives the gradient line's end points, the circle to the
+       farthest corner and the tile;
+     - a path: SVG's `objectBoundingBox` reading of the box its geometry
+       spans, and the tile in that box.
+
+     Its unit tests hold the scene's own figures:
+     - the CSS line at 0, 90 and 45;
+     - the radial radius;
+     - a dot of 264.583 µm up to a 2 mm tile and 625 µm at 5 mm;
+     - the diagonal tile of 2,545.584 µm from the bottom-left corner;
+     - the grid from the bottom edge;
+     - 30 mm drawn at 20.
+  2. Each shape's SVG drawing (`ui/canvas/ElementLayer.svelte`) paints its
+     fill and outline:
+     - a gradient as an SVG gradient in the drawing's millimetres
+       (`userSpaceOnUse`), or for a path in `objectBoundingBox` units, with
+       a `radialGradient` for a radial one;
+     - a pattern as an SVG `pattern` of the tile's marks over its
+       background.
+
+     The CSS background goes (`--mb-fill`, `fillPaint`), and so does the
+     first stop's colour over it (`fillColour`), so every fill, solid ones
+     included, is drawn once, by the drawing. The element keeps its click
+     area. A line's outline stays its span (E4-05's item 5).
+  3. A page background that is a gradient or a pattern is drawn in the
+     bleed box; `PageView.svelte:70` draws only a solid one.
+  4. `formats/svg-export.ts` writes each gradient and pattern with the
+     same layout: `userSpaceOnUse` units for every kind but a path, and a
+     pattern's tiles from the element's box. Export SVG, the print shop PNG
+     (`ui/canvas/print-image.ts`), the data mapping preview and the
+     thumbnails drawn through it then show them as the canvas does, until
+     E4-31 and E4-33 replace it. `engine/thermal-svg.ts` is not changed:
+     the thermal print changes at E4-22 (decision 17).
+- **Acceptance criteria:**
+  - A browser test draws the gradient and pattern cases of the SDK's shape
+    sampler (`fixtures/v6/sampler/shape-sampler.mbs.json`, page `paints`)
+    at 200 %. It compares each pixel inside each shape, away from its edges,
+    with the scene's paint at that point
+    (`fixtures/scene/sampler/shape-sampler.json`, evaluated in the test),
+    within 4/255 per channel, as E4-06's review probe did. This includes
+    the triangle, polygon, star, path radial, path pattern, gradient
+    outline and translucent cases.
+  - Between two stops whose colour and alpha both differ, the canvas mixes
+    with straight alpha: a rectangle with `shapes-drawn`'s element 0
+    gradient (`#000000` to `#ffffff80` at 45°) shows about 159 at its
+    centre over white, within 4/255; CSS's premultiplied mix gives 128 in
+    Chromium. If an engine of the browser suite mixes SVG gradients
+    premultiplied, the drawing adds stops between such pairs until it is
+    within the tolerance.
+  - The SVG export of the same page, rendered by resvg, meets the same
+    tolerance.
+  - The visual baselines change only where a gradient or pattern is drawn.
+- **Test level:** unit, browser.
+- **Size:** M.
+- **Depends on:** E4-06 (mb-studio-sdk #41), through the SDK pin.
+- **English copy:** none.
+
 ## Summary
 
 | Story | Title | Repository | Size | Depends on |
@@ -2355,25 +2635,26 @@ it prints, so that what I see matches the print.
 | E4-47 | Give the SDK's PDF checks their tools | mb-studio-sdk (CI) | S | none |
 | E4-48 | Compose text with an IME, and take autocorrect | mb-studio | L | E4-42 |
 | E4-49 | Show group opacity on the canvas | mb-studio | S | none |
+| E4-50 | Draw gradients and patterns on the canvas as they print | mb-studio | M | E4-06 |
 
 | Size | Stories | Count |
 | --- | --- | --- |
 | S | E4-01, E4-02, E4-03, E4-33, E4-34, E4-36, E4-39, E4-47, E4-49 | 9 |
-| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-44, E4-45, E4-46 | 26 |
+| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-44, E4-45, E4-46, E4-50 | 27 |
 | L | E4-04, E4-09, E4-17, E4-18, E4-19, E4-20, E4-22, E4-23, E4-28, E4-37, E4-41, E4-42, E4-43, E4-48 | 14 |
 
-That is 49 stories, about 63 to 103 developer days, counted as in E0 to E3 (S
-as one day, M as one to two, L as two to three). E4-19 became L with decision
-7's limits, and E4-43 with E4-40's record. The engine-driven editor (E4-40 to
-E4-44 and E4-48: 2 M and 4 L) is 10 to 16 of them, built as decision 1 accepts
-it and gated by E4-36 and E4-40; if a gate or its time box moves it to 1.1, E4
-is 43 stories and about 53 to 87 days. E4-36 is an owner story, and E4-02,
-E4-40, E4-43, E4-44, E4-45 and E4-48 have owner steps. Twelve stories change
-more than one of the four repositories and need linked issues (shared
-criterion 7): E4-19, E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35,
-E4-39 and E4-41 change mb-studio-sdk and then mb-studio, and E4-46 changes all
-three; E4-20 is mb-printer-sdk's alone and E4-21 takes it into mb-studio. No
-story changes mb-printer-cli (Appendix D, P1).
+That is 50 stories, about 64 to 105 developer days, counted as in E0 to E3 (S as
+one day, M as one to two, L as two to three). E4-19 became L with decision 7's
+limits, and E4-43 with E4-40's record. The engine-driven editor (E4-40 to E4-44
+and E4-48: 2 M and 4 L) is 10 to 16 of them, built as decision 1 accepts it and
+gated by E4-36 and E4-40; if a gate or its time box moves it to 1.1, E4 is 44
+stories and about 54 to 89 days. E4-36 is an owner story, and E4-02, E4-40,
+E4-43, E4-44, E4-45 and E4-48 have owner steps. Twelve stories change more than
+one of the four repositories and need linked issues (shared criterion 7): E4-19,
+E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35, E4-39 and E4-41 change
+mb-studio-sdk and then mb-studio, and E4-46 changes all three; E4-20 is
+mb-printer-sdk's alone and E4-21 takes it into mb-studio. No story changes
+mb-printer-cli (Appendix D, P1).
 
 The chains below follow each story's own dependencies, counting E4-25's SDK
 half for E4-28. The longest chain that needs nothing from E3 is E4-01, E4-09,
@@ -2390,12 +2671,12 @@ and dots, printer module, files) fit beside the editor, with three agents in
 the SDKs and one on track E.
 
 **Can start now:** E4-01, E4-02, E4-03, E4-04, E4-16, E4-20, E4-47, E4-36
-(owner), E4-40 (spike) and E4-49. E4-05 to E4-14, E4-17 to E4-19 and E4-23 to
-E4-30 follow inside the SDKs as their E4 predecessors land, with their
+(owner), E4-40 (spike), E4-49 and E4-50. E4-05 to E4-14, E4-17 to E4-19 and
+E4-23 to E4-30 follow inside the SDKs as their E4 predecessors land, with their
 mb-studio halves (E4-27's on E3-18's merged writer). Only two parts need an E3
-story still being built: E4-05, which rebases on E3-52 (and on the ellipse
-fix), and E4-25's mb-studio half, which needs E4-21 and so E3-21. The other
-mb-studio stories wait for E3 (see Order).
+story still being built: E4-05, which rebases on E3-52 (and on the ellipse fix),
+and E4-25's mb-studio half, which needs E4-21 and so E3-21. The other mb-studio
+stories wait for E3 (see Order).
 
 ## Appendix A: what the plan left for E4, and where each went
 
@@ -2422,8 +2703,8 @@ list (`universal-editor-plan.md:1329` onwards) and of section 9:
 | Batch exports stop at 100 pages; a 1,000-label sheet takes about 8 s | `:3297-3299` | batch: E4-28, E4-32. The sheet is E6a's (E6a-04b replaces the raster sheet path; imposition keeps its own budget, plan 9) |
 | A swatch reference draws black | `:3604-3605` | Out of scope: the projection already resolves swatches (`project.rs:29`, `:1124-1141`), and the scene does the same (E4-04); "draws black" is the editor's model and canvas until they have swatches (E3, E7) |
 | The projection's limits: no gradient stroke, alpha dropped from a native shape's colours | `:3606-3608` | E4-04, E4-06 |
-| A gradient triangle, polygon or star shows its first stop's colour on the canvas | `:3617-3618` | Out of scope: the canvas draws shapes in the DOM, and whether it draws from the scene is still open (plan 9). The print is right after E4-06; the canvas fix belongs to a canvas story (E7 or later) |
-| The line whose box has a height | `:3613-3616` | E3-52, amended by decision 4: the editor writes every line it edits with a box of no height. E4-05 reads older data as E3-52 does and describes it in the schema |
+| A gradient triangle, polygon or star shows its first stop's colour on the canvas | `:3617-3618` | E4-50 (decision 17): the canvas draws every gradient and pattern in the shape's SVG drawing with the scene's layout, as E4-06 prints it, a path's radial gradient and pattern included. The canvas still does not draw from the scene (plan 9). |
+| The line whose box has a height | `:3613-3616` | E3-52, amended by decision 4: the editor writes every line it edits with a box of no height. Decision 4, changed on 2026-12-29: every v6 line is the segment through the middle of its box, whatever its outline, as the projection and the canvas draw it; E4-05 draws it there and describes it in the schema |
 | A mid-range phone runs S2 during E4; one paragraph per keystroke with a cache | plan 9, 2026-12-28 | E4-36; E4-09 |
 | The MakersBrain parley fork; no crate release with text layout until upstream | plan 9, 2026-12-28 | E4-01, Appendix B |
 | The canvas must draw the engine's hyphen character (S2) | S2, "How E4 depends on it" | E4-14, E4-37 |
@@ -2451,13 +2732,13 @@ list (`universal-editor-plan.md:1329` onwards) and of section 9:
 | What | Where | Notes |
 | --- | --- | --- |
 | parley 0.14 | `https://github.com/MakersBrain/parley` (public fork of linebender/parley), branch `makersbrain/soft-hyphen-first-opportunity`, commit `29fd529c2a32b1a7af5052aa7cf28c822a4256b5` | linebender/parley `v0.14.0` plus about 30 commits (#983, #998, #1012, #1019 and others), #999's head `8c1b36c`, and one commit: the change `prev_boundary.is_some() \|\| style.overflow_wrap != OverflowWrap::Normal` and the test `soft_hyphen_first_opportunity_stays_in_box_with_overflow_wrap` (`parley_tests`: 275 passed, 1 ignored). E4-01 patches `parley` alone; it takes `fontique`, `parlance`, `parley_engine`, `parley_data` and `parley_emoji` from the fork's workspace by path. Features used: `std`, not `system` (the default) and not `complex-scripts` (decision 11). Apache-2.0 OR MIT (`parley_emoji` MIT). Return: when a parley release carries #999 and the fix, bump the version, drop the patch and restore the archive's `--all-features` test. Proposing the fix upstream is the owner's step. |
-| krilla 0.8.2 | `https://github.com/MakersBrain/krilla` (fork of LaurenzV/krilla), branch `makersbrain/overprint`, commit `cff03cf408d9c4997906ed38386faed07ebf9a92` | One commit on krilla 0.8.2 (`3ffdf05`), S4's patch: `Surface::push_overprint(fill, stroke)`, ended with `pop`, in `surface.rs`, `content.rs` and `graphics/graphics_state.rs`. Its commit message names it `set_overprint`. No test in the fork; E4-02 adds one in the SDK. `default-features = false`, `raster-images`. Keep the fork if upstream has not taken the change by the end of E4; review at E6b. MIT OR Apache-2.0. |
+| krilla 0.8.2 | `https://github.com/MakersBrain/krilla` (fork of LaurenzV/krilla), branch `makersbrain/overprint`, commit `cff03cf408d9c4997906ed38386faed07ebf9a92` | One commit on krilla 0.8.2 (`3ffdf05`, the commit crates.io's 0.8.2 was published from): S4's patch, line for line. `Surface::push_overprint(fill, stroke)`, ended with `pop`, in `surface.rs`, `content.rs` and `graphics/graphics_state.rs`. Its commit message names it `set_overprint`. The fork's `krilla` takes no other crate from its workspace. No test in the fork; E4-02 added one in the SDK, `crates/mb-studio-render/tests/separations.rs` (Ghostscript `tiffsep`). E4-02 patches `krilla` alone, behind mb-studio-render's `pdf` feature, which the Studio module turns on. `default-features = false`, `raster-images`. Timebox (S4): offering the change upstream is the owner's step; keep the fork if upstream has not taken the change by the end of E4, and review it at E6b. Return: when a krilla release can set overprint, bump the version, drop the patch and test the crate archive with `pdf` again (with `--all-features` once no fork is left). MIT OR Apache-2.0. |
 | tiny-skia 0.11.4, usvg and resvg 0.45.1 | already in the Studio module (`Cargo.lock:1665`, `:1783`); resvg without `text` | E4-07, E4-17, E4-18. usvg has no fonts, so text in a placed SVG is not drawn, as today. |
-| skrifa and read-fonts | today only through hayro in the PDF module (`Cargo.lock:1311`, `:1545`); the fork's parley brings read-fonts 0.47 and skrifa 0.50, krilla 0.8.2 skrifa 0.42 and read-fonts 0.39 | The scene uses parley's (E4-12, E4-24); krilla subsets with its own. The duplicate is recorded by E4-03 until krilla moves up. |
+| skrifa and read-fonts | today only through hayro in the PDF module (`Cargo.lock:1311`, `:1545`); the fork's parley brings read-fonts 0.47 (no skrifa with `std` alone), krilla 0.8.2 skrifa 0.42 and read-fonts 0.39 | The scene uses parley's (E4-12, E4-24); krilla subsets with its own. The duplicate is recorded by E4-03 until krilla moves up. |
 | wuff 0.2.9 | already a dependency | WOFF and WOFF2 for the font store (E4-09) |
 | rustybuzz 0.20.1, fontdue 0.9.4, font8x8 0.3.1, qrcode 0.14.1, barcoders 2 | already, for v5 | stay until C2; the scene uses v5's barcode encoders and font8x8 (E4-08, E4-11) and, as decision 3 settles, the npm-identical QR port (`project/qr.rs`) instead of `qrcode`'s own masks |
 | mb-printer-core as a dev-dependency | `crates/mb-studio-render/Cargo.toml:124`, `crates/mb-studio-wasm/Cargo.toml:71`, `tools/convert-v5/Cargo.toml:54`, at `fb3c2e7` | moves to the commit that adds `raster::prepare` (E4-20) for E4-16 and E4-17; `scripts/check_printer_core_revision.py` checks it is on mb-printer-sdk's `main` |
-| Ghostscript, poppler's tools, qpdf | not in the `makersbrain` or `web` shell (qpdf only on the host's PATH), not in the SDK's CI | E4-47 installs them with apt in the `rust-tests` job; local runs use `nix shell nixpkgs#ghostscript nixpkgs#poppler_utils nixpkgs#qpdf` (decision 13: the shared shell does not change) |
+| Ghostscript, poppler's tools, qpdf | not in the `makersbrain` or `web` shell (qpdf only on the host's PATH), not in the SDK's CI | E4-47 installs them with apt in the `rust-tests` job; local runs use `nix shell nixpkgs#ghostscript nixpkgs#poppler-utils nixpkgs#qpdf` (decision 13: the shared shell does not change) |
 | Adobe NotDef | `https://github.com/adobe-fonts/adobe-notdef`, SIL Open Font License 1.1 | E4-37: the canvas's fallback face for characters a frame's fonts lack (decision 10), kept in `packages/studio-editor/assets/fonts/` with its licence and named in the third-party notices |
 | A QR decoder, as a dev-dependency | for example `rqrr` | E4-22: every re-baselined QR code decodes from its dots (decision 3); its licence recorded in the inventory |
 | S2 harness | mb-printer-sdk `spike/s2-text-layout` at `3398782` (`spikes/s2/textlayout/`, `spikes/s2/web/run.mjs`, `run-phone.mjs`, `phone-run.sh`), built on crates.io's parley 0.14.0 | E4-09's line fixture, E4-36, E4-40 |
@@ -2504,7 +2785,7 @@ Each row is a contract E4 delivers; the later epic's stories build on it.
 | P1 | Phase 4: "Move dithering to `mb-printer-core`"; 3.2: `raster/` is "the only place it happens". | The editor's path moves (E4-20, E4-21), but the copy in mb-studio-render stays until C2: v5's `render_with_limits` dithers inside the Studio module (`src/v5/render.rs:114-122`), mb-printer-cli renders v5 with `mb_studio_render::v5::raster::Dither` (`src/raster.rs:4-51`, `Cargo.toml:41` at `c36e0f2`), and the agent and cloud take v5 and v4 documents (E3-06). `tests/dither_copies.rs` keeps the two equal until then (decision 12). |
 | P2 | Phase 4: "Delete `svg-export.ts` and `text-runs-svg.ts`". | `svg-export.ts` goes (E4-31). `text-runs-svg.ts`'s only export, `runsDrawing`, is the drawing of the cloud's v4 downgrade (`engine/sdk-document.ts:271` in `downgradeSdkDocument`, used by `cloud.ts:144`, `:190` and `local-api.ts:334`), which E3-06 moves to `output/print/v4-downgrade.ts` (not there yet: E3-06's mb-studio half has not landed) and C2 deletes. E4-35 deletes it (decision 2): the cloud's drawing then comes from the engine's glyph paths, and the agent gets native v5 text per line piece. |
 | P3 | Phase 4 names two TypeScript paths. | Three more draw outputs in TypeScript: `ui/canvas/print-image.ts` (the print shop PNG, text through a `foreignObject`, `App.svelte:417-427`), `output/print/batch-pdf.ts` (pdf-lib merging chunks of 100 pages, `BatchPanel.svelte:227`, Sheets `Review.svelte:233`) and the mapping preview's use of `exportSvg` (`DataMapping.svelte:89`). E4-31 and E4-32 take them. |
-| P4 | 3.2: thermal output stays byte-identical "for every element that is not text", and the outline-text "fixtures are re-baselined once". | The thermal records are records of v5 (`fixtures/v6/converted/README.md`: they "never change, because they record v5"; `records.json` holds v5 documents rendered by v5, `tests/thermal_plan.rs`), and v5 does not change in E4. E4 leaves them and adds scene records ("Thermal records"). Besides outline text, the scene differs from v5 for unfitted QR codes, shapes v5 draws through an SVG at 96 dpi (`v5/resources.rs:103-150`, `project/drawing.rs:441-444`), `cover` images (`project.rs:628-632`) and rounded crops (`:1270-1279`), which decision 3 re-baselines with outline text. |
+| P4 | 3.2: thermal output stays byte-identical "for every element that is not text", and the outline-text "fixtures are re-baselined once". | The thermal records are records of v5 (`fixtures/v6/converted/README.md`: they "never change, because they record v5"; `records.json` holds v5 documents rendered by v5, `tests/thermal_plan.rs`), and v5 does not change in E4. E4 leaves them and adds scene records ("Thermal records"). Besides outline text, the scene differs from v5 for unfitted QR codes, shapes v5 draws through an SVG at 96 dpi (`v5/resources.rs:103-150`, `project/drawing.rs:441-444`), `cover` images (`project.rs:628-632`) and rounded crops (`:1270-1279`), which decision 3 re-baselines with outline text, and gradients and patterns, which v5's drawings lay out otherwise than the canvas (`project/drawing.rs:443-485`), which decision 17 adds. |
 | P5 | 3.2: the PDF backend supports "output intents (section 4)". | S4: PDF/X and print output intents wait for E9; E4 writes sRGB and grey. |
 | P6 | 3.2: "The render package is large because of fonts, hayro and resvg." | S3 measured hayro at 59 % of the module after brotli, and hayro is now its own lazily loaded module (`mb_studio_pdf`, `scripts/build_wasm_packages.sh:108`; `CHANGELOG.md:158-161`); no font is compiled in except `font8x8` (W7). |
 | P7 | 10.6: X2 is measured "at 4x CPU throttling in desktop Chromium". | S3 found that CDP throttling slows only the page's main thread; workers run at full speed. The 100-page PDF runs in the worker, so a "4x" worker timing is a 1x timing. E4-28 measures on the page at 4x and gives the worker its own unthrottled budget. |
@@ -2523,7 +2804,7 @@ Each row is a contract E4 delivers; the later epic's stories build on it.
 | S4 | S2 follow-up 5: fix the run spans' `display: flex` rule on `main`. | Fixed (`02893e1`, "fix(canvas): keep styled text runs on one line"; `ElementLayer.svelte:446-473`). |
 | S5 | S2, "How E4 depends on it": a `[patch.crates-io]` pin to the #999 commit; its line counts come from crates.io's parley 0.14.0. | Superseded by the decision of 2026-12-28 and the fork at `29fd529`, which is 0.14.0 plus about 30 commits as well as #999 and the fix, so E4-09 records S2's lines as a diff. |
 | S6 | `docs/engine-api.md:71`: `renderPage` wraps `scene` and `backend::raster`, "`v5::render::render_with_limits` until E4". | Today it expands the 1-bit v5 render to black and white RGBA (`crates/mb-studio-wasm/src/v6.rs:575-626`). E4-19. |
-| S7 | v5 draws a line along its box's diagonal (`render.rs:903-911`, `:1230-1255`); the projection's drawing puts it at mid-height (`drawing.rs:335-340`). | E3-52 reads native lines as their diagonal and, amended by decision 4, writes every line it edits with a box of no height; the scene reads older data as E3-52 does. |
+| S7 | v5 draws a line along its box's diagonal (`render.rs:903-911`, `:1230-1255`); the projection's drawing puts it at mid-height (`drawing.rs:335-340`). | Since E3-52 the projection writes every v6 line across the middle of its box (`line_box`), and the converter and the editor read a v5 line as its diagonal in a box of no height (`printed_line`, `diagonalLine`); amended by decision 4, the editor writes every line it edits with a box of no height. The scene draws every v6 line through the middle (decision 4, changed on 2026-12-29). |
 | S8 | The krilla fork's commit message: `Surface::set_overprint(fill, stroke)`. | The method is `push_overprint`, ended with `pop` (`surface.rs` in `cff03cf`). The upstream offer corrects the message (E4-02). |
 | S9 | The schema multiplies opacity down the chain of groups (`studio-v6.md:137`), as v5 does (`render.rs:845-869`). | The canvas does not draw groups (`ElementLayer.svelte:68`) and gives each element its own opacity only (`element-style.ts:56`). E4-49. |
 | S10 | `engine/worker-sdk.ts:402-407`: "E4 adds `measureText` there", to the warm-up. | E4-15 adds it; `measureText` is inline only (`engine.ts:641`, `:646`). |
@@ -2575,8 +2856,12 @@ Each question has a recommended answer and the reason for it.
    - (c) Shapes v5 prints through an SVG at 96 dpi, scaled by nearest
      neighbour: 26 drawings in 5 goldens (`common` 1, `elements` 3,
      `groups` 1, `shapes-drawn` 20, `text` 1). Fitted QR codes are already
-     drawn in dots and do not change. Avoidable only by emulating 96 dpi
-     and nearest-neighbour scaling in the dots backend.
+     drawn in dots and do not change. Avoidable only by emulating 96 dpi and
+     nearest-neighbour scaling in the dots backend. A placed SVG is printed the
+     same way: v5 rasterises it at its own size in CSS pixels, 96 dpi, and
+     scales it by nearest neighbour (`v5/resources.rs`, `decode_svg`), while the
+     scene keeps it as vectors (E4-07), so the placed SVGs of `common` (2) and
+     `elements` (1) change too.
    - (e) `cover` images: v5 stretches them (`project.rs:628-632`); the
      `images` golden has one. Avoidable by stretching in dots only, unlike
      the canvas.
@@ -2597,17 +2882,21 @@ Each question has a recommended answer and the reason for it.
    goldens (`common`, `elements`, `groups`, `shapes-drawn`, `text`,
    `images`, `image-crop-small`) and the plan records that print them.
 4. **What does a line whose stored box has a height mean in the scene
-   (E4-05)?** v5 prints a native line along its box's diagonal; the
-   projection's drawing (a dashed or round-capped line) prints it at
-   mid-height; E3-52 has the editor read a native one as its diagonal and
-   draws the others at mid-height. Recommended: the scene follows E3-52
-   exactly (a solid, butt-capped line is its box's diagonal; any other line
-   runs through the middle of its box), and the schema's description of
-   `line` says so. Reason: every unedited file keeps its bytes, and every
-   line prints where the canvas shows it. The alternative, a line is
-   always its box's diagonal, is simpler to state but needs the converter
-   (before E3-46) and the editor to normalise drawn lines to boxes of no
-   height too, as E3-52 does for native ones.
+   (E4-05)?** v5 prints a native line along its box's diagonal, and its
+   drawing of a dashed or round-capped line at mid-height. Since E3-52 the
+   projection writes every v6 line across the middle of its box
+   (`project/drawing.rs` `line_box`), the canvas draws every line there
+   (`--mb-middle`), and the diagonal is read only from v5 and stored v4
+   files, by the editor (`readLine`, `diagonalLine`) and the converter
+   (`printed_line`), each into a box of no height. Recommended on
+   2026-12-28: the scene follows E3-52 exactly (a solid, butt-capped line is
+   its box's diagonal; any other line runs through the middle of its box),
+   and the schema's description of `line` says so. That took E3-52's
+   reading of v5 files for a reading of v6. Corrected on 2026-12-29
+   (decision 4): every v6 line is the segment through the middle of its box,
+   whatever its cap, dash or height. Reason: every unedited file keeps its
+   bytes, and every line prints where the canvas shows it, only if the scene
+   draws what the projection and the canvas draw.
 5. **Which PDFs carry the Studio package, and do they claim PDF/A-3b
    (E4-27)?** Recommended: every PDF exported from a `pdf` output or from
    Export PDF carries it, unless the maker turns it off in E7's export
@@ -2686,6 +2975,64 @@ Each question has a recommended answer and the reason for it.
     `poppler_utils` and `qpdf` to the `makersbrain` shell. Reason: every
     tool runs in a dev shell, and the shell is shared, so the change is the
     owner's to allow; the SDK's CI job is ours and gets them either way.
+14. **Does `shrink-to-fit` ever wrap (E4-10, E4-40, E4-42)?** E4-40's record
+    typed into `body-shrink`, a frame that shrinks and wraps, built with a
+    flag of the spike's harness, and E4-10's task 6 spoke of "a frame that
+    wraps". v6 has no such field, and v5, the canvas, the cloud's drawing,
+    S2 and E4-35's agent route all shrink without wrapping, one line per
+    paragraph. Recommended by E4-10's review: keep it unwrapped, and treat
+    a shrink that wraps as a possible later `overflow` value.
+15. **Does E4-10's search start from a closed-form probe?** The bisection
+    takes at most 11 layouts: 50 paragraphs of 5,000 words shrink into A6
+    in 29 ms, the same words as one 33,000-character paragraph in 65 ms,
+    and label-0 in 136 µs. A closed-form first probe cuts a one-line
+    frame's layouts to about three, but cannot keep both the bound and the
+    exact answer when the estimate misses. Recommended by E4-10's review:
+    not now; revisit if E4-14's or E4-32's timings show the search.
+16. **Does shrink-to-fit fit a story's line boxes or its size in the
+    frame's height (E4-10)?** E4-10 fitted the line boxes, as v5's text
+    with runs does (`runs.rs`). v5's text without runs, which is how
+    single-style text prints, and the canvas, for every text, fit the size
+    (`text_embedded`, `text-fit.ts`). With Studio's line height of 1200, a
+    one-line label bound by its height would print and show up to 17 %
+    smaller after E4-22 and E4-37, and no corpus record would show it.
+    Recommended by E4-10's review: the line boxes, recording the change.
+17. **Do gradients and patterns print as the canvas lays them out (E4-06,
+    E4-22)?** Today's print reads every kind as SVG in the box's unit
+    square (`project/drawing.rs:443-485`, mb-studio's
+    `engine/thermal-svg.ts:73-77`):
+    - angle 0 runs left to right;
+    - a radial gradient is the inscribed ellipse;
+    - diagonal stripes run "/" every 0.71 of the tile;
+    - grid lines lie along each tile's top and left edges, from its
+      top-left corner;
+    - dots have a radius of 0.12 of the tile.
+
+    The canvas reads every kind but a path as CSS (`element-style.ts:181-199`):
+    - 0 points up;
+    - a radial gradient reaches the farthest corner;
+    - stripes run "\" every 0.6 of the tile;
+    - grid lines are counted from the bottom-left corner;
+    - a dot is at least a CSS pixel in radius.
+
+    E4-06's scene follows the canvas. In the corpus only `shapes-drawn`'s
+    elements 0 to 4 are affected, on records already re-baselined for 96 dpi
+    drawings. Recommended by E4-06's review: print as the scene lays them
+    out from E4-22, recorded as a cause of its own (`paint-layout`), with
+    mb-printer-cli's v5 path unchanged until C2.
+18. **What does a gradient's `angle` mean (E4-06, E4-29, E5-18, E5-28)?**
+    The schema says only "Linear gradients only."
+    - The canvas reads it for shapes as CSS: 0 points up, and a radial
+      gradient runs from the centre to the farthest corner.
+    - It reads it for paths in SVG's `objectBoundingBox` unit square: 0
+      points right, the angle is sheared in a box that is not square, and a
+      radial gradient is the inscribed ellipse.
+    - mb-studio's SVG export reads every kind the second way
+      (`formats/svg-export.ts:314-326`).
+
+    Recommended by E4-06's review: keep both readings, since changing either
+    would move existing designs, and describe both in the schema so that
+    importers and the SVG export map angles by the element type.
 
 ## Decisions on the open questions
 
@@ -2694,6 +3041,13 @@ their behalf. Questions 1, 3, 4, 7, 9, 10, 11 and 12 were accepted as
 recommended, with the conditions below; question 8 was taken as an
 engineering decision; questions 2, 5, 6 and 13 were changed. Each answer is
 now the decision, and the stories it touches are amended.
+
+On 2026-12-29 an agent took questions 14 to 16, raised by E4-10's review
+(mb-studio-sdk #39), on the owner's behalf: 14 and 15 were accepted as
+recommended, and 16 was changed. On 2026-12-29 an agent also took questions 17
+and 18, raised by E4-06's review (mb-studio-sdk #41), on the owner's behalf:
+both were accepted as recommended, 17 with conditions and a new story, E4-50,
+and 18 widened to the radial gradient and the pattern.
 
 1. **The engine-driven text editor (E4-36, E4-37, E4-40 to E4-45, E4-48).**
    Decided: build E4-40 to E4-44 and E4-48 in E4, gated by E4-36 and E4-40.
@@ -2726,21 +3080,37 @@ now the decision, and the stories it touches are amended.
    line's text and each baseline to within one dot; differences in glyph dots
    are recorded, not failed. E4-35 stays M.
 3. **The re-baseline (E4-07, E4-08, E4-16, E4-17, E4-22, E4-46).** Decided:
-   (a), (c), (e) and (f) join the one re-baseline with outline text; under
-   decision 9, (g) changes no record. Reason: avoiding them prints other QR
-   modules, coarser shapes and other crops than the canvas shows. Conditions:
-   every re-baselined QR code decodes to its data from its printed dots at the
-   profile's dpi, with a decoder as a dev-dependency (E4-22). The dots backend
-   draws scene paths without anti-aliasing, as v5 draws native shapes, and
-   glyphs keep their coverage (E4-17). E4-46's guide and the release notes
-   name all four causes.
-4. **A line whose stored box has a height (E4-05, E3-52).** Decided: the scene
-   follows E3-52. The schema's `line` description says writers write lines
-   with no height, and gives the height rule as a reading of older data.
-   Reason: unedited files keep their bytes, and every line prints where the
-   canvas shows it. Condition: E3-52 is amended so that the editor writes
-   every line it edits with a box of no height, drawn lines (dashed or
-   round-capped) included (`e3-editor-v6.md`, E3-52 task 5).
+   (a), (c), (e) and (f) join the one re-baseline with outline text; (c)
+   includes the placed SVGs of `common` and `elements`, which E4-07 keeps as
+   vectors; under decision 9, (g) changes no record. Reason: avoiding them
+   prints other QR modules, coarser shapes and other crops than the canvas
+   shows. Conditions: every re-baselined QR code decodes to its data from its
+   printed dots at the profile's dpi, with a decoder as a dev-dependency
+   (E4-22). The dots backend draws scene paths without anti-aliasing, as v5
+   draws native shapes, and glyphs keep their coverage (E4-17). E4-46's guide
+   and the release notes name all four causes.
+4. **A line whose stored box has a height (E4-05, E3-52).** Changed on
+   2026-12-29 by an owner decision taken by an agent: every v6 line is the
+   segment through the middle of its box, whatever its cap, dash or height,
+   in the scene as in the projection (`line_box`) and on the canvas. The
+   schema's `line` description says so, and that writers write a line in a
+   box of no height. v5's diagonal is read only where v5 becomes v6 or the
+   editor's model: the converter (`printed_line`) and the editor's reader of
+   v5 and stored v4 files (`readLine`, `diagonalLine`), each of which writes
+   a box of no height along it. Reason: the projection and the canvas already
+   draw every v6 line through the middle, so the print matches the canvas and
+   no file or record changes; no v6 writer writes a height that means a
+   diagonal (v6 is unreleased, and the converter has written native lines
+   flat since E3-52); a line's cap or dash must not move it; and a writer
+   that makes a line's box as tall as its outline, as `pptx_to_label.py`
+   does, gets a level line. The decision of 2026-12-28 read a solid,
+   butt-capped line in a box with a height as its diagonal, taking E3-52's
+   reading of v5 files for v6. Conditions: E3-52 stays amended so that the
+   editor writes every line it edits with a box of no height, drawn lines
+   (dashed or round-capped) included (`e3-editor-v6.md`, E3-52 task 5); a
+   test holds the scene's segment to the middle of the box the projection
+   writes (E4-05), and the print of a solid line in a tall box to the
+   projection's dots (E4-17).
 5. **The Studio package in a PDF (E4-27, E5-20, E7-13a).** Changed: "Include
    the Studio design" is an option on Export PDF and on `pdf` outputs, off by
    default; system print, label sheet and thermal PDFs never carry it;
@@ -2801,6 +3171,97 @@ now the decision, and the stories it touches are amended.
 13. **The PDF tools (E4-47).** Changed: no change to the shared dev shell.
     Reason: CI is ours and installs the tools with apt, and a local run needs
     nothing permanent. Conditions: for local runs, E4-47 names `nix shell
-    nixpkgs#ghostscript nixpkgs#poppler_utils nixpkgs#qpdf -c ...`; if `nix
+    nixpkgs#ghostscript nixpkgs#poppler-utils nixpkgs#qpdf -c ...`; if `nix
     shell` is refused, the PDF tests run in CI only. The owner may ask for the
     shell change later.
+14. **`shrink-to-fit` never wraps (E4-10, E4-40, E4-42).** Decided: as
+    recommended. A shrink-to-fit frame lays out one line per paragraph and
+    scales every run's size alike until its lines fit. A shrink that wraps,
+    as slide tools' "shrink text on overflow", is not in 1.0; if makers ask
+    for it, a later schema version adds it as a new `overflow` value, with
+    its own story, and `shrink-to-fit` keeps its meaning. Reason: every
+    path that prints or shows shrink-to-fit today keeps the lines as typed,
+    so wrapping would change every label that shrinks for its width (24 of
+    S2's 45 shrink-to-fit frames); and a new value is additive where a new
+    meaning for this one would change files silently. Condition: E4-10's
+    fixed scale stays, for frames whose search misses the keystroke budget,
+    such as a story of many paragraphs.
+15. **No closed-form first probe in E4-10's search.** Decided: as
+    recommended. The search stays a bisection, exact in at most 11
+    layouts; the 5,000-word acceptance is the story in 50 paragraphs, and
+    the same words as one unwrapped line are reported, not held to 50 ms.
+    Reason: typing lays out at a fixed scale and searches on a pause, a
+    typical label's search takes 136 µs natively, and an estimate checked
+    by layouts cannot keep both the bound and the exact answer. Condition:
+    E4-14 reports the search's p95 on S2's 45 shrink-to-fit frames at 4x,
+    and E4-32 the batch export's time with and without shrink-to-fit
+    frames; above 6 ms, or a tenth slower, a closed-form first probe
+    becomes a story.
+16. **Shrink-to-fit fits the size, not the line boxes (E4-10, E4-12, E4-22,
+    E4-37, E4-38).** Changed: a story fits when every line is as narrow as
+    the content box, no line after the first has its baseline below it,
+    and its text height is as short as it: from the top of its first
+    line's text to the lowest bottom of any line's text, each line's text
+    its largest size tall and centred in its line box. One line fits when
+    its largest size is as short as the box; without `lineHeight` nothing
+    changes. Reason: single-style text, most labels, prints through v5's
+    text without runs, which fits the size, at the line height of 1200
+    that Studio and the converter write, and the canvas fits the size for
+    every text; the line boxes would make such a label 17 % smaller in
+    print and on the canvas, and no record would show it. v5's text with
+    runs, the one path that fits line boxes, already prints such frames
+    smaller than the canvas shows, and moves to the canvas's size.
+    Conditions: shrink-to-fit frames are clipped to their box in the scene
+    and on the canvas, as v5 clips them (E4-12, E4-37), so a tight frame's
+    descenders show clipped as they print; E4-12 and E4-22 hold a tight
+    one-line frame to v5's size, and E4-38 to the size `text-fit.ts` gave
+    it; the guide says that shrink fits one line by its size (E4-46).
+17. **Gradients and patterns print as the canvas lays them out (E4-06,
+    E4-22, E4-35, E4-37, E4-46, E4-50).** Decided: as recommended. From
+    E4-22 the thermal print, and every output as it moves to the scene,
+    lays out a gradient or pattern as E4-06's scene does, which is the
+    canvas's layout: CSS's reading of the box for every kind but a path,
+    SVG's `objectBoundingBox` reading of the box a path's geometry spans,
+    and the canvas's tiles for every pattern. In E4-22 it is the
+    re-baseline's fifth cause, `paint-layout`. It adds no record:
+    `shapes-drawn`, the one corpus page with a gradient or pattern, and its
+    five records that print are listed for 96 dpi drawings already.
+    mb-printer-cli is not changed until C2. Reason: the print matches the
+    canvas (E3-11's rule). A gradient the canvas shows running upward
+    prints running to the right today, stripes print mirrored and small
+    dots at less than half their radius, and the scene already lays paints
+    out as the canvas does. Conditions:
+    - Colours between stops keep straight-alpha mixing, as today's print,
+      the PDF and every backend mix them; the canvas's premultiplied CSS
+      mixing is its difference.
+    - The canvas draws every gradient and pattern with this layout, on
+      triangles, polygons, stars and paths too, which it shows in one
+      colour today (E4-50).
+    - The agent's and the cloud's drawings take the same layout (E4-35).
+    - The guide and the release notes name the cause (E4-46).
+18. **A gradient's `angle` keeps both of the canvas's readings, and the
+    schema says so (E4-06, E4-29, E4-31, E4-37, E4-50, E5-18, E5-28).**
+    Decided: as recommended, widened.
+    - For every element type but `path`, and a page's `background`, the
+      angle is CSS's in the element's box (the bleed box), and a radial
+      gradient is a circle to the farthest corner.
+    - For a `path` it turns SVG's `objectBoundingBox` vector in the unit
+      square of the box its geometry spans, and a radial gradient is the
+      ellipse inscribed in it.
+    - The schema's `paint` says so, with straight-alpha mixing, the
+      pattern's tiles and the 0.5 to 20 mm a scale is drawn at, as does
+      `studio-v6.md`. No document changes.
+
+    Reason: changing either reading would move every existing design that
+    uses it, on the canvas and in print. Both map exactly to SVG and PDF.
+    A later schema that wants one reading adds a field or value rather than
+    change this one's meaning, as decision 14 does for `overflow`.
+    Conditions:
+    - mb-studio's SVG export, which reads every kind the path way, is a
+      live defect in Export SVG, the print shop PNG, the data mapping
+      preview and the thumbnails. E4-50 fixes it with the canvas's layout,
+      and E4-31 and E4-33 replace it.
+    - E5-18 and E5-28 map an angle in the reading of the element type they
+      create.
+    - Any later conversion between a shape and a path that keeps a gradient
+      converts its angle.

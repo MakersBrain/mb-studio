@@ -847,6 +847,9 @@ Studio can keep the file I placed instead of converting it.
      so without this E5 would break printing a WebP label through the agent
      or the cloud (D1).
   5. The module sizes before and after, against E2-05's ceiling.
+  6. GIF and WebP images a placed SVG embeds, which v5 draws through resvg and
+     the scene leaves out and reports (`SvgPart::Image`, E4-07), are decoded and
+     drawn.
 - **Acceptance criteria:**
   - A lossless WebP, a still GIF and a JPEG with EXIF orientation 6
     validate, render and export as their PNG equivalents do (a raster
@@ -1360,10 +1363,15 @@ open looks like the one I drew.
      hidden. usvg drops `display:none` elements and the Inkscape attributes
      (Appendix C, P7), so the pre-pass shows hidden layers to usvg and marks
      their groups `visible: false`.
-  2. Gradients: a linear gradient becomes a v6 `linear` paint with its angle
-     and up to 32 stops; a radial one a `radial` paint. A gradient that v6
-     cannot place exactly (a focus off centre, a spread method, end points
-     inside the box) is approximated, with a notice.
+  2. Gradients: every shape arrives as a `path` (E5-17), so a gradient is
+     read as a path's (decision 18 of the E4 stories, the schema's
+     `angle`). A linear gradient becomes a v6 `linear` paint whose angle
+     turns SVG's `objectBoundingBox` vector, from the left edge to the
+     right, about the centre of the unit square of the box the path's
+     geometry spans, with up to 32 stops; a radial one becomes a `radial`
+     paint, the ellipse inscribed in that box. A gradient that v6 cannot
+     place exactly (a focus off centre, a spread method, end points inside
+     the box or off that turned vector) is approximated, with a notice.
   3. Embedded raster images (`data:` URLs) become image elements whose bytes
      are resources, keeping PNG, JPEG, WebP and GIF as they are (E5-11);
      a nested SVG becomes an SVG element. A skewed or mirrored image loses
@@ -1892,7 +1900,11 @@ arrive too, so that the design looks as it did in Canva.
   2. Custom geometry becomes paths; preset shapes that v6 has become those
      kinds, others paths where the preset is simple, else rectangles with a
      notice (`:451`).
-  3. Gradient fills become v6 gradients, which the tool skipped (`:437`).
+  3. Gradient fills become v6 gradients, which the tool skipped (`:437`),
+     each in the reading of the element type it lands on (decision 18 of
+     the E4 stories, the schema's `angle`): CSS's for a rectangle or an
+     ellipse, a path's for a path. One that v6 cannot place exactly is
+     approximated.
   4. Flipped pictures: v6 has no flip, so the picture is mirrored into new
      PNG or JPEG bytes in the worker (`OffscreenCanvas`), as the tool does
      with Pillow (`crop_png`, `:166-183`); an `svgBlip` becomes an SVG

@@ -1862,6 +1862,10 @@ file tells me why it does not open.
   - In this PR `check:v6-corpus` replaces `check:v5-corpus` in CI
     (`.github/workflows/ci.yml:166`), because the editor no longer writes
     v5; E3-25 deletes the old tool.
+  - A v6 line opens and saves with its box as stored, and the canvas draws
+    it through the middle of that box whatever its cap or dash (E4 decision
+    4); `readLine`'s diagonal applies to v5 and stored v4 input only, and no
+    `lineBoxes` box is written into a v6 file.
 - **Test level:** unit, browser, release.
 - **Size:** L.
 - **Depends on:** E3-06, E3-16, E3-17, E3-18, E3-20, E3-21b, E3-22, E3-27.
@@ -3089,9 +3093,11 @@ print route, so that a line does not move when I print it.
      included. A native line goes along its old box's diagonal (task 1); a
      drawn line runs through the middle of its old box, its length the box's
      width, keeping its rotation and centre. An unedited line keeps its box
-     (the carry). The schema's `line` description says writers write lines
-     with no height and gives the height rule as a reading of older data
-     (E4-05).
+     (the carry). The schema's `line` description says a line is the segment
+     through the middle of its box whatever its outline, and that writers write
+     it with no height (E4-05; E4 decision 4, changed on 2026-12-29). The
+     diagonal is read only from v5 and stored v4 files (task 1) and by the
+     converter (task 4).
 - **Acceptance criteria:**
   - The 12 by 12 mm line prints the same dots on the module route and the
     carried route after any edit, and an unedited file keeps its bytes.
