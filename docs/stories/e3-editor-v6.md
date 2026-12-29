@@ -286,7 +286,7 @@ an integration branch would not need it.
 **Stage 2, the switch (E3-16 to E3-26).** The flat file reader and writer
 and the package reader and writer are built and tested while unused. Then
 the editor previews, exports and prints through the v6 engine (E3-21), and
-its other engine calls follow (E3-21b) and evaluates templates there
+its other engine calls follow (E3-21b), and it evaluates templates there
 (E3-22), still saving v5. E3-23 is the switch: the editor opens and saves
 v6 flat files and packages, refuses v5 files, and the four known v5 files
 in the repository are replaced by their converted goldens in the same PR.
@@ -3190,9 +3190,10 @@ print route, so that a line does not move when I print it.
 
 That is 53 stories, about 74 to 118 developer days, counted as in E0 to E2
 (S as one day, M as one to two, L as two to three). Four are owner stories
-(E3-31's run, E3-32, E3-49, E3-50); E3-31's tool is agent work. Nine
+(E3-31's run, E3-32, E3-49, E3-50); E3-31's tool is agent work. Eleven
 stories change mb-studio-sdk and need an issue and a PR there too (E3-01 to
-E3-06, E3-46, E3-51 and E3-52; E3-01, E3-02 and E3-03 change only the SDK),
+E3-06, E3-21, E3-21b, E3-46, E3-51 and E3-52; E3-01, E3-02 and E3-03 change
+only the SDK),
 E3-23 and E3-47 change its docs, and E3-32 changes mb-infra. The longest
 chain is E3-07, E3-09, E3-10, E3-11, E3-12, E3-14, E3-15, E3-21, E3-22,
 E3-23, E3-25, E3-26, E3-33, E3-34, E3-35, E3-36, E3-47 and E3-50 (1 S, 7 M
