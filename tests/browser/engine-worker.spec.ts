@@ -367,20 +367,17 @@ test("the canvas shows each record's evaluated text, from the worker where the p
 
 // Decision 18 of the E3 stories: the canvas and the panels evaluate in the browser's language and on today's date in
 // its time zone, as every output fills a record, so a derived column shows on the canvas what prints.
-test.describe('in a browser set to French', () => {
-  test.use({ locale: 'fr-FR' });
+test.describe('in a browser set to French on 2026-12-29', () => {
+  test.use({ locale: 'fr-FR', timezoneId: 'Europe/Paris' });
 
   test("the canvas, the data panel, the data sheet and the thermal preview show a derived column in the browser's language and on today's date", async ({
     page,
   }) => {
+    // The page's clock only: the page reads the locale and date and sends them to the worker with every call.
+    await page.clock.setFixedTime(new Date('2026-12-29T10:00:00Z'));
     await page.goto('/');
     await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
-    const today = await page.evaluate(() => {
-      const now = new Date();
-      const pad = (value: number) => String(value).padStart(2, '0');
-      return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    });
-    const expected = `4,50 ${today}`;
+    const expected = '4,50 2026-12-29';
     await page.getByRole('button', { name: 'Text', exact: true }).click();
     const textField = page.locator('#sidebar-panel-properties').getByLabel('Text', { exact: true });
     await textField.fill('{{line}}');
