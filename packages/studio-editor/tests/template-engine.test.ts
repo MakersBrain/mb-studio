@@ -43,7 +43,8 @@ describe('TemplateEngine', () => {
 
   it('gives a record without derived columns as it is, and nothing without an engine', async () => {
     const record = { name: 'Ada' };
-    expect(new TemplateEngine(() => undefined).resolveRecord({ derived: [] }, record)?.value).toBe(record);
+    const kept = new TemplateEngine(() => undefined).resolveRecord({ derived: [] }, record);
+    expect(kept && 'value' in kept && kept.value).toBe(record);
     const none = new TemplateEngine(() => undefined);
     expect(none.evaluate('{{name}}', context)).toBeUndefined();
     const derived = [{ name: 'upper', expression: '{{name | upper}}' }];
