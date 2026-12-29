@@ -3,7 +3,7 @@
  * Studio document v6 types: generated, do not edit. Run `npm run generate:model-types`.
  *
  * Schema: https://makersbrain.com/schemas/studio-v6.schema.json
- * From: mb-studio-sdk 3c51523d9573c03f400109452018e08b93b69d85:schema/studio-v6.schema.json (the commit in .github/studio-sdk-ref)
+ * From: mb-studio-sdk 499590d08cb9d430693bdbd69209645724ffc1a1:schema/studio-v6.schema.json (the commit in .github/studio-sdk-ref)
  * Generator: scripts/generate-model-types.mjs with json-schema-to-typescript 15.0.4
  *
  * The types carry the shape the schema describes, not every rule of it. The rules JSON Schema expresses
@@ -117,6 +117,9 @@ export type Svg = Common & {
   type: 'svg';
   resource: Sha256;
 };
+/**
+ * A straight line: the segment through the middle of its box, from the middle of its left edge to the middle of its right edge, turned with the box about its centre. Its stroke's cap and dash never move it. Writers write a line in a box of no height, 1 or 2 micrometres high so that its centre stays whole; a box with a height draws the same segment, through its middle.
+ */
 export type Line = Common & {
   type: 'line';
   stroke: Stroke;

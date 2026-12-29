@@ -4330,10 +4330,15 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   in Layers, though the file keeps it; the crop fields keep a typed crop
   within the image; a copy saved without its records (`emptyLayout`) loses
   the label a file gave a computed column, which no screen shows.
-- 2026-12-29 — E3-21's output half is built in mb-studio, waiting for
-  mb-studio-sdk's half (`render.unsupported`, index 51 of
-  `fixtures/engine-errors.json`) and the re-pin to its merge. The thermal
-  preview, the fit-content measurement, Export PNG and PDF, the batch PDF,
+- 2026-12-29 — E3-21's output half is done in mb-studio, with the Studio
+  SDK pinned at the merge of its mb-studio-sdk half
+  (MakersBrain/mb-studio-sdk#40, `499590d`, after E4-08, E4-09, #37, #38,
+  E4-07, E4-05 and E4-10): `render.unsupported`, index 51 of
+  `fixtures/engine-errors.json`, which adds 391 bytes raw and 724 brotli to
+  the Studio module against `58d8af2`. The re-pin changes no generated type
+  but the `Line` comment the schema gained, no package reference outcome,
+  and no corpus raster or plan (`check:v5-corpus`, `check:v6-corpus`). The
+  thermal preview, the fit-content measurement, Export PNG and PDF, the batch PDF,
   the sheet PDF and the mono pages of a print call `renderPage`, `measure`,
   `exportDocument` and `renderMonoPageV6` with the v6 document; the adapter
   keeps its method names, so callers and the worker protocol are unchanged,
