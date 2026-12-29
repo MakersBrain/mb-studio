@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
@@ -51,6 +52,48 @@ function png(width: number, height: number, shade: number) {
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
     chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** An RGB PNG of `width` by `height` pixels of noise from `seed`, stored, so that it takes 3 bytes a pixel. */
+function noisePng(width: number, height: number, seed: number) {
+  const stride = width * 3 + 1;
+  const rows = Buffer.alloc(stride * height);
+  let state = seed >>> 0 || 1;
+  for (let at = 0; at < rows.length; at++) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    rows[at] = at % stride === 0 ? 0 : state & 255;
+  }
+  const base = png(1, 1, 0);
+  // `png`'s chunks, with an RGB header and these rows.
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff;
+    for (const byte of bytes) {
+      c ^= byte;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    base.subarray(0, 8),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows, { level: 0 })),
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
@@ -195,6 +238,159 @@ for (const name of ['leaflet-a5', 'shape-sampler-sheets', 'sticker-print-and-cut
     expect(canonicalJson(saved.pages)).toBe(canonicalJson(source.pages));
     expect(canonicalJson(saved.outputs)).toBe(canonicalJson(source.outputs));
   });
+
+test(
+  'Print label in the Direct print panel is disabled for a design without a thermal output',
+  { tag: '@direct-print' },
+  async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+    await openPanel(page, 'Printer');
+    await page.getByLabel('Printer model').selectOption('ql-1110nwb');
+    // A QL-1110NWB with a 62 mm roll, which answers each status request.
+    await page.evaluate(() => {
+      const replies: Uint8Array<ArrayBuffer>[] = [];
+      const report = () => {
+        const reply = new Uint8Array(32);
+        reply.set([0x80, 0x20, 0x42]);
+        reply[10] = 62;
+        reply[11] = 0x0b;
+        reply[17] = 29;
+        replies.push(reply);
+      };
+      const device = {
+        opened: true,
+        configuration: {
+          interfaces: [
+            {
+              interfaceNumber: 0,
+              alternates: [
+                {
+                  alternateSetting: 0,
+                  endpoints: [
+                    { endpointNumber: 2, direction: 'out', type: 'bulk', packetSize: 64 },
+                    { endpointNumber: 1, direction: 'in', type: 'bulk', packetSize: 64 },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        open: async () => {},
+        close: async () => {},
+        selectConfiguration: async () => {},
+        claimInterface: async () => {},
+        selectAlternateInterface: async () => {},
+        transferOut: async (_endpoint: number, data: ArrayBuffer) => {
+          const bytes = new Uint8Array(data);
+          if (bytes.length === 3 && bytes[0] === 0x1b && bytes[1] === 0x69 && bytes[2] === 0x53) report();
+          return { status: 'ok', bytesWritten: bytes.length };
+        },
+        transferIn: async () => {
+          while (!replies.length) await new Promise((done) => setTimeout(done, 5));
+          return { status: 'ok', data: new DataView(replies.shift()!.buffer) };
+        },
+      };
+      Object.defineProperty(navigator, 'usb', { configurable: true, value: { requestDevice: async () => device } });
+    });
+    await page.getByLabel('Connection').selectOption('usb');
+    await page.getByRole('button', { name: 'Connect' }).click();
+    await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+    const printLabel = page.getByRole('button', { name: 'Print label' });
+    // The default design has a thermal output: the connected printer prints it.
+    await expect(printLabel).toBeEnabled({ timeout: 20000 });
+    await upload(page, 'sticker.mbs.json', Buffer.from(sdkText('fixtures/v6/valid/sticker-print-and-cut.json')));
+    await expect(page.locator('footer')).toContainText(NO_THERMAL_OUTPUT);
+    await expect(printLabel).toBeDisabled();
+    await expect(printLabel).toHaveAttribute('title', NO_THERMAL_OUTPUT);
+    await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+  },
+);
+
+test('a flat file grown past 16 MiB asks before any save picker, and Save as .mbs opens one with its name', async ({
+  page,
+}) => {
+  test.setTimeout(300000);
+  // A flat file of 15 MiB: a v6 fixture whose image is a picture of noise.
+  const big = noisePng(2000, 2010, 23);
+  const sha256 = createHash('sha256').update(big).digest('hex');
+  const fixture = sdkText('fixtures/v6/valid/label-thermal.json');
+  const logo = (JSON.parse(fixture) as StudioDocument).resources![0].sha256;
+  const file = JSON.parse(fixture.replaceAll(logo, sha256)) as StudioDocument;
+  file.title = 'Grown';
+  Object.assign(file.resources![0], { name: 'noise.png', byteLength: big.length, dataBase64: big.toString('base64') });
+  const text = Buffer.from(JSON.stringify(file));
+  expect(text.length).toBeLessThan(16 * 1024 * 1024);
+  // A save picker that records what it is asked, and the files it gives.
+  const grown = await page.context().newPage();
+  await grown.addInitScript(() => {
+    const state = { pickers: [] as string[], writes: [] as { name: string; size: number; head: number[] }[] };
+    Object.assign(window, { savePicker: state });
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: async ({ suggestedName }: { suggestedName: string }) => {
+        state.pickers.push(suggestedName);
+        return {
+          kind: 'file',
+          name: suggestedName,
+          getFile: async () => new File([], suggestedName, { lastModified: 1 }),
+          createWritable: async () => {
+            const parts: Blob[] = [];
+            return {
+              write: async (data: Blob | string) => void parts.push(new Blob([data])),
+              close: async () => {
+                const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+                state.writes.push({ name: suggestedName, size: bytes.length, head: [...bytes.subarray(0, 4)] });
+              },
+              abort: async () => {},
+            };
+          },
+        };
+      },
+    });
+  });
+  const state = () =>
+    grown.evaluate(
+      () =>
+        Reflect.get(window, 'savePicker') as {
+          pickers: string[];
+          writes: { name: string; size: number; head: number[] }[];
+        },
+    );
+  await grown.goto('/');
+  await expect(grown.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  // Opened through Upload: no file handle.
+  await upload(grown, 'Grown.mbs.json', text);
+  await expect(grown.locator('footer')).toContainText('Opened Grown', { timeout: 90000 });
+  // A second picture takes it past 16 MiB.
+  await openPanel(grown, 'Assets');
+  await grown
+    .locator('input[type=file][accept*="image"]')
+    .first()
+    .setInputFiles({ name: 'more.png', mimeType: 'image/png', buffer: noisePng(700, 700, 5) });
+  await expect(grown.locator('.element.image')).toHaveCount(2, { timeout: 90000 });
+  const question = grown.getByRole('dialog').filter({ hasText: 'no longer fits' });
+  await fileAction(grown, 'Save');
+  await expect(question).toContainText(
+    'Grown.mbs.json no longer fits in a .mbs.json file (16 MiB). Save it as a Studio design (.mbs)?',
+    { timeout: 90000 },
+  );
+  // The question comes before any picker, which would leave an empty file where the user chose.
+  expect(await state()).toEqual({ pickers: [], writes: [] });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toBeHidden();
+  expect(await state()).toEqual({ pickers: [], writes: [] });
+  await fileAction(grown, 'Save');
+  await expect(question).toBeVisible({ timeout: 90000 });
+  await question.getByRole('button', { name: 'Save as .mbs' }).click();
+  await expect.poll(async () => (await state()).writes.length, { timeout: 90000 }).toBe(1);
+  const { pickers, writes } = await state();
+  expect(pickers).toEqual(['Grown.mbs']);
+  // A package, the file's name with its extension.
+  expect(writes[0]).toMatchObject({ name: 'Grown.mbs', head: [0x50, 0x4b, 0x03, 0x04] });
+  expect(writes[0].size).toBeGreaterThan(big.length);
+  await grown.close();
+});
 
 test('a v5 file does not open, says why, and leaves the open design as it was', async ({ page }) => {
   const fixture = await readFile(
