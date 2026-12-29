@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Today's SDK adapter in a worker (story E2-28), each module in its host (stories E2-34 and E2-45a). `serveEngine` runs
- * in the engine worker: it adapts the Studio module its host loads there (`createStudioMethods`) and the printer
- * module's plan (`createPrinterMethods`), and serves the v5 document methods and the print (`DOCUMENT_METHODS`) over
- * the dispatcher of `host.ts`. `createWorkerSdk` runs on the page: it returns a `BrowserSdk` whose document methods
- * call the worker through the host client, and whose printer methods (`executePlan`, `statusPlan`, `parseStatus`,
- * `mediaPresets`, `printerDefinitions`, `printerBuildInfo`) are the page's own, of its instance of the printer module
- * (`PageSdk`). A print runs in the worker, which holds both modules (`createPrintPlanner`): it renders each document
- * to a page and plans the pages, so the pages never cross, and transfers the plan's writes to the page; the page sends
- * the job's documents in parts (`createPrintMethods`). Its `buildInfo` is the Studio module's, as the worker reports it
- * in `ready`. The host loads the modules, because this package depends on neither SDK (E0-16).
+ * The engine in a worker (stories E2-28 and E3-21b), each module in its host (stories E2-34 and E2-45a). `serveEngine`
+ * runs in the engine worker: it serves the `Engine`'s worker methods over the Studio module its host loads there, the
+ * PDF module and the printer module's plan (`createModuleMethods`), under the `Engine`'s names (`WORKER_TABLE`), over
+ * the dispatcher of `host.ts`. `createWorkerSdk` runs on the page: it makes the editor's `Engine`
+ * (`createEditorEngine`), whose worker methods call the worker through the host client and whose synchronous methods
+ * call the page's inline host, and the adapter over it (`BrowserSdk`, `createStudioMethods` and `createPrintMethods`),
+ * whose printer methods (`executePlan`, `statusPlan`, `parseStatus`, `mediaPresets`, `printerDefinitions`,
+ * `printerBuildInfo`) are the page's own, of its instance of the printer module (`PageSdk`). A print runs in the worker,
+ * which holds both modules: it renders each page and plans the pages, so the pages never cross, and transfers the
+ * plan's writes to the page; the page sends the job in parts (`createPlanPrint`). The engine's `buildInfo` is the
+ * Studio module's, as the worker reports it in `ready`. The host loads the modules, because this package depends on
+ * neither SDK (E0-16).
  *
  * The worker compiles each module once (stories E2-29 and E2-45a). It compiles the printer module beside the Studio
  * module, makes the page's printer calls and a one-page plan on it (`warmUpPrinterMethods`), and posts it in a message
  * of its own (`EnginePrinterModule`) as soon as it is warm, apart from `ready`, which does not wait for it. It makes
- * the inline host's calls once on
- * the Studio module (`createInlineHost`) and posts it in `ready`. `startWorkerSdk` hands both to the page, which
- * instantiates them, the first for its printer methods, the second as the inline host, and compiles neither. Where the
- * printer module's message comes without it, or the worker could not start or stopped before it came, the page
- * compiles the printer module itself;
- * where `ready` carries no Studio module, the page has no inline host.
+ * the inline host's calls once on the Studio module (`createInlineHost`) and posts it in `ready`. `startWorkerSdk`
+ * hands both to the page, which instantiates them, the first for its printer methods, the second as the inline host,
+ * and compiles neither. Where the printer module's message comes without it, or the worker could not start or stopped
+ * before it came, the page compiles the printer module itself; where `ready` carries no Studio module, the page has no
+ * inline host.
  *
  * PDF and La Poste imports run in the Studio SDK's PDF module (story E2-38), which only the worker loads, on the first
  * import (`EngineModules.loadPdf`): the page never fetches it, and neither does a worker before its first import. Each
@@ -27,67 +28,45 @@
  *
  * What crosses, besides the arguments and results the method table types:
  *
- * - **Resolution stamps and proxies.** The arguments are plain data, as the table types them. A continuous document
- *   resolved for output also carries its stamp under a symbol (`RESOLVED_LABEL_DOCUMENT`), which a structured clone
- *   drops, and an argument held in Svelte state (`$state`) is a proxy, which `postMessage` cannot clone at all; the
- *   adapter on the page took both. So the page copies the arguments into plain arrays and objects, reading them as
- *   the adapter would, and sends each stamp beside them with the path of its document; the worker attaches it again
- *   under the symbol before it calls the adapter. Nothing in the arguments themselves is renamed or read as a stamp.
- * - **Errors.** The Studio module throws the wire error of a code with its fixed message (story E2-36), which the
- *   adapter throws as a `StudioSdkError` (`studio-errors.ts`), or as a `DocumentMaterializationError` with the
- *   editor's own message for a materialization. The worker sends a `StudioSdkError` as the `EngineError` it was, and
- *   the page throws a `StudioSdkError` again, whose message, and `String(error)`, is the code's message (question 9).
- *   The adapter also throws `DocumentMaterializationError`s, `ContinuousMediaError`s, other `Error`s (some with a
- *   `code`; some built-in, such as a `TypeError` or a `DOMException` from the canvas) and strings. The worker sends each
- *   as an `EngineError` whose code names the kind (`v5.materialization.<code>`, `v5.continuous.<code>`,
- *   `v5.error.<code>`, `v5.js.<name>`, `v5.dom.<name>`, `v5.error`, `v5.text`) and whose message is the thrown
- *   message, and the page throws the same kind again: the class with its `code`, the built-in class of that name, an
- *   `Error`, or the string itself, so `String(error)` reads as it did. The host's own `engine.cancelled` becomes an
- *   `AbortError`, as on the page (`callCancelled`). Anything else, and `engine.unknown`, become an `Error` with the
- *   code's message, so no call site shows "[object Object]". `DocumentMaterializationError.details` does not cross:
- *   nothing reads it.
- * - **Cancellation** (story E2-30). The preview's and the batches' methods take a last `SdkCall` (`CALL_PARAMETERS`),
- *   which stays on the page: its `signal` cancels the host call, so a stale call still queued never reaches the
- *   module, and the page's promise rejects at once. A long job is a loop of such calls on the page (a chunk of a batch
- *   PDF or of a zone batch each), so whatever the page asks for while a chunk runs is queued before the next chunk.
- *   A cancelled call may never have run, so the resources it put are put again by the next call that needs them.
+ * - **Proxies.** The arguments are plain data, as the table types them, but an argument held in Svelte state (`$state`)
+ *   is a proxy, which `postMessage` cannot clone: the page copies the arguments into plain arrays and objects first.
+ * - **Errors.** Every method rejects with an `EngineError` only: the module's own, with its fixed message (story E2-36),
+ *   the printer module's for a print's plan, and the host's `engine.cancelled`, `engine.crashed` and `engine.unknown`.
+ *   The adapter on the page throws them again as the editor's call sites read them (`adapterError`). Before story
+ *   E3-21b the v5 adapter ran in the worker, and its errors crossed under codes that named their kind (`v5.*`).
+ * - **Cancellation** (story E2-30). Each method takes a last `EngineCall` (`CALL_PARAMETERS`), which stays on the page:
+ *   its `signal` cancels the host call, so a stale call still queued never reaches the module, and the page's promise
+ *   rejects at once. A long job is a loop of such calls on the page (a chunk of a batch PDF, of a zone batch or of a
+ *   print each), so whatever the page asks for while a chunk runs is queued before the next chunk. A cancelled call may
+ *   never have run, so the resources it put are put again by the next call that needs them.
  * - **Resources**, once each (stories E2-31 and E2-35, `resource-store.ts`). A call posts its documents with the data
  *   of each resource and embedded font the worker already holds emptied, and a resource it does not hold yet beside
  *   them, once; a La Poste PDF of 64 KiB or more goes once too, for the inspection and every slot. The worker puts each
  *   resource into the Studio module's store once (`putResource`), which hashes it once, and calls the module with the
  *   documents as they came, their data empty: the module reads it from its store. A materialized record comes back
  *   without the template's artwork, which the page writes back. A call that names a resource the worker lacks fails
- *   with `resource.missing` before the adapter runs, and so does a call whose module answers `resource.missing`; the
+ *   with `resource.missing` before the module runs, and so does a call whose module answers `resource.missing`; the
  *   page sends the call again once, with the resources it names; still missing, it fails with `engine.unknown`. The
- *   module's `resource.missing` for data the page did not empty is the document's own, which the page throws as the
- *   `StudioSdkError` the inline host throws, without a retry. Its message is the same as the worker's own. A new
- *   worker (below) starts with an empty store and the page with an empty set of what it holds, so each resource goes
- *   to it again with the first call that needs it. `retainResources` (story E2-47) keeps in the module's store only
- *   the hashes it lists; once the module has, the worker forgets the keys it dropped and answers them, and the page
- *   forgets them too, so the next call that names one puts it again.
+ *   module's `resource.missing` for data the page did not empty is the document's own, which the page passes on
+ *   without a retry. A new worker (below) starts with an empty store and the page with an empty set of what it holds,
+ *   so each resource goes to it again with the first call that needs it. `retainResources` (story E2-47) keeps in the
+ *   module's store only the hashes it lists; once the module has, the worker forgets the keys it dropped and answers
+ *   them, and the page forgets them too, so the next call that names one puts it again.
  * - **Crashes** (story E2-32). A worker that throws an error it does not catch, whose module traps, or that is
- *   terminated stops for good: the page fails every call pending there with `engine.crashed`, whose message ("The
- *   label engine stopped. Try again.") the page throws as an `Error`, and the next call starts a new worker the way
- *   the first one started (`startWorker`).
- * - **Diagnostics.** The sheet methods report to the adapter's `diagnostics` callback, which cannot cross: the
- *   worker posts each event as a message of its own, before the call's answer, and the page calls the callback.
- * - **Call counts.** `onCall` counts on the page, before the call is posted.
+ *   terminated stops for good: the page fails every call pending there with `engine.crashed` ("The label engine
+ *   stopped. Try again."), and the next call starts a new worker the way the first one started (`startWorker`).
  */
-import {
-  ContinuousMediaError,
-  RESOLVED_LABEL_DOCUMENT,
-  type ContinuousErrorCode,
-  type ResolutionStamp,
-} from '../core/continuous.js';
 import {
   boundDocument,
   CALL_PARAMETERS,
-  DOCUMENT_METHODS,
-  type DocumentMethod,
-  type DocumentMethods,
-  type DocumentParameters,
-} from './document-methods.js';
-import { crashedError, isEngineError, type EngineError, type EnginePrinterModule } from './engine.js';
+  WORKER_TABLE,
+  type TableMethod,
+  type TableMethods,
+  type TableParameters,
+  type WorkerMethods,
+} from './engine-methods.js';
+import { createEditorEngine, type InlineCalls } from './editor-engine.js';
+import { crashedError, isEngineError, type EngineCall, type EngineError, type EnginePrinterModule } from './engine.js';
 import {
   cancelledError,
   createHostClient,
@@ -101,8 +80,7 @@ import {
   type HostHandlers,
 } from './host.js';
 import { createInlineHost } from './inline-host.js';
-import { DocumentMaterializationError } from './materialization.js';
-import { PrinterModuleError } from './printer-error.js';
+import { createModuleMethods, type PdfEngineModule } from './module-engine.js';
 import {
   createResourceSender,
   createResourceStore,
@@ -114,192 +92,35 @@ import {
   type WireResources,
 } from './resource-store.js';
 import {
-  callCancelled,
+  createCanonicalValidator,
   createPrinterMethods,
   createPrintMethods,
-  createPrintPlanner,
   createStudioMethods,
-  createV6PrintMethods,
-  createV6PrintPlanner,
+  parseBuildInfo,
   warmUpPrinterMethods,
+  type AdapterOptions,
   type BrowserSdk,
   type PagePlanner,
   type PrinterMethods,
-  type PrinterSdkCall,
   type PrinterSdkWasm,
-  type PrintPlanner,
   type PdfSdkWasm,
-  type PrinterSdkOptions,
   type SdkBuildInfo,
   type StudioSdkWasm,
-  type StudioValidator,
-  type V6PrintMethods,
-  type V6PrintPlanner,
 } from './printer-sdk-adapter.js';
-import type { SdkCall, SheetDiagnostic } from './sdk-types.js';
-import { STUDIO_ERROR_CODES, StudioSdkError } from './studio-errors.js';
-
-// ---------------------------------------------------------------------------------------------------------------
-// Errors
-
-const TEXT = 'v5.text';
-const ERROR = 'v5.error';
-const CODED = 'v5.error.';
-const MATERIALIZATION = 'v5.materialization.';
-const CONTINUOUS = 'v5.continuous.';
-const JS = 'v5.js.';
-const DOM = 'v5.dom.';
-const PRINTER = 'v5.printer.';
-/** The codes of the Studio module's own errors, which cross as they are (story E2-36). */
-const STUDIO_CODES: ReadonlySet<string> = new Set(STUDIO_ERROR_CODES);
-/** The longest message `isEngineError` accepts. */
-const MAX_MESSAGE = 1_024;
-
-/**
- * The built-in errors whose class crosses by name, so that `String(error)` keeps it ("TypeError: ..."). Codes are lower
- * case, so each table maps the code's name back to the class's.
- */
-const byCode = (names: string[]) => new Map(names.map((name) => [name.toLowerCase(), name]));
-const JS_ERRORS = byCode([
-  'EvalError',
-  'RangeError',
-  'ReferenceError',
-  'SyntaxError',
-  'TypeError',
-  'URIError',
-  'CompileError',
-  'LinkError',
-  'RuntimeError',
-]);
-const WEBASSEMBLY_ERRORS = new Set(['CompileError', 'LinkError', 'RuntimeError']);
-const DOM_ERRORS = byCode([
-  'AbortError',
-  'DataCloneError',
-  'DataError',
-  'EncodingError',
-  'IndexSizeError',
-  'InvalidAccessError',
-  'InvalidCharacterError',
-  'InvalidStateError',
-  'NetworkError',
-  'NotAllowedError',
-  'NotFoundError',
-  'NotReadableError',
-  'NotSupportedError',
-  'OperationError',
-  'QuotaExceededError',
-  'SecurityError',
-  'SyntaxError',
-  'TimeoutError',
-  'UnknownError',
-]);
-const isDomException = (error: unknown): error is DOMException =>
-  typeof DOMException === 'function' && error instanceof DOMException;
-
-const wireError = (code: string, message: string): EngineError => ({
-  version: 1,
-  code,
-  message: message.length > MAX_MESSAGE ? `${message.slice(0, MAX_MESSAGE - 1)}…` : message,
-});
-
-/**
- * The `EngineError` the worker answers with for a value the v5 adapter threw. The Studio module's own error (a
- * `StudioSdkError`) is the wire error it was. Any other has its kind in the code and its message as it is (cut to 1,024
- * characters, the most the wire carries). A code the wire cannot carry falls back to the kind without it; a value of no
- * known kind becomes `engine.unknown`.
- */
-function adapterEngineError(error: unknown): EngineError {
-  // The worker's own (`engine.unknown`, or the error of a printer module that could not load) is passed on as it is,
-  // and so is the module's wire error that `validateV6` rejects with (story E2-40).
-  if (isEngineError(error)) return error;
-  if (error instanceof StudioSdkError) {
-    const wire = error.toEngineError();
-    if (isEngineError(wire) && STUDIO_CODES.has(wire.code)) return wire;
-  }
-  // The printer module's own error (story E2-37), which a print plans with in the worker since story E2-45a: its code
-  // under a kind of its own, since the two modules share some codes, with its message and details.
-  if (error instanceof PrinterModuleError) {
-    const wire: EngineError = {
-      ...wireError(PRINTER + error.code, error.message),
-      ...(error.details && { details: error.details }),
-    };
-    if (isEngineError(wire)) return wire;
-  }
-  let kind: string;
-  let code: string | undefined;
-  let message: string;
-  if (error instanceof DocumentMaterializationError)
-    [kind, code, message] = [MATERIALIZATION, error.code, error.message];
-  else if (error instanceof ContinuousMediaError) [kind, code, message] = [CONTINUOUS, error.code, error.message];
-  else if (isDomException(error) && DOM_ERRORS.has(error.name.toLowerCase()))
-    [kind, code, message] = [DOM, error.name.toLowerCase(), error.message];
-  else if (error instanceof Error) {
-    const own = (error as Error & { code?: unknown }).code;
-    if (typeof own === 'string') [kind, code, message] = [CODED, own, error.message];
-    else if (error.name !== 'Error' && JS_ERRORS.get(error.name.toLowerCase()) === error.name)
-      [kind, code, message] = [JS, error.name.toLowerCase(), error.message];
-    else [kind, message] = [ERROR, error.message];
-  } else if (typeof error === 'string') [kind, message] = [TEXT, error];
-  else return unknownError();
-  if (code !== undefined) {
-    const coded = wireError(kind + code, message);
-    if (isEngineError(coded)) return coded;
-  }
-  return wireError(kind === TEXT ? TEXT : ERROR, message);
-}
-
-/** The built-in error class named `name`, or `Error` where this realm has none (WebAssembly's, in an old browser). */
-function builtIn(name: string, message: string): Error {
-  const scope = (WEBASSEMBLY_ERRORS.has(name) ? globalThis.WebAssembly : globalThis) as unknown as Record<
-    string,
-    (new (message: string) => Error) | undefined
-  >;
-  const Class = scope?.[name];
-  return typeof Class === 'function' ? new Class(message) : Object.assign(new Error(message), { name });
-}
-
-/**
- * What the page throws for an error from the worker: the kind the adapter threw there, with the same message, and a
- * `StudioSdkError` for the Studio module's own error.
- */
-function adapterThrown(error: EngineError): unknown {
-  const { code, message } = error;
-  if (STUDIO_CODES.has(code)) return new StudioSdkError(error);
-  if (code.startsWith(PRINTER)) return new PrinterModuleError({ ...error, code: code.slice(PRINTER.length) });
-  // The Studio module no longer throws strings (story E2-36): only an adapter or test that throws one reaches this.
-  if (code === TEXT) return message;
-  if (code === cancelledError().code) return callCancelled();
-  if (code.startsWith(MATERIALIZATION)) return new DocumentMaterializationError(code.slice(MATERIALIZATION.length));
-  if (code.startsWith(CONTINUOUS))
-    return new ContinuousMediaError(code.slice(CONTINUOUS.length) as ContinuousErrorCode, message);
-  if (code.startsWith(CODED)) return Object.assign(new Error(message), { code: code.slice(CODED.length) });
-  const js = code.startsWith(JS) ? JS_ERRORS.get(code.slice(JS.length)) : undefined;
-  if (js) return builtIn(js, message);
-  const dom = code.startsWith(DOM) ? DOM_ERRORS.get(code.slice(DOM.length)) : undefined;
-  if (dom)
-    return typeof DOMException === 'function'
-      ? new DOMException(message, dom)
-      : Object.assign(new Error(message), { name: dom });
-  return new Error(message);
-}
+import { PrinterModuleError } from './printer-error.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Arguments
 
-/** A resolution stamp and where its document is in the arguments: array indices and object keys, from the top. */
-interface WireStamp {
-  path: (string | number)[];
-  stamp: ResolutionStamp;
-}
 /**
- * What a call of the document methods posts: the arguments as plain data, and beside them the resolution stamps
- * that a structured clone would drop and the resources the arguments share with the worker's store. What it answers:
- * the result, the resources it shares back, and for `retainResources` the keys the worker dropped (story E2-47).
+ * What a call of the table posts: the arguments as plain data, and beside them the resources the arguments share with
+ * the worker's store. What it answers: the result, the resources it shares back, and for `retainResources` the keys
+ * the worker dropped (story E2-47).
  */
 type WireMethods = {
-  [M in DocumentMethod]: {
-    args: [args: DocumentMethods[M]['args'], stamps: WireStamp[], resources: WireResources];
-    result: [result: DocumentMethods[M]['result'], shared: WireResource[], dropped?: string[]];
+  [M in TableMethod]: {
+    args: [args: TableMethods[M]['args'], resources: WireResources];
+    result: [result: TableMethods[M]['result'], shared: WireResource[], dropped?: string[]];
   };
 };
 
@@ -309,51 +130,27 @@ const isPlainObject = (value: object): value is Record<string, unknown> => {
 };
 
 /**
- * The page's copy of a call's arguments, for the structured clone: plain arrays and objects, read through any proxy,
- * with each resolution stamp found added to `stamps`. Other values are left to the clone, which copies bytes and
- * dates; the arguments are plain data, as the method table types them.
+ * The page's copy of a call's arguments, for the structured clone: plain arrays and objects, read through any proxy.
+ * Other values are left to the clone, which copies bytes and dates; the arguments are plain data, as the method table
+ * types them.
  */
-function toWire(value: unknown, stamps: WireStamp[], path: (string | number)[] = []): unknown {
+function plainCopy(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value;
-  if (Array.isArray(value)) return value.map((item, index) => toWire(item, stamps, [...path, index]));
+  if (Array.isArray(value)) return value.map(plainCopy);
   if (!isPlainObject(value)) return value;
   const copy: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) copy[key] = toWire(value[key], stamps, [...path, key]);
-  const stamp = Object.hasOwn(value, RESOLVED_LABEL_DOCUMENT)
-    ? (value as Record<symbol, ResolutionStamp>)[RESOLVED_LABEL_DOCUMENT]
-    : undefined;
-  if (stamp) stamps.push({ path, stamp: { ...stamp } });
+  for (const key of Object.keys(value)) copy[key] = plainCopy(value[key]);
   return copy;
-}
-
-/** The worker's side of `toWire`: attaches each stamp to its document again, as `continuous-media.ts` attached it. */
-function restoreStamps(args: unknown, stamps: WireStamp[]): void {
-  for (const { path, stamp } of stamps) {
-    let target = args;
-    for (const step of path)
-      target = typeof target === 'object' && target !== null ? (target as Record<string, unknown>)[step] : undefined;
-    if (typeof target !== 'object' || target === null || Object.hasOwn(target, RESOLVED_LABEL_DOCUMENT)) continue;
-    Object.defineProperty(target, RESOLVED_LABEL_DOCUMENT, {
-      value: Object.freeze(stamp),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Worker and page
 
-/** Worker to page, beside the host's messages: an event for the page's `diagnostics` callback. */
-interface DiagnosticsMessage {
-  type: 'sdk-diagnostics';
-  event: SheetDiagnostic;
-}
-const isDiagnostics = (value: unknown): value is DiagnosticsMessage =>
-  typeof value === 'object' && value !== null && (value as { type?: unknown }).type === 'sdk-diagnostics';
 const isPrinterModule = (value: unknown): value is EnginePrinterModule =>
   typeof value === 'object' && value !== null && (value as { type?: unknown }).type === 'printer-module';
+
+/** The `EngineError` the worker answers with for `error`: an `EngineError` as it is, anything else `engine.unknown`. */
+const engineError = (error: unknown): EngineError => (isEngineError(error) ? error : unknownError());
 
 /**
  * What the engine worker's `load` gives (story E2-34): the functions of its instance of the Studio module, and, where
@@ -425,7 +222,7 @@ interface ModuleMissing {
 
 /**
  * The `sha256` of the resource whose data `field` (a JSON pointer) names in one of the JSON texts of `args`, or in the
- * UTF-8 bytes of one, as the v6 functions take their document (story E3-04).
+ * UTF-8 bytes of one, as the module's functions take their document (story E3-04).
  */
 function sha256Named(args: unknown[], field: string | undefined): string | undefined {
   const steps = field
@@ -459,10 +256,9 @@ function sharedField(shared: readonly WireResource[], error: EngineError): boole
 }
 
 /**
- * The functions of `module`, each of which keeps the `resource.missing` it throws (story E2-35), for `take`: the
- * adapter turns a module error into a `StudioSdkError` (story E2-36) or one of its own (`materialize.unknown`), and the
- * page retries only on the code. So the watch wraps the module itself, inside the adapter's `withStudioErrors`, where
- * the error is still the module's plain wire error.
+ * The functions of `module`, each of which keeps the `resource.missing` it throws (story E2-35), for `take`: the page
+ * retries only on the code, so the watch wraps the module itself, where the error is still the module's plain wire
+ * error with the field of the JSON it was given.
  */
 function missingWatch<T extends object>(module: T): { module: T; take(): ModuleMissing | undefined } {
   let missing: ModuleMissing | undefined;
@@ -492,14 +288,13 @@ function missingWatch<T extends object>(module: T): { module: T; take(): ModuleM
 
 /**
  * The trap of a module whose functions `guard` wraps: once one of them traps, the guard keeps the error, and every
- * later call of any of them throws `engine.crashed` without running. A trap is caught where the function returns,
- * before the adapter can wrap it in an error of its own (`materialize.unknown`, for one).
+ * later call of any of them throws `engine.crashed` without running. A trap is caught where the function returns.
  */
 interface TrapGuard {
   readonly trap: unknown;
   readonly trapped: boolean;
   guard<T extends object>(module: T): T;
-  /** Counts `error` as a trap where it is one, though no guarded function threw it (the adapter ran out of stack). */
+  /** Counts `error` as a trap where it is one, though no guarded function threw it (a method ran out of stack). */
   note(error: unknown): void;
 }
 function trapGuard(): TrapGuard {
@@ -564,7 +359,7 @@ async function startPrinters(
     if (warm.trapped) throw warm.trap;
   } catch (error) {
     post({ type: 'printer-module' });
-    throw adapterEngineError(error);
+    throw engineError(error);
   }
   const module = loaded.module instanceof WebAssembly.Module ? loaded.module : undefined;
   try {
@@ -577,12 +372,13 @@ async function startPrinters(
 }
 
 /**
- * Serves today's adapter in the engine worker. `load` returns the Studio module once its `init()` has run, with its
+ * Serves the engine in the engine worker. `load` returns the Studio module once its `init()` has run, with its
  * `WebAssembly.Module` where it compiled it (`EngineModules`, stories E2-29 and E2-34): then the worker makes the
  * inline host's calls once (`warmUp`) and posts that module in `ready`, for the page to instantiate as the inline host
- * instead of compiling it. `ready` reports the Studio module's build.
- * `serveEngine` listens before it is called, so a call the page posts meanwhile waits in the queue. If `load` fails,
- * every call fails with its error. `endpoint` is the worker's global scope unless a test passes a port.
+ * instead of compiling it. `ready` reports the Studio module's build. `serveEngine` listens before it is called, so a
+ * call the page posts meanwhile waits in the queue. If `load` fails, every call fails with its error (an
+ * `engine.unknown` for anything but an `EngineError`). `endpoint` is the worker's global scope unless a test passes a
+ * port.
  *
  * `loadPrinters` loads the printer module the prints plan with (story E2-45a, `PrinterModules`). `serveEngine` calls it
  * at once, beside `load`, and posts the module, warm, as soon as it is (`startPrinters`), without waiting for the
@@ -596,21 +392,14 @@ async function startPrinters(
  * module, loaded on the first import (`EngineModules.loadPdf`, story E2-38), runs each call in a worker and an instance
  * of its own (story E3-51), whose trap its importer answers as a wire error (`pdf.too_large` for memory, `pdf.invalid`
  * otherwise): it never stops this worker, and the next import starts clean. Its functions are guarded all the same, so
- * that an import after a trap of the Studio module fails with `engine.crashed` as every call does. A v6 import is given
- * the host's signal, so a cancel terminates the call's worker.
+ * that an import after a trap of the Studio module fails with `engine.crashed` as every call does. Each method is given
+ * the host's signal, so a cancelled import terminates the call's worker.
  */
 export function serveEngine(
   load: () => EngineModules | Promise<EngineModules>,
   endpoint: HostEndpoint = globalThis as unknown as HostEndpoint,
   loadPrinters?: () => PrinterModules | Promise<PrinterModules>,
 ): HostDispatcher {
-  const diagnostics = (event: SheetDiagnostic) => {
-    try {
-      endpoint.postMessage({ type: 'sdk-diagnostics', event } satisfies DiagnosticsMessage, []);
-    } catch {
-      // The page is gone: nobody reads the event, and the call goes on.
-    }
-  };
   const guard = trapGuard();
   // Started before the Studio module loads, and apart from it: its message goes as soon as the printer module is warm,
   // before or after `ready`, which does not wait for it. Without a loader the message goes at once, without a module,
@@ -625,9 +414,9 @@ export function serveEngine(
   if (!loadPrinters) postPrinters({ type: 'printer-module' });
   // Read by the prints.
   printerSide.catch(() => undefined);
-  // The prints' planner, once the printer module is warm: a print that comes sooner waits for it.
+  // The plan of a batch's blank pages, once the printer module is warm: a print that comes sooner waits for it.
   const printerPlanner: Promise<PagePlanner> = printerSide.then(createPrinterMethods, (error: unknown) => {
-    throw isEngineError(error) ? error : unknownError();
+    throw engineError(error);
   });
   printerPlanner.catch(() => undefined);
   const dispatcher = serveHost<WireMethods, SdkBuildInfo>(endpoint, async () => {
@@ -635,7 +424,7 @@ export function serveEngine(
     try {
       loaded = await load();
     } catch (error) {
-      throw adapterEngineError(error);
+      throw engineError(error);
     }
     const module = loaded.module instanceof WebAssembly.Module ? loaded.module : undefined;
     // The Studio module keeps the resource store (story E2-35); the PDF module reads no document and has none: a La
@@ -645,7 +434,7 @@ export function serveEngine(
     const store = createResourceStore(studio);
     const { loadPdf } = loaded;
     // The PDF module, once an import has loaded it; a load that failed is forgotten, so the next import tries again.
-    let pdf: Promise<PdfSdkWasm> | undefined;
+    let pdf: Promise<PdfEngineModule> | undefined;
     const pdfModule =
       loadPdf &&
       (() =>
@@ -656,25 +445,27 @@ export function serveEngine(
             throw error;
           },
         )));
-    const sdk = createStudioMethods(studio, { diagnostics, loadPdf: pdfModule });
+    const buildInfo = parseBuildInfo(studio.buildInfo());
+    const methods: WorkerMethods = {
+      // The print renders with the Studio module and plans with the printer module, both here (stories E2-45a and
+      // E3-05), with the printer module's own errors.
+      ...createModuleMethods(studio, { loadPdf: pdfModule, printers: () => printerSide }),
+      validateCanonical: createCanonicalValidator(studio),
+      // The printer module's own error, as its wire error.
+      async planPages(...args) {
+        const planner = await printerPlanner;
+        try {
+          return await planner.planPages(...args);
+        } catch (error) {
+          throw error instanceof PrinterModuleError ? error.wire : error;
+        }
+      },
+    };
     if (module) warmUp(studio);
-    if (guard.trapped) throw adapterEngineError(guard.trap);
-    const planner: PagePlanner = {
-      planPages: async (...args) => (await printerPlanner).planPages(...args),
-    };
-    // The print renders with the Studio module and plans with the printer module, both here (story E2-45a); so does a
-    // v6 print (story E3-05), with the printer module's own errors.
-    const methods: StudioMethodsInWorker = {
-      ...sdk,
-      ...createPrintPlanner(sdk, planner),
-      ...createV6PrintPlanner(studio, () => printerSide),
-    };
+    if (guard.trapped) throw engineError(guard.trap);
     const handler =
-      (method: DocumentMethod) =>
-      async (
-        [args, stamps, resources]: [readonly unknown[], WireStamp[], WireResources],
-        { signal }: HostCallContext,
-      ): Promise<unknown> => {
+      (method: TableMethod) =>
+      async ([args, resources]: [readonly unknown[], WireResources], { signal }: HostCallContext): Promise<unknown> => {
         if (guard.trapped) throw crashedError();
         let received: ReceivedCall;
         try {
@@ -689,29 +480,32 @@ export function serveEngine(
         let value: unknown;
         watch.take();
         try {
-          restoreStamps(args, stamps);
           const call = methods[method] as (...input: unknown[]) => Promise<unknown>;
-          // A v6 import passes the page's cancel on to the PDF module's importer, which terminates the call's worker
-          // (story E3-51). The page keeps the call's `SdkCall`, so its place among the arguments is free.
-          value = await (PDF_METHODS.has(method)
-            ? call(...args.slice(0, CALL_PARAMETERS[method as 'importPdf']), { signal })
-            : call(...args));
+          // The host's signal in the place of the page's `EngineCall`, which stays on the page: an import passes it on
+          // to the PDF module's importer, which terminates the call's worker (story E3-51). A call that left out
+          // optional arguments before it crosses without them, so they are padded with `undefined` up to that place.
+          const index = Object.hasOwn(CALL_PARAMETERS, method)
+            ? CALL_PARAMETERS[method as keyof typeof CALL_PARAMETERS]
+            : undefined;
+          value = await (index === undefined
+            ? call(...args)
+            : call(...Array.from({ length: index }, (_, at) => args[at]), { signal }));
         } catch (error) {
-          // The adapter may have wrapped the trap in an error of its own: the guard saw it first.
+          // A method may have thrown the trap from a call that the guard does not wrap: count it.
           guard.note(error);
           if (guard.trapped) throw crashedError();
           // The module lacks a resource the call left to its store: the page puts the call's resources again, under
           // new keys, as for the worker's own. Any other is the document's own error, passed on as it is.
           const missing = watch.take();
-          if (!missing) throw adapterEngineError(error);
+          if (!missing) throw engineError(error);
           throw store.missing(received, missing.sha256) ?? missing.error;
         }
         // The module kept only the list (story E2-47): the worker forgets what it dropped, and tells the page.
         if (method === 'retainResources') return [value, [], store.retain(new Set(args[0] as readonly string[]))];
         return [value, store.strip(value, received)];
       };
-    const handlers = Object.fromEntries(DOCUMENT_METHODS.map((method) => [method, handler(method)]));
-    return { buildInfo: sdk.buildInfo, module, handlers: handlers as unknown as HostHandlers<WireMethods> };
+    const handlers = Object.fromEntries(WORKER_TABLE.map((method) => [method, handler(method)]));
+    return { buildInfo, module, handlers: handlers as unknown as HostHandlers<WireMethods> };
   });
   return {
     close() {
@@ -720,9 +514,6 @@ export function serveEngine(
     },
   };
 }
-
-/** What the worker's handlers call: the Studio module's methods and the prints. */
-type StudioMethodsInWorker = ReturnType<typeof createStudioMethods> & PrintPlanner & V6PrintPlanner;
 
 /** The side of the engine worker the page uses: a `Worker`, or a port in tests. */
 export interface EngineWorkerEndpoint extends HostEndpoint {
@@ -734,7 +525,7 @@ export interface EngineWorkerEndpoint extends HostEndpoint {
 }
 
 /** What `createWorkerSdk` takes: the adapter's options, and how to start a worker that replaces one that stopped. */
-export interface WorkerSdkOptions extends PrinterSdkOptions {
+export interface WorkerSdkOptions extends AdapterOptions {
   /**
    * Starts a new engine worker, the same way as the first (story E2-32). Given it, the call after a worker stopped
    * runs in a new one; without it, every later call fails as the pending calls did.
@@ -760,52 +551,24 @@ interface Connection {
 
 /**
  * The methods whose byte arguments of 64 KiB or more are shared with the worker's store: the La Poste PDF, which the
- * workflow passes to the inspection and then to every slot. A one-off import (`importFirstPdfPage`) is copied, as
- * the store would keep it for nothing.
+ * workflow passes to the inspection and then to the import of a slot it no longer keeps. A one-off import
+ * (`importPdf`) is copied, as the store would keep it for nothing.
  */
-const SHARED_BYTES = new Set<DocumentMethod>(['inspectLaPoste', 'laPosteSlotDocument']);
+const SHARED_BYTES = new Set<TableMethod>(['importLaPoste']);
 
-/**
- * The methods typed as the v6 `Engine`'s (stories E2-40, E2-47, E3-04, E3-05 and E3-22): they reject with the
- * `EngineError` the worker answers with, as `engine.ts` types them, and with `engine.cancelled` for a cancelled call,
- * rather than with the v5 adapter's errors.
- */
-const ENGINE_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>([
-  'validateV6',
-  'retainResources',
-  'renderPage',
-  'measureV6',
-  'materialize',
-  'planZoneBatchV6',
-  'materializeZoneBatchV6',
-  'evaluate',
-  'fields',
-  'resolveRecord',
-  'exportDocument',
-  'planSheetV6',
-  'importPdf',
-  'importLaPoste',
-  'projectForPrint',
-  'renderPrintPartV6',
-  'planPrintPartV6',
-  'dropPrintV6',
-]);
-/** The v6 imports (story E3-05), whose PDF crosses cut at the 16 MiB the PDF module reads (`boundDocument`). */
-const PDF_METHODS: ReadonlySet<DocumentMethod> = new Set<DocumentMethod>(['importPdf', 'importLaPoste']);
-
-/** The page's counter of each call `onCall` reports, by method. */
-const COUNTED: Partial<Record<DocumentMethod, PrinterSdkCall>> = {
-  render: 'render',
-  measure: 'measure',
-  materializeRecord: 'materialize',
-};
+/** The imports (story E3-05), whose PDF crosses cut at the 16 MiB the PDF module reads (`boundDocument`). */
+const PDF_METHODS: ReadonlySet<TableMethod> = new Set<TableMethod>(['importPdf', 'importLaPoste']);
 
 /**
  * What the page holds of its own: the printer methods of its instance of the printer module (`createPrinterMethods`),
- * which plans nothing since story E2-45a, and the Studio module's build. A `PrinterMethods` will do: its `planPages`
- * is not used.
+ * which plans nothing since story E2-45a, the Studio module's build, and its inline host, where it has one. A
+ * `PrinterMethods` will do: its `planPages` is not used.
  */
-export type PageSdk = Omit<PrinterMethods, 'planPages'> & Pick<BrowserSdk, 'buildInfo'>;
+export type PageSdk = Omit<PrinterMethods, 'planPages'> &
+  Pick<BrowserSdk, 'buildInfo'> & {
+    /** The page's inline host (`createInlineHost`, story E2-34). Absent: the page has none. */
+    inline?: InlineCalls;
+  };
 
 /**
  * What the first engine worker posts, for the page to instantiate (stories E2-29 and E2-45a): each promise settles
@@ -826,9 +589,9 @@ export interface PostedModules {
 }
 
 /**
- * The `BrowserSdk` the page uses: the document methods call `serveEngine` in the worker at `worker`, the printer
- * methods and both builds are `page`'s, and a print renders its pages in the worker and plans them with `page`
- * (story E2-34). `options` are what `createPrinterSdk` takes; the worker reports `diagnostics` through the page.
+ * The `BrowserSdk` the page uses, with its `Engine` (`engine`): the engine's worker methods call `serveEngine` in the
+ * worker at `worker`, its synchronous methods `page`'s inline host, the printer methods and both builds are `page`'s,
+ * and a print renders its pages in the worker and plans them there (story E2-34). `options` are the adapter's.
  *
  * Calls need not wait for the worker to start: it queues them. A worker stops (story E2-32) when it reports an `error`
  * (it threw an error it did not catch) or answers `engine.crashed` (its module trapped, `serveEngine`): the page
@@ -846,7 +609,7 @@ export function createWorkerSdk(
   worker: EngineWorkerEndpoint,
   page: PageSdk,
   options: WorkerSdkOptions = {},
-): BrowserSdk & StudioValidator & V6PrintMethods {
+): BrowserSdk {
   return connectWorker(worker, options).withPage(page);
 }
 
@@ -857,7 +620,7 @@ export function createWorkerSdk(
  * itself, and, once the worker is ready, the Studio module, which the page instantiates as its inline host (stories
  * E2-29 and E2-34) and otherwise goes without, with the build `ready` reports, absent where the worker could not start
  * (the app then shows it as unknown). Resolves once the page's methods are made; a worker that failed to start fails
- * the document calls and the prints as `createWorkerSdk` says, and the printer calls run on the page's own module.
+ * the engine's calls and the prints as `createWorkerSdk` says, and the printer calls run on the page's own module.
  * Only the first worker's modules are used: a worker that replaces one that stopped (story E2-32) posts its own, which
  * the page ignores, as it keeps its instances.
  */
@@ -865,7 +628,7 @@ export async function startWorkerSdk(
   worker: EngineWorkerEndpoint,
   instantiate: (posted: PostedModules) => Promise<PageSdk>,
   options: WorkerSdkOptions = {},
-): Promise<BrowserSdk & StudioValidator & V6PrintMethods> {
+): Promise<BrowserSdk> {
   const connection = connectWorker(worker, options);
   const studio = connection.ready.then(
     (ready) => ({
@@ -878,17 +641,16 @@ export async function startWorkerSdk(
 }
 
 /**
- * The page's side of the engine workers: the first worker's `ready`, and the `BrowserSdk` made once the page's adapter
- * is there, whose document methods go to the current worker, a new one where the last stopped.
+ * The page's side of the engine workers: the first worker's `ready`, and the `BrowserSdk` made once the page's side is
+ * there, whose engine calls go to the current worker, a new one where the last stopped.
  */
 function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) {
-  const { diagnostics, onCall, startWorker } = options;
+  const { startWorker, ...adapter } = options;
   // The first worker's printer module (story E2-45a); a later message, or one of a new worker, changes nothing.
   let postPrinters!: (module: WebAssembly.Module | undefined) => void;
   const printers = new Promise<WebAssembly.Module | undefined>((resolve) => (postPrinters = resolve));
   const onMessage = (event: MessageEvent) => {
-    if (isDiagnostics(event.data)) diagnostics?.(event.data.event);
-    else if (isPrinterModule(event.data))
+    if (isPrinterModule(event.data))
       postPrinters(event.data.module instanceof WebAssembly.Module ? event.data.module : undefined);
   };
   // Workers that stopped since a call was last answered, and when the last one started.
@@ -929,9 +691,9 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
     return connection;
   };
   let current = connect(worker);
-  // `startWorkerSdk` makes the page's adapter from the first worker's modules only. The worker posts its printer
-  // module apart from `ready`, before or after it; none comes where the worker could not start, stopped first, or
-  // posted a message the page could not read.
+  // `startWorkerSdk` makes the page's side from the first worker's modules only. The worker posts its printer module
+  // apart from `ready`, before or after it; none comes where the worker could not start, stopped first, or posted a
+  // message the page could not read.
   const first = current;
   const { ready } = current.client;
   const none = () => postPrinters(undefined);
@@ -956,29 +718,26 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
   /**
    * Calls `method` in the current worker, or a new one where it stopped; with `pin`, in the worker `pin.connection`
    * names, or the current one where it names none, which `pin.connection` then names (a print job's, story E2-45a).
+   * Rejects with an `EngineError` only.
    */
-  const callIn = async <M extends DocumentMethod>(
+  const callIn = async <M extends TableMethod>(
     method: M,
-    args: DocumentParameters<M>,
+    args: TableParameters<M>,
     pin?: { connection?: Connection },
-  ): Promise<DocumentMethods[M]['result']> => {
-    // The `SdkCall`, where the method takes one, stays here: only the arguments before it cross.
+  ): Promise<TableMethods[M]['result']> => {
+    // The `EngineCall`, where the method takes one, stays here: only the arguments before it cross.
     const index: number | undefined = Object.hasOwn(CALL_PARAMETERS, method)
       ? CALL_PARAMETERS[method as keyof typeof CALL_PARAMETERS]
       : undefined;
-    const input = index === undefined ? args : args.slice(0, index);
-    // A v6 document over 16 MiB crosses as its first 16 MiB and one byte, which the module refuses alike; so does the
-    // PDF of a v6 import (story E3-05).
-    if (method === 'validateV6' || PDF_METHODS.has(method)) input[0] = boundDocument(input[0] as Uint8Array, true);
-    const { signal } = (index === undefined ? undefined : (args[index] as SdkCall | undefined)) ?? {};
-    const engine = ENGINE_METHODS.has(method);
-    if (signal?.aborted) throw engine ? cancelledError() : callCancelled();
-    const counted = COUNTED[method];
-    if (counted) onCall?.(counted);
+    const input: unknown[] = index === undefined ? [...args] : args.slice(0, index);
+    // A document over 16 MiB crosses as its first 16 MiB and one byte, which the module refuses alike; so does the PDF
+    // of an import (story E3-05).
+    if (method === 'validate' || PDF_METHODS.has(method)) input[0] = boundDocument(input[0] as Uint8Array, true);
+    const { signal, onProgress } = (index === undefined ? undefined : (args[index] as EngineCall | undefined)) ?? {};
+    if (signal?.aborted) throw cancelledError();
     try {
       // Copied in the turn of the call: what the caller changes later never crosses, a retry included.
-      const stamps: WireStamp[] = [];
-      const plain = toWire(input, stamps) as DocumentMethods[M]['args'];
+      const plain = plainCopy(input) as TableMethods[M]['args'];
       // Hashing reads none of the worker's resources: any worker's sender hashes alike.
       const pending = SHARED_BYTES.has(method) ? current.resources.digest(plain) : undefined;
       const digests = pending ? await pending : new Map<string, string>();
@@ -991,8 +750,9 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
         // Shared and posted in one turn: a resource put here is held for every call posted after this one.
         const { resources: shared, local, serial } = resources.share(plain, digests);
         try {
-          const [value, back, dropped] = await client.call(method, [plain, stamps, shared] as WireMethods[M]['args'], {
-            signal,
+          const [value, back, dropped] = await client.call(method, [plain, shared] as WireMethods[M]['args'], {
+            ...(signal && { signal }),
+            ...(onProgress && { onProgress }),
           });
           stops = 0;
           // After the worker's retain (story E2-47), the page forgets what it no longer holds.
@@ -1025,27 +785,14 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
         }
       }
     } catch (error) {
-      const wire = isEngineError(error) ? error : unknownError();
-      throw engine ? wire : adapterThrown(wire);
+      throw engineError(error);
     }
   };
   const call =
-    <M extends DocumentMethod>(method: M) =>
-    (...args: DocumentParameters<M>) =>
+    <M extends TableMethod>(method: M) =>
+    (...args: TableParameters<M>) =>
       callIn(method, args);
-  const documentMethods = Object.fromEntries(DOCUMENT_METHODS.map((method) => [method, call(method)])) as {
-    [M in DocumentMethod]: (...args: DocumentParameters<M>) => Promise<DocumentMethods[M]['result']>;
-  };
-  const {
-    planPages: _planPages,
-    renderPrintPart: _renderPrintPart,
-    planPrintPart: _planPrintPart,
-    dropPrint: _dropPrint,
-    renderPrintPartV6: _renderPrintPartV6,
-    planPrintPartV6: _planPrintPartV6,
-    dropPrintV6: _dropPrintV6,
-    ...studioMethods
-  } = documentMethods;
+  const table = Object.fromEntries(WORKER_TABLE.map((method) => [method, call(method)])) as unknown as WorkerMethods;
   // Each print job's calls go to the worker its first call went to (story E2-45a): a worker that stops between two
   // parts fails the rest of the job, which a new worker could not plan, holding none of its pages.
   const jobs = new Map<number, { connection?: Connection }>();
@@ -1054,8 +801,8 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
     if (!pin || start === 0) jobs.set(job, (pin = {}));
     return pin;
   };
-  const printPlanner: PrintPlanner = {
-    planPages: documentMethods.planPages,
+  const calls: WorkerMethods = {
+    ...table,
     renderPrintPart: (...args) => callIn('renderPrintPart', args, pinned(args[0], args[1])),
     // The pin goes once the job is planned. A job that fails keeps it, so that `dropPrint` reaches the worker that
     // holds its pages: the page sends `dropPrint` after every failure, a last part's included.
@@ -1070,39 +817,21 @@ function connectWorker(worker: EngineWorkerEndpoint, options: WorkerSdkOptions) 
       if (pin?.connection && !pin.connection.stopped) await callIn('dropPrint', [job], pin);
     },
   };
-  // A v6 print's parts go to one worker the same way (story E3-05), under jobs of their own.
-  const v6Jobs = new Map<number, { connection?: Connection }>();
-  const v6Pinned = (job: number, start?: number) => {
-    let pin = v6Jobs.get(job);
-    if (!pin || start === 0) v6Jobs.set(job, (pin = {}));
-    return pin;
+  const withPage = (page: PageSdk): BrowserSdk => {
+    const engine = createEditorEngine(calls, page.buildInfo, page.inline);
+    return {
+      ...createStudioMethods(engine, calls.validateCanonical, adapter),
+      // The worker renders the pages and plans them; the page refuses at once a batch the printer module refuses.
+      ...createPrintMethods(engine, { planPages: calls.planPages }),
+      engine,
+      printerBuildInfo: page.printerBuildInfo,
+      // The adapter's methods read only its closure, never `this`, so they are taken as they are.
+      executePlan: page.executePlan,
+      statusPlan: page.statusPlan,
+      parseStatus: page.parseStatus,
+      mediaPresets: page.mediaPresets,
+      printerDefinitions: page.printerDefinitions,
+    };
   };
-  const v6PrintPlanner: V6PrintPlanner = {
-    renderPrintPartV6: (...args) => callIn('renderPrintPartV6', args, v6Pinned(args[0], args[1])),
-    async planPrintPartV6(...args) {
-      const plan = await callIn('planPrintPartV6', args, v6Pinned(args[0], args[1]));
-      v6Jobs.delete(args[0]);
-      return plan;
-    },
-    async dropPrintV6(job) {
-      const pin = v6Jobs.get(job);
-      v6Jobs.delete(job);
-      if (pin?.connection && !pin.connection.stopped) await callIn('dropPrintV6', [job], pin);
-    },
-  };
-  const withPage = (page: PageSdk): BrowserSdk & StudioValidator & V6PrintMethods => ({
-    ...studioMethods,
-    // The worker renders the pages and plans them.
-    ...createPrintMethods(printPlanner),
-    ...createV6PrintMethods(v6PrintPlanner),
-    buildInfo: page.buildInfo,
-    printerBuildInfo: page.printerBuildInfo,
-    // The adapter's methods read only its closure, never `this`, so they are taken as they are.
-    executePlan: page.executePlan,
-    statusPlan: page.statusPlan,
-    parseStatus: page.parseStatus,
-    mediaPresets: page.mediaPresets,
-    printerDefinitions: page.printerDefinitions,
-  });
   return { ready, printers, withPage };
 }

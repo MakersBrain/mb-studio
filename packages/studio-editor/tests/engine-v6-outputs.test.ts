@@ -9,7 +9,7 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import * as pdfNode from '@makersbrain/studio-sdk/pdf/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pdfWrapper } from './helpers/pdf-wrapper.js';
-import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
+import { MAX_DOCUMENT_BYTES } from '../src/engine/engine-methods.js';
 import {
   engineErrorMessage,
   isEngineError,
@@ -21,7 +21,6 @@ import {
   createPrinterMethods,
   createPrinterSdk,
   parseBuildInfo,
-  PRINT_PART_DOCUMENTS,
   type PdfSdkWasm,
   type PrinterSdkWasm,
   type SdkMonoPage,
@@ -30,7 +29,7 @@ import {
 } from '../src/engine/printer-sdk-adapter.js';
 import { unknownError } from '../src/engine/host.js';
 import { adaptSdkProtocolPlan } from '../src/engine/sdk-types.js';
-import { jobRequest, printParts, printProfile } from '../src/engine/v6-methods.js';
+import { jobRequest, PRINT_PART_DOCUMENTS, printParts, printProfile } from '../src/engine/module-engine.js';
 import { hostToday } from '../src/engine/template-hosts.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import { parseDocument } from '../src/formats/files.js';
@@ -164,10 +163,14 @@ const recordingPrinters: PrinterSdkWasm = {
   },
 };
 
-/** A call as the worker received it: its method, and the byte length of its first argument where that is bytes. */
+/**
+ * A call as the worker received it: its method, the byte length of its first argument where that is bytes, and of each
+ * byte argument put beside it, shared by its hash (`resource-store.ts`).
+ */
 interface ReceivedCall {
   method: string;
   firstBytes?: number;
+  putBytes?: number[];
 }
 
 /**
@@ -183,14 +186,23 @@ function connect(modules: { studio?: StudioSdkWasm; pdf?: PdfSdkWasm | null; pri
       if (data?.type === 'printer-module') resolve();
     }),
   );
-  // Before the worker's own listener: a call's arguments cross as `[args, stamps, resources]`.
+  // Before the worker's own listener: a call's arguments cross as `[args, resources]`.
   const received: ReceivedCall[] = [];
   port2.addEventListener(
     'message',
-    ({ data }: MessageEvent<{ type?: string; method?: string; args?: unknown[][] }>) => {
+    ({
+      data,
+    }: MessageEvent<{ type?: string; method?: string; args?: [unknown[], { puts?: { data: unknown }[] }?] }>) => {
       if (data?.type !== 'call' || typeof data.method !== 'string') return;
       const first = data.args?.[0]?.[0];
-      received.push({ method: data.method, ...(first instanceof Uint8Array && { firstBytes: first.byteLength }) });
+      const puts = (data.args?.[1]?.puts ?? []).flatMap(({ data: put }) =>
+        put instanceof Uint8Array ? [put.byteLength] : [],
+      );
+      received.push({
+        method: data.method,
+        ...(first instanceof Uint8Array && { firstBytes: first.byteLength }),
+        ...(puts.length && { putBytes: puts }),
+      });
     },
   );
   const dispatcher = serveEngine(
@@ -317,14 +329,14 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
     expect([sha256(todayBatch), sha256(todaySheet)]).toEqual([today.batch.sha256, today.sheet.sha256]);
 
     const records = { indices: [0, 1, 2] };
-    const batch = await worker.exportDocument(template(), { format: 'pdf', profile: 'thermal', records });
-    const sheet = await worker.exportDocument(template(), { format: 'pdf', profile: 'sheet', records });
+    const batch = await worker.engine.export(template(), { format: 'pdf', profile: 'thermal', records });
+    const sheet = await worker.engine.export(template(), { format: 'pdf', profile: 'sheet', records });
     // Page for page: one page per record, and one sheet of the three labels.
     expect([count(batch, '/Type /Page '), count(sheet, '/Type /Page ')]).toEqual([3, 1]);
     expect(Buffer.from(batch).equals(Buffer.from(todayBatch))).toBe(true);
     expect(Buffer.from(sheet).equals(Buffer.from(todaySheet))).toBe(true);
     // The same in one host.
-    const inOneHost = await oneHost.exportDocument(template(), { format: 'pdf', profile: 'sheet', records });
+    const inOneHost = await oneHost.engine.export(template(), { format: 'pdf', profile: 'sheet', records });
     expect(sha256(inOneHost)).toBe(today.sheet.sha256);
   });
 
@@ -332,12 +344,12 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
     const document = template();
     expect(document.outputs?.find((profile) => profile.id === 'pdf')).not.toHaveProperty('dpi');
     // 60 x 22 mm at 300 dpi, then at 203 dpi.
-    expect(imageSizes(await worker.exportDocument(document, { format: 'pdf', profile: 'pdf' }))).toEqual([[709, 260]]);
-    expect(imageSizes(await worker.exportDocument(document, { format: 'pdf', profile: 'thermal' }))).toEqual([
+    expect(imageSizes(await worker.engine.export(document, { format: 'pdf', profile: 'pdf' }))).toEqual([[709, 260]]);
+    expect(imageSizes(await worker.engine.export(document, { format: 'pdf', profile: 'thermal' }))).toEqual([
       [480, 176],
     ]);
     // Each record's page, `copies` times.
-    const copies = await worker.exportDocument(document, {
+    const copies = await worker.engine.export(document, {
       format: 'pdf',
       profile: 'pdf',
       records: { indices: [2, 0] },
@@ -358,8 +370,8 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
       const args = call.args.map(argument);
       const result =
         call.export === 'exportDocument'
-          ? await worker.exportDocument(copy(args[0]) as StudioDocument, args[1] as never)
-          : encoder.encode(JSON.stringify(await worker.planSheetV6(args[0] as never)));
+          ? await worker.engine.export(copy(args[0]) as StudioDocument, args[1] as never)
+          : encoder.encode(JSON.stringify(await worker.engine.planSheet(args[0] as never)));
       // A plan crosses as an object: the module's JSON text of it, which keeps its keys' order, is what it hashed.
       expect(sha256(result), call.name).toBe(call.sha256);
     }
@@ -367,7 +379,7 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
 
   it('plans the sheet of the v5 planSheet for the same grid, but its id', async () => {
     const imposition = template().outputs!.find((profile) => profile.id === 'sheet')!.imposition!;
-    const plan = await worker.planSheetV6({ itemCount: 3, label: { width: 60_000, height: 22_000 }, imposition });
+    const plan = await worker.engine.planSheet({ itemCount: 3, label: { width: 60_000, height: 22_000 }, imposition });
     const todayPlan = await worker.planSheet(
       { itemCount: 3, labelWidthUm: 60_000, labelHeightUm: 22_000 },
       today.sheet.layout as never,
@@ -379,7 +391,7 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
   it('refuses svg and cut with export.unsupported, whose copy the editor shows', async () => {
     for (const format of ['svg', 'cut'] as const) {
       for (const sdk of [worker, oneHost]) {
-        const error = await failure(sdk.exportDocument(template(), { format, profile: 'thermal' }));
+        const error = await failure(sdk.engine.export(template(), { format, profile: 'thermal' }));
         expect(error).toEqual({
           version: 1,
           code: 'export.unsupported',
@@ -452,7 +464,7 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     let plan: unknown;
     let error: unknown;
     try {
-      plan = await worker.planPrintV6({ documents }, record.model, jobOptions(record));
+      plan = await worker.engine.planPrint({ documents }, record.model, jobOptions(record));
     } catch (thrown) {
       error = thrown;
     }
@@ -495,10 +507,10 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     // A batch: a job that is not one prints one page.
     const options: JobOptions = { copies: 1, streaming: false, lzo: false, batch: true };
     seen = { rendered: [], plans: [] };
-    const parted = await worker.planPrintV6(source, 'ql-1100', options);
+    const parted = await worker.engine.planPrint(source, 'ql-1100', options);
     const inWorker = seen;
     seen = { rendered: [], plans: [] };
-    const inline = await oneHost.planPrintV6(copy(source), 'ql-1100', options);
+    const inline = await oneHost.engine.planPrint(copy(source), 'ql-1100', options);
     expect(inWorker.plans).toHaveLength(1);
     expect(inWorker.plans[0].pages).toHaveLength(40);
     expect(inWorker.plans[0].text).toBe(seen.plans[0].text);
@@ -515,9 +527,13 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     );
     // A stored record by index, and the same print of the documents materialize gives.
     seen = { rendered: [], plans: [] };
-    const byIndex = await worker.planPrintV6({ template: document, records: { indices: [2, 0] } }, 'ql-1100', options);
-    const materialized = await worker.materialize(document, { records: { indices: [2, 0] } });
-    const byDocument = await worker.planPrintV6(
+    const byIndex = await worker.engine.planPrint(
+      { template: document, records: { indices: [2, 0] } },
+      'ql-1100',
+      options,
+    );
+    const materialized = await worker.engine.materialize(document, { records: { indices: [2, 0] } });
+    const byDocument = await worker.engine.planPrint(
       { documents: materialized.map((record) => record.document) },
       'ql-1100',
       options,
@@ -525,7 +541,7 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     expect(byIndex).toEqual(byDocument);
     // The printer module refuses two pages of a job that is not a batch, as it refuses a v5 print's.
     const single = await failure(
-      worker.planPrintV6({ template: document, records: { indices: [0, 1] } }, 'ql-1100', { copies: 1 }),
+      worker.engine.planPrint({ template: document, records: { indices: [0, 1] } }, 'ql-1100', { copies: 1 }),
     );
     expect(isEngineError(single)).toBe(true);
     expect(single.message).toBe('A job that is not a batch prints exactly one page.');
@@ -551,7 +567,7 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
     const twoPages = { ...document, pages: [...document.pages, { ...document.pages[0], id: 'page-2', elements: [] }] };
     const drawn = async (source: StudioDocument) => {
       seen = { rendered: [], plans: [] };
-      await worker.planPrintV6({ template: source, records: { indices: [0, 1] } }, 'ql-1100', {
+      await worker.engine.planPrint({ template: source, records: { indices: [0, 1] } }, 'ql-1100', {
         copies: 1,
         batch: true,
       });
@@ -577,15 +593,15 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
       qty: '1',
     }));
     const error = await failure(
-      sdk.planPrintV6({ template: template(), records: { rows } }, 'ql-1100', { copies: 1, batch: true }),
+      sdk.engine.planPrint({ template: template(), records: { rows } }, 'ql-1100', { copies: 1, batch: true }),
     );
     expect(isEngineError(error)).toBe(true);
     expect(error.code).toMatch(/^render\.qr/);
     await vi.waitFor(() =>
-      expect(sdk.received.map(({ method }) => method).filter((method) => method.endsWith('V6'))).toEqual([
-        'renderPrintPartV6',
-        'planPrintPartV6',
-        'dropPrintV6',
+      expect(sdk.received.map(({ method }) => method).filter((method) => /Print/.test(method))).toEqual([
+        'renderPrintPart',
+        'planPrintPart',
+        'dropPrint',
       ]),
     );
   });
@@ -593,14 +609,14 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
   it('rejects a source that is no PrintSource with engine.unknown, in either host', async () => {
     for (const sdk of [worker, oneHost])
       for (const source of [{ template: template(), records: {} }, null])
-        expect(await failure(sdk.planPrintV6(source as never, 'ql-1100', { copies: 1 }))).toEqual(unknownError());
+        expect(await failure(sdk.engine.planPrint(source as never, 'ql-1100', { copies: 1 }))).toEqual(unknownError());
   });
 
   it('rejects with EngineErrors only: a document without a thermal profile, a cancelled print, a printer refusal', async () => {
     const document = template();
     const noThermal = { ...document, outputs: document.outputs!.filter((profile) => profile.kind !== 'thermal') };
     for (const sdk of [worker, oneHost]) {
-      const error = await failure(sdk.planPrintV6({ documents: [noThermal] }, 'ql-1100', { copies: 1 }));
+      const error = await failure(sdk.engine.planPrint({ documents: [noThermal] }, 'ql-1100', { copies: 1 }));
       expect(error).toEqual({
         version: 1,
         code: 'request.invalid_json',
@@ -609,15 +625,17 @@ describe('planPrint renders a v6 print in the worker and plans it there (E3-05)'
       });
       seen = { rendered: [], plans: [] };
       const cancelled = await failure(
-        sdk.planPrintV6({ documents: [document] }, 'ql-1100', { copies: 1 }, { signal: AbortSignal.abort() }),
+        sdk.engine.planPrint({ documents: [document] }, 'ql-1100', { copies: 1 }, { signal: AbortSignal.abort() }),
       );
       expect(cancelled).toMatchObject({ version: 1, code: 'engine.cancelled' });
       expect(seen.rendered).toEqual([]);
-      const unknownModel = await failure(sdk.planPrintV6({ documents: [document] }, 'no-such-printer', { copies: 1 }));
+      const unknownModel = await failure(
+        sdk.engine.planPrint({ documents: [document] }, 'no-such-printer', { copies: 1 }),
+      );
       expect(isEngineError(unknownModel)).toBe(true);
       // A page the profile does not have is the module's own error.
       const missingPage = await failure(
-        sdk.planPrintV6(
+        sdk.engine.planPrint(
           {
             documents: [
               { ...document, outputs: document.outputs!.map((profile) => ({ ...profile, pages: ['nowhere'] })) },
@@ -670,7 +688,7 @@ describe('the v6 imports run in the PDF module, through the worker (E3-05)', () 
     async (_name, test) => {
       const bytes = sdkBytes(`fixtures/pdf-import/${test.pdf}`);
       const format = test.code as 'L24A' | 'L16A';
-      const stamps = await worker.importLaPoste(bytes, { format, dpi: test.dpi });
+      const stamps = await worker.engine.importLaPoste(bytes, { format, dpi: test.dpi });
       const inspected = await worker.inspectLaPoste(bytes, format, { dpi: test.dpi });
       expect(stamps).toHaveLength(inspected.length);
       expect(stamps).toHaveLength(test.rasters.length);
@@ -690,7 +708,7 @@ describe('the v6 imports run in the PDF module, through the worker (E3-05)', () 
         });
       });
       // The pages asked for alone, as inspectLaPoste filters them.
-      const first = await worker.importLaPoste(bytes, { format, dpi: test.dpi, pages: [1] });
+      const first = await worker.engine.importLaPoste(bytes, { format, dpi: test.dpi, pages: [1] });
       const firstInspected = await worker.inspectLaPoste(bytes, format, { dpi: test.dpi, pages: [1] });
       expect(first.map((stamp) => stamp.slot)).toEqual(firstInspected.map((slot) => slot.slot));
     },
@@ -701,7 +719,7 @@ describe('the v6 imports run in the PDF module, through the worker (E3-05)', () 
     async (_name, test) => {
       const bytes = sdkBytes(`fixtures/pdf-import/${test.pdf}`);
       const options = { dpi: test.dpi, ...(test.firstPageOnly && { pages: [1] }) };
-      const content = await worker.importPdf(bytes, options);
+      const content = await worker.engine.importPdf(bytes, options);
       expect(content).toEqual(pdfNode.importPdf(bytes, JSON.stringify(options)));
       expect(content.pages).toHaveLength(test.rasters.length);
       content.pages.forEach((page, index) => {
@@ -728,34 +746,36 @@ describe('the v6 imports run in the PDF module, through the worker (E3-05)', () 
     const big = new Uint8Array(MAX_DOCUMENT_BYTES + 1000);
     // The page posts the first 16 MiB and one byte to the worker, which the module refuses alike.
     for (const [spy, pending] of [
-      [importPdf, sdk.importPdf(big, { dpi: 72 })],
-      [importLaPoste, sdk.importLaPoste(big, { format: 'L24A' })],
+      [importPdf, sdk.engine.importPdf(big, { dpi: 72 })],
+      [importLaPoste, sdk.engine.importLaPoste(big, { format: 'L24A' })],
     ] as const) {
       expect(await failure(pending)).toMatchObject({ version: 1, code: 'request.too_large' });
       expect((spy.mock.calls.at(-1)![0] as Uint8Array).byteLength).toBe(MAX_DOCUMENT_BYTES + 1);
     }
+    // The La Poste workflow passes one PDF to each of its imports, so it crosses once, shared by its hash (story
+    // E3-21b): the call carries it emptied, and the put beside it the bytes the page cut.
     expect(sdk.received.filter(({ method }) => method === 'importPdf' || method === 'importLaPoste')).toEqual([
       { method: 'importPdf', firstBytes: MAX_DOCUMENT_BYTES + 1 },
-      { method: 'importLaPoste', firstBytes: MAX_DOCUMENT_BYTES + 1 },
+      { method: 'importLaPoste', firstBytes: 0, putBytes: [MAX_DOCUMENT_BYTES + 1] },
     ]);
     // In one host, the adapter cuts it before the module reads it.
     const inOneHost = createPrinterSdk(studio, printerModule, { loadPdf: async () => spied });
     for (const [spy, pending] of [
-      [importPdf, inOneHost.importPdf(big, { dpi: 72 })],
-      [importLaPoste, inOneHost.importLaPoste(big, { format: 'L24A' })],
+      [importPdf, inOneHost.engine.importPdf(big, { dpi: 72 })],
+      [importLaPoste, inOneHost.engine.importLaPoste(big, { format: 'L24A' })],
     ] as const) {
       expect(await failure(pending)).toMatchObject({ version: 1, code: 'request.too_large' });
       expect((spy.mock.calls.at(-1)![0] as Uint8Array).byteLength).toBe(MAX_DOCUMENT_BYTES + 1);
     }
     const bytes = sdkBytes('fixtures/pdf-import/vector-a4.pdf');
     const errors = [
-      await failure(worker.importPdf(new Uint8Array([1, 2, 3]), { dpi: 72 })),
-      await failure(worker.importPdf(bytes, { dpi: 72, pages: [] })),
-      await failure(worker.importLaPoste(bytes, { format: 'X99' as never })),
-      await failure(worker.importPdf(bytes, { dpi: 72 }, { signal: AbortSignal.abort() })),
+      await failure(worker.engine.importPdf(new Uint8Array([1, 2, 3]), { dpi: 72 })),
+      await failure(worker.engine.importPdf(bytes, { dpi: 72, pages: [] })),
+      await failure(worker.engine.importLaPoste(bytes, { format: 'X99' as never })),
+      await failure(worker.engine.importPdf(bytes, { dpi: 72 }, { signal: AbortSignal.abort() })),
       // Without a PDF module.
-      await failure(connect({ pdf: null }).importPdf(bytes, { dpi: 72 })),
-      await failure(createPrinterSdk(studio, printerModule).importLaPoste(bytes, { format: 'L24A' })),
+      await failure(connect({ pdf: null }).engine.importPdf(bytes, { dpi: 72 })),
+      await failure(createPrinterSdk(studio, printerModule).engine.importLaPoste(bytes, { format: 'L24A' })),
     ];
     expect(errors.map((error) => (isEngineError(error) ? error.code : error))).toEqual([
       'pdf.invalid',
@@ -777,15 +797,15 @@ describe('projectForPrint, until C2 (E3-06)', () => {
 
   it('gives the projection the module gives natively, every resource with its data', async () => {
     const images = golden('resources');
-    const projected = await worker.projectForPrint(copy(images), 'thermal', dated);
+    const projected = await worker.engine.projectForPrint(copy(images), 'thermal', dated);
     expect(projected).toEqual(native(images, 'thermal', dated));
     const resources = (projected[0].document as { resources: { dataBase64: string }[] }).resources;
     expect(resources.length).toBeGreaterThan(0);
     expect(resources.every((resource) => resource.dataBase64.length > 0)).toBe(true);
     // Again, now that the worker holds the resources: the module writes them from its store.
-    expect(await worker.projectForPrint(copy(images), 'thermal', dated)).toEqual(projected);
+    expect(await worker.engine.projectForPrint(copy(images), 'thermal', dated)).toEqual(projected);
     const request = { records: { indices: [2, 0] }, ...dated };
-    const records = await worker.projectForPrint(template(), 'thermal', request);
+    const records = await worker.engine.projectForPrint(template(), 'thermal', request);
     expect(records).toEqual(native(template(), 'thermal', request));
     expect(records.map((entry) => [entry.record, entry.page])).toEqual([
       [0, 'page-1'],
@@ -795,13 +815,16 @@ describe('projectForPrint, until C2 (E3-06)', () => {
 
   it('refuses a job over the limits with print.too_large, an EngineError with its details', async () => {
     const request = { limits: { requestBytes: 100 }, ...dated };
-    const error = await failure(worker.projectForPrint(template(), 'thermal', request));
+    const error = await failure(worker.engine.projectForPrint(template(), 'thermal', request));
     expect(isEngineError(error)).toBe(true);
     expect(error).toMatchObject({ code: 'print.too_large', details: { limit: 'request', limitBytes: 100 } });
     expect(error.details?.bytes).toBeGreaterThan(100);
     expect(error.message).toContain('{service}');
     const one = await failure(
-      worker.projectForPrint(template(), 'thermal', { records: { indices: [0, 1] }, limits: { documentBytes: 100 } }),
+      worker.engine.projectForPrint(template(), 'thermal', {
+        records: { indices: [0, 1] },
+        limits: { documentBytes: 100 },
+      }),
     );
     expect(one).toMatchObject({ code: 'print.too_large', details: { limit: 'document', item: 0, limitBytes: 100 } });
   });
@@ -817,7 +840,7 @@ describe('the host fills the language and the date of an export and a projection
       JSON.parse(spy.mock.calls.at(-1)!.at(-1) as string) as Json;
     try {
       vi.stubGlobal('navigator', { language: 'de-CH' });
-      await sdk.exportDocument(template(), { format: 'png', profile: 'thermal', records: { indices: [0] } });
+      await sdk.engine.export(template(), { format: 'png', profile: 'thermal', records: { indices: [0] } });
       expect(sent(exportDocument)).toEqual({
         format: 'png',
         profile: 'thermal',
@@ -825,12 +848,12 @@ describe('the host fills the language and the date of an export and a projection
         locale: 'de-CH',
         currentDate: hostToday(),
       });
-      await sdk.projectForPrint(template(), 'thermal', {});
+      await sdk.engine.projectForPrint(template(), 'thermal', {});
       expect(sent(projectForPrint)).toEqual({ locale: 'de-CH', currentDate: hostToday() });
       vi.stubGlobal('navigator', undefined);
-      await sdk.projectForPrint(template(), 'thermal', { locale: 'fr', currentDate: '2026-01-02' });
+      await sdk.engine.projectForPrint(template(), 'thermal', { locale: 'fr', currentDate: '2026-01-02' });
       expect(sent(projectForPrint)).toEqual({ locale: 'fr', currentDate: '2026-01-02' });
-      await sdk.exportDocument(template(), { format: 'pdf', profile: 'pdf' });
+      await sdk.engine.export(template(), { format: 'pdf', profile: 'pdf' });
       expect(sent(exportDocument)).toMatchObject({ locale: 'en', currentDate: hostToday() });
     } finally {
       vi.unstubAllGlobals();
@@ -841,7 +864,7 @@ describe('the host fills the language and the date of an export and a projection
       label: { width: 60_000, height: 22_000 },
       imposition: template().outputs![1].imposition!,
     };
-    await sdk.planSheetV6(request);
+    await sdk.engine.planSheet(request);
     expect(JSON.parse(planSheetV6.mock.calls[0][0])).toEqual(request);
   });
 
@@ -849,9 +872,9 @@ describe('the host fills the language and the date of an export and a projection
     const aborted = { signal: AbortSignal.abort() };
     for (const sdk of [worker, oneHost])
       for (const pending of [
-        sdk.exportDocument(template(), { format: 'pdf', profile: 'pdf' }, aborted),
-        sdk.planSheetV6({ itemCount: 1, label: { width: 1, height: 1 }, imposition: {} as never }, aborted),
-        sdk.projectForPrint(template(), 'thermal', {}, aborted),
+        sdk.engine.export(template(), { format: 'pdf', profile: 'pdf' }, aborted),
+        sdk.engine.planSheet({ itemCount: 1, label: { width: 1, height: 1 }, imposition: {} as never }, aborted),
+        sdk.engine.projectForPrint(template(), 'thermal', {}, aborted),
       ])
         expect(await failure(pending)).toMatchObject({ version: 1, code: 'engine.cancelled' });
   });

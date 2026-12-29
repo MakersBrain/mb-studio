@@ -20,7 +20,7 @@
  * - `takeResourceData` moves each resource's `dataBase64` into a `Blob`: the pair the format adapters' `open` returns
  *   (`formats/format-adapter.ts`, `OpenResult`), which `writeFlatFile` takes back.
  */
-import { MAX_DOCUMENT_BYTES } from '../engine/document-methods.js';
+import { MAX_DOCUMENT_BYTES } from '../engine/engine-methods.js';
 import type { Engine, EngineCall, EngineError } from '../engine/engine.js';
 import { canonicalDocument, canonicalDocumentJson } from '../model/canonical.js';
 import type { Resource, Sha256, StudioDocument } from '../model/generated.js';

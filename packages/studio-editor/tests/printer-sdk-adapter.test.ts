@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createPrinterMethods,
   createPrinterSdk,
   createPrintMethods,
-  createStudioMethods,
   decodePng,
   imageDocument,
   parseBuildInfo,
@@ -13,9 +13,6 @@ import {
   sdkBuildLabel,
   sdkBuildTitle,
   warmUpPrinterMethods,
-  createPrintPlanner,
-  PRINT_PART_DOCUMENTS,
-  type PrintPlanner,
   type PdfSdkWasm,
   type PrinterSdkCall,
   type PrinterSdkWasm,
@@ -23,9 +20,9 @@ import {
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
 import { PrinterModuleError } from '../src/engine/printer-error.js';
-import { toSdkDocument } from '../src/engine/sdk-document.js';
+import type { Engine, PrintSource } from '../src/engine/engine.js';
+import { printProfile } from '../src/engine/module-engine.js';
 import type { LaPosteSlot, PrinterDefinition, SdkPlanAction, SheetDiagnostic } from '../src/engine/sdk-types.js';
-import { unknownError } from '../src/engine/host.js';
 import {
   documentDpi,
   pageSizeMm,
@@ -37,9 +34,9 @@ import {
   type LabelDocument,
   type ResourceFile,
 } from '../src/model/model.js';
-import { emptyCarry } from '../src/core/v5-carry.js';
 import type { StudioDocument } from '../src/model/generated.js';
 import { setPage } from './helpers/page.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Node has no image decoding, so these stand-ins replace `createImageBitmap`, `OffscreenCanvas` and `ImageData`.
@@ -93,7 +90,7 @@ const BUILD = {
   protocolSourceCommit: 'c1',
 };
 const STUDIO_BUILD = { name: 'mb-studio-wasm', version: '0.2.0', commit: 'f2a99304', dirty: true };
-/** A page as the Studio module's `renderMonoPage` returns it. */
+/** A page as the Studio module's `renderMonoPageV6` returns it. */
 const studioPage = (): SdkMonoPage => ({
   kind: 'mono',
   width: 8,
@@ -109,7 +106,6 @@ const PRINTER: PrinterDefinition = {
   protocols: ['brother'],
   media: { minWidth: 1, maxWidth: 62, minHeight: 1, maxHeight: 1000 },
 };
-const RENDERED = fakePng(1, 1, [9, 8, 7, 255]);
 /** What the v6 `measure` returns for the default document's page (story E3-21). */
 const MEASUREMENT = {
   layoutVersion: 'layout-v1',
@@ -138,16 +134,49 @@ const SHEET_PLAN = {
   },
   placements: [{ item: 0, page: 0, slot: 0 }],
 };
-// Ten La Poste stamps on one page, two gray pixels each; the adapter keeps the last eight.
+/** An 8-bit grey PNG of one row of `pixels`, as the PDF module writes its images (story E3-05). */
+function greyPng(pixels: number[]): Uint8Array {
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(pixels.length, 0);
+  header.writeUInt32BE(1, 4);
+  // Bit depth 8, grey, deflate, filter method 0, not interlaced.
+  header[8] = 8;
+  const row = Buffer.from([0, ...pixels]);
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', header),
+      chunk('IDAT', deflateSync(row)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+}
+/** The v6 resource of a PNG's bytes, keyed by hash. */
+const pngImage = (bytes: Uint8Array) => ({
+  resource: {
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    name: 'stamp.png',
+    mediaType: 'image/png',
+    byteLength: bytes.length,
+  },
+  bytes,
+});
+// Ten La Poste stamps on one page, two grey pixels each, as the v6 `importLaPoste` gives them (story E3-21b); the
+// adapter keeps the last eight.
 const stamps = () =>
   Array.from({ length: 10 }, (_, slot) => ({
-    page: 1,
+    sourcePage: 1,
     slot,
-    widthUm: 63_500,
-    heightUm: 33_900,
-    rasterWidth: 2,
-    rasterHeight: 1,
-    pixels: new Uint8Array([slot, 200 + slot]),
+    size: { width: 63_500, height: 33_900 },
+    image: pngImage(greyPng([slot, 200 + slot])),
   }));
 
 type FakeWasm = StudioSdkWasm &
@@ -161,7 +190,6 @@ type FakeWasm = StudioSdkWasm &
 function fakeWasm(): FakeWasm {
   return {
     buildInfo: vi.fn(() => JSON.stringify(BUILD)),
-    measureDocument: vi.fn(() => '{}'),
     measure: vi.fn(() => JSON.stringify(MEASUREMENT)),
     renderPage: vi.fn(() => ({ ...RGBA_PAGE, pixels: RGBA_PAGE.pixels.slice() })),
     exportDocument: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
@@ -171,26 +199,17 @@ function fakeWasm(): FakeWasm {
     planZoneBatchV6: vi.fn(() => '{}'),
     materializeZoneBatchV6: vi.fn(() => '[]'),
     validateDocument: vi.fn(() => '[]'),
-    renderPng: vi.fn(() => RENDERED),
-    renderBatchPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
-    planSheet: vi.fn(() => JSON.stringify(SHEET_PLAN)),
-    buildSheetPdf: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
-    renderMonoPage: vi.fn(() => ({
-      kind: 'mono',
-      width: 8,
-      height: 1,
-      dpi: 203,
-      pixels: new Uint8Array(1),
-      media: { widthUm: 1_000, heightUm: 125, continuous: false },
-    })),
+    // The v6 check, sheet plan and imports the adapter calls since story E3-21b.
+    validate: vi.fn(() => JSON.stringify({ valid: true, errors: [] })),
+    planSheetV6: vi.fn(() => JSON.stringify(SHEET_PLAN)),
     plan: vi.fn(() => ({ protocol: 'brother', actions: [] })),
     executePlan: vi.fn(),
     mediaPresets: vi.fn(() => '[]'),
     statusPlan: vi.fn(() => ({ actions: [], protocol: 'brother' })),
     parseStatus: vi.fn(() => '{}'),
     printerCapabilities: vi.fn(() => '[]'),
-    normalizePdf: vi.fn(() => []),
-    extractLaPostePdf: vi.fn(() => stamps()),
+    importPdf: vi.fn(async () => ({ pages: [], resources: [] })),
+    importLaPoste: vi.fn(async () => stamps()),
   } as unknown as FakeWasm;
 }
 
@@ -263,18 +282,31 @@ describe('createPrinterSdk', () => {
     // The preview is the v6 `renderPage` of the document's page, through its thermal profile at its dpi (E3-21).
     expect(await sdk.render(document)).toEqual({ width: 1, height: 1, rgba: new Uint8Array([9, 8, 7, 255]) });
     expect(wasm.renderPage).toHaveBeenCalledTimes(1);
-    expect(wasm.renderPng).not.toHaveBeenCalled();
     const [sent, page, options] = wasm.renderPage.mock.calls[0] as [Uint8Array, string, string];
     expect(sentDocument(sent)).toMatchObject({ format: 'makersbrain.studio', version: 6, id: document.id });
-    expect([page, JSON.parse(options)]).toEqual(['page-1', { dpi: 203, profile: 'thermal' }]);
+    // Through the `Engine` (story E3-21b), which names the host's language and date as for every call that may fill
+    // records (`dated`); a page drawn without a record reads neither.
+    expect([page, JSON.parse(options)]).toEqual([
+      'page-1',
+      { dpi: 203, profile: 'thermal', locale: expect.any(String), currentDate: expect.any(String) },
+    ]);
     expect(await sdk.measure(document)).toEqual({
       layoutVersion: 'layout-v1',
       elements: [{ instanceId: 'e1', sourceElementId: 'e1', bounds: { x: 1, y: 2, width: 3, height: 4 } }],
     });
+    // The Sheets preview's check: the v6 document as a package holds it, its resources without data (story E3-21b).
     expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
-    expect(JSON.parse(wasm.validateDocument.mock.calls[0][0])).toEqual(
-      JSON.parse(JSON.stringify(toSdkDocument(document, emptyCarry()))),
+    expect(wasm.validateDocument).not.toHaveBeenCalled();
+    const [json, validateOptions] = wasm.validate.mock.calls[0] as [Uint8Array, string];
+    expect(sentDocument(json)).toMatchObject({ format: 'makersbrain.studio', version: 6, id: document.id });
+    expect(JSON.parse(validateOptions)).toEqual({ container: 'package' });
+    wasm.validate.mockReturnValueOnce(
+      JSON.stringify({
+        valid: false,
+        errors: [{ version: 1, code: 'document.invalid', message: 'The document is invalid.' }],
+      }),
     );
+    expect(await sdk.validate(document)).toEqual({ valid: false, errors: ['The document is invalid.'] });
   });
 
   it('reports each render, measurement and record materialization to the performance hook', async () => {
@@ -321,15 +353,15 @@ describe('createPrinterSdk', () => {
       document: sentDocument(document as Uint8Array),
       request: JSON.parse(request as string) as unknown,
     }));
+    // At the profile's dpi, which the export reads from the profile (task 3); with the host's language and date, which an
+    // export without records does not read (story E3-21b).
+    const dated = { locale: expect.any(String), currentDate: expect.any(String) };
     expect(requests.map(({ request }) => request)).toEqual([
-      // At the profile's dpi, which the export reads from the profile (task 3).
-      { format: 'png', profile: 'thermal', pages: ['page-1'] },
-      { format: 'pdf', profile: 'thermal', pages: ['page-1'] },
-      { format: 'pdf', profile: 'thermal', pages: ['p0', 'p1'] },
+      { format: 'png', profile: 'thermal', pages: ['page-1'], ...dated },
+      { format: 'pdf', profile: 'thermal', pages: ['page-1'], ...dated },
+      { format: 'pdf', profile: 'thermal', pages: ['p0', 'p1'], ...dated },
     ]);
     expect(requests[2].document.pages.map((item) => item.id)).toEqual(['p0', 'p1']);
-    expect(wasm.renderPng).not.toHaveBeenCalled();
-    expect(wasm.renderBatchPdf).not.toHaveBeenCalled();
     await expect(sdk.exportPdf([])).rejects.toMatchObject({ code: 'request.empty_batch' });
   });
 
@@ -346,11 +378,18 @@ describe('createPrinterSdk', () => {
     const layout = { kind: 'explicit' as const, id: 'grid', paperWidthUm: 210_000, paperHeightUm: 297_000, slots: [] };
     const options = { firstSlot: 0, dpi: 300 };
 
+    // The v6 plan, of the profile's imposition in micrometres (story E3-21b), with the definition's id.
     await expect(sdk.planSheet(input, layout, options)).resolves.toEqual(SHEET_PLAN);
-    wasm.exportDocument.mockImplementation(() => {
-      throw Object.assign(new Error('too many'), { code: 'sheet.too_many' });
+    expect(JSON.parse(wasm.planSheetV6.mock.calls[0][0] as string)).toEqual({
+      itemCount: 1,
+      label: { width: 50_000, height: 30_000 },
+      imposition: { sheet: { kind: 'explicit', paperWidth: 210_000, paperHeight: 297_000, slots: [] }, firstSlot: 0 },
+      dpi: 300,
     });
-    await expect(sdk.exportSheetPdf([defaultDocument()], layout, options)).rejects.toThrow('too many');
+    wasm.exportDocument.mockImplementation(() => {
+      throw { version: 1, code: 'sheet.limit_exceeded', message: 'Too many sheets.' };
+    });
+    await expect(sdk.exportSheetPdf([defaultDocument()], layout, options)).rejects.toThrow('Too many sheets.');
 
     expect(events).toEqual([
       { operation: 'plan', outcome: 'completed', durationMs: expect.any(Number), pages: 1, items: 1 },
@@ -359,7 +398,7 @@ describe('createPrinterSdk', () => {
         outcome: 'failed',
         durationMs: expect.any(Number),
         items: 1,
-        errorCode: 'sheet.too_many',
+        errorCode: 'sheet.limit_exceeded',
       },
     ]);
   });
@@ -387,7 +426,6 @@ describe('createPrinterSdk', () => {
       'first',
       'second',
     ]);
-    expect(studio.renderMonoPage).not.toHaveBeenCalled();
     expect(studio.plan).not.toHaveBeenCalled();
     expect(printers.renderMonoPageV6).not.toHaveBeenCalled();
     const [single, batch] = printers.plan.mock.calls;
@@ -438,7 +476,7 @@ describe('createPrinterSdk', () => {
     expect(printers.statusPlan).toHaveBeenCalledWith('ql-820nwb');
     expect(printers.printerCapabilities).toHaveBeenCalledTimes(1);
     expect(printers.plan).toHaveBeenCalledWith('ql-820nwb', [page], '{"copies":1,"streaming":false,"lzo":false}');
-    for (const name of ['renderMonoPage', 'renderPng', 'validateDocument', 'measureDocument'] as const)
+    for (const name of ['renderMonoPageV6', 'renderPage', 'validateDocument', 'measure'] as const)
       expect(printers[name], name).not.toHaveBeenCalled();
   });
 
@@ -614,171 +652,70 @@ describe('createPrinterSdk', () => {
     expect(printers.executePlan).not.toHaveBeenCalled();
   });
 
-  it('makes the Studio methods of the Studio module alone, with the page render of a print (E2-34)', async () => {
+  it('makes the Studio methods over the Engine alone (E2-34, E3-21b)', async () => {
     const studio = fakeWasm();
-    const methods = createStudioMethods(studio);
+    const methods = studioMethods(studio);
     for (const name of ['plan', 'planBatch', 'planPages', 'executePlan', 'printerDefinitions', 'printerBuildInfo'])
       expect(methods, name).not.toHaveProperty(name);
+    // The page draws no print: the engine renders the pages where it plans them.
+    expect(methods).not.toHaveProperty('renderMonoPages');
     expect(methods.buildInfo).toEqual(BUILD);
-    const pages = await methods.renderMonoPages([
-      { ...defaultDocument(), title: 'first' },
-      { ...defaultDocument(), title: 'second' },
-    ]);
-    expect(pages).toEqual(studio.renderMonoPageV6.mock.results.map(({ value }) => value as unknown));
-    expect(studio.renderMonoPageV6.mock.calls.map(([document]) => sentDocument(document as Uint8Array).title)).toEqual([
-      'first',
-      'second',
-    ]);
-    // An unresolved continuous label is refused before any render.
-    const continuous = setPage(defaultDocument(), { shape: 'continuous' });
-    await expect(methods.renderMonoPages([defaultDocument(), continuous])).rejects.toMatchObject({
-      code: 'continuous.unresolved_document',
-    });
-    expect(studio.renderMonoPageV6).toHaveBeenCalledTimes(2);
+    await methods.render(defaultDocument());
     for (const name of ['plan', 'printerCapabilities', 'mediaPresets', 'statusPlan', 'parseStatus'] as const)
       expect(studio[name], name).not.toHaveBeenCalled();
   });
 
-  it('prints through any renderer and planner, and refuses before it renders a batch the planner refuses', async () => {
+  it("prints through the Engine's planPrint, and refuses before it renders a batch the printer module refuses", async () => {
     const order: string[] = [];
-    const page = studioPage();
-    const print = createPrintMethods(
-      createPrintPlanner(
-        { renderMonoPages: async (documents) => (order.push(`render ${documents.length}`), documents.map(() => page)) },
-        {
-          planPages: async (_, pages, options, batch) => {
-            order.push(`plan ${pages.length}${batch ? ' batch' : ''}`);
-            if (pages[0].width === 1) throw 'printer protocol does not support native variable-raster batches';
-            return { protocol: 'brother', actions: [], totalBytes: 0 };
-          },
-        },
-      ),
-    );
-    await print.plan(defaultDocument(), PRINTER, { copies: 1 });
-    await print.planBatch!(
-      [defaultDocument(), defaultDocument()],
-      { ...PRINTER, protocols: ['brother'] },
-      { copies: 1 },
-    );
-    expect(order).toEqual(['render 1', 'plan 1', 'render 2', 'plan 2 batch']);
-    order.length = 0;
-    // Not a Brother printer: refused from blank pages, before the render.
-    await expect(
-      print.planBatch!([defaultDocument(), defaultDocument()], { ...PRINTER, protocols: ['m110'] }, { copies: 1 }),
-    ).rejects.toBe('printer protocol does not support native variable-raster batches');
-    expect(order).toEqual(['plan 2 batch']);
-  });
-
-  it(`sends a job's documents in parts of ${PRINT_PART_DOCUMENTS}, the last with the plan, and stops between parts (E2-45a)`, async () => {
-    const calls: string[] = [];
-    let stop: (() => void) | undefined;
-    const renderer: { renderMonoPages: (documents: LabelDocument[]) => Promise<SdkMonoPage[]> } = {
-      renderMonoPages: async (documents: LabelDocument[]) => {
-        calls.push(`render ${documents.map((document) => document.title).join(',')}`);
-        stop?.();
-        return documents.map((document) => ({ ...studioPage(), width: Number(document.title) }));
-      },
-    };
-    const planned: number[][] = [];
-    const planner = createPrintPlanner(renderer, {
-      planPages: async (_, pages, options, batch) => {
-        planned.push(pages.map((page) => page.width));
-        calls.push(`plan ${pages.length}${batch ? ' batch' : ''}`);
+    const sources: PrintSource[] = [];
+    const engine: Pick<Engine, 'planPrint'> = {
+      planPrint: async (source, model, options) => {
+        sources.push(source);
+        order.push(`planPrint ${model} ${'documents' in source ? source.documents.length : 0}`);
+        expect(options).toEqual(expect.objectContaining({ copies: 1 }));
         return { protocol: 'brother', actions: [], totalBytes: 0 };
       },
+    };
+    const refusal = { version: 1, code: 'plan.batch_unsupported', message: 'The printer prints no batch.' };
+    const print = createPrintMethods(engine, {
+      planPages: async (_, pages, _options, batch) => {
+        order.push(`blank ${pages.length}${batch ? ' batch' : ''}`);
+        throw refusal;
+      },
     });
-    const parts: string[] = [];
-    const watched: PrintPlanner = {
-      ...planner,
-      renderPrintPart: (job, start, documents, call) => (
-        parts.push(`part ${job} ${start} ${documents.length}`),
-        planner.renderPrintPart(job, start, documents, call)
-      ),
-      planPrintPart: (job, start, documents, printer, options, call) => (
-        parts.push(`last ${job} ${start} ${documents.length}`),
-        planner.planPrintPart(job, start, documents, printer, options, call)
-      ),
-      dropPrint: (job) => (parts.push(`drop ${job}`), planner.dropPrint(job)),
-    };
-    const print = createPrintMethods(watched);
-    const labels = (count: number) =>
-      Array.from({ length: count }, (_, index) => ({ ...defaultDocument(), title: String(index + 1) }));
-    const brother = { ...PRINTER, protocols: ['brother'] };
-    await print.planPrint({ documents: labels(40) }, brother, { copies: 1, batch: true });
-    expect(parts).toEqual(['part 1 0 16', 'part 1 16 16', 'last 1 32 8']);
-    // Every page, in order, in one plan.
-    expect(planned).toEqual([Array.from({ length: 40 }, (_, index) => index + 1)]);
-    expect(calls.at(-1)).toBe('plan 40 batch');
-
-    // A single print is one call: its part and the plan.
-    parts.length = 0;
-    await print.plan(labels(1)[0], PRINTER, { copies: 2 });
-    expect(parts).toEqual(['last 2 0 1']);
-
-    // Stopped while a part renders: no further part goes, and the job's pages are dropped.
-    parts.length = 0;
-    const controller = new AbortController();
-    stop = () => controller.abort();
-    await expect(
-      print.planPrint({ documents: labels(40) }, brother, { copies: 1, batch: true }, { signal: controller.signal }),
-    ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(parts).toEqual(['part 3 0 16', 'drop 3']);
-    stop = undefined;
-    // A last part that fails drops the job too, a single print's included.
-    parts.length = 0;
-    const render = renderer.renderMonoPages;
-    renderer.renderMonoPages = async () => {
-      throw 'raster dimensions exceed processing limit';
-    };
-    await expect(print.plan(labels(1)[0], PRINTER, { copies: 1 })).rejects.toBe(
-      'raster dimensions exceed processing limit',
-    );
-    expect(parts).toEqual(['last 4 0 1', 'drop 4']);
-    // In the worker, a last part whose render fails keeps the pages before it, for a retry, until the job is dropped.
-    renderer.renderMonoPages = render;
-    await planner.renderPrintPart(8, 0, labels(2));
-    renderer.renderMonoPages = async () => {
-      throw 'raster dimensions exceed processing limit';
-    };
-    await expect(planner.planPrintPart(8, 2, labels(1), brother, { copies: 1 })).rejects.toBe(
-      'raster dimensions exceed processing limit',
-    );
-    renderer.renderMonoPages = render;
-    planned.length = 0;
-    await planner.planPrintPart(8, 2, labels(1), brother, { copies: 1 });
-    expect(planned).toEqual([[1, 2, 1]]);
-    await planner.renderPrintPart(8, 0, labels(2));
-    await planner.dropPrint(8);
-    await expect(planner.planPrintPart(8, 2, labels(1), brother, { copies: 1 })).rejects.toEqual(unknownError());
-    // A later part that does not continue the job the planner keeps is refused, and drops what it kept.
-    await planner.renderPrintPart(9, 0, labels(2));
-    await expect(planner.renderPrintPart(9, 3, labels(2))).rejects.toEqual(unknownError());
-    await expect(planner.planPrintPart(9, 2, labels(1), brother, { copies: 1 })).rejects.toEqual(unknownError());
-    // Jobs keep their pages apart, however their calls interleave, as in one host.
-    planned.length = 0;
-    await Promise.all([
-      planner
-        .renderPrintPart(10, 0, labels(2))
-        .then(() => planner.planPrintPart(10, 2, labels(3), brother, { copies: 1 })),
-      planner.planPrintPart(11, 0, labels(1), brother, { copies: 1 }),
-    ]);
-    expect(planned).toEqual(expect.arrayContaining([[1], [1, 2, 1, 2, 3]]));
-    expect(planned).toHaveLength(2);
-    // A job given up keeps nothing.
-    await planner.renderPrintPart(12, 0, labels(2));
-    await planner.dropPrint(12);
-    await expect(planner.planPrintPart(12, 2, labels(1), brother, { copies: 1 })).rejects.toEqual(unknownError());
+    const first = { ...defaultDocument(), title: 'first' };
+    await print.plan(first, PRINTER, { copies: 1 });
+    await print.planBatch!([first, defaultDocument()], { ...PRINTER, protocols: ['brother'] }, { copies: 1 });
+    expect(order).toEqual(['planPrint ql-820nwb 1', 'planPrint ql-820nwb 2']);
+    // Each document as the v6 document the outputs send, its thermal profile printing its first page alone.
+    const [sent] = (sources[0] as { documents: StudioDocument[] }).documents;
+    expect(sent).toMatchObject({ format: 'makersbrain.studio', version: 6, id: first.id, title: 'first' });
+    expect(printProfile(sent)).toMatchObject({
+      kind: 'thermal',
+      pages: [activePage(first).id],
+    });
+    order.length = 0;
+    // Not a Brother printer: refused from blank pages, as a PrinterModuleError, before the engine renders any.
+    const error = await print.planBatch!(
+      [defaultDocument(), defaultDocument()],
+      { ...PRINTER, protocols: ['m110'] },
+      { copies: 1 },
+    ).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(PrinterModuleError);
+    expect(error).toMatchObject({ code: refusal.code });
+    expect(order).toEqual(['blank 2 batch']);
   });
 });
 
 describe('the La Poste stamp cache', () => {
   const pdf = new Uint8Array([37, 80, 68, 70]);
   const slot = (inspected: LaPosteSlot[], index: number) => inspected.find((item) => item.slot === index)!;
-  // A stamp's resource carries its bytes (story E3-20).
-  const imagePixels = (document: LabelDocument) =>
-    [...Buffer.from((document.resources[0] as ResourceFile).dataBase64, 'base64')].slice(2);
+  // A stamp's resource carries its bytes (story E3-20): the PNG the PDF module wrote, as it is (story E3-21b).
+  const imageBytes = (document: LabelDocument) =>
+    new Uint8Array(Buffer.from((document.resources[0] as ResourceFile).dataBase64, 'base64'));
+  const stampPng = (index: number) => stamps()[index].image.bytes;
 
-  it('shows each inspected stamp in gray and builds its document without extracting it again', async () => {
+  it('shows each inspected stamp in grey and builds its document without importing it again', async () => {
     const wasm = fakeWasm();
     const sdk = createPrinterSdk(wasm, wasm, { loadPdf: () => wasm });
     const inspected = await sdk.inspectLaPoste(pdf, 'L24A');
@@ -786,33 +723,63 @@ describe('the La Poste stamp cache', () => {
     expect(slot(inspected, 9)).toMatchObject({ id: 'L24A:1:9', sourcePage: 1, slot: 9, widthMm: 63.5, heightMm: 33.9 });
     expect([...slot(inspected, 9).preview.rgba]).toEqual([9, 9, 9, 255, 209, 209, 209, 255]);
 
+    expect(wasm.importLaPoste).toHaveBeenCalledWith(pdf, JSON.stringify({ format: 'L24A', dpi: 203 }), {});
+
     const document = await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 9));
-    expect(wasm.extractLaPostePdf).toHaveBeenCalledTimes(1);
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(1);
     expect(document.title).toBe('La Poste L24A page 1 slot 9');
-    expect(imagePixels(document)).toEqual([9, 9, 9, 255, 209, 209, 209, 255]);
+    expect(imageBytes(document)).toEqual(stampPng(9));
+    expect(pageSizeMm(document)).toEqual({ width: 63.5, height: 33.9 });
+    expect(documentDpi(document)).toBe(203);
   });
 
-  it('keeps the eight stamps used last and extracts an evicted one again', async () => {
+  it('keeps the eight stamps used last and imports an evicted one again, alone', async () => {
     const wasm = fakeWasm();
     const sdk = createPrinterSdk(wasm, wasm, { loadPdf: () => wasm });
     const inspected = await sdk.inspectLaPoste(pdf, 'L24A');
     // Slots 0 and 1 were evicted; using slot 2 makes it the newest of 2..9.
     await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 2));
-    expect(wasm.extractLaPostePdf).toHaveBeenCalledTimes(1);
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(1);
     // One more stamp evicts the oldest, slot 3, and keeps slot 2.
-    wasm.extractLaPostePdf.mockReturnValueOnce(stamps().slice(0, 1));
+    wasm.importLaPoste.mockResolvedValueOnce(stamps().slice(0, 1));
     await sdk.inspectLaPoste(pdf, 'L12A', { pages: [1], dpi: 300 });
-    expect(wasm.extractLaPostePdf).toHaveBeenCalledTimes(2);
-    expect(wasm.extractLaPostePdf).toHaveBeenLastCalledWith('L12A', pdf, 300);
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(2);
+    expect(wasm.importLaPoste).toHaveBeenLastCalledWith(
+      pdf,
+      JSON.stringify({ format: 'L12A', dpi: 300, pages: [1] }),
+      {},
+    );
     await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 2));
-    expect(wasm.extractLaPostePdf).toHaveBeenCalledTimes(2);
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(2);
 
     const evicted = await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 3));
-    expect(wasm.extractLaPostePdf).toHaveBeenCalledTimes(3);
-    expect(wasm.extractLaPostePdf).toHaveBeenLastCalledWith('L24A', pdf, 203);
-    expect(imagePixels(evicted)).toEqual([3, 3, 3, 255, 203, 203, 203, 255]);
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(3);
+    // The slot's page alone, at the thermal printers' 203 dpi.
+    expect(wasm.importLaPoste).toHaveBeenLastCalledWith(
+      pdf,
+      JSON.stringify({ format: 'L24A', dpi: 203, pages: [1] }),
+      {},
+    );
+    expect(imageBytes(evicted)).toEqual(stampPng(3));
     await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 0));
-    expect(wasm.extractLaPostePdf).toHaveBeenCalledTimes(4);
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(4);
+  });
+
+  it('makes a stamp inspected again the newest, so that the next stamp evicts another (E3-21b review)', async () => {
+    const wasm = fakeWasm();
+    const sdk = createPrinterSdk(wasm, wasm, { loadPdf: () => wasm });
+    const inspected = await sdk.inspectLaPoste(pdf, 'L24A');
+    // Slots 2 to 9 are kept, slot 2 the oldest. Inspecting it again, alone, makes it the newest.
+    wasm.importLaPoste.mockResolvedValueOnce(stamps().slice(2, 3));
+    expect((await sdk.inspectLaPoste(pdf, 'L24A', { pages: [1] })).map((item) => item.id)).toEqual(['L24A:1:2']);
+    // One more stamp evicts the oldest, now slot 3, and keeps slot 2.
+    wasm.importLaPoste.mockResolvedValueOnce(stamps().slice(0, 1));
+    await sdk.inspectLaPoste(pdf, 'L12A', { pages: [1], dpi: 300 });
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(3);
+    expect(imageBytes(await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 2)))).toEqual(stampPng(2));
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(3);
+    await sdk.laPosteSlotDocument(pdf, 'L24A', slot(inspected, 3));
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(4);
   });
 
   it('keeps each adapter’s cache to itself', async () => {
@@ -821,7 +788,7 @@ describe('the La Poste stamp cache', () => {
     const inspected = await first.inspectLaPoste(pdf, 'L24A');
     const wasm = fakeWasm();
     await createPrinterSdk(wasm, wasm, { loadPdf: () => wasm }).laPosteSlotDocument(pdf, 'L24A', slot(inspected, 9));
-    expect(wasm.extractLaPostePdf).toHaveBeenCalledTimes(1);
+    expect(wasm.importLaPoste).toHaveBeenCalledTimes(1);
   });
 
   it('fails when the slot is no longer in the PDF', async () => {
@@ -887,11 +854,24 @@ describe('PNG helpers', () => {
 
 describe('the PDF module (E2-38)', () => {
   const pdf = new Uint8Array([37, 80, 68, 70]);
-  const page = { page: 1, sourcePage: 1, widthUm: 20_000, heightUm: 10_000, rasterWidth: 2, rasterHeight: 1 };
+  /** The v6 import of a 20 by 10 mm page whose image is two grey pixels (story E3-21b). */
+  const imported = () => {
+    const image = pngImage(greyPng([0, 255]));
+    return {
+      pages: [
+        {
+          sourcePage: 1,
+          size: { width: 20_000, height: 10_000 },
+          elements: [{ id: 'image', type: 'image', resource: image.resource.sha256 }],
+        },
+      ],
+      resources: [image],
+    };
+  };
 
   it('is loaded as each PDF or La Poste import starts, and by nothing else', async () => {
     const wasm = fakeWasm();
-    wasm.normalizePdf.mockReturnValue([{ ...page, pixels: new Uint8Array([0, 255]) }]);
+    wasm.importPdf.mockResolvedValue(imported());
     const loadPdf = vi.fn(() => wasm);
     const sdk = createPrinterSdk(wasm, wasm, { loadPdf });
     const document = defaultDocument();
@@ -899,24 +879,24 @@ describe('the PDF module (E2-38)', () => {
     await sdk.exportPdf([document]);
     await sdk.validate(document);
     expect(loadPdf).not.toHaveBeenCalled();
-    const imported = await sdk.importFirstPdfPage(pdf, 203);
-    expect(wasm.normalizePdf).toHaveBeenCalledWith(pdf, 203, true);
-    expect(imported).toMatchObject({ mimeType: 'image/png', widthMm: 20, heightMm: 10 });
-    // The fake canvas's PNG is its RGBA pixels after two bytes: the gray pixels, opaque.
-    expect([...imported.data.slice(2)]).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+    const page = await sdk.importFirstPdfPage(pdf, 203);
+    expect(wasm.importPdf).toHaveBeenCalledWith(pdf, JSON.stringify({ dpi: 203, pages: [1] }), {});
+    expect(page).toMatchObject({ mimeType: 'image/png', widthMm: 20, heightMm: 10 });
+    // The page's image as the PDF module wrote it, a grey PNG, with no canvas (story E3-21b).
+    expect(page.data).toEqual(imported().resources[0].bytes);
     await sdk.inspectLaPoste(pdf, 'L24A');
     expect(loadPdf).toHaveBeenCalledTimes(2);
   });
 
   it('fails the import, and only the import, when it is not there or does not load', async () => {
     const wasm = fakeWasm();
-    await expect(createPrinterSdk(wasm, wasm).importFirstPdfPage(pdf, 203)).rejects.toThrow(
-      'The PDF import module is not loaded.',
-    );
+    // The engine does not describe either failure (story E3-21b): `engine.unknown`'s message.
+    const unknown = 'The engine failed with an error it did not describe.';
+    await expect(createPrinterSdk(wasm, wasm).importFirstPdfPage(pdf, 203)).rejects.toThrow(unknown);
     const offline = createPrinterSdk(wasm, wasm, {
       loadPdf: () => Promise.reject(new TypeError('Failed to fetch')),
     });
-    await expect(offline.inspectLaPoste(pdf, 'L24A')).rejects.toThrow(new TypeError('Failed to fetch'));
+    await expect(offline.inspectLaPoste(pdf, 'L24A')).rejects.toThrow(unknown);
     await expect(offline.validate(defaultDocument())).resolves.toEqual({ valid: true, errors: [] });
   });
 

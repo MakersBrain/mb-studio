@@ -18,7 +18,7 @@ import { materializeRecord } from '../../src/core/template/materialize.js';
 import { documentFields, documentInputs } from '../../src/core/template/placeholders.js';
 import type { DataRecord, DocumentFields, ResolveOptions } from '../../src/engine/engine.js';
 import { createInlineHost } from '../../src/engine/inline-host.js';
-import { createStudioMethods, type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
 import {
   derivedDocument,
   explainTemplate,
@@ -26,6 +26,7 @@ import {
   type ExplainedTemplate,
 } from '../../src/engine/template-hosts.js';
 import type { LabelData, LabelDocument } from '../../src/model/model.js';
+import { studioMethods } from './studio-methods.js';
 
 export interface TemplateEvaluator {
   name: 'TypeScript' | 'engine';
@@ -39,7 +40,7 @@ export interface TemplateEvaluator {
 const studio = studioNode as unknown as StudioSdkWasm;
 /** The engine's inline host, and its materializer, over the Node module. */
 export const engine = createInlineHost(studio);
-export const engineMaterializer = createStudioMethods(studio);
+export const engineMaterializer = studioMethods(studio);
 
 const typescript: TemplateEvaluator = {
   name: 'TypeScript',

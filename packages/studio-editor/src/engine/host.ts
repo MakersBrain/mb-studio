@@ -2,9 +2,9 @@
 /**
  * The engine message host (story E2-25): a page client and a worker dispatcher that speak the worker envelope of
  * `engine.ts` for any method table, so that a table of methods runs in a worker with cancellation, progress and
- * typed errors. The v6 `Engine` (`EngineMethods`) is one table, the v5 document methods of `BrowserSdk`
- * (`DocumentMethods` in `document-methods.ts`) another. Neither side loads a module: the worker passes its own
- * `start`, which E2-28 and E2-29 write (compile, instantiate, warm up).
+ * typed errors. The v6 `Engine` (`EngineMethods`) is one table, which the engine worker serves (`TableMethods` in
+ * `engine-methods.ts`, story E3-21b). Neither side loads a module: the worker passes its own `start`, which E2-28 and
+ * E2-29 write (compile, instantiate, warm up).
  *
  * - `createHostClient` gives each call an id and keeps it pending until its result or error arrives. It transfers
  *   the buffer of every `Uint8Array` argument, sends `cancel` when the call's `AbortSignal` fires, hands `progress`
@@ -107,7 +107,7 @@ export interface HostEndpoint {
 export interface HostClientOptions {
   /**
    * Transfer the buffer of every `Uint8Array` argument, which detaches the caller's arrays (the default, as the
-   * engine contract says), or copy them, for callers that keep their buffers (`DocumentMethods`).
+   * engine contract says), or copy them, for callers that keep their buffers (`TableMethods`).
    */
   transferArguments?: boolean;
 }

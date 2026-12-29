@@ -5,7 +5,6 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
 import {
   bytesSource,
-  createStudioMethods,
   isPackageError,
   openPackage,
   type OpenPackageOptions,
@@ -22,6 +21,7 @@ import {
   writeReference,
 } from './helpers/package/reference.js';
 import { sdkRef } from './helpers/package/sdk.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-17, task 8: the differential test of S7's review. `differentialCases` builds its 3,315 packages byte for
@@ -44,8 +44,8 @@ import { sdkRef } from './helpers/package/sdk.js';
  * the pin and the packages' SHA-256.
  */
 
-const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
-const validate = (json: Uint8Array) => methods.validateV6(json, { container: 'package' });
+const methods = studioMethods(studioNode as unknown as StudioSdkWasm);
+const validate = (json: Uint8Array) => methods.engine.validate(json, { container: 'package' });
 const MODES: Pick<OpenPackageOptions, 'mode' | 'localHeaders'>[] = [
   { mode: 'eager', localHeaders: 'first' },
   { mode: 'lazy', localHeaders: 'first' },

@@ -7,11 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { resolveRecord } from '../src/core/template/derived.js';
 import { emptyCarry } from '../src/core/v5-carry.js';
 import type { ZoneBatchPlan } from '../src/engine/materialization.js';
-import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
 import { parseDocument } from '../src/formats/files.js';
 import { activePage, storyOf, type LabelDocument } from '../src/model/model.js';
 import { zoneFromMm } from './helpers/page.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-22 (decision 16 of the E3 stories): the batch of the `template` golden with its records, with zones and
@@ -26,8 +27,13 @@ import { zoneFromMm } from './helpers/page.js';
  */
 const require = createRequire(import.meta.url);
 const sdkRoot = join(dirname(realpathSync(require.resolve('@makersbrain/studio-sdk/node'))), '../../../..');
-const studio = studioNode as unknown as StudioSdkWasm;
-const engine = createStudioMethods(studio);
+/** The module, with the v5 calls the editor no longer makes (story E3-21b), which it still exports, to compare with. */
+const studio = studioNode as unknown as StudioSdkWasm & {
+  materializeRecord(documentJson: string, recordJson: string, optionsJson: string): string;
+  materializeZoneBatch(documentJson: string, recordsJson: string, optionsJson: string): string;
+  planZoneBatch(documentJson: string, requestJson: string): string;
+};
+const engine = studioMethods(studio);
 const OPTIONS = { locale: 'en', currentDate: '2026-12-29' };
 
 /** The corpus's v5 template, as the editor opens it, with a third record. */

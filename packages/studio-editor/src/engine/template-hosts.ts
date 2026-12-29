@@ -26,7 +26,7 @@ import { isEngineError, type DataRecord, type DocumentFields, type Engine, type 
  * UTC date where `currentDate` is absent, as the TypeScript evaluator reads them; the module takes no `now`. Absent
  * values stay absent, and the module then uses `en` and `1970-01-01`, as the TypeScript evaluator does. An invalid
  * `now` is left out: the TypeScript evaluator reads `now` only for `{{@date}}`, so a template without it gives the
- * same result. The inline host and the worker send it (`v6-methods.ts`).
+ * same result. The inline host and the worker send it (`module-engine.ts`).
  */
 export function evaluationContextJson(context: EvaluationContext): string {
   const currentDate = context.currentDate ?? today(context.now);

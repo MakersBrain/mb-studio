@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serialize } from 'node:v8';
 import { crc32, deflateSync } from 'node:zlib';
@@ -14,7 +14,6 @@ import type { HostEndpoint } from '../src/engine/host.js';
 import {
   createPrinterMethods,
   createPrinterSdk,
-  PRINT_PART_DOCUMENTS,
   parseBuildInfo,
   type BrowserSdk,
   type PdfSdkWasm,
@@ -25,17 +24,17 @@ import { createHostClient } from '../src/engine/host.js';
 import { createResourceRetainer } from '../src/engine/resource-retainer.js';
 import type { PrinterDefinition } from '../src/engine/sdk-types.js';
 import { openDocument, parseDocument, serializeDocument } from '../src/formats/files.js';
-import { resourceData } from '../src/core/resource-data.js';
+import { resourceData, resourceTexts } from '../src/core/resource-data.js';
 import type { PrintRoute } from '../src/output/print-types.js';
 import { executeHeldBatch } from '../src/output/print/batch.js';
 import { createResourceSender, createResourceStore } from '../src/engine/resource-store.js';
-import { fromSdkDocument } from '../src/engine/sdk-document.js';
+import { PRINT_PART_DOCUMENTS } from '../src/engine/module-engine.js';
+import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
 import { createWorkerSdk, serveEngine, type EngineWorkerEndpoint, type PageSdk } from '../src/engine/worker-sdk.js';
-import type { StudioDocument } from '../src/model/generated.js';
 import { activePage, defaultDocument, type LabelDocument, type ResourceFile } from '../src/model/model.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
-import { emptyCarry } from '../src/core/v5-carry.js';
+import { emptyCarry, moduleCarry } from '../src/core/v5-carry.js';
 import { base64ByteLength } from '../src/core/resources.js';
 
 /**
@@ -74,17 +73,6 @@ const label = (): FileDocument => {
     resources: document.resources.map((item) => ({ ...item, dataBase64: texts.get(item.sha256)! })),
   };
 };
-/** A converted golden of the Studio SDK's v5 corpus, from the checkout its Node build is linked from (story E3-05). */
-const sdkGolden = (name: string): StudioDocument =>
-  JSON.parse(
-    readFileSync(
-      join(
-        dirname(realpathSync(createRequire(import.meta.url).resolve('@makersbrain/studio-sdk/node'))),
-        `../../../../tools/convert-v5/fixtures/expected/${name}.mbs.json`,
-      ),
-      'utf8',
-    ),
-  ) as StudioDocument;
 /** `document` with its artwork's resource under the hash `sha256`, and the elements that show it naming that hash. */
 function rehash(document: FileDocument, sha256: string) {
   const before = document.resources[0].sha256;
@@ -116,6 +104,23 @@ const record = (index: number) => ({
   qr: `https://example.test/p/${index}`,
 });
 const OPTIONS = { locale: 'fr-FR', currentDate: '2026-12-23' };
+/**
+ * `document`'s v5 form checked by the v5 file path's `validateCanonical` (story E3-21b): the call these tests share
+ * resources with, since it reads every resource of the document, as the adapter's v5 `validate` did before the Sheets
+ * preview's check moved to the v6 `validate`, which reads none.
+ */
+function checked(sdk: Pick<BrowserSdk, 'validateCanonical'>, document: LabelDocument | FileDocument) {
+  // Each resource with the bytes it carries, else those of the page's index, else none, as the v5 adapter wrote it;
+  // in the turn of the call where every resource carries its own.
+  const own = (resource: object) => (resource as { dataBase64?: string }).dataBase64 ?? '';
+  const write = (texts: (resource: { sha256: string; dataBase64?: string }) => string) =>
+    sdk.validateCanonical(toSdkDocument(document as LabelDocument, moduleCarry(), texts));
+  const unsent = document.resources.filter((resource) => !own(resource));
+  if (!unsent.length) return write(own);
+  return resourceTexts(unsent).then((texts) =>
+    write((resource) => own(resource) || (texts.get(resource.sha256) ?? '')),
+  );
+}
 
 interface Traffic {
   /** The size of each message the page posted, in order. */
@@ -169,11 +174,7 @@ const pdfStubs: Pick<PdfSdkWasm, 'importPdf' | 'importLaPoste'> = {
  * The page's SDK and the worker's, counted; `module` is the Studio module the worker loads, and `pdf` the PDF module
  * it loads on the first import (E2-38).
  */
-function connect(
-  module: StudioSdkWasm = wasm,
-  edit?: (message: unknown) => unknown,
-  pdf: PdfSdkWasm = { ...pdfStubs, normalizePdf: async () => [], extractLaPostePdf: async () => [] },
-) {
+function connect(module: StudioSdkWasm = wasm, edit?: (message: unknown) => unknown, pdf: PdfSdkWasm = pdfStubs) {
   const traffic: Traffic = { sent: [], received: [] };
   const { port1, port2 } = new MessageChannel();
   const serve = () =>
@@ -255,7 +256,7 @@ describe('resources sent to the engine worker once', () => {
       ['exportPng', (sdk) => sdk.exportPng(document)],
       ['exportPdf', (sdk) => sdk.exportPdf([document])],
       ['measure', (sdk) => sdk.measure!(document)],
-      ['validate', (sdk) => sdk.validate(document)],
+      ['validate', (sdk) => checked(sdk, document)],
       ['materializeRecord', (sdk) => sdk.materializeRecord(document, record(1), OPTIONS)],
       ['plan', (sdk) => sdk.plan(document, printer, { copies: 1 })],
     ];
@@ -296,6 +297,7 @@ describe('resources sent to the engine worker once', () => {
     expect(Buffer.from(bytes).toString('base64')).toBe(FIXTURE.resources[0].dataBase64);
 
     for (const [name, call] of [
+      // The v6 check (story E3-21b), which reads no resource: the document's stay in the index.
       ['validate', (sdk: BrowserSdk) => sdk.validate(document)],
       ['materializeRecord', (sdk: BrowserSdk) => sdk.materializeRecord(document, record(1), OPTIONS)],
     ] as const) {
@@ -328,7 +330,7 @@ describe('resources sent to the engine worker once', () => {
       ['exportPng', (sdk) => sdk.exportPng(document)],
       ['exportPdf', (sdk) => sdk.exportPdf([document])],
       ['measure', (sdk) => sdk.measure!(document)],
-      ['validate', (sdk) => sdk.validate(document)],
+      ['validate', (sdk) => checked(sdk, document)],
       ['materializeRecord', (sdk) => sdk.materializeRecord(document, record(1), OPTIONS)],
       ['plan', (sdk) => sdk.plan(document, printer, { copies: 1 })],
     ];
@@ -415,7 +417,7 @@ describe('resources sent to the engine worker once', () => {
   it('puts a resource once for calls made together', async () => {
     const { sdk, traffic } = connect();
     const document = label();
-    await Promise.all([sdk.validate(document), sdk.validate(document), sdk.measure!(document)]);
+    await Promise.all([checked(sdk, document), checked(sdk, document), sdk.measure!(document)]);
     expect(traffic.sent.filter((size) => size > 100_000)).toHaveLength(1);
   });
 
@@ -423,17 +425,17 @@ describe('resources sent to the engine worker once', () => {
     const module = spied();
     const { sdk, traffic, restart } = connect(module);
     const document = label();
-    await sdk.validate(document);
+    await checked(sdk, document);
     restart();
     traffic.sent.length = 0;
-    expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
+    expect(await checked(sdk, document)).toEqual({ valid: true, errors: [] });
     // The call without the artwork, then the call again with it.
     expect(traffic.sent).toHaveLength(2);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
     expect(traffic.sent[1]).toBeGreaterThan(178_304);
     expect(module.validateDocument).toHaveBeenCalledTimes(2);
     traffic.sent.length = 0;
-    await sdk.validate(document);
+    await checked(sdk, document);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
   });
 
@@ -454,17 +456,17 @@ describe('resources sent to the engine worker once', () => {
     };
     const sdk = createWorkerSdk(startWorker(), pageSide(), { startWorker });
     const document = label();
-    await sdk.validate(document);
+    await checked(sdk, document);
     // The worker crashes: the page starts a new one for the next call, which holds nothing yet.
     ports[0].dispatchEvent(new Event('error'));
     traffic.sent.length = 0;
-    expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
+    expect(await checked(sdk, document)).toEqual({ valid: true, errors: [] });
     expect(ports).toHaveLength(2);
     expect(traffic.sent).toHaveLength(1);
     expect(traffic.sent[0]).toBeGreaterThan(178_304);
     expect(module.validateDocument).toHaveBeenCalledTimes(2);
     traffic.sent.length = 0;
-    await sdk.validate(document);
+    await checked(sdk, document);
     expect(traffic.sent).toHaveLength(1);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
   });
@@ -473,11 +475,11 @@ describe('resources sent to the engine worker once', () => {
     const module = spied();
     // Every put is lost on the way.
     const { sdk } = connect(module, (message) => {
-      const call = message as { type: string; args: [unknown, unknown, { puts: unknown[] }] };
-      if (call.type === 'call') call.args[2].puts = [];
+      const call = message as { type: string; args: [unknown, { puts: unknown[] }] };
+      if (call.type === 'call') call.args[1].puts = [];
       return message;
     });
-    const error = await sdk.validate(label()).catch((thrown: unknown) => thrown);
+    const error = await checked(sdk, label()).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe('The engine failed with an error it did not describe.');
     expect(module.validateDocument).not.toHaveBeenCalled();
@@ -489,16 +491,16 @@ describe('resources sent to the engine worker once', () => {
     const document = label();
     const damaged = label();
     damaged.resources[0].dataBase64 = damaged.resources[0].dataBase64.replace(/^iVBOR/, 'AAAAA');
-    await sdk.validate(document);
-    const result = await sdk.validate(damaged);
-    expect(result).toEqual(await createPrinterSdk(wasm, printerModule).validate(damaged));
+    await checked(sdk, document);
+    const result = await checked(sdk, damaged);
+    expect(result).toEqual(await checked(createPrinterSdk(wasm, printerModule), damaged));
     expect(result.valid).toBe(false);
     const sent = JSON.parse(module.validateDocument.mock.calls[1][0] as string) as {
       resources: { dataBase64: string }[];
     };
     expect(sent.resources[0].dataBase64.startsWith('AAAAA')).toBe(true);
     // The intact document still reads its own artwork.
-    expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
+    expect(await checked(sdk, document)).toEqual({ valid: true, errors: [] });
   });
 
   it('shares embedded fonts as it shares artwork, into the module once', async () => {
@@ -508,10 +510,10 @@ describe('resources sent to the engine worker once', () => {
     const bytes = new Uint8Array(30_000).map((_, index) => (index * 7) % 256);
     const { data, sha256 } = encoded(bytes);
     embedFont(document, 'font-1', { data, sha256 });
-    const expected = await createPrinterSdk(wasm, printerModule).validate(document);
-    expect(await sdk.validate(document)).toEqual(expected);
+    const expected = await checked(createPrinterSdk(wasm, printerModule), document);
+    expect(await checked(sdk, document)).toEqual(expected);
     traffic.sent.length = 0;
-    expect(await sdk.validate(document)).toEqual(expected);
+    expect(await checked(sdk, document)).toEqual(expected);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
     expect(module.putResource).toHaveBeenCalledOnce();
     expect(module.putResource.mock.calls[0].slice(0, 2)).toEqual([sha256, 'font/ttf']);
@@ -540,14 +542,15 @@ describe('resources sent to the engine worker once', () => {
     embedFont(document, 'font-lost', font);
     // `validate` reads every resource of the document; the v6 `measure`, which the outputs call since story E3-21,
     // reads only the fonts its stories name, and this font is named by none.
-    expect(await sdk.validate(document)).toEqual(await createPrinterSdk(wasm, printerModule).validate(document));
+    expect(await checked(sdk, document)).toEqual(await checked(createPrinterSdk(wasm, printerModule), document));
     // The call, its retry with every resource put again, then nothing more.
     expect(module.validateDocument).toHaveBeenCalledTimes(2);
     expect(module.putResource.mock.calls.filter(([sha256]) => sha256 === font.sha256)).toHaveLength(2);
     traffic.sent.length = 0;
-    await sdk.validate(document);
+    await checked(sdk, document);
     expect(traffic.sent).toHaveLength(1);
-    expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
+    // The v5 document the check reads, its fonts' and artwork's bytes left out.
+    expect(traffic.sent[0]).toBeLessThanOrEqual(8_192);
   });
 
   it('puts again, in the one retry, every resource a module lost, not only the one it named', async () => {
@@ -563,7 +566,7 @@ describe('resources sent to the engine worker once', () => {
     const { sdk } = connect(module);
     const document = label();
     fonts.forEach((font, index) => embedFont(document, `font-lost-${index}`, font, `Font${index}`));
-    expect(await sdk.validate(document)).toEqual(await createPrinterSdk(wasm, printerModule).validate(document));
+    expect(await checked(sdk, document)).toEqual(await checked(createPrinterSdk(wasm, printerModule), document));
     expect(module.validateDocument).toHaveBeenCalledTimes(2);
     for (const { sha256 } of fonts)
       expect(module.putResource.mock.calls.filter(([put]) => put === sha256)).toHaveLength(2);
@@ -576,10 +579,8 @@ describe('resources sent to the engine worker once', () => {
     // document's own.
     const document = label();
     rehash(document, '1'.repeat(64)).resources[0].dataBase64 = '';
-    const error = await sdk.validate(document).catch((thrown: unknown) => thrown);
-    const inline = await createPrinterSdk(wasm, printerModule)
-      .validate(document)
-      .catch((thrown: unknown) => thrown);
+    const error = await checked(sdk, document).catch((thrown: unknown) => thrown);
+    const inline = await checked(createPrinterSdk(wasm, printerModule), document).catch((thrown: unknown) => thrown);
     expect(inline).toMatchObject({ code: 'resource.missing', details: { field: '/resources/0/dataBase64' } });
     // Its message, as the page shows every error of the engine's, not `engine.unknown`'s, and no retry.
     expect(error).toBeInstanceOf(Error);
@@ -596,11 +597,11 @@ describe('resources sent to the engine worker once', () => {
     [damaged, loose].forEach((data, index) =>
       embedFont(document, `font-${index}`, { data, sha256: String(index).repeat(64) }),
     );
-    const expected = await createPrinterSdk(wasm, printerModule).validate(document);
+    const expected = await checked(createPrinterSdk(wasm, printerModule), document);
     expect(expected.valid).toBe(false);
-    expect(await sdk.validate(document)).toEqual(expected);
+    expect(await checked(sdk, document)).toEqual(expected);
     traffic.sent.length = 0;
-    expect(await sdk.validate(document)).toEqual(expected);
+    expect(await checked(sdk, document)).toEqual(expected);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
     // Put once and refused, as only bytes of canonical base64 are put; the data reaches the module each time.
     expect(module.putResource).toHaveBeenCalledOnce();
@@ -622,7 +623,7 @@ describe('resources sent to the engine worker once', () => {
       const { data, sha256 } = encoded(new Uint8Array(size).fill(size % 251));
       const document = defaultDocument();
       embedFont(document, 'font', { data, sha256 });
-      await sdk.validate(document);
+      await checked(sdk, document);
       expect(module.putResource, String(size)).toHaveBeenCalledTimes(puts);
       const json = (module.validateDocument.mock.calls[0][0] as string).length;
       // Refused, the data reaches the module in the call; put, the call names it with empty data.
@@ -632,7 +633,7 @@ describe('resources sent to the engine worker once', () => {
   }, 120_000);
 
   it('sends a La Poste PDF once for its inspection and every slot', async () => {
-    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: async () => [], extractLaPostePdf: async () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const pdf = new Uint8Array(200_000).map((_, index) => index % 251);
     await sdk.inspectLaPoste(pdf, 'L24A');
@@ -642,8 +643,8 @@ describe('resources sent to the engine worker once', () => {
       Array(3).fill('Selected La Poste slot is no longer available.'),
     );
     expect(traffic.sent.filter((size) => size > 100_000)).toHaveLength(1);
-    expect(module.extractLaPostePdf).toHaveBeenCalledTimes(4);
-    for (const [, bytes] of module.extractLaPostePdf.mock.calls) expect(bytes).toEqual(pdf);
+    expect(module.importLaPoste).toHaveBeenCalledTimes(4);
+    for (const [bytes] of module.importLaPoste.mock.calls) expect(bytes).toEqual(pdf);
     // The caller's bytes are neither emptied nor detached.
     expect(pdf.byteLength).toBe(200_000);
   });
@@ -654,16 +655,16 @@ describe('resources sent again', () => {
     const module = spied();
     const { sdk, traffic, restart } = connect(module);
     const document = label();
-    await sdk.validate(document);
+    await checked(sdk, document);
     restart();
     traffic.sent.length = 0;
     // One call per record, as the sheet and batch panels make them.
-    const results = await Promise.all(Array.from({ length: 20 }, () => sdk.validate(document)));
+    const results = await Promise.all(Array.from({ length: 20 }, () => checked(sdk, document)));
     expect(results.every((result) => result.valid)).toBe(true);
     expect(traffic.sent.filter((size) => size > 100_000)).toHaveLength(1);
     expect(module.validateDocument).toHaveBeenCalledTimes(21);
     traffic.sent.length = 0;
-    await sdk.validate(document);
+    await checked(sdk, document);
     expect(traffic.sent).toHaveLength(1);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
   });
@@ -672,9 +673,9 @@ describe('resources sent again', () => {
     const module = spied();
     const { sdk, restart } = connect(module);
     const document = label();
-    await sdk.validate(document);
+    await checked(sdk, document);
     restart();
-    const validating = sdk.validate(document);
+    const validating = checked(sdk, document);
     const { title } = document;
     document.title = 'Changed after the call';
     document.resources[0].dataBase64 = document.resources[0].dataBase64.replace(/^iVBOR/, 'AAAAA');
@@ -694,7 +695,7 @@ describe('resources sent again', () => {
   });
 
   it('shares the bytes a La Poste call was made with, whatever the caller changes later', async () => {
-    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: async () => [], extractLaPostePdf: async () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const original = new Uint8Array(200_000).map((_, index) => index % 251);
     const pdf = original.slice();
@@ -706,11 +707,11 @@ describe('resources sent again', () => {
     // And one with the changed bytes puts those.
     await sdk.inspectLaPoste(pdf, 'L24A');
     expect(traffic.sent.map((size) => size > 100_000)).toEqual([true, false, true]);
-    expect(module.extractLaPostePdf.mock.calls.map(([, bytes]) => (bytes as Uint8Array)[1])).toEqual([1, 1, 0]);
+    expect(module.importLaPoste.mock.calls.map(([bytes]) => (bytes as Uint8Array)[1])).toEqual([1, 1, 0]);
   });
 
   it('copies the bytes of a one-off PDF import instead of keeping them in the store', async () => {
-    const module = spied<PdfSdkWasm>({ ...pdfStubs, normalizePdf: async () => [], extractLaPostePdf: async () => [] });
+    const module = spied<PdfSdkWasm>({ ...pdfStubs });
     const { sdk, traffic } = connect(wasm, undefined, module);
     const pdf = new Uint8Array(200_000).map((_, index) => index % 251);
     for (let call = 0; call < 2; call++) await sdk.importFirstPdfPage(pdf, 203).catch(() => undefined);
@@ -730,7 +731,7 @@ describe('resources sent again', () => {
     });
     const { sdk, traffic } = connect(module);
     const document = label();
-    await sdk.validate(document);
+    await checked(sdk, document);
     traffic.received.length = 0;
     const materialized = await sdk.materializeRecord(document, record(1), OPTIONS);
     const inline = await createPrinterSdk(module, printerModule).materializeRecord(document, record(1), OPTIONS);
@@ -960,22 +961,21 @@ describe('cancelled calls and resources (E2-30)', () => {
       return message;
     });
     const document = label();
-    await sdk.validate(document);
-    // A new worker lacks the artwork: the call fails with resource.missing, and the page retries it once.
+    await checked(sdk, document);
+    // A new worker lacks the artwork: the call fails with resource.missing, and the page retries it once. A render, which
+    // sends the artwork; a record is filled without it since story E3-22.
     restart();
     calls = 0;
-    const materialized = await sdk.materializeRecord(document, record(1), OPTIONS, { signal: controller.signal });
+    const rendered = await sdk.render(document, undefined, { signal: controller.signal });
     expect(calls).toBe(2);
-    const inline = await createPrinterSdk(wasm, printerModule).materializeRecord(document, record(1), OPTIONS);
-    // Each materialization gets a new id; the rest is the same.
-    expect({ ...materialized, id: '' }).toEqual({ ...inline, id: '' });
+    expect(rendered).toEqual(await createPrinterSdk(wasm, printerModule).render(document));
 
     restart();
     calls = 0;
     abortOnRetry = true;
     controller = new AbortController();
     const error = await sdk
-      .materializeRecord(document, record(2), OPTIONS, { signal: controller.signal })
+      .render(document, undefined, { signal: controller.signal })
       .catch((thrown: unknown) => thrown);
     expect(calls).toBe(2);
     expect(posted.slice(-4)).toEqual([3, 3, 3, 3]);
@@ -1141,25 +1141,25 @@ describe('retaining only the open documents resources (E2-47)', () => {
     const { sdk, traffic } = connect(module);
     const document = label();
     const [artwork] = document.resources;
-    await sdk.validate(document);
+    await checked(sdk, document);
     expect(module.putResource).toHaveBeenCalledOnce();
     // Not a list of SHA-256s: the module's error, as `Engine.retainResources` types it, and nothing is forgotten.
-    await expect(sdk.retainResources(['e2-47'])).rejects.toEqual(
+    await expect(sdk.engine.retainResources(['e2-47'])).rejects.toEqual(
       expect.objectContaining({ version: 1, code: 'request.invalid_json' }),
     );
     traffic.sent.length = 0;
-    await sdk.validate(document);
+    await checked(sdk, document);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
     // Kept: the next call still names it.
-    await sdk.retainResources([artwork.sha256]);
+    await sdk.engine.retainResources([artwork.sha256]);
     traffic.sent.length = 0;
-    await sdk.validate(document);
+    await checked(sdk, document);
     expect(traffic.sent[0]).toBeLessThanOrEqual(4_096);
     expect(module.putResource).toHaveBeenCalledOnce();
     // Dropped: the next call puts it again, with no retry.
-    await sdk.retainResources([]);
+    await sdk.engine.retainResources([]);
     traffic.sent.length = 0;
-    expect(await sdk.validate(document)).toEqual(await createPrinterSdk(wasm, printerModule).validate(document));
+    expect(await checked(sdk, document)).toEqual(await checked(createPrinterSdk(wasm, printerModule), document));
     expect(traffic.sent).toHaveLength(1);
     expect(traffic.sent[0]).toBeGreaterThan(178_304);
     expect(module.putResource).toHaveBeenCalledTimes(2);
@@ -1169,15 +1169,15 @@ describe('retaining only the open documents resources (E2-47)', () => {
   it("frees the replaced document's resources in the module before the next document's are put", async () => {
     const module = spied();
     const { sdk: worker } = connect(module);
-    const retainer = createResourceRetainer({ retain: (keep) => worker.retainResources(keep) });
+    const retainer = createResourceRetainer({ retain: (keep) => worker.engine.retainResources(keep) });
     const sdk = retainer.wrap(worker);
     const [a, b] = [smallPng(40, 3_000), smallPng(200, 3_000)];
     const open = { session: 1, document: labelWith(a) };
     retainer.open(() => open);
-    await sdk.validate(open.document);
+    await checked(sdk, open.document);
     open.session = 2;
     open.document = labelWith(b);
-    await sdk.validate(open.document);
+    await checked(sdk, open.document);
     const order = (name: 'putResource' | 'retainResources', index: number) =>
       module[name].mock.invocationCallOrder[index];
     // The list of the open document went first, B's alone, and only then B's put.
@@ -1190,7 +1190,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
     // A, opened again, is put again: no call of B named it.
     open.session = 3;
     open.document = labelWith(a);
-    await sdk.validate(open.document);
+    await checked(sdk, open.document);
     expect(module.putResource.mock.calls.map(([sha256]) => sha256)).toEqual([a.sha256, b.sha256, a.sha256]);
     retainer.dispose();
   });
@@ -1210,13 +1210,14 @@ describe('retaining only the open documents resources (E2-47)', () => {
     const image = smallPng(90, 2_000);
     const path = [0, 'resources', 0, 'dataBase64'];
     const put = { puts: [{ key: image.sha256, data: image.data }], shared: [{ path, key: image.sha256 }] };
-    await client.call('validate', [[labelWith(image)], [], put]);
+    // The wire's arguments: the call's, and the resources the page shares (story E2-31).
+    await client.call('validateCanonical', [[labelWith(image)], put]);
     expect(module.putResource).toHaveBeenCalledOnce();
-    await client.call('retainResources', [[[]], [], { puts: [], shared: [] }]);
+    await client.call('retainResources', [[[]], { puts: [], shared: [] }]);
     module.validateDocument.mockClear();
     const document = labelWith({ ...image, data: '' });
     await expect(
-      client.call('validate', [[document], [], { puts: [], shared: [{ path, key: image.sha256 }] }]),
+      client.call('validateCanonical', [[document], { puts: [], shared: [{ path, key: image.sha256 }] }]),
     ).rejects.toEqual(
       expect.objectContaining({ code: 'resource.missing', details: { field: '/0/resources/0/dataBase64' } }),
     );
@@ -1226,13 +1227,13 @@ describe('retaining only the open documents resources (E2-47)', () => {
   it('frees the current document before a file that replaces it is checked, and keeps it on a failed open', async () => {
     const module = spied();
     const { sdk: worker } = connect(module);
-    const retainer = createResourceRetainer({ retain: (keep) => worker.retainResources(keep) });
+    const retainer = createResourceRetainer({ retain: (keep) => worker.engine.retainResources(keep) });
     const sdk = retainer.wrap(worker);
     const [a, b] = [smallPng(40, 3_000), smallPng(200, 3_000)];
     const open = { session: 1, document: labelWith(a) };
     const source = () => open;
     retainer.open(source);
-    await sdk.validate(open.document);
+    await checked(sdk, open.document);
     // The open path: `replacing`, then the file's check (`validateCanonical`), then the replace.
     const leaving = retainer.replacing(source);
     const file = new File([await serializeDocument(labelWith(b), emptyCarry())], 'next.mbs.json', {
@@ -1242,7 +1243,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
     open.session = 2;
     open.document = opened.document;
     leaving();
-    await sdk.validate(open.document);
+    await checked(sdk, open.document);
     const order = (name: 'putResource' | 'retainResources', index: number) =>
       module[name].mock.invocationCallOrder[index];
     expect(module.putResource.mock.calls.map(([sha256]) => sha256)).toEqual([a.sha256, b.sha256]);
@@ -1253,8 +1254,8 @@ describe('retaining only the open documents resources (E2-47)', () => {
     const failing = retainer.replacing(source);
     await expect(openDocument(new File(['{'], 'broken.mbs.json'), sdk)).rejects.toThrow();
     failing();
-    await sdk.validate(open.document);
-    await sdk.validate(open.document);
+    await checked(sdk, open.document);
+    await checked(sdk, open.document);
     expect(module.putResource.mock.calls.map(([sha256]) => sha256)).toEqual([a.sha256, b.sha256, b.sha256]);
     retainer.dispose();
   });
@@ -1266,7 +1267,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
     let first = true;
     const call = worker[method] as (...args: unknown[]) => Promise<unknown>;
     // A short debounce: the list after the job comes in 10 ms, not a second.
-    const retainer = createResourceRetainer({ retain: (keep) => worker.retainResources(keep), interval: 10 });
+    const retainer = createResourceRetainer({ retain: (keep) => worker.engine.retainResources(keep), interval: 10 });
     const sdk = retainer.wrap({
       ...worker,
       [method]: async (...args: unknown[]) => {
@@ -1328,13 +1329,16 @@ describe('retaining only the open documents resources (E2-47)', () => {
     };
     await materializeBatchPages(document, sdk, []);
     expect(module.materialize).toHaveBeenCalledTimes(3);
-    expect(module.putResource).toHaveBeenCalledOnce();
+    // Since story E3-21b the page sends the template without its bytes (`templateDocument`), which filling a record
+    // does not read: nothing is put, before or after the list sent mid-job.
+    expect(module.putResource).not.toHaveBeenCalled();
   }, 20_000);
 
+  // Since story E3-21b the print is the engine's `planPrint` of a v6 `PrintSource`, in parts (E2-45a, E3-05).
   it('keeps the labels of a print rendered in parts while another document opens between two parts', async () => {
     const module = spied();
     const { sdk: worker } = connect(module);
-    const retainer = createResourceRetainer({ retain: (keep) => worker.retainResources(keep), interval: 10 });
+    const retainer = createResourceRetainer({ retain: (keep) => worker.engine.retainResources(keep), interval: 10 });
     cleanups.push(() => retainer.dispose());
     const sdk = retainer.wrap(worker);
     const open = { session: 1, document: label() as unknown };
@@ -1367,42 +1371,6 @@ describe('retaining only the open documents resources (E2-47)', () => {
     // Once the print has ended, the artwork goes with the next list.
     await vi.waitFor(() => expect(module.retainResources.mock.calls.at(-1)).toEqual(['[]']), { timeout: 2_000 });
     // 20 labels rendered and planned, and every printer's plan of one: about 3 s here, more on a loaded runner.
-  }, 20_000);
-
-  it('keeps the documents of a v6 print rendered in parts while another document opens between two parts (E3-05)', async () => {
-    const module = spied();
-    const { sdk: worker } = connect(module);
-    const retainer = createResourceRetainer({ retain: (keep) => worker.retainResources(keep), interval: 10 });
-    cleanups.push(() => retainer.dispose());
-    const sdk = retainer.wrap(worker);
-    const open = { session: 1, document: label() as unknown };
-    retainer.open(() => open);
-    // A converted golden with three images, which the printer module plans on this Brother printer.
-    const golden = sdkGolden('images');
-    const hashes = (golden.resources ?? []).map(({ sha256 }) => sha256).sort();
-    expect(hashes).toHaveLength(3);
-    // Two parts: another document replaces the open one while the first draws, so its list goes before the second.
-    const render = module.renderMonoPageV6.getMockImplementation()!;
-    let replaced = false;
-    module.renderMonoPageV6.mockImplementation((...args: unknown[]) => {
-      if (!replaced) {
-        replaced = true;
-        open.session = 2;
-        open.document = defaultDocument();
-        retainer.changed();
-      }
-      return render(...args);
-    });
-    const documents = Array.from({ length: PRINT_PART_DOCUMENTS + 4 }, () => structuredClone(golden));
-    await sdk.planPrintV6({ documents }, 'ql-1100', { copies: 1, batch: true });
-    expect(replaced).toBe(true);
-    expect(module.renderMonoPageV6).toHaveBeenCalledTimes(documents.length);
-    // The list sent between the parts kept the golden's images: the second part put nothing.
-    const listed = module.retainResources.mock.calls.map(([keep]) => (JSON.parse(keep as string) as string[]).sort());
-    expect(listed.at(-1)).toEqual(hashes);
-    expect(module.putResource).toHaveBeenCalledTimes(hashes.length);
-    // Once the print has ended, the images go with the next list.
-    await vi.waitFor(() => expect(module.retainResources.mock.calls.at(-1)).toEqual(['[]']), { timeout: 2_000 });
   }, 20_000);
 
   it('keeps the labels of a print batch until its last job', async () => {
@@ -1463,7 +1431,7 @@ describe('retaining only the open documents resources (E2-47)', () => {
         expect(module.putResource).toHaveBeenCalledTimes(2);
         // A retain that frees A: the worker answers B's refused key, so the next call puts B in its one message, which
         // now fits, and the module reads it from its store.
-        await sdk.retainResources([b.sha256]);
+        await sdk.engine.retainResources([b.sha256]);
         traffic.sent.length = 0;
         expect(await sdk.exportPng(second)).toEqual(await inline.exportPng(second));
         expect(traffic.sent).toHaveLength(1);

@@ -86,8 +86,8 @@ async function openReader(page: Page) {
       const engine = await import(`${base}packages/studio-editor/dist/engine/index.js`);
       const studio = await import(glue);
       await studio.default();
-      const methods = engine.createStudioMethods(studio);
-      const validate = (json: Uint8Array) => methods.validateV6(json, { container: 'package' });
+      const local = engine.createLocalEngine(studio);
+      const validate = (json: Uint8Array) => local.validate(json, { container: 'package' });
       type Options = { mode?: 'eager' | 'lazy'; localHeaders?: 'first' | 'beside'; firstPage?: number; sinks?: object };
       /** What the reader gives for a source: in lazy mode after reading every resource, as eager mode does at open. */
       const read = async (source: unknown, options: Options = { mode: 'eager' }) => {

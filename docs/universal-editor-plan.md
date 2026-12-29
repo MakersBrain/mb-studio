@@ -1325,7 +1325,11 @@ questions of E3-21's review (decisions 16 and 17 of the
   clamped. This amends "labels unchanged" for E3-21 and the bullet above.
   E3-21b also fixes a v5 renderer fault the review's figures showed: a
   rotated element's ink beyond the canvas was lost before it was turned,
-  cutting the end of a steep diagonal line near the label's edge.
+  cutting the end of a steep diagonal line near the label's edge. Decision
+  19 of the E3 stories names what that fix changes: rotated elements print
+  whole at the edge, a wide rotated stroke keeps its ends and corners, the
+  label's first column and row are read as any other, and a rotated part
+  needing a layer past 100 million pixels is refused as too large.
 
 Proposed in section 3, to confirm:
 
@@ -4753,6 +4757,36 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   does not name; `editor.spec.ts`'s asset drag test fails here on main
   too, and `local-api-process.spec.ts` needs cargo, which the web shell
   lacks.
+- 2026-12-29 — E3 decision 18, taken by an agent for the owner: derived
+  columns use the call's locale and date (option A, widened). From E3-22
+  every output computes a derived column in the browser's language and on
+  today's date in the browser's time zone, as the batch print did, where
+  the single-label outputs and the sheet panel used English and
+  1970-01-01, the evaluator's defaults for a call that names neither;
+  E3-22's new task 6 gives the canvas, the data panel, the template syntax
+  panel, the data sheet and the data mapping the same locale and date, so
+  `{{@date}}` shows today's date on the canvas. Only a derived column with
+  `{{@date}}`, or with `number:` or `decimals:` in a French browser,
+  changes; no fixture, golden, thermal record or visual baseline moves.
+  The E3 stories record question and decision 18 and amend E3-22 and
+  shared criterion 2.
+- 2026-12-29 — E3 decision 19, taken by an agent for the owner (review of
+  mb-studio-sdk #47, E3-21b task 6): the fix of the v5 turn is accepted
+  with everything it changes, each named. A rotated element prints whole
+  at the label's edges (decision 17's fault). The square a part is turned
+  onto holds its stroke's reach, so a rotated line's ends and a rotated
+  triangle outline's corners, from an outline 4 to 8 dots wide (0.5 to
+  1 mm at 203 dpi), and a rotated rectangle outline wider than its box's
+  shorter side, print as unturned. The label's first column and row are
+  read as any other: a 20 by 2.1 mm bar at x = 0 turned 90 degrees prints
+  2,720 dots for 2,703. The review line prints 390 dots, its first row
+  from (1.876, 1.876) mm and its ink from (1.751, 1.876) mm, for decision
+  17's computed 388. A rotated part needing a layer past 100 million
+  pixels is refused as too large, as an A3 page at 600 dpi with a
+  background turned 45 degrees is, where it printed with blank corners.
+  Only dots are added; no corpus label, thermal record, plan record or
+  golden changes. mb-studio sees it at its re-pin past #47 (E3-21b's
+  mb-studio PR), mb-printer-cli at its next re-pin from 040947a.
 - 2026-12-29 — Export SVG draws barcodes at their box's width (a fix found
   in the review of E4-08). The export read `encodeBarcode`'s pattern as one
   run width a character, which only Code 128's is: EAN-13 and UPC-A give
@@ -4821,3 +4855,70 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   and the three exports match the canvas; the thermal print changes at
   E4-22 and Export PDF at E4-28. Not run here: Firefox, WebKit and the
   visual baselines, none of which shows a gradient, pattern or shape.
+- 2026-12-29 — E3-21b is done in mb-studio, with the Studio SDK pinned at
+  the merge of its task 6 (MakersBrain/mb-studio-sdk#47, `946573c`, after
+  E4-06, E4-10 to E4-14, #48, E4-11 and E4-13), past E4-50's `32fe1ef`, its
+  ancestor. The Studio module is 4,833,131 bytes raw and 1,395,611 brotli,
+  from 3,456,581 and 977,294 at `499590d`, for the text layout behind
+  `measureText` (within E2-05's 6.1 MB raw and 2.0 MB brotli); the PDF
+  module is 3,496,554 and 1,329,039, from 3,496,167 and 1,328,736.
+  `STUDIO_ERROR_CODES` gains `layout.font_unreadable`,
+  `layout.font_too_large`, `layout.out_of_range` and `layout.bitmap_pending`
+  (indices 52 to 55); `measureText` is not wired (E4-15), so the editor's
+  `Engine` still throws `engine.unknown` for it. The error fixture's runner
+  puts a case's fonts (`puts`) into the store first. The generated types
+  change only by the schema's comments on gradients and patterns, the
+  package reference only by its pin, and no corpus raster or plan changes.
+  The editor reaches the engine through one object, `createEditorEngine`
+  (`engine/editor-engine.ts`): the engine worker's method table names its
+  methods as `Engine` does (`engine/engine-methods.ts`, from
+  `document-methods.ts`, so `render`, `exportPdf` and `materializeRecord`
+  are `renderPage`, `export` and `materialize` on the wire), and
+  `engine/module-engine.ts` (from `v6-methods.ts`) gives the `Engine`'s
+  methods over the modules; `createLocalEngine` makes it on one host. A call
+  that fills records gets `templateOptions()` where it names neither, once
+  per print job. The adapter (`BrowserSdk`) stays the call sites' API, over
+  `sdk.engine`: `validateV6` and `StudioValidator` are gone, and the Sheets
+  preview validates with `validate` and `{ container: 'package' }`; La Poste
+  goes through `importLaPoste`, the adapter keeping 8 stamps and importing a
+  slot again at 203 dpi with `pages: [sourcePage]`, each slot's label the
+  stamp's PNG, with no v4 document; a La Poste PDF of 64 KiB or more is
+  shared with the worker by hash; PDF import goes through `importPdf`, whose
+  grey PNG has E3-05's pixels in other bytes; the sheet plan goes through
+  `planSheet` with `sheetImposition` in micrometres and the layout's id; and
+  a print through `planPrint`, a batch the printer module refuses still
+  refused from blank pages (`planPages`). Tests: `engine-object.test.ts`
+  holds the criteria (no bridge name in packages or apps; no v5 renderer,
+  plan or PDF import called, by source, by type, and with every adapter call
+  in one host and through the worker on modules whose v5 functions throw; La
+  Poste and PDF import against E3-05's records; the sheet plans against the
+  v5 `planSheet`), and `check:v6-corpus` replays the plan records through
+  the editor's print from the goldens and from the v5 files. The review line
+  prints 390 dots, its first row 15 from dot 15, (1.876, 1.876) mm, its ink
+  and measure from (1.751, 1.876) mm, as the same line 1 mm right moved 8
+  dots left (`line-box.test.ts`); both routes of that line print 390 for
+  374, and its dashed outline 187 for 178, the 9 dots of its top-left end,
+  which decision 19's record does not name. The emulator print ran: through
+  the editor's print path (`DirectPrintRoute` over the adapter, now the
+  `Engine`'s `planPrint`, and `WebUsbTransport` on the emulator's raw port)
+  into `mb-printer-linux` (profile `ql-1110nwbc`, loopback, no Bluetooth or
+  mDNS), the review line and the same line 1 mm right as one batch on the 62
+  mm roll printed 390 dots each, equal dot for dot to the plan and to the
+  engine's page at one column offset, its first row 15 from dot 15; on 62 by
+  29 mm die-cut, which the printer module plans at its own raster, both
+  equal the plan. E3-21's four cases printed again as E3-21 recorded them.
+  Every page was drawn by `renderMonoPageV6`, and the print called no v5
+  function. Not run here: the visual baselines (Docker; none should change,
+  as their label has no rotated element), Firefox and WebKit, and
+  `local-api-process.spec.ts` (no cargo in the web shell);
+  `editor.spec.ts`'s asset drag test fails here on main too. From the
+  review: an SDK of `createPrinterSdk` or `createWorkerSdk` no longer
+  answers `evaluate`, `fields` and `resolveRecord` itself, so
+  `printingTemplateHosts` takes `sdk.engine.templates` where the services
+  give no `templates` (an embedder's `printing: { sdk }`, `LabelEditor`'s
+  deprecated props); the worker pads a wire call's left-out arguments before
+  its signal; and tests hold a one-host print's resources read from the
+  index in every part, and a La Poste stamp inspected again becoming the
+  newest. `38651b1a` carries this PR's two file renames, so it does not
+  build alone, and `e1148cdb` ends with a `Co-Authored-By` line; both are
+  pushed and stay.

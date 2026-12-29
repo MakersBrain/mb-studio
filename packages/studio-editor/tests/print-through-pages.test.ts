@@ -12,13 +12,13 @@ import {
   createPrinterMethods,
   createPrinterSdk,
   parseBuildInfo,
-  PRINT_PART_DOCUMENTS,
   type BrowserSdk,
   type PrinterSdkWasm,
   type SdkMonoPage,
   type SdkProtocolPlan,
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
+import { PRINT_PART_DOCUMENTS } from '../src/engine/module-engine.js';
 import { toSdkPlan } from '../src/engine/sdk-executor.js';
 import { adaptSdkProtocolPlan, type PrinterDefinition } from '../src/engine/sdk-types.js';
 import { StudioSdkError } from '../src/engine/studio-errors.js';
@@ -165,7 +165,8 @@ function documentJson(id: string): string {
   return text;
 }
 
-const studio = studioNode as unknown as StudioSdkWasm;
+/** The module, with the v5 page render the editor no longer calls (story E3-21b), which it still exports. */
+const studio = studioNode as unknown as StudioSdkWasm & { renderMonoPage(documentJson: string): SdkMonoPage };
 const printerModule = printerNode as unknown as PrinterSdkWasm;
 /** What the modules were asked and gave through the adapter, for one call. */
 interface Seen {

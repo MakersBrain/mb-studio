@@ -22,7 +22,7 @@ import {
 import { resourceMissingError } from '../src/engine/resource-store.js';
 import type { SheetDiagnostic } from '../src/engine/sdk-types.js';
 import { STUDIO_ERROR_CODES, StudioSdkError, studioError, withStudioErrors } from '../src/engine/studio-errors.js';
-import { createV6Methods, type PdfV6Module, type StudioV6Module } from '../src/engine/v6-methods.js';
+import { createModuleMethods, type PdfEngineModule, type StudioEngineModule } from '../src/engine/module-engine.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { withElements } from './helpers/text.js';
@@ -48,6 +48,11 @@ interface ErrorCase {
   error: EngineError;
   /** A test-build feature the case needs (`small-store`, story E2-47): the shipped build skips it. */
   feature?: string;
+  /**
+   * `putResource`'s argument triples, in the fixture's forms, to put into the module's store before the call (story
+   * E4-14): the fonts a `measureText` case reads from the store alone.
+   */
+  puts?: unknown[][];
 }
 interface ErrorFixture {
   codes: { code: string; message: string }[];
@@ -96,6 +101,12 @@ function readForms(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, readForms(item)]));
 }
 
+/** Puts a case's resources into the Studio module's store (story E4-14), where its call reads them. */
+function putCase(test: ErrorCase) {
+  for (const put of test.puts ?? [])
+    studio.putResource(...(readForms(put) as Parameters<StudioSdkWasm['putResource']>));
+}
+
 /** What `call` threw; the test fails if it returned. */
 function thrown(call: () => unknown): unknown {
   try {
@@ -136,6 +147,7 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
   it('rejects every case with an EngineError of the fixture, which holds no value of the request', () => {
     const codes = new Set(fixture.cases.filter((test) => test.feature !== undefined).map((test) => test.error.code));
     for (const test of shipped) {
+      putCase(test);
       const error = thrown(() => moduleOf(test)[test.export](...(readForms(test.args) as unknown[])));
       expect(isEngineError(error), test.name).toBe(true);
       expect(error, test.name).toEqual(test.error);
@@ -180,6 +192,7 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
   it("throws each from the adapter as a StudioSdkError that reads as the code's message", () => {
     const adapted = { studio: withStudioErrors(studio), pdf: withStudioErrors(pdf) };
     for (const test of shipped) {
+      putCase(test);
       const module = moduleOf(test) === pdf ? adapted.pdf : adapted.studio;
       const error = thrown(() => module[test.export](...(readForms(test.args) as unknown[])));
       expect(error, test.name).toBeInstanceOf(StudioSdkError);
@@ -252,13 +265,13 @@ describe("the v6 imports give the importer's rejections as engine errors (E3-51)
     message: messages.get('pdf.too_large')!,
     details: { limit: 'memory' },
   };
-  /** The v6 methods, on no Studio module (the imports never reach it), whose PDF importer runs `answer` for each call. */
+  /** The engine's methods, on no Studio module (the imports never reach it), whose PDF importer runs `answer`. */
   const methods = (answer: (options: PdfCallOptions) => Promise<never>) => {
-    const importer: PdfV6Module = {
+    const importer: PdfEngineModule = {
       importPdf: (_bytes, _options, options = {}) => answer(options),
       importLaPoste: (_bytes, _options, options = {}) => answer(options),
     };
-    return createV6Methods({} as StudioV6Module, async () => importer);
+    return createModuleMethods({} as StudioEngineModule, { loadPdf: async () => importer });
   };
   const imports = (v6: ReturnType<typeof methods>) => [
     (call?: { signal: AbortSignal }) => v6.importPdf(sheet, { dpi: 72 }, call),
@@ -355,7 +368,7 @@ describe('through the engine worker (E2-36)', () => {
     // One aborts the module at its 512 MiB, the other asks for more than it can address (a capacity overflow).
     for (const name of ['content-3gib.pdf', 'jpeg-65535.pdf']) {
       const bomb = sdkBytes(`fixtures/pdf-bombs/${name}`);
-      const refused = await failure(sdk.importPdf(bomb, { dpi: 300 }));
+      const refused = await failure(sdk.engine.importPdf(bomb, { dpi: 300 }));
       expect(isEngineError(refused), name).toBe(true);
       expect(refused, name).toEqual({
         version: 1,
@@ -368,7 +381,7 @@ describe('through the engine worker (E2-36)', () => {
       expectStudioError(await failure(sdk.importFirstPdfPage(bomb, 300)), 'pdf.too_large');
       expectStudioError(await failure(sdk.inspectLaPoste(bomb, 'L24A')), 'pdf.too_large');
       // The engine worker did not stop: the next imports read their PDF.
-      expect((await sdk.importPdf(vector, { dpi: 72, pages: [1] })).pages).toHaveLength(1);
+      expect((await sdk.engine.importPdf(vector, { dpi: 72, pages: [1] })).pages).toHaveLength(1);
       expect((await sdk.inspectLaPoste(vector, 'L24A')).length).toBeGreaterThan(0);
     }
     expect(await sdk.validate(defaultDocument())).toEqual({ valid: true, errors: [] });
@@ -382,14 +395,14 @@ describe('through the engine worker (E2-36)', () => {
     const before = started.length;
     hold = true;
     const controller = new AbortController();
-    const cancelled = failure(sdk.importPdf(vector, { dpi: 72, pages: [1] }, { signal: controller.signal }));
+    const cancelled = failure(sdk.engine.importPdf(vector, { dpi: 72, pages: [1] }, { signal: controller.signal }));
     await vi.waitFor(() => expect(started).toHaveLength(before + 1), { timeout: 10_000 });
     hold = false;
     controller.abort();
     expect(await cancelled).toEqual(cancelledError());
     // The page's cancel reached the importer in the engine worker, which terminated the call's worker.
     await started[before].exited;
-    expect((await sdk.importPdf(vector, { dpi: 72, pages: [1] })).pages).toHaveLength(1);
+    expect((await sdk.engine.importPdf(vector, { dpi: 72, pages: [1] })).pages).toHaveLength(1);
     expect(started).toHaveLength(before + 2);
   });
 

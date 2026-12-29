@@ -33,7 +33,11 @@ import { insertElement } from '../src/core/insert.js';
 import { resizeElement, resizeElements } from '../src/core/commands.js';
 import { drawnLinePlacement } from '../src/core/geometry/canvas-geometry.js';
 import { drawingScale } from '../src/core/geometry/line-geometry.js';
-import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { engineDocument } from '../src/engine/engine-document.js';
+import { printPages } from '../src/engine/module-engine.js';
+import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
+import { documentTexts } from '../src/engine/sdk-document.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-52. A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline: the line of
@@ -121,9 +125,10 @@ describe('a line whose box has a height (story E3-52)', () => {
     expect(await serializeDocument(document, carry)).toBe(text);
     // Both routes print the file's box, its diagonal, as before.
     expect(routes(document, carry)).toBe(484);
-    // Without it, as once the line is edited, they print the line the model holds: the same place, other dots.
+    // Without it, as once the line is edited, they print the line the model holds: the same place, other dots. Since
+    // mb-studio-sdk#47 (E3-21b, decision 19) the turn keeps the end nearest the left edge: 390 dots, where it was 374.
     const { lineBoxes: _boxes, ...edited } = document;
-    expect(routes(edited, carry)).toBe(374);
+    expect(routes(edited, carry)).toBe(390);
   });
 
   it.each([
@@ -203,8 +208,9 @@ describe('a line whose box has a height (story E3-52)', () => {
       height: 300,
       rotationMillidegrees: 45000,
     });
-    // The whole 0.3 mm outline, dashed, where a box of no height would cut the drawing to a one-dot row.
-    expect(routes(dashed, carry)).toBe(178);
+    // The whole 0.3 mm outline, dashed, where a box of no height would cut the drawing to a one-dot row. Since
+    // mb-studio-sdk#47 (E3-21b, decision 19) the turn keeps the dashes past the left edge before it: 187, where it was 178.
+    expect(routes(dashed, carry)).toBe(187);
   });
 
   it('saves its bytes again after undo, and the edit after redo', async () => {
@@ -296,6 +302,69 @@ describe('a line whose box has a height (story E3-52)', () => {
     expect(line(document).transform).toEqual({ x: 4997, y: 9999, width: 20006, height: 2, rotation: 1432 });
     expect(await serializeDocument(document, carry)).toBe(text);
     expect(routes(document, carry)).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * Story E3-21b, decision 19 of the E3 stories: the review line of E3-52 once edited, as the model holds it (a 16.97 mm
+ * line at 45 degrees in a box of no height), through the editor's print: `engineDocument`, then the engine's page of a
+ * print (`printPages`, `renderMonoPageV6`), at 203 dpi; and its measure through the adapter. Figures in dots, from the
+ * top left, and in millimetres, a dot being 25.4 / 203 mm.
+ */
+describe("the review line through the editor's print (story E3-21b)", () => {
+  const studio = studioNode as unknown as StudioSdkWasm;
+  const DOT_MM = 25.4 / 203;
+  /** The dots of `document`'s print page, as `[column, row]`, row by row. */
+  async function dots(document: LabelDocument) {
+    const [page] = printPages(studio, { documents: [engineDocument(document, await documentTexts(document))] });
+    const stride = Math.ceil(page.width / 8);
+    const found: [number, number][] = [];
+    for (let row = 0; row < page.height; row++)
+      for (let column = 0; column < page.width; column++)
+        if (page.pixels[row * stride + (column >> 3)] & (0x80 >> (column & 7))) found.push([column, row]);
+    return found;
+  }
+  /** A dot's top or left edge in millimetres, in whole micrometres cut down, as the measure and decision 19 give it. */
+  const mm = (dot: number) => Math.floor(dot * DOT_MM * 1000) / 1000;
+  /** What the criterion reads of the line's print and measure. */
+  async function figures() {
+    const { document } = await open();
+    const { lineBoxes: _boxes, ...edited } = document;
+    const printed = await dots(edited);
+    const [firstColumn, firstRow] = printed[0];
+    const inkLeft = Math.min(...printed.map(([column]) => column));
+    // The same line 1 mm to the right.
+    const shape = line(edited);
+    const moved = patchElement('line', { transform: { ...shape.transform, x: shape.transform.x + 1000 } }).apply(
+      edited,
+    );
+    const movedDots = await dots(moved);
+    const measured = (await studioMethods(studio).measure(edited)).elements.find(
+      (element) => element.sourceElementId === 'line',
+    )!;
+    return {
+      dots: printed.length,
+      firstRow,
+      firstRowStart: [mm(firstColumn), mm(firstRow)],
+      inkStart: [mm(inkLeft), mm(firstRow)],
+      measureStart: [Number(measured.bounds.x.toFixed(3)), Number(measured.bounds.y.toFixed(3))],
+      movedEightLeft: JSON.stringify(movedDots.map(([column, row]) => [column - 8, row])) === JSON.stringify(printed),
+    };
+  }
+
+  // mb-studio-sdk#47 draws a rotated v5 part whole. Before it, at 499590d, the turn lost the end nearest the left
+  // edge: 374 dots, whose first row, row 19, started at (2.377, 2.377) mm and whose ink started at (2.252, 2.377) mm.
+  it('prints its top-left end where the canvas shows it, 390 dots, as the same line 1 mm right (decision 19)', async () => {
+    expect(await figures()).toEqual({
+      dots: 390,
+      // Its first row, row 15, starts at dot 15, (1.876, 1.876) mm, where the canvas's drawing starts.
+      firstRow: 15,
+      firstRowStart: [1.876, 1.876],
+      // v5's square brush, 3 dots wide for 0.3 mm, reaches one dot further left in row 16.
+      inkStart: [1.751, 1.876],
+      measureStart: [1.751, 1.876],
+      movedEightLeft: true,
+    });
   });
 });
 
@@ -477,8 +546,14 @@ const FLAT_LINES = [
 ] as const;
 
 describe('a drawn line of no height that another writer saved (story E3-52)', () => {
-  /** The outputs' print since E3-21: the page `renderMonoPageV6` draws from the document sent as v6. */
-  const sdk = createStudioMethods(studioNode as unknown as StudioSdkWasm);
+  /**
+   * The outputs' print since E3-21: the page `renderMonoPageV6` draws from the document sent as v6, as the engine
+   * renders a print's pages where it plans them (`printPages`, story E3-21b).
+   */
+  const print = async (document: LabelDocument) =>
+    printPages(studioNode as unknown as StudioSdkWasm, {
+      documents: [engineDocument(document, await documentTexts(document))],
+    });
   const DOT = 25400 / 203;
   const dots = (bytes: string) =>
     [...Buffer.from(bytes, 'hex')].reduce((sum, byte) => sum + byte.toString(2).replaceAll('0', '').length, 0);
@@ -509,7 +584,7 @@ describe('a drawn line of no height that another writer saved (story E3-52)', ()
       // The outputs send v6 since E3-21, which has no place for the file's box (decision 17 of the E3 stories): the
       // print draws the line's outline, inking only rows the outline, from its middle less to more half its width,
       // covers, and at least one.
-      const [page] = await sdk.renderMonoPages([document]);
+      const [page] = await print(document);
       const middle = box.y + box.height / 2;
       const covered = (row: number) => row * DOT < middle + width / 2 && (row + 1) * DOT > middle - width / 2;
       const v6 = [...pageRows(page).keys()];

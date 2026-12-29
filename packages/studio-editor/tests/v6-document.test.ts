@@ -4,12 +4,7 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import { describe, expect, it } from 'vitest';
 import { cutName, toV6Document } from '../src/core/v6-document.js';
 import { combinedDocument, engineDocument, outputProfile, sheetProfile } from '../src/engine/engine-document.js';
-import {
-  createPrinterSdk,
-  createStudioMethods,
-  type PrinterSdkWasm,
-  type StudioSdkWasm,
-} from '../src/engine/printer-sdk-adapter.js';
+import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { StudioSdkError } from '../src/engine/studio-errors.js';
 import type { StudioDocument } from '../src/model/generated.js';
 import {
@@ -20,6 +15,7 @@ import {
   type LabelElement,
   type TextElement,
 } from '../src/model/model.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-21: the one step from the editor's model to a document v6 accepts (`toV6Document`), which the outputs send
@@ -28,7 +24,7 @@ import {
  */
 const studio = studioNode as unknown as StudioSdkWasm;
 const printers = printerNode as unknown as PrinterSdkWasm;
-const validate = createStudioMethods(studio).validateV6;
+const validate = studioMethods(studio).engine.validate;
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 /** A name of 300 code points, outside the Basic Multilingual Plane, as 600 UTF-16 code units. */
 const LONG = '\u{1D400}'.repeat(300);

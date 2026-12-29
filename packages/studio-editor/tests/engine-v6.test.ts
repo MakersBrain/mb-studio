@@ -9,14 +9,13 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { resolveRecord as typescriptResolveRecord, resolvedRecords } from '../src/core/template/derived.js';
 import { documentFields, documentInputs } from '../src/core/template/placeholders.js';
 import { storedData } from '../src/core/v5-data.js';
-import { MAX_DOCUMENT_BYTES } from '../src/engine/document-methods.js';
+import { MAX_DOCUMENT_BYTES } from '../src/engine/engine-methods.js';
 import { isEngineError, type DataRecord, type EngineError, type RgbaImage } from '../src/engine/engine.js';
 import { createInlineHost } from '../src/engine/inline-host.js';
 import { openPackage } from '../src/engine/package/reader.js';
 import { bytesSource } from '../src/engine/package/source.js';
 import {
   createPrinterMethods,
-  createStudioMethods,
   parseBuildInfo,
   type PrinterSdkWasm,
   type StudioSdkWasm,
@@ -29,6 +28,7 @@ import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { pagesPackage } from './helpers/package/cases.js';
 import { sdkFolder } from './helpers/package/sdk.js';
 import { withElements } from './helpers/text.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-04: the v6 methods of the `Engine` on the Studio module's Node build, inline (`fields` and `resolveRecord`)
@@ -159,7 +159,7 @@ afterAll(() => {
 const inline = createInlineHost(studio);
 const worker = connect();
 /** The adapter in one host, as `createPrinterSdk` makes it. */
-const oneHost = createStudioMethods(studio);
+const oneHost = studioMethods(studio);
 
 /**
  * The code of the engine's error for each failure of the TypeScript evaluator, by its message up to the first colon
@@ -214,7 +214,7 @@ describe('fields and resolveRecord give what the TypeScript gives, inline and in
       derived: inputs.derived.map(({ name: column, expression }) => ({ name: column, expression })),
     };
     expect(inline.fields(v6Of.get(name)!)).toEqual(expected);
-    expect(await worker.fields(v6Of.get(name)!)).toEqual(expected);
+    expect(await worker.engine.templates.worker.fields(v6Of.get(name)!)).toEqual(expected);
   });
 
   it.each(documents.map((entry) => entry.name).filter((name) => editorOf.get(name)!.data?.records.length))(
@@ -228,7 +228,11 @@ describe('fields and resolveRecord give what the TypeScript gives, inline and in
         const records = editor.data!.records;
         const engines = [
           await outcome(() => records.map((record) => inline.resolveRecord(document, record, options))),
-          await outcome(() => Promise.all(records.map((record) => worker.resolveRecord(document, record, options)))),
+          await outcome(() =>
+            Promise.all(
+              records.map((record) => worker.engine.templates.worker.resolveRecord(document, record, options)),
+            ),
+          ),
         ];
         for (const engine of engines) expect(asTypescript(engine), `${name}, lenient ${lenient}`).toEqual(typescript);
       }
@@ -244,7 +248,9 @@ describe('fields and resolveRecord give what the TypeScript gives, inline and in
       const options = { locale: test.locale, currentDate: test.currentDate, lenient };
       const typescript = typescriptOutcome(() => typescriptResolveRecord(editor.data, record, options));
       expect(asTypescript(await outcome(() => inline.resolveRecord(document, record, options)))).toEqual(typescript);
-      expect(asTypescript(await outcome(() => worker.resolveRecord(document, record, options)))).toEqual(typescript);
+      expect(
+        asTypescript(await outcome(() => worker.engine.templates.worker.resolveRecord(document, record, options))),
+      ).toEqual(typescript);
     }
   });
 
@@ -271,19 +277,21 @@ describe('the worker answers evaluate as the inline host does (E3-22)', () => {
 
   it.each(corpus.cases.map((entry) => [entry.name, entry] as const))('%s', async (_, entry) => {
     const context = { record: entry.fields, locale: entry.locale, currentDate: entry.date };
-    expect(await outcome(() => worker.evaluate(entry.template, context))).toEqual(
+    expect(await outcome(() => worker.engine.templates.worker.evaluate(entry.template, context))).toEqual(
       await outcome(() => inline.evaluate(entry.template, context)),
     );
   });
 
   it("sends now as currentDate, rejects with the module's error and with engine.cancelled", async () => {
     const now = new Date('2027-03-04T23:30:00Z');
-    expect(await worker.evaluate('{{@date}}', { record: {}, now })).toBe('2027-03-04');
-    expect(await outcome(() => worker.evaluate('{{nobody}}', { record: {} }))).toEqual({
+    expect(await worker.engine.templates.worker.evaluate('{{@date}}', { record: {}, now })).toBe('2027-03-04');
+    expect(await outcome(() => worker.engine.templates.worker.evaluate('{{nobody}}', { record: {} }))).toEqual({
       error: expect.objectContaining({ version: 1, code: 'template.unknown_field' }) as unknown,
     });
     const aborted = { signal: AbortSignal.abort() };
-    expect(await outcome(() => worker.evaluate('{{a}}', { record: { a: 'b' } }, aborted))).toEqual({
+    expect(
+      await outcome(() => worker.engine.templates.worker.evaluate('{{a}}', { record: { a: 'b' } }, aborted)),
+    ).toEqual({
       error: expect.objectContaining({ version: 1, code: 'engine.cancelled' }) as unknown,
     });
   });
@@ -302,7 +310,7 @@ describe("the worker's renderPage gives each converted golden its thermal record
     );
     // Through the worker, whose store holds the resources, and in one host, which sends them in the call.
     for (const sdk of [worker, oneHost]) {
-      const page = await sdk.renderPage(copy(document), test.page, options);
+      const page = await sdk.engine.renderPage(copy(document), test.page, options);
       expect(rasterOf(page)).toEqual(expected);
       expect(page.dpi).toBe(options.dpi);
       expect(page.media).toEqual({
@@ -324,13 +332,13 @@ describe("the worker's v6 calls give what the module gives natively (E3-04, and 
       if (form.$document) return copy(engineV6.documents[form.$document]);
       return form.$json;
     });
-  /** The bridge method of each export. */
+  /** The `Engine` method of each export (story E3-21b). */
   const METHODS: Record<string, string> = {
     renderPage: 'renderPage',
-    measure: 'measureV6',
+    measure: 'measure',
     materialize: 'materialize',
-    planZoneBatchV6: 'planZoneBatchV6',
-    materializeZoneBatchV6: 'materializeZoneBatchV6',
+    planZoneBatchV6: 'planZoneBatch',
+    materializeZoneBatchV6: 'materializeZoneBatch',
     fields: 'fields',
     resolveRecord: 'resolveRecord',
     // Story E3-06's print form for the agent and the cloud, until C2.
@@ -366,9 +374,9 @@ describe("the worker's v6 calls give what the module gives natively (E3-04, and 
         ? args.map((arg, index) => (index === 2 ? { currentDate: hostToday(), ...(arg as Json) } : arg))
         : args;
     const expected = moduleCall(test.export, dated);
-    const method = (worker as unknown as Record<string, (...input: unknown[]) => Promise<unknown>>)[
-      METHODS[test.export]
-    ];
+    // The inline calls as the worker answers them, for a page without an inline host (`templates.worker`).
+    const host = ['fields', 'resolveRecord'].includes(test.export) ? worker.engine.templates.worker : worker.engine;
+    const method = (host as unknown as Record<string, (...input: unknown[]) => Promise<unknown>>)[METHODS[test.export]];
     const value = await method(...args);
     if (test.export === 'renderPage') expect(rasterOf(value as RgbaImage)).toEqual(rasterOf(expected as RgbaImage));
     else expect(value).toEqual(JSON.parse(expected as string));
@@ -376,10 +384,13 @@ describe("the worker's v6 calls give what the module gives natively (E3-04, and 
 
   it("materializes the template golden's records with their copies, as E3-03 fills them", async () => {
     const template = sdkJson<StudioDocument>('tools/convert-v5/fixtures/expected/template.mbs.json');
-    const filled = await worker.materialize(template, { records: { indices: [0, 1] }, currentDate: '2026-12-27' });
+    const filled = await worker.engine.materialize(template, {
+      records: { indices: [0, 1] },
+      currentDate: '2026-12-27',
+    });
     expect(filled.map(({ copies }) => copies)).toEqual([2, 1]);
     expect(filled.map(({ document }) => document.data)).toEqual([undefined, undefined]);
-    const zoned = await worker.planZoneBatchV6(copy(engineV6.documents['zoned-template']), {
+    const zoned = await worker.engine.planZoneBatch(copy(engineV6.documents['zoned-template']), {
       recordCount: 5,
       zones: ['z1', 'z2', 'z3', 'z4'],
     });
@@ -418,13 +429,17 @@ describe('the v6 methods in the worker (E3-04)', () => {
       renderPage,
     });
     const document = images();
-    expect(rasterOf(await refusing.renderPage(copy(document), imagesPage.page, options))).toEqual(expectedImages);
+    expect(rasterOf(await refusing.engine.renderPage(copy(document), imagesPage.page, options))).toEqual(
+      expectedImages,
+    );
     const sent = JSON.parse(new TextDecoder().decode(renderPage.mock.calls[0][0])) as StudioDocument;
     expect(sent.resources!.map((resource) => resource.dataBase64)).toEqual(
       document.resources!.map((resource) => resource.dataBase64),
     );
     // So is every later call: the store still holds none of them.
-    expect(rasterOf(await refusing.renderPage(copy(document), imagesPage.page, options))).toEqual(expectedImages);
+    expect(rasterOf(await refusing.engine.renderPage(copy(document), imagesPage.page, options))).toEqual(
+      expectedImages,
+    );
     expect(JSON.parse(new TextDecoder().decode(renderPage.mock.calls[1][0]))).toEqual(sent);
   });
 
@@ -445,7 +460,7 @@ describe('the v6 methods in the worker (E3-04)', () => {
           .map((key) => [key, test.raster[key]]),
       );
       const render = async () =>
-        rasterOf(await sdk.renderPage(copy(document), test.page, test.options as typeof options));
+        rasterOf(await sdk.engine.renderPage(copy(document), test.page, test.options as typeof options));
       studioNode.retainResources('[]');
       expect(await render()).toEqual(expected);
       const first = putResource.mock.calls.length;
@@ -470,26 +485,34 @@ describe('the v6 methods in the worker (E3-04)', () => {
   it('rejects with an EngineError only, the module’s or the host’s', async () => {
     const template = sdkJson<StudioDocument>('tools/convert-v5/fixtures/expected/template.mbs.json');
     const cases: [string, Promise<unknown>, string][] = [
-      ['renderPage', worker.renderPage(template, 'no-page', { dpi: 203, profile: 'thermal' }), 'request.invalid_json'],
-      ['measureV6', worker.measureV6(template, { profile: 'no-profile' }), 'request.invalid_json'],
-      ['materialize', worker.materialize(template, { records: { indices: [7] } }), 'request.invalid_json'],
+      [
+        'renderPage',
+        worker.engine.renderPage(template, 'no-page', { dpi: 203, profile: 'thermal' }),
+        'request.invalid_json',
+      ],
+      ['measureV6', worker.engine.measure(template, { profile: 'no-profile' }), 'request.invalid_json'],
+      ['materialize', worker.engine.materialize(template, { records: { indices: [7] } }), 'request.invalid_json'],
       [
         'planZoneBatchV6',
-        worker.planZoneBatchV6(copy(engineV6.documents['zoned-template']), { recordCount: 1, zones: [] }),
+        worker.engine.planZoneBatch(copy(engineV6.documents['zoned-template']), { recordCount: 1, zones: [] }),
         'batch.no_zones',
       ],
       [
         'materializeZoneBatchV6',
-        worker.materializeZoneBatchV6(copy(engineV6.documents['zoned-template']), {
+        worker.engine.materializeZoneBatch(copy(engineV6.documents['zoned-template']), {
           records: { indices: [0] },
           zones: ['nowhere'],
         }),
         'batch.unknown_zone',
       ],
-      ['fields', worker.fields({ ...template, version: 5 } as unknown as StudioDocument), 'document.invalid'],
+      [
+        'fields',
+        worker.engine.templates.worker.fields({ ...template, version: 5 } as unknown as StudioDocument),
+        'document.invalid',
+      ],
       [
         'resolveRecord',
-        worker.resolveRecord(
+        worker.engine.templates.worker.resolveRecord(
           fileForm<StudioDocument>(templates.documents.find((entry) => entry.name === 'derived-broken')!.v6),
           {},
         ),
@@ -503,9 +526,9 @@ describe('the v6 methods in the worker (E3-04)', () => {
     }
     const aborted = AbortSignal.abort();
     for (const pending of [
-      worker.renderPage(template, 'page-1', { dpi: 203, profile: 'thermal' }, { signal: aborted }),
-      worker.fields(template, { signal: aborted }),
-      oneHost.materialize(template, { records: { indices: [0] } }, { signal: aborted }),
+      worker.engine.renderPage(template, 'page-1', { dpi: 203, profile: 'thermal' }, { signal: aborted }),
+      worker.engine.templates.worker.fields(template, { signal: aborted }),
+      oneHost.engine.materialize(template, { records: { indices: [0] } }, { signal: aborted }),
     ])
       expect(await failure(pending)).toMatchObject({ version: 1, code: 'engine.cancelled' });
   });
@@ -536,17 +559,21 @@ describe('the v6 methods in the worker (E3-04)', () => {
     const sdk = connect(module);
     const host = createInlineHost(module);
     const calls: [(typeof exports)[number], string, () => unknown][] = [
-      ['renderPage', 'worker', () => sdk.renderPage(big(template), 'page-1', { dpi: 203, profile: 'thermal' })],
-      ['measure', 'worker', () => sdk.measureV6(big(template), { profile: 'thermal' })],
-      ['materialize', 'worker', () => sdk.materialize(big(template), { records: { indices: [0] } })],
-      ['planZoneBatchV6', 'worker', () => sdk.planZoneBatchV6(big(copy(zoned)), { recordCount: 1, zones: ['z1'] })],
+      ['renderPage', 'worker', () => sdk.engine.renderPage(big(template), 'page-1', { dpi: 203, profile: 'thermal' })],
+      ['measure', 'worker', () => sdk.engine.measure(big(template), { profile: 'thermal' })],
+      ['materialize', 'worker', () => sdk.engine.materialize(big(template), { records: { indices: [0] } })],
+      [
+        'planZoneBatchV6',
+        'worker',
+        () => sdk.engine.planZoneBatch(big(copy(zoned)), { recordCount: 1, zones: ['z1'] }),
+      ],
       [
         'materializeZoneBatchV6',
         'worker',
-        () => sdk.materializeZoneBatchV6(big(copy(zoned)), { records: { indices: [0] }, zones: ['z1'] }),
+        () => sdk.engine.materializeZoneBatch(big(copy(zoned)), { records: { indices: [0] }, zones: ['z1'] }),
       ],
-      ['fields', 'worker', () => sdk.fields(big(template))],
-      ['resolveRecord', 'worker', () => sdk.resolveRecord(big(template), { name: 'a' })],
+      ['fields', 'worker', () => sdk.engine.templates.worker.fields(big(template))],
+      ['resolveRecord', 'worker', () => sdk.engine.templates.worker.resolveRecord(big(template), { name: 'a' })],
       ['fields', 'inline', () => host.fields(big(template))],
       ['resolveRecord', 'inline', () => host.resolveRecord(big(template), { name: 'a' })],
     ];
@@ -577,10 +604,10 @@ describe('the v6 methods in the worker (E3-04)', () => {
     // The request each of the three methods that fill records sends, with what the caller adds.
     const dated = {
       renderPage: (extra: Json) =>
-        sdk.renderPage(template, 'page-1', { dpi: 203, profile: 'thermal', record: 0, ...extra }),
-      materialize: (extra: Json) => sdk.materialize(template, { records: { indices: [0] }, ...extra }),
+        sdk.engine.renderPage(template, 'page-1', { dpi: 203, profile: 'thermal', record: 0, ...extra }),
+      materialize: (extra: Json) => sdk.engine.materialize(template, { records: { indices: [0] }, ...extra }),
       materializeZoneBatchV6: (extra: Json) =>
-        sdk.materializeZoneBatchV6(copy(zoned), { records: { indices: [0] }, zones: ['z1'], ...extra }),
+        sdk.engine.materializeZoneBatch(copy(zoned), { records: { indices: [0] }, zones: ['z1'], ...extra }),
     };
     const sent = (name: keyof typeof spies) => JSON.parse(spies[name].mock.calls.at(-1)!.at(-1) as string) as Json;
     try {
@@ -600,8 +627,8 @@ describe('the v6 methods in the worker (E3-04)', () => {
     }
     expect(sent('materialize')).toEqual({ records: { indices: [0] }, locale: 'fr', currentDate: '2026-01-02' });
     // The two that fill none are sent as the caller gives them.
-    await sdk.measureV6(template, { profile: 'thermal' });
-    await sdk.planZoneBatchV6(copy(zoned), { recordCount: 1, zones: ['z1'] });
+    await sdk.engine.measure(template, { profile: 'thermal' });
+    await sdk.engine.planZoneBatch(copy(zoned), { recordCount: 1, zones: ['z1'] });
     expect([sent('measure'), sent('planZoneBatchV6')]).toEqual([
       { profile: 'thermal' },
       { recordCount: 1, zones: ['z1'] },
@@ -618,7 +645,7 @@ describe("the package reader puts each page's resources into the worker's store 
     const store = createResourceStore({ putResource });
     const { bytes, document } = pagesPackage(3, 1000);
     const opened = await openPackage(bytesSource(bytes), {
-      validate: (json) => oneHost.validateV6(json, { container: 'package' }),
+      validate: (json) => oneHost.engine.validate(json, { container: 'package' }),
       checkFloor: false,
       sinks: { putResource: store.putResource },
     });
@@ -654,7 +681,7 @@ describe("the package reader puts each page's resources into the worker's store 
     studioNode.retainResources('[]');
     const store = createResourceStore(studio);
     const opened = await openPackage(bytesSource(label), {
-      validate: (json) => oneHost.validateV6(json, { container: 'package' }),
+      validate: (json) => oneHost.engine.validate(json, { container: 'package' }),
       checkFloor: false,
       sinks: { putResource: store.putResource },
     });
@@ -662,16 +689,16 @@ describe("the package reader puts each page's resources into the worker's store 
     const page = document.pages[0].id;
     const profile = { dpi: 203, profile: document.outputs[0].id };
     expect(document.resources!.length).toBeGreaterThan(0);
-    expect(await outcome(() => oneHost.renderPage(document, page, profile))).toEqual({
+    expect(await outcome(() => oneHost.engine.renderPage(document, page, profile))).toEqual({
       error: expect.objectContaining({ code: 'resource.missing' }) as unknown,
     });
     await opened.loadPage(0);
-    const rendered = await oneHost.renderPage(document, page, profile);
+    const rendered = await oneHost.engine.renderPage(document, page, profile);
     // The same page as the document with its resources inline, as a flat file holds them.
     const flat = copy(document);
     for (const [index, resource] of flat.resources!.entries())
       resource.dataBase64 = Buffer.from(await opened.readResource(index)).toString('base64');
     studioNode.retainResources('[]');
-    expect(rasterOf(rendered)).toEqual(rasterOf(await oneHost.renderPage(flat, page, profile)));
+    expect(rasterOf(rendered)).toEqual(rasterOf(await oneHost.engine.renderPage(flat, page, profile)));
   });
 });

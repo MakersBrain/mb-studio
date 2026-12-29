@@ -14,7 +14,6 @@ import {
   blobSource,
   bytesSource,
   checkDeflateFloor,
-  createStudioMethods,
   fileHandleSource,
   isPackageError,
   openPackage,
@@ -45,6 +44,7 @@ import {
   type Outcome,
 } from './helpers/package/cases.js';
 import { contractTables, sdkFolder, sdkText } from './helpers/package/sdk.js';
+import { studioMethods } from './helpers/studio-methods.js';
 
 /**
  * Story E3-17: the `.mbs` package reader (`engine/package/`) against mb-studio-sdk's contract at the pin
@@ -59,8 +59,8 @@ import { contractTables, sdkFolder, sdkText } from './helpers/package/sdk.js';
  * browser floor (`checkFloor: false`), and `deflate-trailing-bytes.mbs` is listed and skipped here.
  */
 
-const methods = createStudioMethods(studioNode as unknown as StudioSdkWasm);
-const validate = (json: Uint8Array) => methods.validateV6(json, { container: 'package' });
+const methods = studioMethods(studioNode as unknown as StudioSdkWasm);
+const validate = (json: Uint8Array) => methods.engine.validate(json, { container: 'package' });
 /** The fixture Node reads otherwise than the contract and the browsers: its `DecompressionStream` ignores the bytes. */
 const NODE_KNOWN = ['deflate-trailing-bytes.mbs'];
 

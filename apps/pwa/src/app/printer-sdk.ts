@@ -17,7 +17,6 @@ import {
   type PostedModules,
   type SdkBuildInfo,
   type SheetDiagnostic,
-  type StudioValidator,
   type TemplateHosts,
 } from '@makersbrain/studio-editor/engine';
 import { resourceData } from '@makersbrain/studio-editor/core';
@@ -25,7 +24,7 @@ import { resourceData } from '@makersbrain/studio-editor/core';
 let instance: Promise<BrowserSdk> | undefined;
 let inline: InlineHost | undefined;
 /** The engine workers' SDK, unwrapped, once `loadPrinterSdk` has resolved. */
-let engine: (BrowserSdk & StudioValidator) | undefined;
+let engine: BrowserSdk | undefined;
 /**
  * The hashes the open documents and running jobs use, sent to both hosts in the same turn (story E2-47).
  * `loadPrinterSdk` gives the SDK wrapped, so that a call made after a document was replaced posts the list first.
@@ -36,16 +35,8 @@ const retainer = createResourceRetainer({
     resourceData.retain(keep);
   },
   retain(keep) {
-    const sdk = engine;
-    if (!sdk) return undefined;
-    const pending = sdk.retainResources(keep);
-    // The inline host's store, in the same turn: its calls are synchronous, so none is under way.
-    try {
-      inline?.retainResources(keep);
-    } catch {
-      // A trap there leaves the inline host as it is; the worker's list stands.
-    }
-    return pending;
+    // Both hosts' stores, the inline host's in the same turn (`Engine.retainResources`, story E3-21b).
+    return engine?.engine.retainResources(keep);
   },
 });
 
@@ -112,7 +103,7 @@ export function loadPrinterSdk(diagnostics?: (event: SheetDiagnostic) => void): 
       // join the inline host's start in one long task (story E2-45a: since the page no longer warms the printer module
       // up, nothing else yields between them).
       await new Promise((resolve) => setTimeout(resolve, 0));
-      return { ...methods, buildInfo: studioBuild ?? UNKNOWN_STUDIO_BUILD };
+      return { ...methods, buildInfo: studioBuild ?? UNKNOWN_STUDIO_BUILD, ...(inline && { inline }) };
     };
     engine = await startWorkerSdk(worker, page, {
       diagnostics,
@@ -137,11 +128,12 @@ let templates: TemplateHosts | undefined;
 /**
  * Where the editor evaluates its templates (story E3-22), once `loadPrinterSdk` has resolved with `sdk`: the inline
  * host, and the engine worker, which answers the same calls for a page without one (the `chromium-module-withheld`
- * project). `undefined` before, so that the editor shows every `{{...}}` expression as written until then.
+ * project), as the editor's `Engine` gives them (story E3-21b). `undefined` before, so that the editor shows every
+ * `{{...}}` expression as written until then.
  */
 export function templateHosts(sdk: BrowserSdk | undefined): TemplateHosts | undefined {
   if (!sdk) return undefined;
-  return (templates ??= { ...(inline && { inline }), worker: sdk as BrowserSdk & StudioValidator });
+  return (templates ??= sdk.engine.templates);
 }
 /** `templateHosts` once the SDK has loaded, loading it first if it has not (`loadPrinterSdk`). */
 export async function loadTemplateHosts(): Promise<TemplateHosts> {

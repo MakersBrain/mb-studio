@@ -13,8 +13,8 @@
  *   into the module, which hashes them once, and leaves each listed resource's data empty: the module reads an empty
  *   `dataBase64` from its store, so only the document's structure enters WebAssembly. For the methods the caller
  *   names, a byte argument of 64 KiB or more is shared the same way, under the SHA-256 of a copy the page takes when
- *   the call is made: the PDF that the La Poste workflow passes to `inspectLaPoste` and then to every
- *   `laPosteSlotDocument`. The module has no store for those, so the worker keeps them and writes them back.
+ *   the call is made: the PDF that the La Poste workflow passes to `importLaPoste` for the inspection and then for each
+ *   slot it no longer keeps. The module has no store for those, so the worker keeps them and writes them back.
  * - **What the module refuses.** Data that is not canonical base64 (padded, no line breaks, no `data:` prefix), or
  *   whose bytes the module refuses (`resource.hash_mismatch`, `resource.too_large`), the worker keeps as the page put
  *   it, and writes back into each call that names it, so the module reads the document as it would have read it

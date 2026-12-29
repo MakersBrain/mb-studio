@@ -34,7 +34,10 @@ type Layer = keyof typeof MAY_IMPORT;
 // `.mbs` reader of E3-17 exports its reader, sources, errors and browser floor from `/engine`, and keeps its inflate,
 // JSON and zip helpers to itself; the writer of E3-18 exports its writer from `/engine`, and keeps to the package the
 // generic zip module it is built on (`engine/zip/`, with the CRC-32), which E5's formats import by path, and the
-// canonical form of E3-16, which moved to `model/canonical.ts` so that the engine can write it.
+// canonical form of E3-16, which moved to `model/canonical.ts` so that the engine can write it. Since story E3-21b the
+// engine worker's method table (`engine/engine-methods.ts`) holds the `Engine`'s methods, which the editor's `Engine`
+// (`engine/editor-engine.ts`, exported from `/engine`) calls; the methods over the modules (`engine/module-engine.ts`)
+// and the PNG reader of the La Poste previews (`engine/grey-png.ts`) are reached through it and the adapter.
 const INTERNAL = [
   'output/cloud-print/schema.ts',
   'sources/asset-catalog/schema.ts',
@@ -53,13 +56,15 @@ const INTERNAL = [
   'persistence/blob-leases.ts',
   'output/output-binding.ts',
   'engine/host.ts',
-  'engine/document-methods.ts',
+  'engine/engine-methods.ts',
   'engine/resource-store.ts',
   'engine/studio-errors.ts',
   'engine/printer-calls.ts',
-  // The v6 methods of story E3-04 over the Studio module, which the adapter puts on the worker SDK's bridge
-  // (`StudioValidator`) and the inline host on its own: reached through them.
-  'engine/v6-methods.ts',
+  // The `Engine`'s methods over the modules of one host (stories E3-04, E3-05 and E3-21b), which the engine worker
+  // serves and the editor's `Engine` calls in one host: reached through them.
+  'engine/module-engine.ts',
+  // Story E3-21b: the grey PNGs of the PDF module, which the adapter shows as La Poste previews.
+  'engine/grey-png.ts',
   // Story E3-22: the records the adapter's materializer fills with those methods, reached through it.
   'engine/v6-records.ts',
   'engine/zip/archive.ts',
