@@ -175,6 +175,10 @@ jobs:
       # Regenerates the v5 corpus with today's editor and compares it with the Studio SDK's copy at
       # .github/studio-sdk-ref.
       - run: npm run check:v5-corpus
+      # Opens the converted goldens of the Studio SDK at .github/studio-sdk-ref as v6 files and prints them through the
+      # engine: the rasters of their thermal records and the plans of the E2-02 plan records (story E3-21). E3-23 makes
+      # it replace check:v5-corpus.
+      - run: npm run check:v6-corpus
       - run: npm test
         env: { MB_CONVERT_V5: '${{ github.workspace }}/mb-studio-sdk/target/release/convert-v5' }
       - run: npm run build
