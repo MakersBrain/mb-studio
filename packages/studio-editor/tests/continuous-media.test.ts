@@ -33,6 +33,7 @@ import {
   type ContinuousMediaSettingsV1,
 } from '../src/model/model.js';
 import { withElements } from './helpers/text.js';
+import { transformFromMm } from '../src/model/units.js';
 import { setPage } from './helpers/page.js';
 import { createPrinterMethods, type PrinterSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 
@@ -574,5 +575,33 @@ describe('layout fingerprint', () => {
     // The default profile is part of the layout: its dpi and roll settings change what is laid out.
     expect(documentLayoutFingerprint(withProfile(base, { dpi: 300 }))).not.toBe(documentLayoutFingerprint(base));
     expect(continuousSettings(base)).toBe(continuousSettings(base));
+  });
+
+  it('tells apart two records the engine filled, whose stories differ in their text only (story E3-22)', () => {
+    const template = withElements(continuous(), [
+      {
+        id: 'name',
+        name: 'name',
+        type: 'text',
+        text: '{{name}}',
+        fontFamily: 'sans-serif',
+        fontSize: 4,
+        fontWeight: 400,
+        horizontalAlign: 'left',
+        verticalAlign: 'top',
+        overflow: 'auto-height',
+        transform: transformFromMm({ x: 1, y: 1, width: 20, height: 10, rotation: 0 }),
+        visible: true,
+        locked: false,
+      },
+    ]);
+    const filled = (text: string) => ({
+      ...template,
+      stories: template.stories.map((story) => ({ ...story, text })),
+    });
+    expect(documentLayoutFingerprint(filled('Short'))).not.toBe(
+      documentLayoutFingerprint(filled('A very long shipping description')),
+    );
+    expect(documentLayoutFingerprint(filled('Short'))).toBe(documentLayoutFingerprint(filled('Short')));
   });
 });
