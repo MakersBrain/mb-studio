@@ -75,6 +75,9 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
     module cannot load shows "The engine failed with an error it did not
     describe.", as through the engine worker, where it showed the
     browser's text.
+  - The Studio module the app downloads is 1,395,611 bytes brotli, where
+    it was 977,294, for the text layout that mb-studio-sdk's
+    `measureText` brings and the editor does not call yet (E4-15).
 
 - **Export SVG draws barcodes across their box.** The export read every
   barcode's pattern as one bar or space width a character, which only Code
