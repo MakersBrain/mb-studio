@@ -35,6 +35,11 @@ export interface EditorKeysOptions {
   readonly editor: KeyboardEditor;
   /** The editor's root element: while it is hidden, the shortcuts do nothing. */
   root(): { checkVisibility?(): boolean } | undefined;
+  /**
+   * True while the label allows no edits, as in Proof (story E3-44): only the shortcuts that change no document act
+   * (`changesNothing`). Read on every key press.
+   */
+  readOnly?(): boolean;
   /** Opens the shortcut viewer, or closes it when it is open. */
   toggleShortcuts(): void;
 }
@@ -103,6 +108,21 @@ export function rotateSelection(editor: KeyboardEditor, delta: number) {
   });
 }
 
+/**
+ * Whether the shortcut of `event` changes no document: select all, copy, the zoom and fit keys, the rulers, the
+ * measurements, the shortcut viewer and Escape, which puts an armed tool away, as `createEditorKeys` reads them. Proof
+ * allows only these (story E3-44).
+ */
+export function changesNothing(event: KeyboardEvent): boolean {
+  const key = event.key.toLowerCase();
+  if (event.ctrlKey || event.metaKey)
+    return (
+      key === 'a' || key === 'c' || key === '0' || event.code === 'Digit0' || key === '=' || key === '+' || key === '-'
+    );
+  if (event.shiftKey && ['Digit1', 'Digit2', 'KeyR'].includes(event.code)) return true;
+  return (!event.altKey && !event.shiftKey && key === 'm') || event.key === '?' || event.key === 'Escape';
+}
+
 /** The editor's window `keydown` handler: history, clipboard, view, tools, node editing and selection shortcuts. */
 export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEvent) => void {
   return function keys(event: KeyboardEvent) {
@@ -112,6 +132,8 @@ export function createEditorKeys(options: EditorKeysOptions): (event: KeyboardEv
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
     // A modal dialog takes every key pressed in it: Delete on its button must not remove the selection behind it.
     if (target.closest?.('[aria-modal="true"]')) return;
+    // Proof allows no edits: a key that would change the label, arm a tool or step the history does nothing.
+    if (options.readOnly?.() && !changesNothing(event)) return;
     const editor = options.editor;
     const modifier = event.ctrlKey || event.metaKey;
     if (editor.tool === 'nodes') {

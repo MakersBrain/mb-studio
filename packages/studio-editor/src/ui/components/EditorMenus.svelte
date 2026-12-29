@@ -33,6 +33,8 @@
     onOpen?: (dialog: string) => void;
     onToggleSidebar?: () => void;
   } = $props();
+  /** Proof allows no edits (story E3-44): the items that edit the label are disabled while it shows. */
+  const proof = $derived(editor.readOnly);
   const alignments: [Alignment, string][] = [
     ['left', 'Left'],
     ['center-x', 'Center'],
@@ -107,10 +109,10 @@
 </script>
 
 <Menu label="Edit">
-  <button onclick={() => editor.undo()} disabled={!editor.canUndo} title={shortcutLabel('Mod+Z')}
+  <button onclick={() => editor.undo()} disabled={!editor.canUndo || proof} title={shortcutLabel('Mod+Z')}
     ><Icon name="undo" />Undo<kbd>{shortcutLabel('Mod+Z')}</kbd></button
   >
-  <button onclick={() => editor.redo()} disabled={!editor.canRedo} title={shortcutLabel('Mod+Shift+Z')}
+  <button onclick={() => editor.redo()} disabled={!editor.canRedo || proof} title={shortcutLabel('Mod+Shift+Z')}
     ><Icon name="redo" />Redo<kbd>{shortcutLabel('Mod+Shift+Z')}</kbd></button
   >
   <hr />
@@ -119,26 +121,28 @@
     onclick={() => copyElements(editor.document, editor.selection, editor.carry)}
     disabled={!editor.selection.size}>Copy</button
   >
-  <button onclick={paste}>Paste</button>
+  <button onclick={paste} disabled={proof}>Paste</button>
   <hr />
-  <button onclick={group} disabled={editor.selection.size < 2}><Icon name="group" />Group</button>
+  <button onclick={group} disabled={proof || editor.selection.size < 2}><Icon name="group" />Group</button>
   <button
     onclick={() => {
       for (const id of editor.selection) editor.execute(ungroup(id));
       editor.clearSelection();
     }}
-    disabled={!editor.selectedElements.some((item) => item.type === 'group')}><Icon name="ungroup" />Ungroup</button
+    disabled={proof || !editor.selectedElements.some((item) => item.type === 'group')}
+    ><Icon name="ungroup" />Ungroup</button
   >
   <button
     onclick={() => {
       editor.execute(removeElements(editor.selection));
       editor.clearSelection();
     }}
-    disabled={!editor.selection.size}><Icon name="delete" />Delete</button
+    disabled={proof || !editor.selection.size}><Icon name="delete" />Delete</button
   >
 </Menu>
 <Menu label="Insert">
   {#each insertMenuTypes as type (type)}<button
+      disabled={proof}
       onclick={() =>
         drawOnlyTypes.includes(type)
           ? editor.setTool(editor.tool === type ? undefined : type)
@@ -146,53 +150,55 @@
     >{/each}
 </Menu>
 <Menu label="Label">
-  <button onclick={() => onOpen('media')}>Media &amp; zones…</button>
+  <button onclick={() => onOpen('media')} disabled={proof}>Media &amp; zones…</button>
   <button onclick={() => onOpen('data')}>Data…</button>
   <button onclick={() => onOpen('assets')}>Assets…</button>
   <button onclick={() => onOpen('library')}>Library…</button>
 </Menu>
 <Menu label="Arrange">
   <p class="group-label">Align</p>
-  {#each alignments as [value, text] (value)}<button onclick={() => align(value)} disabled={editor.selection.size < 2}
-      >{text}</button
+  {#each alignments as [value, text] (value)}<button
+      onclick={() => align(value)}
+      disabled={proof || editor.selection.size < 2}>{text}</button
     >{/each}
   <p class="group-label">Distribute</p>
   <button
     onclick={() => editor.execute(distributeElements(editor.selection, 'horizontal'))}
-    disabled={editor.selection.size < 3}>Horizontally</button
+    disabled={proof || editor.selection.size < 3}>Horizontally</button
   >
   <button
     onclick={() => editor.execute(distributeElements(editor.selection, 'vertical'))}
-    disabled={editor.selection.size < 3}>Vertically</button
+    disabled={proof || editor.selection.size < 3}>Vertically</button
   >
   <p class="group-label">Order</p>
-  {#each orders as [value, text] (value)}<button onclick={() => reorder(value)} disabled={editor.selection.size !== 1}
-      >{text}</button
+  {#each orders as [value, text] (value)}<button
+      onclick={() => reorder(value)}
+      disabled={proof || editor.selection.size !== 1}>{text}</button
     >{/each}
   <p class="group-label">Path</p>
-  <button onclick={() => pathAction('simplify')} disabled={!selectedPath}>Simplify selected path…</button>
-  <button onclick={() => pathAction('offset')} disabled={!selectedPath}>Offset selected path…</button>
-  <button onclick={() => pathAction('inset')} disabled={!selectedPath}>Inset selected path…</button>
-  <button onclick={() => pathAction('reverse')} disabled={!selectedPath}>Reverse selected path</button>
-  <button onclick={() => pathAction('join')} disabled={!selectedPath}>Join selected path subpaths</button>
-  <button onclick={() => pathAction('break')} disabled={!selectedPath}>Break selected path…</button>
-  <button onclick={() => pathAction('corner')} disabled={!selectedPath}>Make path node corner…</button>
-  <button onclick={() => pathAction('smooth')} disabled={!selectedPath}>Make path node smooth…</button>
-  <button onclick={() => pathAction('symmetric')} disabled={!selectedPath}>Make path node symmetric…</button>
+  <button onclick={() => pathAction('simplify')} disabled={proof || !selectedPath}>Simplify selected path…</button>
+  <button onclick={() => pathAction('offset')} disabled={proof || !selectedPath}>Offset selected path…</button>
+  <button onclick={() => pathAction('inset')} disabled={proof || !selectedPath}>Inset selected path…</button>
+  <button onclick={() => pathAction('reverse')} disabled={proof || !selectedPath}>Reverse selected path</button>
+  <button onclick={() => pathAction('join')} disabled={proof || !selectedPath}>Join selected path subpaths</button>
+  <button onclick={() => pathAction('break')} disabled={proof || !selectedPath}>Break selected path…</button>
+  <button onclick={() => pathAction('corner')} disabled={proof || !selectedPath}>Make path node corner…</button>
+  <button onclick={() => pathAction('smooth')} disabled={proof || !selectedPath}>Make path node smooth…</button>
+  <button onclick={() => pathAction('symmetric')} disabled={proof || !selectedPath}>Make path node symmetric…</button>
   <button
     onclick={() => selectedPath && editor.execute(regenerateGeneratedPath(selectedPath.id))}
-    disabled={!selectedPath?.generator}>Regenerate generated path</button
+    disabled={proof || !selectedPath?.generator}>Regenerate generated path</button
   >
   <button
     onclick={() => selectedPath && editor.execute(convertGeneratedPath(selectedPath.id))}
-    disabled={!selectedPath?.generator}>Convert to ordinary path</button
+    disabled={proof || !selectedPath?.generator}>Convert to ordinary path</button
   >
   <button
     onclick={() => {
       editor.execute(joinLineElements(selectedLines.map((element) => element.id)));
       editor.select([selectedLines[0].id]);
     }}
-    disabled={selectedLines.length < 2}>Join selected lines into path</button
+    disabled={proof || selectedLines.length < 2}>Join selected lines into path</button
   >
 </Menu>
 <Menu label="View">

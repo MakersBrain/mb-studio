@@ -16,14 +16,14 @@ import { test } from './engine-fixture.js';
 /** The canvas shows the raster at its own size when the label is shown at 100% on a screen of this pixel ratio. */
 test.use({ deviceScaleFactor: 4 });
 
-const PREVIEW = 'canvas[aria-label="Exact thermal SDK preview"]';
+const PREVIEW = 'canvas[aria-label^="Proof of "]';
 
 async function showThermalPreview(page: Page) {
   await page.getByTitle('Zoom presets').click();
   await page.getByRole('button', { name: /^100%/ }).click();
   await page
     .getByRole('group', { name: 'Rendering mode' })
-    .getByRole('button', { name: 'Thermal preview' })
+    .getByRole('button', { name: 'Proof' })
     .click({ timeout: 30000 });
   await expect(page.locator(PREVIEW)).toBeAttached({ timeout: 30000 });
 }
@@ -81,5 +81,5 @@ test('the thermal preview of justified text says the design cannot be previewed 
   // The full message is shown beside the label, outside the chrome the thermal preview hides.
   await expect(page.getByRole('status').filter({ hasText: message })).toBeVisible();
   await expect(page.getByText('The label document is invalid.')).toHaveCount(0);
-  await expect(page.getByText('SDK preview unavailable')).toHaveCount(0);
+  await expect(page.getByText('Proof unavailable')).toHaveCount(0);
 });

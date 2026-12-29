@@ -81,8 +81,8 @@ test('an older file’s filled shape without an outline still prints once untick
   await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0');
   await filled.uncheck();
   // The preview prints the label, the unfilled shape without an outline as nothing, where the module refused it.
-  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
-  const raster = page.locator('canvas[aria-label="Exact thermal SDK preview"]');
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
+  const raster = page.locator('canvas[aria-label^="Proof of "]');
   const inked = () =>
     raster.evaluate((node) => {
       const canvas = node as HTMLCanvasElement;
@@ -92,7 +92,8 @@ test('an older file’s filled shape without an outline still prints once untick
     });
   await expect.poll(inked, { timeout: 20000 }).toBe(true);
   await expect(page.locator('.error[title]')).toHaveCount(0);
-  // Ticked again, it is filled with its own colour, not the tool's.
+  // Ticked again in Design, since Proof allows no edits (story E3-44), it is filled with its own colour, not the tool's.
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Design' }).click();
   await filled.check();
   await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
 });
@@ -279,7 +280,7 @@ test('the canvas draws a filled rectangle as wide as the thermal preview prints 
     return { dark: rows[0].filter((value) => value < 128).length, scale };
   };
   for (const zoom of [1, 2]) {
-    await mode('SVG editor').click();
+    await mode('Design').click();
     await zoomTo(page, zoom);
     const box = await elementBox(page, 'filled-rectangle');
     const clip = {
@@ -289,7 +290,7 @@ test('the canvas draws a filled rectangle as wide as the thermal preview prints 
       height: 1,
     };
     const canvas = await span(clip);
-    await mode('Thermal preview').click();
+    await mode('Proof').click();
     await expect.poll(async () => (await span(clip)).dark, { timeout: 20000 }).toBeGreaterThan(0);
     await page.waitForTimeout(500);
     const thermal = await span(clip);
@@ -350,7 +351,7 @@ test('the canvas puts the edges of a shape at a fractional position where the th
     return { left: dark[0] ?? -1, right: dark[dark.length - 1] ?? -1, scale };
   };
   for (const zoom of [1, 2, 4]) {
-    await mode('SVG editor').click();
+    await mode('Design').click();
     await zoomTo(page, zoom);
     const clips = new Map<string, Clip>();
     const canvas = new Map<string, { left: number; right: number; scale: number }>();
@@ -366,7 +367,7 @@ test('the canvas puts the edges of a shape at a fractional position where the th
       clips.set(id, clip);
       canvas.set(id, await edges(clip));
     }
-    await mode('Thermal preview').click();
+    await mode('Proof').click();
     await expect.poll(async () => (await edges(clips.get('placed-a')!)).left, { timeout: 20000 }).toBeGreaterThan(0);
     await page.waitForTimeout(500);
     for (const [id, clip] of clips) {
@@ -525,11 +526,11 @@ function tallLine() {
  * line, each column (each row for a steep line) holds runs of pixels darker than mid-grey: the line is the longest run
  * the canvas draws there, which a guide or a label beside it does not join, and the thermal preview's is the run that
  * meets it or lies nearest. Their middles are compared where both are about as thick as the line, not across its ends
- * or the end of a dash or a dot. `bands` are taken in the SVG editor mode; the preview is then shown and the same bands taken again.
+ * or the end of a dash or a dot. `bands` are taken in Design mode; the proof is then shown and the same bands taken again.
  */
 async function lineOffsets(page: Page, ids: string[]) {
   const mode = (name: string) => page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name });
-  await mode('SVG editor').click();
+  await mode('Design').click();
   await page.mouse.move(1, 1);
   // The length a continuous label is cut at is written over its bottom edge, over the end of a line there.
   const label = await page.addStyleTag({ content: '.cut-label { visibility: hidden !important; }' });
@@ -546,7 +547,7 @@ async function lineOffsets(page: Page, ids: string[]) {
     bands.set(id, { clip, steep: box.height > box.width, rows: (await brightness(page, clip)).rows });
   }
   await label.evaluate((node) => node.remove());
-  await mode('Thermal preview').click();
+  await mode('Proof').click();
   const first = bands.get(ids[0])!;
   const inked = async () => (await brightness(page, first.clip)).rows.flat().filter((value) => value < 128).length;
   await expect.poll(inked, { timeout: 20000 }).toBeGreaterThan(0);
@@ -601,7 +602,7 @@ async function lineOffsets(page: Page, ids: string[]) {
     });
     offsets.set(id, { worst, compared, lanes: canvas.filter(Boolean).length });
   }
-  await mode('SVG editor').click();
+  await mode('Design').click();
   return offsets;
 }
 
@@ -618,8 +619,8 @@ test('the crop fields show an image’s crop as fractions of the source and save
   await crop.getByLabel('x', { exact: true }).press('Tab');
   await expect(crop.getByLabel('x', { exact: true })).toHaveValue('0.1');
   // The thermal preview prints it.
-  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' }).click();
-  await expect(page.locator('canvas[aria-label="Exact thermal SDK preview"]')).toBeVisible();
+  await page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' }).click();
+  await expect(page.locator('canvas[aria-label^="Proof of "]')).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
   await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();

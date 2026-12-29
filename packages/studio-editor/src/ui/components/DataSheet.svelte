@@ -14,6 +14,8 @@
   let { editor, onChange = () => {} }: { editor: EditorStore; onChange?: (template: LabelData) => void } = $props();
   let newField = $state('');
   const template = $derived(editor.document.data);
+  /** Proof allows no edits (story E3-44): while it shows, the sheet only chooses the record shown. */
+  const proof = $derived(editor.readOnly);
   const pageSize = $derived(Math.min(50, Math.max(5, Math.floor(1000 / (template?.fields.length || 1)))));
   const start = $derived(Math.floor((template?.previewRecord ?? 0) / pageSize) * pageSize);
   const derivedFields = $derived(template?.derived ?? []);
@@ -51,6 +53,7 @@
     commit({ ...template, derived: derivedFields.filter((item) => item.name !== name) });
   }
   function commit(next: LabelData, coalesceKey?: string) {
+    if (proof) return;
     editor.execute(updateDocument({ data: next }, coalesceKey));
     onChange(next);
   }
@@ -67,7 +70,9 @@
     );
   }
   function selectRow(row: number) {
-    if (template && template.previewRecord !== row) commit({ ...template, previewRecord: row });
+    if (!template || template.previewRecord === row) return;
+    editor.showRecord(row);
+    onChange({ ...template, previewRecord: row });
   }
   function addRow() {
     if (!template) return;
@@ -161,6 +166,7 @@
                   class="remove"
                   aria-label={`Remove column ${field}`}
                   title="Remove column"
+                  disabled={proof}
                   onclick={() => removeField(field)}>×</button
                 >{/if}</th
             >{/each}{#each derivedFields as item (item.name)}<th scope="col" class="derived" title={item.expression}
@@ -169,6 +175,7 @@
                 class="remove"
                 aria-label={`Edit formula ${item.name}`}
                 title="Edit formula"
+                disabled={proof}
                 onclick={() => (formula = { name: item.name, expression: item.expression, replacing: item.name })}
                 >✎</button
               ><button
@@ -176,6 +183,7 @@
                 class="remove"
                 aria-label={`Remove derived column ${item.name}`}
                 title="Remove derived column"
+                disabled={proof}
                 onclick={() => removeDerived(item.name)}>×</button
               ></th
             >{/each}<th class="actions" scope="col"><span class="visually-hidden">Row actions</span></th></tr
@@ -202,6 +210,7 @@
                   data-column={column}
                   aria-label={`${field}, row ${row + 1}`}
                   value={record[field] ?? ''}
+                  readonly={proof}
                   onchange={(event) => setCell(row, field, event.currentTarget.value)}
                   onfocus={() => selectRow(row)}
                   onkeydown={(event) => cellKeys(event, row, column)}
@@ -215,11 +224,13 @@
                 type="button"
                 aria-label={`Duplicate row ${row + 1}`}
                 title="Duplicate row"
+                disabled={proof}
                 onclick={() => duplicateRow(row)}>⧉</button
               ><button
                 type="button"
                 aria-label={`Delete row ${row + 1}`}
                 title="Delete row"
+                disabled={proof}
                 onclick={() => deleteRow(row)}>×</button
               ></td
             >
@@ -238,7 +249,7 @@
     </div>
   {/if}
   <div class="sheet-tools">
-    <button type="button" onclick={addRow}>Add row</button>
+    <button type="button" onclick={addRow} disabled={proof}>Add row</button>
     <form
       class="add-field"
       onsubmit={(event) => {
@@ -246,12 +257,17 @@
         addField();
       }}
     >
-      <input type="text" placeholder="New column" aria-label="New column name" bind:value={newField} /><button
-        type="submit"
-        disabled={!newField.trim() || fieldKeys(template).includes(newField.trim())}>Add column</button
+      <input
+        type="text"
+        placeholder="New column"
+        aria-label="New column name"
+        bind:value={newField}
+        disabled={proof}
+      /><button type="submit" disabled={proof || !newField.trim() || fieldKeys(template).includes(newField.trim())}
+        >Add column</button
       >
     </form>
-    <button type="button" onclick={() => (formula = { name: '', expression: '' })} disabled={!!formula}
+    <button type="button" onclick={() => (formula = { name: '', expression: '' })} disabled={proof || !!formula}
       >Add derived column</button
     >
     <button type="button" onclick={exportCsv}>Export CSV</button>
@@ -285,7 +301,7 @@
           spellcheck="false"
         /></label
       >
-      <button type="submit" class="primary" disabled={!!formulaError || !formula.name.trim()}
+      <button type="submit" class="primary" disabled={proof || !!formulaError || !formula.name.trim()}
         >{formula.replacing ? 'Save formula' : 'Add column'}</button
       >
       <button type="button" onclick={() => (formula = undefined)}>Cancel</button>

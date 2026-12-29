@@ -5079,3 +5079,47 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   freeze with this PR (task 10): the merge commit is to be named here once it
   merges, and the one-line mb-studio-sdk change to `VERSIONING.md` is prepared
   on a local branch, `docs/e3-23-contracts-follow-versioning`, not pushed.
+- 2026-12-29 — E3-44 is done in mb-studio: the preview is called Proof (U6,
+  group 2, decision 5). The status bar's rendering mode reads Design or Proof,
+  titled "Show the output's proof", or "Choose a printer to show the proof"
+  without an engine; the PWA's File menu entry is Proof and its status "Proof:
+  {w} × {h} dots"; the proof's canvas is "Proof of {profile name}", the profile
+  `outputProfile` gives `render` (the default profile until E3-23 opens v6
+  designs and E7-11 shows the active output), drawn through E3-21's
+  `renderPage`; "Proof unavailable" and "Choose a printer to show its proof."
+  replace the old texts, and E3-21's "Preview not available yet" for
+  `render.unsupported` stays, as the story gives it no copy. The mode's values
+  stay `svg` and `thermal`, since `Canvas` takes them as a public prop. While
+  Proof shows, so that an edit never lands on a proof, `EditorStore` holds every
+  edit back: `LabelEditor` gives `holdEdits` a test of Proof shown and its new
+  `active` prop, which the PWA sets false while Review shows so that Review's
+  copy counts still change the records, read as `readOnly`; `execute`, `undo`
+  and `redo` change nothing, `setTool` arms no tool, and `showRecord`, the one
+  change left, chooses the record shown for the Records panel and sheet. The
+  controls that edit are disabled (the undo and redo buttons, the edit items of
+  Edit, Insert and Arrange and Label's Media & zones, Layers' edits and keys,
+  the title, the records, Assets' inserts through `AssetChooser`'s
+  `insertDisabled`, imported files, the rail's tools through `toolsDisabled`,
+  and Properties in one `fieldset`), the selection bar is hidden, the shortcuts
+  act only where they change no document (`changesNothing`: zoom, fit, rulers,
+  measurements, select all, copy, `?`, Escape), a drag pans and neither draws
+  nor selects, a click keeps the selection, an asset dropped on the page is not
+  placed (`PageView`'s `readOnly`), choosing Proof puts the armed tool away, the
+  PWA sets the media a printer reports in Proof once Design shows, unless
+  another design has opened since, and its Drive inserts and Drive logo report
+  nothing placed. In a working copy the PWA's editor stayed drawn under Review,
+  `.design.working` outranking `.design[hidden]`, and its shortcuts acted there,
+  a bug older than E3-44: `.design.working:not([hidden])` hides it.
+  `proof.spec.ts` holds the criteria and the review's probe (Edit's Paste, the
+  Undo button, Insert's Text and Pen, Layers' Alt+ArrowDown and F2, a dropped
+  asset, a tool armed before Proof, another record chosen, which the proof
+  shows, the Review copies changed with Proof left on, the imports, and the held
+  printer media, set once Design shows and not on a design opened in between;
+  `google-drive.spec.ts` the Drive logo); the E2-30 specs that nudged under the
+  preview switch the printer model, and one more chooses ten records within the
+  debounce for at most two renders. The visual baselines, which CI runs, pass
+  within their 1% of pixels, still showing "SVG editor" and "Thermal preview"; a
+  refresh can come later. Not run here: Firefox and WebKit, and
+  `local-api-process.spec.ts` (no cargo in the web shell). `editor.spec.ts`'s
+  asset drag test fails here on main too. E3-44 merges after E3-23's switch
+  (shared criterion 2).

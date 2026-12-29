@@ -141,6 +141,40 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   Breaking on `/engine`: the worker calls `createEditorEngine` takes
   (`WorkerCalls`) include the package methods.
 
+- **The preview is called Proof, and allows no edits** (story E3-44; U6, group
+  2, decision 5). The status bar's rendering mode, **SVG editor** or **Thermal
+  preview**, is **Design** or **Proof**, titled "Show the output's proof", or
+  "Choose a printer to show the proof" while the editor has no engine to draw
+  it; the File menu's **Thermal preview** is **Proof**, and its status reads
+  "Proof: {w} × {h} dots". The proof's canvas is named "Proof of {profile
+  name}", after the profile `renderPage` draws it with, the design's default
+  profile; any error but `render.unsupported` shows "Proof unavailable" on the
+  label, and Proof without an engine says "Choose a printer to show its proof.".
+  While the proof shows, nothing edits the design. `EditorStore` holds every
+  edit back (`holdEdits(when)`, read as `readOnly`, which `LabelEditor` sets
+  while its Proof shows and its new `active` prop is true; the PWA passes false
+  while its Review page shows, so that Review's copy counts still change the
+  records): `execute`, `undo` and `redo` change nothing and `setTool` arms no
+  tool, and `showRecord(index)`, the one change left, chooses the record shown,
+  which the Records panel and sheet now call. The controls that edit are
+  disabled: the undo and redo buttons; the items of Edit, Insert and Arrange
+  that edit, and Label's Media & zones; the edits in Layers and its keys; the
+  document title; the records and the Records panel's imports, mapping and
+  clearing; inserting graphics and fonts from Assets (`AssetChooser`'s new
+  `insertDisabled`) and placing imported files, and the PWA's Drive inserts and
+  Drive logo, which report nothing placed; the tool rail's select and drawing
+  tools; the selection's tool bar, which is hidden; and the fields of
+  Properties, in one `fieldset` named after its tab. The editor's shortcuts act
+  only where they change no document (`changesNothing`: zoom, fit, rulers,
+  measurements, select all, copy, the shortcut list and Escape); a drag on the
+  label pans the view and neither draws nor selects, a click keeps the
+  selection, and an asset dropped on the page is not placed. Choosing Proof puts
+  the armed tool away, and the PWA sets the media a printer reports while it
+  shows once it lets edits through, unless another design has opened since. A
+  `Canvas` given `previewMode: 'thermal'` pans for a drag as well; the mode's
+  values stay `svg` and `thermal`. In a working copy the PWA's editor is now
+  hidden under Review, as it is otherwise: it stayed drawn there, and its
+  shortcuts acted.
 - **The editor's other engine calls go through the v6 `Engine`** (story
   E3-21b). The editor reaches the engine through one object, the editor's
   `Engine` (`createEditorEngine`, `EditorEngine`, `/engine`;

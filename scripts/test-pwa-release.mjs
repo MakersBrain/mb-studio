@@ -163,14 +163,14 @@ const cacheContents = (page) =>
  */
 async function renderThermalPreview(page, phase) {
   const home = page.getByRole('main', { name: 'What are you making?' });
-  const thermal = page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Thermal preview' });
+  const thermal = page.getByRole('group', { name: 'Rendering mode' }).getByRole('button', { name: 'Proof' });
   await home.or(thermal).first().waitFor({ timeout: 20000 });
   if (await home.isVisible()) {
     await home.getByRole('group', { name: 'Blank design size' }).getByRole('button', { name: /A5/ }).click();
   }
   try {
     await thermal.click({ timeout: 30000 });
-    await page.locator('canvas[aria-label="Exact thermal SDK preview"]').waitFor({ state: 'attached', timeout: 30000 });
+    await page.locator('canvas[aria-label^="Proof of "]').waitFor({ state: 'attached', timeout: 30000 });
   } catch (error) {
     const footer = await page
       .locator('footer')

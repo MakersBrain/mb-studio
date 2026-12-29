@@ -238,7 +238,7 @@ export async function placeAsset(
   signal: AbortSignal,
   at?: Point,
   asText = false,
-): Promise<void> {
+): Promise<boolean> {
   const doc = editor.document;
   const media = pageSizeMm(doc);
   const name = asset.link?.title ?? asset.file.name;
@@ -325,6 +325,9 @@ export async function placeAsset(
     if (reduced.size >= asset.file.size || editor.document !== doc) throw tooLarge();
     return placeAsset(editor, { ...asset, file: reduced }, signal, at, asText);
   }
+  // The Proof allows no edits (story E3-44): nothing is placed, and the caller reports nothing placed.
+  if (editor.readOnly) return false;
   editor.execute(command);
   if (element) editor.select([element.id]);
+  return true;
 }

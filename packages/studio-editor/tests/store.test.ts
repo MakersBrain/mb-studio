@@ -10,6 +10,7 @@ import {
   type LabelElement,
 } from '../src/index.js';
 import { transformFromMm } from '../src/model/units.js';
+import { updateDocument } from '../src/core/commands.js';
 
 const shape = (id: string, x: number): LabelElement => ({
   id,
@@ -60,6 +61,59 @@ describe('runes editor store', () => {
     expect(editor.document).toBe(original);
     expect(editor.canUndo).toBe(false);
     expect(editor.canRedo).toBe(true);
+  });
+
+  it('holds every edit back while the Proof shows, and lets the record shown change (story E3-44)', () => {
+    const document = defaultDocument('2026-01-01T00:00:00Z');
+    document.data = { fields: [{ key: 'name' }], records: [{ name: 'Ada' }, { name: 'Lin' }], previewRecord: 0 };
+    const editor = new EditorStore(document);
+    editor.execute(addElement(shape('a', 2)));
+    editor.execute(addElement(shape('b', 9)));
+    editor.undo();
+    const designed = editor.document;
+    let proof = true;
+    const release = editor.holdEdits(() => proof);
+    expect(editor.readOnly).toBe(true);
+    editor.execute(moveElements(['a'], { x: 1, y: 0 }));
+    editor.execute(updateDocument({ title: 'Renamed in Proof' }));
+    editor.undo();
+    editor.redo();
+    editor.setTool('rectangle');
+    expect(editor.document).toBe(designed);
+    expect(editor.tool).toBeUndefined();
+    expect([editor.canUndo, editor.canRedo]).toEqual([true, true]);
+    // The record shown is what the proof prints, not the design: the one change it allows.
+    editor.showRecord(1);
+    expect(editor.document.data?.previewRecord).toBe(1);
+    expect(editor.document.pages).toEqual(designed.pages);
+    expect(editor.document.title).toBe(designed.title);
+    // Asked at each call: a host that hides the editor edits again, and so does Design.
+    proof = false;
+    expect(editor.readOnly).toBe(false);
+    editor.setTool('rectangle');
+    expect(editor.tool).toBe('rectangle');
+    editor.setTool(undefined);
+    proof = true;
+    editor.setTool(undefined);
+    expect(editor.tool).toBeUndefined();
+    release();
+    expect(editor.readOnly).toBe(false);
+    // Choosing the record is an undo step, as it has been.
+    editor.undo();
+    expect(editor.document.data?.previewRecord).toBe(0);
+    editor.redo();
+    expect(editor.document.data?.previewRecord).toBe(1);
+    expect(editor.document.pages[0].elements.map((item) => item.id)).toEqual(['a']);
+  });
+
+  it('lets a released hold leave a newer one in place', () => {
+    const editor = new EditorStore(defaultDocument());
+    const first = editor.holdEdits(() => true);
+    const second = editor.holdEdits(() => true);
+    first();
+    expect(editor.readOnly).toBe(true);
+    second();
+    expect(editor.readOnly).toBe(false);
   });
 
   it('patches the view without replacing untouched fields', () => {

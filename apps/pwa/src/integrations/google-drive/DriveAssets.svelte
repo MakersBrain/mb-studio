@@ -309,7 +309,7 @@
             )}</small
           >
           <div class="row">
-            {#if canInsert}<button onclick={() => importPicked(file, false)}
+            {#if canInsert}<button disabled={editor.readOnly} onclick={() => importPicked(file, false)}
                 >{tr('Use once', 'Utiliser une fois')}</button
               >{/if}
             <button onclick={() => importPicked(file, true)}>{tr('Save a copy to Assets', 'Copier dans Assets')}</button

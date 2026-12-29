@@ -21,12 +21,22 @@
     type InsertType,
   } from '../../core/insert.js';
   import Icon from './Icon.svelte';
-  /** `orientation` lays the rail out as a column beside the canvas or a row above it on narrow screens. */
+  /**
+   * `orientation` lays the rail out as a column beside the canvas or a row above it on narrow screens.
+   * `toolsDisabled` disables the select and drawing tools, but not the panels, while the label allows no edits, as in
+   * Proof (story E3-44).
+   */
   let {
     editor,
     orientation = 'vertical',
     panels = [],
-  }: { editor: EditorStore; orientation?: 'vertical' | 'horizontal'; panels?: RailPanel[] } = $props();
+    toolsDisabled = false,
+  }: {
+    editor: EditorStore;
+    orientation?: 'vertical' | 'horizontal';
+    panels?: RailPanel[];
+    toolsDisabled?: boolean;
+  } = $props();
   /** Drawing tools arm the canvas; content tools retain their insertion workflow. */
   function activate(event: MouseEvent, type: InsertType) {
     if (drawOnlyTypes.includes(type)) {
@@ -47,6 +57,7 @@
     class:armed={!editor.tool}
     aria-label="Select"
     aria-pressed={!editor.tool}
+    disabled={toolsDisabled}
     title="Select (S)"
     onclick={() => editor.setTool(undefined)}><span class="select-glyph" aria-hidden="true">↖</span></button
   >
@@ -57,6 +68,7 @@
       class:armed={editor.tool === type}
       aria-label={type === 'polygon' ? 'Star/Polygon' : insertLabels[type]}
       aria-pressed={editor.tool === type}
+      disabled={toolsDisabled}
       title={hint(type)}
       onclick={(event) => activate(event, type)}><Icon name={type === 'polygon' ? 'polygon' : type} /></button
     >

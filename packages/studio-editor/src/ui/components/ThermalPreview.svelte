@@ -3,6 +3,7 @@
   import { tick } from 'svelte';
   import type { LabelDocument } from '../../model/model.js';
   import type { PrinterSdk } from '../../engine/sdk-types.js';
+  import { outputProfile } from '../../engine/engine-document.js';
   interface Props {
     sdk: PrinterSdk;
     document: LabelDocument;
@@ -15,11 +16,16 @@
     notice?: string;
   }
   let { sdk, document, zoom = 1, notice = $bindable('') }: Props = $props();
+  /**
+   * The proof is named after the profile `sdk.render` draws it with (story E3-44): the design's default profile, as
+   * `outputProfile` picks it for the outputs, until E7-11 shows the active output.
+   */
+  const profileName = $derived(outputProfile(document).name);
   let canvas: HTMLCanvasElement | undefined = $state();
   let error = $state('');
   /**
    * The engine cannot draw part of this valid design yet (`render.unsupported`): the badge says the preview is not
-   * available yet, where any other error shows as "SDK preview unavailable"; both have the message as their title.
+   * available yet, where any other error shows as "Proof unavailable"; both have the message as their title.
    */
   let unsupported = $state(false);
   const fail = (reason: unknown) => {
@@ -125,9 +131,8 @@
   }
 </script>
 
-<canvas bind:this={canvas} class:crisp aria-label="Exact thermal SDK preview"></canvas>
-{#if error}<span class="error" title={error}
-    >{unsupported ? 'Preview not available yet' : 'SDK preview unavailable'}</span
+<canvas bind:this={canvas} class:crisp aria-label={`Proof of ${profileName}`}></canvas>
+{#if error}<span class="error" title={error}>{unsupported ? 'Preview not available yet' : 'Proof unavailable'}</span
   >{/if}
 
 <style>

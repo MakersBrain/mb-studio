@@ -34,7 +34,8 @@
         >{libraryText('Save template in another folder', 'Enregistrer un modèle dans un autre dossier')}</button
       >
     {/if}
-    <button disabled={drive.busy} onclick={drive.logo}>Importer un logo Drive</button>
+    <!-- The logo is placed on the label, which the editor's Proof does not allow (story E3-44). -->
+    <button disabled={drive.busy || app.editor.readOnly} onclick={drive.logo}>Importer un logo Drive</button>
   {:else if !drive.busy}
     <button disabled={!session.ready} onclick={() => drive.connect()}>Connecter Google Drive</button>
   {/if}

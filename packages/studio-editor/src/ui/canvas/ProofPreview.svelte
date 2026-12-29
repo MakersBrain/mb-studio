@@ -148,9 +148,7 @@
     zoom={editor.view.zoom}
     bind:notice={previewNotice}
   />{/if}
-{#if previewMode === 'thermal' && !sdk}<div class="thermal-empty">
-    Select a printer to load its thermal preview.
-  </div>{/if}
+{#if previewMode === 'thermal' && !sdk}<div class="thermal-empty">Choose a printer to show its proof.</div>{/if}
 
 <style>
   .thermal-empty {

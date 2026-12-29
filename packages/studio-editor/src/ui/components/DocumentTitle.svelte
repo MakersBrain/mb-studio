@@ -16,10 +16,12 @@
 </script>
 
 <div class="title">
+  <!-- Read only while the Proof shows (story E3-44), which allows no edits. -->
   <input
     aria-label="Document title"
     title="Document title"
     value={editor.document.title}
+    readonly={editor.readOnly}
     onchange={rename}
     onkeydown={keys}
     spellcheck="false"

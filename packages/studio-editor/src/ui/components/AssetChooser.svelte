@@ -63,6 +63,11 @@
     insertLabels?: Partial<Record<AssetKind, string>>;
     /** Inserts loaded content. A returned string replaces the default status message. */
     onInsert: (request: AssetInsertRequest) => Promise<string | void> | string | void;
+    /**
+     * Disables inserting graphics and fonts, as the editor does while its Proof shows (story E3-44); a template still
+     * opens, as a new design.
+     */
+    insertDisabled?: boolean;
     /** Shows a close button and handles Escape. Without it, Escape is left to the surrounding page. */
     onClose?: () => void;
     closeLabel?: string;
@@ -90,6 +95,7 @@
     target = '',
     insertLabels = {},
     onInsert,
+    insertDisabled = false,
     onClose,
     closeLabel = 'Close assets',
     onManageTemplates,
@@ -139,6 +145,8 @@
   const pickedActions = $derived(picked ? itemActions(picked) : undefined);
   const connectable = $derived(skipped.filter((source) => source.connect));
   const hasMore = $derived(Object.keys(next).length > 0);
+  /** Whether Insert is disabled for the kind shown: see `insertDisabled`. */
+  const noInsert = $derived(insertDisabled && kind !== 'template');
   const insertLabel = $derived(
     insertLabels[kind] ?? (kind === 'template' ? 'Use template' : kind === 'font' ? 'Use font' : 'Insert'),
   );
@@ -285,7 +293,7 @@
   }
 
   async function insert(hit: AssetHit | undefined = picked, at?: Point) {
-    if (!hit || busy || !itemActions(hit).insert) return;
+    if (!hit || busy || noInsert || !itemActions(hit).insert) return;
     busy = true;
     notice = '';
     status = `Loading ${hit.item.title}…`;
@@ -651,8 +659,11 @@
                 onclick={() => favorite(picked)}>{picked.item.favorite ? 'Favourite' : 'Add to favourites'}</button
               >{/if}
             {#if pickedActions.remove}<button type="button" onclick={() => remove(picked)}>Remove</button>{/if}
-            {#if pickedActions.insert}<button type="button" class="primary" disabled={busy} onclick={() => insert()}
-                >{insertLabel}</button
+            {#if pickedActions.insert}<button
+                type="button"
+                class="primary"
+                disabled={busy || noInsert}
+                onclick={() => insert()}>{insertLabel}</button
               >{/if}
           </span>
         </div>

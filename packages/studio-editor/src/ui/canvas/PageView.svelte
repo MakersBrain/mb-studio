@@ -21,10 +21,12 @@
     displayHeight: number;
     /** The media element, bound so the canvas can convert pointer positions to label space. */
     element?: HTMLElement;
+    /** True while the label allows no edits, as in Proof (story E3-44): an asset dragged onto the page drops nothing. */
+    readOnly?: boolean;
     /** The page's content, drawn in label space over its guides. */
     children: Snippet;
   }
-  let { editor, displayHeight, element = $bindable(), children }: Props = $props();
+  let { editor, displayHeight, element = $bindable(), readOnly = false, children }: Props = $props();
   const pxPerMm = CANVAS_PX_PER_MM;
   const rollSettings = $derived(continuousSettings(editor.document));
   const paperColor = $derived(shownPaperColour(editor.document, editor.carry));
@@ -36,13 +38,13 @@
   );
   /** Assets dragged from the browser drop at the pointer's label position. */
   function assetDragOver(event: DragEvent) {
-    if (!assetDrag.current) return;
+    if (!assetDrag.current || readOnly) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
   }
   function assetDrop(event: DragEvent) {
     const pending = assetDrag.current;
-    if (!pending || !element) return;
+    if (!pending || !element || readOnly) return;
     event.preventDefault();
     const rect = element.getBoundingClientRect();
     const scale = pxPerMm * editor.view.zoom;
@@ -63,7 +65,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={element}
-  class:drop-target={!!assetDrag.current}
+  class:drop-target={!!assetDrag.current && !readOnly}
   ondragover={assetDragOver}
   ondrop={assetDrop}
   class:grid={editor.view.showGrid}

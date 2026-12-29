@@ -114,6 +114,11 @@
     sidebar?: Snippet;
     /** The host's workspace switch, such as Design, Data and Review, shown beside the document title. */
     workspace?: Snippet;
+    /**
+     * False while the host hides the editor behind another page, such as its Review page: the editor's Proof then
+     * holds no edits back (story E3-44), so that the page shown can change the document.
+     */
+    active?: boolean;
   }
   let {
     editor,
@@ -126,6 +131,7 @@
     actions,
     sidebar,
     workspace,
+    active = true,
     ...props
   }: Props = $props();
   /** The host's services: each prop given wins over the same service from `setStudioServices`. */
@@ -182,7 +188,14 @@
     else editor.replace(document, carry);
     return `Opened ${item.title} as a new design.`;
   }
+  /** The rendering mode: Design (`svg`) edits the label; Proof (`thermal`) shows its output and allows no edits. */
   let previewMode = $state<'svg' | 'thermal'>('svg');
+  const proof = $derived(previewMode === 'thermal');
+  /** Proof puts the armed tool away, so that no draw or pen draft outlives the switch (story E3-44). */
+  function showProof() {
+    editor.setTool(undefined);
+    previewMode = 'thermal';
+  }
   const activeResourceProvider = $derived(resourceProvider ?? assetCatalog);
   /** Without a host library or host sources, the editor's own: see `createDefaultServices`. */
   const defaults = createDefaultServices({
@@ -223,11 +236,14 @@
     else dialog = name;
   }
   let root: HTMLDivElement | undefined = $state();
+  // Proof allows no edits (story E3-44): the store holds them back while it shows, not while the host hides the editor.
+  $effect(() => editor.holdEdits(() => proof && active));
   const keys = createEditorKeys({
     get editor() {
       return editor;
     },
     root: () => root,
+    readOnly: () => proof,
     toggleShortcuts: () => {
       dialog = dialog === 'shortcuts' ? '' : 'shortcuts';
     },
@@ -278,10 +294,16 @@
     </div>
   </header>
   <main class:sidebar-closed={!side.open} class:overlay={tablet.current} style={`--sidebar-width:${side.width}px`}>
-    <ToolRail {editor} orientation={narrow.current ? 'horizontal' : 'vertical'} panels={side.railPanels} />
+    <ToolRail
+      {editor}
+      orientation={narrow.current ? 'horizontal' : 'vertical'}
+      panels={side.railPanels}
+      toolsDisabled={proof}
+    />
     <div class="canvas">
       <ToolSettings {editor} />
-      {#if editor.selection.size}<SelectionBar {editor} floating={false} compact={narrow.current} />{/if}
+      <!-- Proof allows no edits (story E3-44): the selection's tools leave with the editing layers. -->
+      {#if editor.selection.size && !proof}<SelectionBar {editor} floating={false} compact={narrow.current} />{/if}
       <div class="canvas-area">
         <Canvas {editor} {sdk} {materializer} printer={selectedPrinter} compact={narrow.current} {previewMode} />
       </div>
@@ -350,7 +372,10 @@
         aria-labelledby="sidebar-tab-properties"
         hidden={side.activeTab !== 'properties'}
       >
-        <Inspector {editor} title="" resourceProvider={activeResourceProvider} />
+        <!-- Proof allows no edits (story E3-44): the fields stay readable and are disabled. -->
+        <fieldset class="inspector-fields" aria-labelledby="sidebar-tab-properties" disabled={proof}>
+          <Inspector {editor} title="" resourceProvider={activeResourceProvider} />
+        </fieldset>
       </div>
       <div
         id="sidebar-panel-layers"
@@ -369,6 +394,7 @@
           revision={assetRevision + imports}
           insertLabels={{ font: hasSelectedText ? 'Apply font' : 'Add text' }}
           onInsert={insertFromSource}
+          insertDisabled={proof}
           onManageTemplates={() => (dialog = 'library')}
           onSettings={onStorageSettings}
           dragToLabel
@@ -424,15 +450,15 @@
         type="button"
         class:active={previewMode === 'svg'}
         aria-pressed={previewMode === 'svg'}
-        onclick={() => (previewMode = 'svg')}>SVG editor</button
+        onclick={() => (previewMode = 'svg')}>Design</button
       >
       <button
         type="button"
         class:active={previewMode === 'thermal'}
         aria-pressed={previewMode === 'thermal'}
         disabled={!sdk}
-        title={sdk ? 'Show the selected printer output' : 'Select a printer to enable thermal preview'}
-        onclick={() => (previewMode = 'thermal')}>Thermal preview</button
+        title={sdk ? "Show the output's proof" : 'Choose a printer to show the proof'}
+        onclick={showProof}>Proof</button
       >
     </div></StatusBar
   >
@@ -679,6 +705,13 @@
   }
   aside .page[hidden] {
     display: none;
+  }
+  /* Only a way to disable every field at once: the fieldset draws nothing and takes no room of its own. */
+  .inspector-fields {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
   .page-head {
     display: flex;

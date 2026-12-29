@@ -420,7 +420,7 @@
       const loaded = await ensureSdk();
       const prepared = await prepareCurrent();
       const raster = await loaded.render(prepared.document, { exactThermal: true });
-      status = `Thermal preview: ${raster.width} × ${raster.height} dots`;
+      status = `Proof: ${raster.width} × ${raster.height} dots`;
     } catch (error) {
       status = message(error);
     }
@@ -525,7 +525,25 @@
     status =
       'Reconnect through Direct browser print to start a new explicit hardware job; the interrupted job was not replayed.';
   }
-  function applyPrinterMedia(media: { width: number; height: number; shape: 'rectangle' | 'round' | 'continuous' }) {
+  type PrinterMedia = { width: number; height: number; shape: 'rectangle' | 'round' | 'continuous' };
+  /**
+   * The media a printer reported while the Proof held edits back (story E3-44), for the design it was reported to: set
+   * once the Proof lets them through, as it would have been, and dropped if another design opens first.
+   */
+  let heldMedia = $state.raw<{ editor: typeof editor; session: number; media: PrinterMedia }>();
+  $effect(() => {
+    const held = heldMedia;
+    if (!held) return;
+    const same = held.editor === editor && held.session === editor.documentSession;
+    if (same && editor.readOnly) return;
+    heldMedia = undefined;
+    if (same) untrack(() => applyPrinterMedia(held.media));
+  });
+  function applyPrinterMedia(media: PrinterMedia) {
+    if (editor.readOnly) {
+      heldMedia = { editor, session: editor.documentSession, media };
+      return;
+    }
     editor.execute(
       updatePageSetup(
         { width: media.width, height: media.height, shape: media.shape, rollDefaults: true },
@@ -681,6 +699,7 @@
       {#key editor}
         <LabelEditor
           {editor}
+          active={!routes.reviewing}
           saveState={routes.workingCopy ? 'Working copy' : saveState}
           initialTab={routes.workingCopy ? 'data' : routes.startTab}
         >
@@ -706,7 +725,7 @@
               {/if}
               <hr />
               <button onclick={preview} disabled={!!outputSettingsError} title={outputSettingsError || undefined}
-                >Thermal preview</button
+                >Proof</button
               >
               <button
                 onclick={() => exportFile('png')}
@@ -906,7 +925,8 @@
   .design[hidden] {
     display: none;
   }
-  .design.working {
+  /* Not while hidden: a working copy's editor would stay drawn under Review, and its shortcuts act there. */
+  .design.working:not([hidden]) {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
   }

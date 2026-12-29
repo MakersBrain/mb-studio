@@ -210,9 +210,10 @@ check, for example before a release that changes the worker host.
 1. Open the editor in Safari. Wait for the footer to show the SDK version
    (`sdk-` and a number). It must not stay at `sdk-loading`.
 2. Choose a model in the toolbar's **Printer model** list. Then choose
-   **Thermal preview** above the canvas. The preview appears.
-3. Add a text element and type a few characters. The preview follows each
-   change, and the page stays responsive while you type.
+   **Proof** in the status bar under the canvas. The proof appears.
+3. Choose **Design**, add a text element and type a few characters, then
+   choose **Proof** again. The proof shows the text, and the page stays
+   responsive while you type.
 4. In the **File** menu, choose **Export PNG**, then **Export PDF**. Each file
    downloads and opens in Files or Quick Look with the label as drawn.
 5. In the **Print** menu, choose **Label sheet…**. Set **Label sheet** to
@@ -222,7 +223,7 @@ check, for example before a release that changes the worker host.
    Print**: the print preview shows the labels.
 7. Close the tab. Turn on **Airplane Mode** and turn Wi-Fi off.
 8. Open the editor again from the same address. The editor loads, the footer
-   shows the SDK version, and **Thermal preview** renders the label.
+   shows the SDK version, and **Proof** renders the label.
 9. Optional, with Web Inspector on a Mac: in the console, no message reports a
    failed worker start or a Content-Security-Policy violation.
 10. Turn Airplane Mode off. In Safari, choose **Share > Add to Home Screen**.
