@@ -243,7 +243,7 @@ test('Proof puts an armed tool away and arms none', async ({ page }) => {
   await expect(pen).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('an asset dropped on the page in Proof places nothing', async ({ page }) => {
+test('an asset dropped on the page in Proof places nothing, and no import is placed', async ({ page }) => {
   await openEditor(page);
   await showProof(page);
   await openPanel(page, 'Assets');
@@ -259,8 +259,15 @@ test('an asset dropped on the page in Proof places nothing', async ({ page }) =>
   await tile.dragTo(media);
   await page.waitForTimeout(1000);
   await expect(page.locator('.element')).toHaveCount(0);
-  // In Design the same drop places the graphic.
+  // An imported image or font would be placed on the label, so those imports are disabled; a collection is not.
+  const imports = page.locator('#sidebar-panel-assets .asset-import');
+  await imports.getByText('Import files', { exact: true }).click();
+  await expect(imports.getByLabel('Image/SVG/PDF', { exact: true })).toBeDisabled();
+  await expect(imports.getByLabel('Font', { exact: true })).toBeDisabled();
+  await expect(imports.getByLabel('Private .mb-assets', { exact: true })).toBeEnabled();
+  // In Design the same drop places the graphic, and the imports are enabled.
   await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(imports.getByLabel('Image/SVG/PDF', { exact: true })).toBeEnabled();
   await tile.dragTo(media);
   await expect(page.locator('.element.svg')).toHaveCount(1);
 });
@@ -301,4 +308,95 @@ test('in Proof, choosing another record shows it, and the records cannot be edit
   // Back in Design, the records edit again.
   await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
   await expect(sheet.getByRole('textbox', { name: 'name, row 1' })).toBeEditable();
+});
+
+test('Proof left on holds no edit of the Review page, whose copies change the total', async ({ page }) => {
+  await openEditor(page);
+  const workspace = page.getByRole('group', { name: 'Workspace' });
+  await workspace.getByRole('button', { name: 'Data', exact: true }).click();
+  await page.locator('input[aria-label="Data file"]').setInputFiles({
+    name: 'quantities.tsv',
+    mimeType: 'text/tab-separated-values',
+    buffer: Buffer.from('Product\tQuantity\nA\t2\nB\t3\n'),
+  });
+  await page.getByRole('button', { name: /^Select all/ }).click();
+  await page.getByRole('button', { name: 'Choose template', exact: true }).click();
+  await page.getByLabel('Quantity column').selectOption('Quantity');
+  await page.getByRole('button', { name: /^Use 2 rows$/ }).click();
+  await showProof(page);
+  await workspace.getByRole('button', { name: 'Review 5 labels' }).click();
+  // The working copy's editor is hidden under Review, as any other is.
+  await expect(page.locator('.design')).toBeHidden();
+  await page.getByLabel('Copies for record 1').fill('7');
+  await expect(
+    page.getByRole('group', { name: 'Workspace' }).getByRole('button', { name: 'Review 10 labels' }),
+  ).toBeVisible();
+  // Back in the editor, the Proof still shows and holds edits back; in Design the change can be undone.
+  await page.getByRole('button', { name: 'Back to Design' }).click();
+  const undo = page.getByRole('group', { name: 'History' }).getByRole('button', { name: 'Undo' });
+  await expect(modes(page).getByRole('button', { name: 'Proof', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(undo).toBeDisabled();
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await undo.click();
+  await expect(workspace.getByRole('button', { name: 'Review 5 labels' })).toBeVisible();
+});
+
+test('the media a printer reports in Proof is set once Design shows', async ({ page }) => {
+  await openEditor(page);
+  await openPanel(page, 'Printer');
+  await page.getByLabel('Printer model').selectOption('ql-1110nwb');
+  await showProof(page);
+  const raster = page.locator('canvas[aria-label^="Proof of "]');
+  const named = await raster.getAttribute('aria-label');
+  // Answer the status query from a stub transport, a 62 by 29 mm die-cut label, instead of real hardware.
+  await page.evaluate(() => {
+    const reply = new Uint8Array(32);
+    reply.set([0x80, 0x20, 0x42]);
+    reply[10] = 62;
+    reply[11] = 0x0b;
+    reply[17] = 29;
+    const device = {
+      opened: true,
+      configuration: {
+        interfaces: [
+          {
+            interfaceNumber: 0,
+            alternates: [
+              {
+                alternateSetting: 0,
+                endpoints: [
+                  { direction: 'out', type: 'bulk', endpointNumber: 1, packetSize: 64 },
+                  { direction: 'in', type: 'bulk', endpointNumber: 2, packetSize: 64 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      open: async () => {},
+      close: async () => {},
+      selectConfiguration: async () => {},
+      claimInterface: async () => {},
+      selectAlternateInterface: async () => {},
+      transferOut: async (_endpoint: number, data: ArrayBuffer) => ({ status: 'ok', bytesWritten: data.byteLength }),
+      transferIn: async () => ({ status: 'ok', data: new DataView(reply.buffer) }),
+    };
+    // navigator.usb is a prototype accessor, so it has to be replaced outright.
+    Object.defineProperty(navigator, 'usb', { configurable: true, value: { requestDevice: async () => device } });
+  });
+  await page.getByLabel('Connection').selectOption('usb');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.locator('.media-summary')).toContainText('62mm x 29mm');
+  // The proof keeps the label's size while it shows.
+  await page.waitForTimeout(500);
+  await expect(page.locator('footer')).not.toContainText('Label media set to');
+  await expect(raster).toHaveAttribute('aria-label', named!);
+  // Design lets edits through, and the reported media is set then.
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(page.locator('footer')).toContainText('Label media set to 62 × 29 mm');
+  await menus(page).getByText('Label', { exact: true }).click();
+  await menus(page).getByRole('button', { name: 'Media & zones…' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('width')).toHaveValue('62');
+  await expect(dialog.getByLabel('height')).toHaveValue('29');
 });

@@ -289,6 +289,22 @@ test('a PNG logo is embedded locally before an explicit first save', async ({ pa
   expect(JSON.parse(mock.data).resources[0]).toMatchObject({ mediaType: 'image/png', dataBase64: mock.logo });
 });
 
+test('in Proof, the Drive logo is not offered, as it would be placed on the label (story E3-44)', async ({ page }) => {
+  const mock = await start(page);
+  mock.png = true;
+  mock.logo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const modes = page.getByRole('group', { name: 'Rendering mode' });
+  await modes.getByRole('button', { name: 'Proof', exact: true }).click();
+  await page.getByText('File', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Importer un logo Drive', exact: true })).toBeDisabled();
+  await page.getByText('File', { exact: true }).click();
+  await modes.getByRole('button', { name: 'Design', exact: true }).click();
+  await fileAction(page, 'Importer un logo Drive');
+  await expect(page.locator('footer')).toContainText('Logo Drive ajouté');
+  await expect(page.locator('.element')).toHaveCount(1);
+});
+
 test('edit capability and conflict checks preserve work until reload is confirmed', async ({ page }) => {
   const mock = await start(page);
   await fileAction(page, open);
