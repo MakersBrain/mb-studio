@@ -44,7 +44,7 @@ type WorkerMethods = StudioMethods & PrintPlanner & V6PrintPlanner;
  * module in the order the type lists them, then the print's (story E2-45a), then the v6 `Engine.validate`
  * (`validateV6`, story E2-40), `Engine.retainResources` (story E2-47), the v6 methods of story E3-04 (`renderPage`,
  * `measureV6`, `materialize`, `planZoneBatchV6`, `materializeZoneBatchV6`, and `fields` and `resolveRecord` for a page
- * without an inline host), and those of story E3-05 (`exportDocument`, `planSheetV6`, `importPdf`, `importLaPoste`,
+ * without an inline host, with story E3-22's `evaluate`), and those of story E3-05 (`exportDocument`, `planSheetV6`, `importPdf`, `importLaPoste`,
  * story E3-06's `projectForPrint`, and the parts of a v6 print), which E3 moves to the `Engine`.
  */
 export const DOCUMENT_METHODS = [
@@ -73,6 +73,7 @@ export const DOCUMENT_METHODS = [
   'materialize',
   'planZoneBatchV6',
   'materializeZoneBatchV6',
+  'evaluate',
   'fields',
   'resolveRecord',
   'exportDocument',
@@ -105,6 +106,7 @@ export const CALL_PARAMETERS = {
   materialize: 2,
   planZoneBatchV6: 2,
   materializeZoneBatchV6: 2,
+  evaluate: 2,
   fields: 1,
   resolveRecord: 3,
   exportDocument: 2,

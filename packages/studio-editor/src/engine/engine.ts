@@ -32,12 +32,12 @@
  * worker SDK (`worker-sdk.ts`, E2-40); since story E3-04 so do `fields` and `resolveRecord` on the inline host, and
  * `renderPage`, `measure`, `materialize`, `planZoneBatch` and `materializeZoneBatch` in the worker, on the same
  * bridge (`StudioValidator`), and since story E3-05 `export`, `planSheet`, `importPdf`, `importLaPoste`, `planPrint`
- * and E3-06's `projectForPrint`; no object implements `Engine` or `PrinterClient` as a whole yet, and the
+ * and E3-06's `projectForPrint`; since story E3-22 the worker answers `evaluate` too, and the editor evaluates its
+ * templates with the engine alone; no object implements `Engine` or `PrinterClient` as a whole yet, and the
  * printer adapter keeps today's `PrinterSdk` shape (see `PrinterClient`). Besides the model and core types, the file
  * reuses the printer, plan and sheet types of `sdk-types.ts` and `materialization.ts`, which hold no document.
- * `EvaluationContext` comes from `core/template/context.ts`, apart from the TypeScript evaluator
- * (`core/template/evaluate.ts`) that E3 deletes once templates are evaluated by the engine, so the type outlives it.
- * Its `now` is page only: the engine takes `currentDate`.
+ * `EvaluationContext` comes from `core/template/context.ts`, apart from the TypeScript evaluator, which the root entry
+ * keeps until E3-26, so the type outlives it. Its `now` is page only: the engine takes `currentDate`.
  */
 import type { EvaluationContext } from '../core/template/context.js';
 import type {
@@ -562,7 +562,10 @@ export interface Engine {
   retainResources(keep: readonly Sha256[], call?: EngineCall): Promise<void>;
 
   // Inline host: synchronous, small, for the canvas while editing.
-  /** Evaluates a `{{field}}` template against a record. */
+  /**
+   * Evaluates a `{{field}}` template against a record. The worker host answers it too, asynchronously, for a page
+   * without an inline host (story E3-22, `WorkerInlineMethod`).
+   */
   evaluate(source: string, context: EvaluationContext): string;
   /**
    * Lays out one text frame, with the fonts already in the inline store. It takes the frame, its story, their fonts
@@ -647,10 +650,10 @@ export type EngineHost = 'inline' | 'worker';
 /** The methods the inline host runs, synchronously. */
 export type InlineMethod = 'evaluate' | 'measureText' | 'fields' | 'resolveRecord';
 /**
- * The inline methods the worker host also answers, asynchronously, for a page without an inline host (story E3-04):
- * their arguments cross as they are, and the call options stay on the page.
+ * The inline methods the worker host also answers, asynchronously, for a page without an inline host (story E3-04,
+ * and `evaluate` since story E3-22): their arguments cross as they are, and the call options stay on the page.
  */
-export type WorkerInlineMethod = 'fields' | 'resolveRecord';
+export type WorkerInlineMethod = 'evaluate' | 'fields' | 'resolveRecord';
 /**
  * The methods the worker host runs: every other method. `putResource` also fills the inline store, and
  * `retainResources` empties both stores alike.

@@ -6,11 +6,10 @@
  * the page has no inline host. The host loads the module, because this package depends on neither SDK (E0-16).
  *
  * The inline host evaluates templates (`evaluate`, story E2-39), synchronously, in the module's `evaluate`, and lists a
- * v6 document's fields and resolves a record's derived columns (`fields` and `resolveRecord`, story E3-04, for E3-22).
- * The editor keeps the TypeScript evaluator (`core/template/evaluate.ts`) until E3 switches to the engine's and deletes
- * it. Its
- * resource store, keyed by SHA-256, holds the fonts its calls read (`putResource` takes the media type), and so stays
- * empty until `measureText` arrives in E4. `retainResources` (story E2-47) keeps in it, and in the module's own store,
+ * v6 document's fields and resolves a record's derived columns (`fields` and `resolveRecord`, story E3-04). Since story
+ * E3-22 the canvas and the panels evaluate their templates here, or in the worker where the page has no inline host.
+ * Its resource store, keyed by SHA-256, holds the fonts its calls read (`putResource` takes the media type), and so
+ * stays empty until `measureText` arrives in E4. `retainResources` (story E2-47) keeps in it, and in the module's own store,
  * only the hashes the editor lists, as the engine worker does in its own.
  */
 import type { EvaluationContext } from '../core/template/context.js';
@@ -18,7 +17,10 @@ import type { StudioDocument } from '../model/generated.js';
 import { isEngineError, type DataRecord, type DocumentFields, type ResolveOptions } from './engine.js';
 import { isTrap, unknownError } from './host.js';
 import { parseBuildInfo, type SdkBuildInfo, type StudioSdkWasm } from './printer-sdk-adapter.js';
-import { v6Fields, v6ResolveRecord } from './v6-methods.js';
+import { v6Evaluate, v6Fields, v6ResolveRecord } from './v6-methods.js';
+
+// Where `evaluate` sends `now` (story E3-22 moved it beside the worker's `evaluate`); the engine entry keeps the name.
+export { evaluationContextJson } from './v6-methods.js';
 
 /** A resource the inline host holds: its bytes and media type. */
 export interface InlineResource {
@@ -78,20 +80,6 @@ const WARM_UP: readonly { source: string; context: EvaluationContext; result: st
   { source: '{{nobody}}', context: { record: {} }, result: 'throws template.unknown_field' },
 ];
 
-/**
- * The JSON context the Studio module's `evaluate` takes: the record, the locale and `currentDate`, which is `now`'s
- * UTC date where `currentDate` is absent, as the TypeScript evaluator reads them; the module takes no `now`. Absent
- * values stay absent, and the module then uses `en` and `1970-01-01`, as the TypeScript evaluator does. An invalid
- * `now` is left out: the TypeScript evaluator reads `now` only for `{{@date}}`, so a template without it gives the
- * same result.
- */
-export function evaluationContextJson(context: EvaluationContext): string {
-  const { now } = context;
-  const today = now && Number.isFinite(now.getTime()) ? now.toISOString().slice(0, 10) : undefined;
-  const currentDate = context.currentDate ?? today;
-  return JSON.stringify({ record: context.record, locale: context.locale, currentDate });
-}
-
 /** Makes the inline host of an initialised instance of the Studio module, and makes the calls it makes as it starts. */
 export function createInlineHost(
   studio: Pick<StudioSdkWasm, 'buildInfo' | 'evaluate' | 'retainResources' | 'fields' | 'resolveRecord'>,
@@ -99,14 +87,7 @@ export function createInlineHost(
   const buildInfo = parseBuildInfo(studio.buildInfo());
   if (typeof studio.evaluate !== 'function')
     throw new Error('The Studio module has no evaluate: its SDK predates story E2-39.');
-  const evaluate = (source: string, context: EvaluationContext) => {
-    try {
-      return studio.evaluate(source, evaluationContextJson(context));
-    } catch (error) {
-      if (isTrap(error) || isEngineError(error)) throw error;
-      throw unknownError();
-    }
-  };
+  const evaluate = (source: string, context: EvaluationContext) => v6Evaluate(studio, source, context);
   for (const { source, context, result } of WARM_UP) {
     let value: string;
     try {

@@ -7,7 +7,8 @@
  * also answers, for a page without an inline host. Story E3-05 adds `export`, `planSheet` and the pages of `planPrint`
  * over the Studio module (as `exportDocument`, `planSheetV6` and `v6PrintPages`, which the print's planner in
  * `printer-sdk-adapter.ts` plans, with the parts it sends, `printParts`, and the options it plans with, `jobRequest`),
- * `importPdf` and `importLaPoste` over the PDF module, and story E3-06's `projectForPrint`.
+ * `importPdf` and `importLaPoste` over the PDF module, and story E3-06's `projectForPrint`. Story E3-22 adds `evaluate`,
+ * which the inline host runs and the worker also answers, as it answers `fields` and `resolveRecord`.
  *
  * Each function of the module takes the document as the UTF-8 bytes of its JSON, which the call cuts to one byte over
  * the 16 MiB of a document (`boundDocument`), so the module refuses a longer one with `request.too_large` without the
@@ -23,6 +24,7 @@
  * it, for the worker to count. A cancelled call rejects with `engine.cancelled` before it runs, and an import also while
  * it runs (story E3-51).
  */
+import type { EvaluationContext } from '../core/template/context.js';
 import type { OutputProfile, StudioDocument } from '../model/generated.js';
 import { boundDocument } from './document-methods.js';
 import {
@@ -52,6 +54,7 @@ export type StudioV6Module = Pick<
   | 'materialize'
   | 'planZoneBatchV6'
   | 'materializeZoneBatchV6'
+  | 'evaluate'
   | 'fields'
   | 'resolveRecord'
   | 'exportDocument'
@@ -118,6 +121,32 @@ async function pdfCall<T>(call: EngineCall | undefined, run: (options: PdfCallOp
     if (signal?.aborted) throw cancelledError();
     throw engineCallError(error);
   }
+}
+
+/**
+ * The JSON context the Studio module's `evaluate` takes: the record, the locale and `currentDate`, which is `now`'s
+ * UTC date where `currentDate` is absent, as the TypeScript evaluator reads them; the module takes no `now`. Absent
+ * values stay absent, and the module then uses `en` and `1970-01-01`, as the TypeScript evaluator does. An invalid
+ * `now` is left out: the TypeScript evaluator reads `now` only for `{{@date}}`, so a template without it gives the
+ * same result.
+ */
+export function evaluationContextJson(context: EvaluationContext): string {
+  const { now } = context;
+  const today = now && Number.isFinite(now.getTime()) ? now.toISOString().slice(0, 10) : undefined;
+  const currentDate = context.currentDate ?? today;
+  return JSON.stringify({ record: context.record, locale: context.locale, currentDate });
+}
+
+/**
+ * `Engine.evaluate`, synchronously, on the module (the inline host's, or the worker's, story E3-22): the module's text,
+ * or its `template.*` error; `now` is sent as `currentDate` (`evaluationContextJson`).
+ */
+export function v6Evaluate(
+  module: Pick<StudioV6Module, 'evaluate'>,
+  source: string,
+  context: EvaluationContext,
+): string {
+  return engineCall(() => module.evaluate(source, evaluationContextJson(context)));
 }
 
 /** `Engine.fields`, synchronously, on the module (the inline host's, or the worker's). */
@@ -330,6 +359,10 @@ export function createV6Methods(module: StudioV6Module, loadPdf?: () => Promise<
             module.materializeZoneBatchV6(documentBytes(document), JSON.stringify(dated(request))),
           ) as StudioDocument[],
       );
+    },
+    async evaluate(source, context, call) {
+      started(call);
+      return v6Evaluate(module, source, context);
     },
     async fields(document, call) {
       started(call);

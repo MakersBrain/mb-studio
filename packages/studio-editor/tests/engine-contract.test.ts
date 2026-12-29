@@ -40,6 +40,7 @@ import {
   type WorkerMethod,
   type WorkerToPage,
 } from '../src/engine/engine.js';
+import type { EvaluationContext } from '../src/core/template/context.js';
 import type { StudioDocument } from '../src/model/generated.js';
 import type { ProtocolPlan } from '../src/engine/sdk-types.js';
 
@@ -219,7 +220,12 @@ describe('worker message envelope types', () => {
       [document: StudioDocument, record: DataRecord, options?: ResolveOptions]
     >();
     expectTypeOf<ReturnType<Engine['resolveRecord']>>().toEqualTypeOf<DataRecord>();
-    expectTypeOf<WorkerInlineMethod>().toEqualTypeOf<'fields' | 'resolveRecord'>();
+    // Story E3-22's `evaluate`, for a page without an inline host.
+    expectTypeOf<WorkerInlineMethod>().toEqualTypeOf<'evaluate' | 'fields' | 'resolveRecord'>();
+    expectTypeOf<Extract<EngineRequest, { method: 'evaluate' }>['args']>().toEqualTypeOf<
+      [source: string, context: EvaluationContext]
+    >();
+    expectTypeOf<Extract<EngineResult, { method: 'evaluate' }>['value']>().toEqualTypeOf<string>();
     expectTypeOf<Extract<EngineRequest, { method: 'fields' }>['args']>().toEqualTypeOf<[document: StudioDocument]>();
     expectTypeOf<Extract<EngineResult, { method: 'resolveRecord' }>['value']>().toEqualTypeOf<DataRecord>();
   });

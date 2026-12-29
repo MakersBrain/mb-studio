@@ -264,6 +264,31 @@ describe('fields and resolveRecord give what the TypeScript gives, inline and in
   });
 });
 
+describe('the worker answers evaluate as the inline host does (E3-22)', () => {
+  const corpus = sdkJson<{
+    cases: { name: string; template: string; fields: Record<string, string>; locale?: string; date?: string }[];
+  }>('fixtures/template/corpus.json');
+
+  it.each(corpus.cases.map((entry) => [entry.name, entry] as const))('%s', async (_, entry) => {
+    const context = { record: entry.fields, locale: entry.locale, currentDate: entry.date };
+    expect(await outcome(() => worker.evaluate(entry.template, context))).toEqual(
+      await outcome(() => inline.evaluate(entry.template, context)),
+    );
+  });
+
+  it("sends now as currentDate, rejects with the module's error and with engine.cancelled", async () => {
+    const now = new Date('2027-03-04T23:30:00Z');
+    expect(await worker.evaluate('{{@date}}', { record: {}, now })).toBe('2027-03-04');
+    expect(await outcome(() => worker.evaluate('{{nobody}}', { record: {} }))).toEqual({
+      error: expect.objectContaining({ version: 1, code: 'template.unknown_field' }) as unknown,
+    });
+    const aborted = { signal: AbortSignal.abort() };
+    expect(await outcome(() => worker.evaluate('{{a}}', { record: { a: 'b' } }, aborted))).toEqual({
+      error: expect.objectContaining({ version: 1, code: 'engine.cancelled' }) as unknown,
+    });
+  });
+});
+
 describe("the worker's renderPage gives each converted golden its thermal record's raster (E3-04)", () => {
   it('lists the 18 goldens', () => expect(engineV6.pages).toHaveLength(18));
 

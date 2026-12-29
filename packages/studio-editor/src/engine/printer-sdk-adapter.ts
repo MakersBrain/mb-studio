@@ -411,9 +411,11 @@ export interface StudioValidator {
   planZoneBatchV6: Engine['planZoneBatch'];
   materializeZoneBatchV6: Engine['materializeZoneBatch'];
   /**
-   * `Engine.fields` and `Engine.resolveRecord` in the worker, asynchronously, for a page without an inline host (story
-   * E3-04). `resolveRecord` takes `currentDate` from its options alone, as on the inline host.
+   * `Engine.evaluate` (story E3-22), `Engine.fields` and `Engine.resolveRecord` (story E3-04) in the worker,
+   * asynchronously, for a page without an inline host. `evaluate` sends `now` as `currentDate`, as the inline host
+   * does, and `resolveRecord` takes `currentDate` from its options alone, as on the inline host.
    */
+  evaluate: (source: string, context: Parameters<Engine['evaluate']>[1], call?: EngineCall) => Promise<string>;
   fields: (document: Parameters<Engine['fields']>[0], call?: EngineCall) => Promise<DocumentFields>;
   resolveRecord: (
     document: Parameters<Engine['resolveRecord']>[0],
