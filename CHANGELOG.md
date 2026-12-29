@@ -10,38 +10,42 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   E3-21b). The editor reaches the engine through one object, the editor's
   `Engine` (`createEditorEngine`, `EditorEngine`, `/engine`;
   `createLocalEngine` builds it on one host, as `createPrinterSdk` does),
-  over the engine worker's method table, which now names each method as
-  the `Engine` does (`renderPage`, `export` and `materialize` on the wire,
-  where they were `render`, `exportPdf` and `materializeRecord`), and the
-  page's inline host. The adapter's methods stay the call sites' API and
-  call it: the Sheets preview checks a template with the engine's
-  `validate` of the v6 document, as a package holds it; the asset import
-  reads a PDF's first page with `importPdf`; the La Poste panel reads the
-  stamps with `importLaPoste`, keeps up to 8 on the page, imports a slot
-  again at 203 dpi where it no longer keeps it, and gives each slot a
-  label that holds the stamp's PNG as the PDF module wrote it, with no v4
-  document built; the sheet plan goes through `planSheet` with the
-  label-sheet profile's imposition; and a print plans through `planPrint`
-  with the v6 document, a batch the printer module refuses still refused
-  from blank pages first. Every call that fills records takes the page's
-  language and date (`templateOptions`) where it names neither, once per
-  print job. A La Poste PDF of 64 KiB or more goes to the engine worker
-  once, by its SHA-256, as a document's bytes do. Breaking changes on
-  `/engine`: `createStudioMethods` takes the editor's `Engine` and a
-  canonical validator (`createCanonicalValidator`) in place of the module,
-  and `createPrintMethods` the `Engine`'s `planPrint`; a `BrowserSdk`
-  gains `engine`; `PrinterSdkOptions` keeps `loadPdf`, and its other
+  over the engine worker's method table, which now names each method as the
+  `Engine` does (`renderPage`, `export` and `materialize` on the wire, where
+  they were `render`, `exportPdf` and `materializeRecord`), and the page's
+  inline host. The adapter's methods stay the call sites' API and call it:
+  the Sheets preview checks a template with the engine's `validate` of the
+  v6 document, as a package holds it; the asset import reads a PDF's first
+  page with `importPdf`; the La Poste panel reads the stamps with
+  `importLaPoste`, keeps up to 8 on the page, imports a slot again at 203
+  dpi where it no longer keeps it, and gives each slot a label that holds
+  the stamp's PNG as the PDF module wrote it, with no v4 document built; the
+  sheet plan goes through `planSheet` with the label-sheet profile's
+  imposition; and a print plans through `planPrint` with the v6 document, a
+  batch the printer module refuses still refused from blank pages first.
+  Every call that fills records takes the page's language and date
+  (`templateOptions`) where it names neither, once per print job. A La Poste
+  PDF of 64 KiB or more goes to the engine worker once, by its SHA-256, as a
+  document's bytes do. Breaking changes on `/engine`: `createStudioMethods`
+  takes the editor's `Engine` and a canonical validator
+  (`createCanonicalValidator`) in place of the module, and
+  `createPrintMethods` the `Engine`'s `planPrint`; a `BrowserSdk` gains
+  `engine`, whose `templates` answer `evaluate`, `fields` and
+  `resolveRecord`, which the SDK no longer answers itself (the editor takes
+  `sdk.engine.templates` where the services give no `templates`); a
+  `request.*` error of the Studio module rejects as a `StudioSdkError`, with
+  the same message; `PrinterSdkOptions` keeps `loadPdf`, and its other
   members move to `AdapterOptions`, which `WorkerSdkOptions` extends; and
   `StudioValidator`, `V6PrintMethods`, `V6PrintPlanner`,
   `createV6PrintMethods`, `createV6PrintPlanner`, `PageRenderer`,
-  `PrintPlanner`, `createPrintPlanner`, `PRINT_PART_DOCUMENTS`,
-  `SdkPdfPage` and `SdkLaPosteStamp` are gone. mb-studio-sdk is pinned at
-  946573c, the merge of MakersBrain/mb-studio-sdk#47, and
-  `STUDIO_ERROR_CODES` gains `measureText`'s `layout.font_unreadable`,
-  `layout.font_too_large`, `layout.out_of_range` and
-  `layout.bitmap_pending`, which E4-15 wires into the editor.
-  `npm run check:v6-corpus` replays the plan records through the editor's
-  print from the goldens and from the v5 files as the editor opens them.
+  `PrintPlanner`, `createPrintPlanner`, `PRINT_PART_DOCUMENTS`, `SdkPdfPage`
+  and `SdkLaPosteStamp` are gone. mb-studio-sdk is pinned at 946573c, the
+  merge of MakersBrain/mb-studio-sdk#47, and `STUDIO_ERROR_CODES` gains
+  `measureText`'s `layout.font_unreadable`, `layout.font_too_large`,
+  `layout.out_of_range` and `layout.bitmap_pending`, which E4-15 wires into
+  the editor. `npm run check:v6-corpus` replays the plan records through the
+  editor's print from the goldens and from the v5 files as the editor opens
+  them.
   What users see change:
   - Rotated elements print whole (story E3-21b, decisions 17 and 19 of the
     E3 stories), through mb-studio-sdk's v5 renderer, pinned past its fix
@@ -71,9 +75,9 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   - A PDF page imported as an image is the PDF module's grey PNG: the same
     pixels as before, in other bytes, so it is stored as a new image where
     the same page imported before is kept.
-  - Where the engine runs on the page, a PDF or La Poste import whose PDF
-    module cannot load shows "The engine failed with an error it did not
-    describe.", as through the engine worker, where it showed the
+  - In an adapter made with `createPrinterSdk`, a PDF or La Poste import
+    whose PDF module cannot load shows "The engine failed with an error it
+    did not describe.", as through the engine worker, where it showed the
     browser's text.
   - The Studio module the app downloads is 1,395,611 bytes brotli, where
     it was 977,294, for the text layout that mb-studio-sdk's
