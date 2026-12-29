@@ -47,7 +47,7 @@ const ANSWER_DELAY_MS = 16;
  * `text` as a key of at most `KEY_LENGTH` characters: itself, or its length and an FNV-1a digest in two 32-bit lanes,
  * so that the answers kept do not hold whole documents.
  */
-function digest(text: string): string {
+export function digest(text: string): string {
   if (text.length <= KEY_LENGTH) return text;
   let low = 0x811c9dc5;
   let high = 0x811c9dc5 ^ 0x5bd1e995;

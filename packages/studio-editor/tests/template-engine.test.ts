@@ -3,11 +3,11 @@ import * as studioNode from '@makersbrain/studio-sdk/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStudioMethods, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { fieldsDocument, templateOptions, type TemplateHosts } from '../src/engine/template-hosts.js';
-import { createTextFit } from '../src/ui/canvas/text-fit.js';
-import { defaultDocument } from '../src/model/model.js';
+import { createTextFit, textView } from '../src/ui/canvas/text-fit.js';
+import { activePage, defaultDocument, type TextElement } from '../src/model/model.js';
 import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
-import { printingTemplateHosts, TemplateEngine } from '../src/ui/data/template-engine.svelte.js';
+import { digest, printingTemplateHosts, TemplateEngine } from '../src/ui/data/template-engine.svelte.js';
 import { engine as inline, thrown } from './helpers/template-engine.js';
 import { derivedValue } from './helpers/runes.svelte.js';
 import { explainTemplate } from '../src/engine/template-hosts.js';
@@ -147,6 +147,33 @@ describe('the locale and date of every record (decision 18)', () => {
     expect(engine.evaluate('{{@date}}', { record: {} })).toEqual({ value: '1970-01-01' });
   });
 
+  it('fill the runs of a text the canvas draws', () => {
+    frenchEvening();
+    const document = withElements(defaultDocument('2026-12-29T00:00:00Z'), [
+      {
+        id: 't',
+        name: 't',
+        type: 'text',
+        text: '{{@date}} {{price | number:2}}',
+        fontFamily: 'sans-serif',
+        fontSize: 4,
+        fontWeight: 400,
+        horizontalAlign: 'left',
+        verticalAlign: 'top',
+        overflow: 'clip',
+        transform: transformFromMm({ x: 1, y: 1, width: 40, height: 10, rotation: 0 }),
+        visible: true,
+        locked: false,
+      },
+    ]);
+    const fit = createTextFit({
+      record: () => ({ price: '4.5' }),
+      evaluate: (source, context) => inline.evaluate(source, context),
+    });
+    const runs = fit.displayRuns(textView(document, activePage(document).elements[0] as TextElement));
+    expect(runs.map((run) => run.text).join('')).toBe('2026-12-29 4,50');
+  });
+
   it('fill a record an output prints, as the canvas shows it', async () => {
     frenchEvening();
     const document = withElements(defaultDocument('2026-12-29T00:00:00Z'), [
@@ -217,6 +244,25 @@ describe('TemplateEngine and the worker', () => {
     expect(engine.evaluate('{{name}}', context)).toEqual({ error: crashed });
   });
 
+  it("keeps a document's error, which the engine gives the same call again", async () => {
+    const host = worker();
+    const engine = new TemplateEngine(() => ({ worker: host }));
+    const document = defaultDocument('2026-12-29T00:00:00Z');
+    // Longer than the v6 schema allows a derived column's formula.
+    document.data = {
+      fields: [{ key: 'price' }],
+      records: [],
+      previewRecord: 0,
+      derived: [{ name: 'long', expression: `{{price}}${' '.repeat(5000)}` }],
+    };
+    expect(engine.fields(document)).toBeUndefined();
+    await answered();
+    expect(engine.fields(document)).toEqual({ error: expect.objectContaining({ code: 'document.invalid' }) });
+    await answered();
+    expect(engine.fields(document)).toEqual({ error: expect.objectContaining({ code: 'document.invalid' }) });
+    expect(host.fields).toHaveBeenCalledOnce();
+  });
+
   it('drops the answers kept when its worker changes', async () => {
     let host = worker();
     const engine = new TemplateEngine(() => ({ worker: host }));
@@ -270,6 +316,31 @@ describe('TemplateEngine and the worker', () => {
     };
     expect([inputs(name), inputs(sku)]).toEqual([['name'], ['sku']]);
     expect(host.fields).toHaveBeenCalledTimes(2);
+  });
+
+  it('digests a long key in two lanes, which tell apart two keys of one length that one lane confuses', () => {
+    const short = `{{${'x'.repeat(252)}}}`;
+    expect(digest(short)).toBe(short);
+    // FNV-1a in 32 bits, as the digest's first lane: two keys of one length whose hashes are equal, found by search.
+    const step = (hash: number, text: string) => {
+      for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+      return hash >>> 0;
+    };
+    const prefix = 'x'.repeat(300);
+    const start = step(0x811c9dc5, prefix);
+    const seen = new Map<number, string>();
+    let pair: [string, string] | undefined;
+    for (let index = 0; !pair; index++) {
+      const tail = index.toString(36).padStart(4, '0');
+      const hash = step(start, tail);
+      const other = seen.get(hash);
+      if (other === undefined) seen.set(hash, tail);
+      else pair = [prefix + other, prefix + tail];
+    }
+    const [first, second] = pair;
+    expect(step(0x811c9dc5, first)).toBe(step(0x811c9dc5, second));
+    expect(digest(first)).toMatch(/^304:[0-9a-f]{16}$/);
+    expect(digest(first)).not.toBe(digest(second));
   });
 
   it("computes the preview record leniently, each failing column's error in its cell", () => {
