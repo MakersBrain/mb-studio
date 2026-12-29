@@ -206,8 +206,9 @@ export function createDocumentSession({
         ...(target === 'copy' && file?.handle && { startIn: file.handle }),
         ...(opened && { opened }),
       });
-      await database.saveDocument(document, carry);
       if (editor.documentSession !== session) return;
+      // The file is written: the link follows it at once, whatever the browser's storage and the reopen below do, so
+      // that the next save compares the file with what this one wrote.
       const name = saved.handle?.name ?? (same && target !== 'copy' ? file.name : undefined);
       const next: LinkedFile = {
         session,
@@ -218,6 +219,13 @@ export function createDocumentSession({
         ...(saved.fingerprint && { fingerprint: saved.fingerprint }),
         ...(opened && { package: opened }),
       };
+      linked = next;
+      // A failure of the storage is said beside "Saved": the file holds the design.
+      const stored = await database.saveDocument(document, carry).then(
+        () => undefined,
+        (error: unknown) => ({ error }),
+      );
+      if (linked !== next) return;
       // A package written over the file it was opened from, which then no longer reads (S7): through the same
       // handle, or picked in the save picker after an Upload, which only a read of the old file tells. The package
       // opens again from the new file, and its resources are copied from there.
@@ -229,15 +237,12 @@ export function createDocumentSession({
       ) {
         copying?.abort();
         copying = undefined;
-        next.package = await files.reopen(opened, await saved.handle.getFile());
+        const reopened = await files.reopen(opened, await saved.handle.getFile());
+        if (linked !== next) return files.close(reopened);
+        linked = { ...next, package: reopened };
+        copyResources(linked as LinkedFile & { package: OpenedPackageFile });
       }
-      if (editor.documentSession !== session) {
-        if (next.package && next.package !== opened) files.close(next.package);
-        return;
-      }
-      linked = next;
-      if (next.package && next.package !== opened) copyResources(next as LinkedFile & { package: OpenedPackageFile });
-      status('Saved');
+      status(stored ? `Saved. Autosave unavailable: ${message(stored.error)}` : 'Saved');
     } catch (error) {
       if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
         grownFlatFile = file.name;

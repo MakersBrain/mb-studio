@@ -187,9 +187,19 @@ export class FileChangedSinceError extends Error {
   }
 }
 
-/** The message of an error of a file or of the engine: an `EngineError` is a plain value with its own `message`. */
+/**
+ * The message of an error of a file or of the engine: an `EngineError` is a plain value with its own `message`. The
+ * browser's refusal to read a file that changed on disk or went away (`isFileReadError`), which no Studio path should
+ * let through, says so as `file.changed` does, never in the browser's words (story E3-23).
+ */
 export const fileErrorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : isEngineError(error) ? error.message : String(error);
+  isFileReadError(error)
+    ? fileChangedError().message
+    : error instanceof Error
+      ? error.message
+      : isEngineError(error)
+        ? error.message
+        : String(error);
 
 /**
  * A file `openDocument` could not read: `message` is the sentence to show, naming the file (`studioFileErrorText`,

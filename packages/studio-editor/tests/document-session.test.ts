@@ -405,6 +405,97 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.save).toHaveBeenLastCalledWith(next, { ...checked, modified: 8, fingerprint: replaced });
   });
 
+  it('keeps the time and content a save wrote where the storage then fails, so the next Save writes without asking', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf tags' };
+    const first = { size: 5, sha256: 'a'.repeat(64) };
+    f.files.open.mockResolvedValueOnce(
+      opened(next, { name: 'Shelf tags.mbs.json', handle, modified: 5, fingerprint: first }),
+    );
+    await f.session.open();
+    const written = { size: 9, sha256: 'b'.repeat(64) };
+    f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 8, fingerprint: written });
+    // The site's storage is full, or blocked: the file holds the design all the same.
+    f.database.saveDocument.mockRejectedValueOnce(
+      new DOMException('The quota has been exceeded.', 'QuotaExceededError'),
+    );
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith('Saved. Autosave unavailable: The quota has been exceeded.');
+    // The next Save compares with what the save wrote: it writes, and asks nothing.
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, {
+      kind: 'flat',
+      existing: handle,
+      modified: 8,
+      fingerprint: written,
+    });
+    expect(f.session.changedFile).toBeUndefined();
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    // The browser's words for a file it no longer reads are never shown: the file changed, as E3-28 says.
+    f.database.saveDocument.mockRejectedValueOnce(
+      new DOMException(
+        'The requested file could not be read, typically due to permission problems.',
+        'NotReadableError',
+      ),
+    );
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith(
+      'Saved. Autosave unavailable: The file changed while loading. Open it again.',
+    );
+  });
+
+  it('keeps the link a save made where the package then fails to open again', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs');
+    const pkg = packageFile('first');
+    const first = { size: 5, sha256: 'a'.repeat(64) };
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), {
+        kind: 'package',
+        name: 'Shelf tags.mbs',
+        handle,
+        modified: 5,
+        fingerprint: first,
+        package: pkg,
+      }),
+    );
+    await f.session.open();
+    const written = { size: 9, sha256: 'b'.repeat(64) };
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8, fingerprint: written });
+    f.files.reopen.mockRejectedValueOnce(new DOMException('The file could not be read.', 'NotReadableError'));
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith('The file changed while loading. Open it again.');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(expect.anything(), {
+      kind: 'package',
+      existing: handle,
+      modified: 8,
+      fingerprint: written,
+      opened: pkg,
+    });
+  });
+
+  it('forgets the changed-file question once another design replaces the linked one', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs.json');
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), {
+        name: 'Shelf tags.mbs.json',
+        handle,
+        modified: 5,
+        fingerprint: { size: 1, sha256: '' },
+      }),
+    );
+    await f.session.open();
+    f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs.json'));
+    await f.session.save();
+    expect(f.session.changedFile).toBe('Shelf tags.mbs.json');
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    expect(f.session.changedFile).toBeUndefined();
+  });
+
   it('saves a copy next to a changed file, and links the design to it; a closed picker says nothing', async () => {
     const f = fixture();
     const handle = handleOf('Shelf tags.mbs');
