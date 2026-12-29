@@ -45,6 +45,11 @@ interface Entry {
   text?: string;
   /** Whether the bytes hash to the SHA-256 they are kept under; undefined until checked. Text is never checked. */
   checked?: boolean;
+  /**
+   * Whether `blob` is a slice of a file the user opened (story E3-23), which a change on disk makes unreadable and
+   * some browsers store in IndexedDB as a reference to the file, not a copy: a check keeps the bytes it read instead.
+   */
+  file?: true;
   checking?: Promise<boolean>;
   /** For text, whether its bytes, read leniently, hash to the SHA-256: asked once other text for it comes. */
   matching?: Promise<boolean>;
@@ -79,28 +84,30 @@ export class ResourceData {
   }
   /**
    * Keeps `blob`, the bytes of `sha256`, `checked` where they are known to hash to it: bytes hashed by the caller, or
-   * read back from the blob store after a check. A checked entry is kept as it is.
+   * read back from the blob store after a check. A checked entry is kept as it is. `file` says that `blob` is a slice
+   * of a file the user opened, which a check replaces by the bytes it reads (`check`).
    */
-  put(sha256: string, blob: Blob, checked = false): void {
+  put(sha256: string, blob: Blob, checked = false, file = false): void {
     const entry = this.#entries.get(sha256);
     if (entry && entry.blob === blob) {
       if (checked) entry.checked = true;
       return;
     }
     if (entry && (entry.checked === true || (!checked && entry.checked !== false))) return;
-    this.#set(sha256, { mediaType: blob.type, blob, ...(checked ? { checked } : {}) });
+    this.#set(sha256, { mediaType: blob.type, blob, ...(checked ? { checked } : {}), ...(file && { file }) });
   }
   /**
    * Moves the bytes of `sha256` to `blob`, which holds them elsewhere (story E3-23): the blob store's copy of a resource
    * of an opened package, which the index held as a slice of the file, or the same resource in the package saved over
    * that file, whose old `File` the browser no longer reads. Only a blob of the same size as the one kept moves, and
    * `checked` says whether `blob` is checked: the blob store's copy is, the saved file's slice is not until it is
-   * checked again. Returns whether the entry moved; one of text, or of a blob of another size, stays.
+   * checked again. Returns whether the entry moved; one of text, or of a blob of another size, stays. `file` says, as
+   * for `put`, that `blob` is a slice of a file the user opened.
    */
-  rebase(sha256: string, blob: Blob, checked: boolean): boolean {
+  rebase(sha256: string, blob: Blob, checked: boolean, file = false): boolean {
     const entry = this.#entries.get(sha256);
     if (!entry?.blob || entry.blob === blob || entry.blob.size !== blob.size) return false;
-    this.#set(sha256, { mediaType: entry.mediaType, blob, ...(checked ? { checked } : {}) });
+    this.#set(sha256, { mediaType: entry.mediaType, blob, ...(checked ? { checked } : {}), ...(file && { file }) });
     return true;
   }
   /** Keeps `bytes` under `sha256` as a `Blob` of `mediaType` (`put`). */
@@ -208,8 +215,17 @@ export class ResourceData {
     const subtle = globalThis.crypto?.subtle;
     if (!subtle || !SHA256.test(sha256)) return Promise.resolve(false);
     return (entry.checking ??= (async () => {
-      const ok = (await sha256Hex(new Uint8Array(await entry.blob!.arrayBuffer()), subtle)) === sha256;
+      const bytes = new Uint8Array(await entry.blob!.arrayBuffer());
+      const ok = (await sha256Hex(bytes, subtle)) === sha256;
       entry.checked = ok;
+      // A slice of an opened file gives way to the bytes just read, which no change on disk breaks, and which the blob
+      // store copies rather than refers to (story E3-23).
+      if (ok && entry.file && this.#entries.get(sha256) === entry)
+        this.#set(sha256, {
+          mediaType: entry.mediaType,
+          blob: new Blob([bytes], { type: entry.blob!.type }),
+          checked: true,
+        });
       return ok;
     })());
   }

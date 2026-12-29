@@ -267,6 +267,75 @@ describe('moving bytes to another blob of them (story E3-23)', () => {
   });
 });
 
+describe('a slice of an opened file (story E3-23)', () => {
+  it('gives way to the bytes a check reads, put or moved as one, and a blob of bytes stays itself', async () => {
+    const data = new ResourceData();
+    const [image, moved, plain, bad] = [file(20), file(21), file(22), file(23)];
+    const sliceOf = (bytes: Uint8Array) =>
+      new Blob([new Uint8Array(8), bytes as Uint8Array<ArrayBuffer>, new Uint8Array(8)]).slice(
+        8,
+        8 + bytes.length,
+        'image/png',
+      );
+    const slice = sliceOf(bytesOf(20));
+    data.put(image.sha256, slice, false, true);
+    const url = data.url(image.sha256)!;
+    const { revoked } = urls();
+    const changes: ResourceDataChange[] = [];
+    data.subscribe((change) => changes.push(change));
+    changes.length = 0;
+    expect(await data.check(image.sha256)).toBe(true);
+    const own = data.blob(image.sha256)!;
+    expect(own).not.toBe(slice);
+    expect(own.type).toBe('image/png');
+    expect(new Uint8Array(await own.arrayBuffer())).toEqual(bytesOf(20));
+    expect(data.checked(image.sha256)).toBe(true);
+    // The canvas loads the new blob: the old URL goes, and the hash is replaced.
+    expect(revoked).toHaveBeenCalledWith(url);
+    expect(changes).toEqual([{ added: [], removed: [], replaced: [image.sha256] }]);
+    // Checked once: a second check keeps the blob.
+    expect(await data.check(image.sha256)).toBe(true);
+    expect(data.blob(image.sha256)).toBe(own);
+    // Moved to the same resource in a file saved since, as a slice of it.
+    data.put(moved.sha256, new Blob([bytesOf(21)], { type: 'image/png' }), true);
+    const saved = sliceOf(bytesOf(21));
+    expect(data.rebase(moved.sha256, saved, false, true)).toBe(true);
+    expect(await data.check(moved.sha256)).toBe(true);
+    expect(data.blob(moved.sha256)).not.toBe(saved);
+    // A blob that is no slice of a file stays itself.
+    const blob = new Blob([bytesOf(22)], { type: 'image/png' });
+    data.put(plain.sha256, blob);
+    expect(await data.check(plain.sha256)).toBe(true);
+    expect(data.blob(plain.sha256)).toBe(blob);
+    // Bytes that fail their check stay the slice they were, checked as failing.
+    const wrong = sliceOf(bytesOf(99));
+    data.put(bad.sha256, wrong, false, true);
+    expect(await data.check(bad.sha256)).toBe(false);
+    expect(data.blob(bad.sha256)).toBe(wrong);
+  });
+
+  it('keeps an entry put meanwhile, rather than the bytes a check read of the slice before', async () => {
+    const data = new ResourceData();
+    const image = file(24);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const bytes = bytesOf(24);
+    // A slice whose read waits, as a large file's does, while the blob store's copy comes in.
+    const slow = new Blob([bytes], { type: 'image/png' });
+    vi.spyOn(slow, 'arrayBuffer').mockImplementation(async () => {
+      await gate;
+      return bytes.slice().buffer;
+    });
+    data.put(image.sha256, slow, false, true);
+    const checking = data.check(image.sha256);
+    const stored = new Blob([bytes], { type: 'image/png' });
+    expect(data.rebase(image.sha256, stored, true)).toBe(true);
+    release();
+    expect(await checking).toBe(true);
+    expect(data.blob(image.sha256)).toBe(stored);
+  });
+});
+
 describe('the hashes the index keeps', () => {
   it('keeps what the list names, what was put since the list before, and what a write pins until it ends', () => {
     const data = new ResourceData();

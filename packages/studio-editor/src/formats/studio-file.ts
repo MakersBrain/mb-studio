@@ -8,13 +8,16 @@
  *   against their hashes and lengths. A package opens lazily: the first page's resources are read and checked in the
  *   engine worker, as the reader's `firstPage` reads them (S7, "Lazy open from disk"), and only then does the index
  *   take each resource the package stores (method 0) as a slice of the opened file, unread, so that a refused open
- *   leaves nothing in it; one another zip tool deflated is read whole.
+ *   leaves nothing in it, and the first page's as the checked bytes the worker gives.
  * - **After a package opens**, `copyPackageResources` checks the rest of its resources in the engine worker, in the
- *   background, then copies the index's checked bytes into the blob store (`EditorDatabase.storeBlobs`) and moves the
- *   index to the store's copies, which a save, a Drive save and offline use need (S7, "Consequences for the plan").
- *   The check reads at most 8 MiB a call (`PACKAGE_CHECK_BYTES`), so that a preview's render waits one call at most,
- *   as between a batch export's chunks (E2-30), and it stops between calls once the design is replaced. Until the copy
- *   ends, and where the browser refuses to store Blobs, the design reads the opened file.
+ *   background, takes the checked bytes the worker gives for each in place of its slice, and copies them into the
+ *   blob store (`EditorDatabase.storeBlobs`), moving the index to the store's copies, which a save, a Drive save and
+ *   offline use need (S7, "Consequences for the plan"). The bytes are the worker's, not the file's: some browsers keep
+ *   a slice in IndexedDB as a reference to the file (Chromium's private windows), which a change on disk breaks, so
+ *   the design must no longer need the file once its bytes are checked. The check reads at most 8 MiB a call
+ *   (`PACKAGE_CHECK_BYTES`), and each call's bytes are stored before the next, so that the page holds one call's bytes
+ *   at most and a preview's render waits one call at most, as between a batch export's chunks (E2-30); it stops
+ *   between calls once the design is replaced. Until a resource is checked, the design reads it from the opened file.
  * - **Save** (`writeStudioFile`) writes the open design as either kind: `v6FileDocument` of the document, with the
  *   index's bytes of each resource. A package copies from the open package only the resources the index still holds
  *   as its slices, which the worker checked or checks first, and takes the rest from the index. A flat file over
@@ -158,11 +161,12 @@ async function openPackageFile(file: Blob, engine: StudioFileEngine, data: Resou
   const info = await engine.packages.openPackage(file);
   try {
     // The first page's resources, read and checked now in the worker, as the reader's `firstPage` reads them: a
-    // refusal refuses the open before the index takes anything, and the canvas shows the page at once.
-    await engine.packages.checkPackageResources(info.id, info.firstPage);
+    // refusal refuses the open before the index takes anything, and the canvas shows the page at once, from the
+    // checked bytes the worker gives, which no longer depend on the file.
+    const firstPage = await engine.packages.checkPackageResources(info.id, info.firstPage);
     const slices = adoptPackageSlices(info, file, data);
     const opened: OpenedPackageFile = { info, file, slices };
-    await adoptChecked(opened, info.firstPage, engine, data);
+    adoptChecked(opened, info.firstPage, firstPage, data);
     return { kind: 'package', document: fromV6Document(info.document), package: opened };
   } catch (error) {
     await engine.packages.closePackage(info.id).catch(() => {});
@@ -208,39 +212,34 @@ function adoptPackageSlices(info: OpenedPackageInfo, file: Blob, data: ResourceD
     if (!span) continue;
     const resource = resources[item];
     const slice = file.slice(span[0], span[1], resource.mediaType);
-    data.put(resource.sha256, slice);
+    data.put(resource.sha256, slice, false, true);
     slices.set(resource.sha256, slice);
   }
   return slices;
 }
 
 /**
- * Marks checked in `data` the resources `items` of `opened` that the engine worker has just checked: a stored one's
- * slice, which replaces whatever bytes the index holds for the hash unchecked, as those a refused open of a damaged
- * copy left, and a deflated one's bytes, read from the worker. Text the index holds, which only a v5 file leaves,
- * stays.
+ * Puts into `data`, checked, the bytes `bytes` of the resources `items` of `opened`, which the engine worker has just
+ * checked (`checkPackageResources`), as `Blob`s of their own: in place of the slice of the file the index holds, and of
+ * whatever bytes it holds for the hash unchecked, as those a refused open of a damaged copy left. The design then no
+ * longer reads the file for them: a slice of a file that changed on disk no longer reads, and some browsers store a
+ * slice in IndexedDB as a reference to the file, not a copy (Chromium's private windows, S7). Text the index holds,
+ * which only a v5 file leaves, stays.
  */
-async function adoptChecked(
+function adoptChecked(
   opened: OpenedPackageFile,
   items: readonly number[],
-  engine: StudioFileEngine,
+  bytes: readonly Uint8Array[],
   data: ResourceData,
 ) {
   const resources = opened.info.document.resources ?? [];
-  for (const item of items) {
-    const resource = resources[item];
-    const slice = opened.slices.get(resource.sha256);
-    if (slice) {
-      if (
-        data.blob(resource.sha256) === slice ||
-        (!data.checked(resource.sha256) && data.rawText(resource.sha256) === undefined)
-      )
-        data.put(resource.sha256, slice, true);
-    } else if (!data.checked(resource.sha256)) {
-      const bytes = await engine.packages.readPackageResource(opened.info.id, item);
-      data.putBytes(resource.sha256, bytes, resource.mediaType, true);
-    }
-  }
+  items.forEach((item, index) => {
+    const { sha256, mediaType } = resources[item];
+    const slice = opened.slices.get(sha256);
+    const own = () => new Blob([bytes[index] as Uint8Array<ArrayBuffer>], { type: mediaType });
+    if (slice && data.blob(sha256) === slice) data.rebase(sha256, own(), true);
+    else if (!data.checked(sha256) && (!slice || data.rawText(sha256) === undefined)) data.put(sha256, own(), true);
+  });
 }
 
 /** What `copyPackageResources` did. */
@@ -255,7 +254,7 @@ export interface PackageCopy {
 export interface PackageCopyOptions {
   engine: StudioFileEngine;
   data?: ResourceData;
-  /** The browser's database; without one, the resources are checked and stay slices of the file. */
+  /** The browser's database; without one, the resources are checked and stay in the index, as Blobs of their own. */
   database?: Pick<EditorDatabase, 'storeBlobs'>;
   /** Stops the copy between its steps, once the design is replaced. */
   signal?: AbortSignal;
@@ -290,34 +289,44 @@ async function copyResources(
     .sort((a, b) => (a.span?.[0] ?? Infinity) - (b.span?.[0] ?? Infinity) || a.item - b.item)
     .map(({ item }) => item);
   const refused: { sha256: Sha256; error: EngineError }[] = [];
-  const checked: number[] = [];
+  const stored: Sha256[] = [];
+  /** Moves the checked bytes of `hashes` to the blob store, and the index to its copies; none once replaced. */
+  const store = async (hashes: readonly Sha256[]) => {
+    if (!database || signal?.aborted || !hashes.length) return;
+    const blobs = await database.storeBlobs(hashes);
+    for (const [sha256, blob] of blobs) {
+      if (data.blob(sha256) !== blob) data.rebase(sha256, blob, true);
+      if (data.blob(sha256) === blob && !stored.includes(sha256)) stored.push(sha256);
+    }
+  };
+  const checkedOf = (items: readonly number[]) =>
+    items.map((item) => resources[item].sha256).filter((sha256) => data.checked(sha256));
   while (pending.length && !signal?.aborted) {
     const batch = checkBatch(pending, resources);
+    let bytes: Uint8Array[];
     try {
-      await engine.packages.checkPackageResources(opened.info.id, batch);
-      checked.push(...pending.splice(0, batch.length));
+      bytes = await engine.packages.checkPackageResources(opened.info.id, batch);
     } catch (error) {
-      // The worker checks in order: those before the refused one passed, the rest are tried again.
+      // The worker checks in order: those before the refused one passed, and are checked again, for their bytes, with
+      // the rest.
       const failed = isEngineError(error) ? refusedItem(error, byEntry) : undefined;
       const at = failed === undefined ? -1 : batch.indexOf(failed);
       if (at < 0) throw error;
-      checked.push(...pending.splice(0, at));
-      pending.shift();
+      pending.splice(at, 1);
       refused.push({ sha256: resources[failed!].sha256, error: error as EngineError });
+      continue;
     }
+    pending.splice(0, batch.length);
+    if (signal?.aborted) break;
+    adoptChecked(opened, batch, bytes, data);
+    // Stored at once, so that the page holds the bytes of one call in memory at most, not the whole package's.
+    await store(checkedOf(batch));
   }
-  if (signal?.aborted) return { stored: [], refused };
-  await adoptChecked(opened, checked, engine, data);
+  if (signal?.aborted) return { stored, refused };
   // The index's view of a refused resource's bytes, settled on the page, so that it never goes to the blob store.
   for (const { sha256 } of refused) await data.check(sha256);
-  if (!database || signal?.aborted) return { stored: [], refused };
-  const hashes = resources.map((resource) => resource.sha256).filter((sha256) => data.checked(sha256));
-  const blobs = await database.storeBlobs(hashes);
-  const stored: Sha256[] = [];
-  for (const [sha256, blob] of blobs) {
-    if (data.blob(sha256) !== blob) data.rebase(sha256, blob, true);
-    if (data.blob(sha256) === blob) stored.push(sha256);
-  }
+  // The rest the index holds checked: the first page's, which the open checked, and those checked before.
+  await store(checkedOf(resources.map((_, item) => item)).filter((sha256) => !stored.includes(sha256)));
   return { stored, refused };
 }
 
@@ -375,8 +384,8 @@ async function reopen(
     const slice = file.slice(span[0], span[1], resource.mediaType);
     slices.set(resource.sha256, slice);
     const old = previous.slices.get(resource.sha256);
-    if (old && data.blob(resource.sha256) === old) data.rebase(resource.sha256, slice, false);
-    else if (!data.has(resource.sha256)) data.put(resource.sha256, slice);
+    if (old && data.blob(resource.sha256) === old) data.rebase(resource.sha256, slice, false, true);
+    else if (!data.has(resource.sha256)) data.put(resource.sha256, slice, false, true);
   }
   return { info, file, slices };
 }

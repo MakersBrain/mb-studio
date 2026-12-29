@@ -10,11 +10,11 @@
  *   open under an id. It reads no resource. It gives the document, in the canonical shape with the file's own numbers,
  *   as the flat reader gives one (`formats/flat-file.ts`, `readFlatFile`), and where each resource's bytes lie in the
  *   file where the entry is stored, so that the page takes them as slices of the file it holds, unread.
- * - `checkPackageResources` reads and checks resources of an open package (step 8: CRC-32 and SHA-256), which the
- *   writer then copies as slices unread, and reports a refusal of step 8 with its code; `readPackageResource` gives one
- *   resource's checked bytes, for an entry another zip tool deflated, which no slice holds. The page runs them in the
- *   background after an open (`copyPackageResources`, `formats/studio-file.ts`), as S7's record asks ("Consequences
- *   for the plan").
+ * - `checkPackageResources` reads and checks resources of an open package (step 8: CRC-32 and SHA-256), gives their
+ *   checked bytes, and reports a refusal of step 8 with its code; `readPackageResource` gives one resource's checked
+ *   bytes. The page runs the check at the open, for the first page, and in the background after it
+ *   (`copyPackageResources`, `formats/studio-file.ts`), as S7's record asks ("Consequences for the plan"), and keeps the
+ *   bytes it is given, so that the design no longer needs the file once they are checked.
  * - `writePackage` writes a document as a package: each resource the page names (`fromOpened`) from the open package
  *   it was opened from (`openedPackageResources`: a checked entry as a slice, an unchecked one checked first), else
  *   from the `Blob` the page gives for its hash, which the writer reads once and holds to the hash. The page names the
@@ -46,7 +46,7 @@ export interface PackageResourceInfo {
   readonly entry: number;
   /**
    * Where its bytes lie in the file, `[start, end)`, where its entry is stored: the page slices its own `File` there.
-   * Absent where another zip tool deflated it: `readPackageResource` gives its bytes.
+   * Absent where another zip tool deflated it: `checkPackageResources` and `readPackageResource` give its bytes.
    */
   readonly span?: readonly [start: number, end: number];
 }
@@ -84,8 +84,11 @@ export interface PackageMethods {
   openPackage(file: Blob): Promise<OpenedPackageInfo>;
   /** The checked bytes of one resource (step 8). */
   readPackageResource(id: string, item: number): Promise<Uint8Array>;
-  /** Reads and checks `items` (step 8), in their order; rejects with the first refusal, for the item it names. */
-  checkPackageResources(id: string, items: readonly number[]): Promise<void>;
+  /**
+   * Reads and checks `items` (step 8), in their order, and gives their checked bytes in the same order; rejects with the
+   * first refusal, for the item it names.
+   */
+  checkPackageResources(id: string, items: readonly number[]): Promise<Uint8Array[]>;
   /** Writes a package of the canonical `document.json` bytes `json`; rejects as `writePackage` rejects. */
   writePackage(json: Uint8Array, options: WritePackageOptions): Promise<Blob>;
   /** Lets the open package `id` go; an id that names none is ignored. */
@@ -228,7 +231,9 @@ export function createPackageMethods(
     }),
     readPackageResource: guarded(async (id: string, item: number) => opened(id).readResource(item)),
     checkPackageResources: guarded(async (id: string, items: readonly number[]) => {
-      await opened(id).loadResources(items);
+      const bytes: Uint8Array[] = [];
+      await opened(id).loadResources(items, { take: (index, data) => (bytes[index] = data) });
+      return bytes;
     }),
     writePackage: guarded(async (json: Uint8Array, write: WritePackageOptions) => {
       const document = JSON.parse(decoder.decode(json)) as StudioDocument;
