@@ -200,6 +200,44 @@ test.describe('gradients and patterns drawn as they print (story E4-50)', () => 
     expectMatches(compareWithScene(image, placement, cases, drawings), 'canvas');
   });
 
+  test('draws a shape whose fill and outline are both a gradient or a pattern, each under an id of its own', async ({
+    page,
+  }) => {
+    // `outline-pattern`, a grid outline, given `linear-right`'s fill. Both are 20 by 15 mm, so the scene's fill is
+    // `linear-right`'s moved to the other's box, as CSS's reading of a box lays a gradient out in it wherever it lies.
+    const [outlined, filled] = ['outline-pattern', 'linear-right'].map((id) =>
+      elements.findIndex((element) => element.id === id),
+    );
+    const document = paintsDocument();
+    const [target, source] = [outlined, filled].map((index) => activePage(document).elements[index]);
+    if (target.type !== 'rectangle' || source.type !== 'rectangle' || !source.fill)
+      throw new Error('outline-pattern and linear-right are rectangles, and linear-right has a fill');
+    expect([target.transform.width, target.transform.height]).toEqual([
+      source.transform.width,
+      source.transform.height,
+    ]);
+    target.fill = structuredClone(source.fill);
+    const [group, from] = [outlined, filled].map((index) => paintsScene.items.find((item) => item.element === index)!);
+    const [shape, fill] = [group.items[0], from.items[0].fill];
+    if (fill?.type !== 'axial') throw new Error('linear-right’s scene fill is a linear gradient');
+    const [dx, dy] = [shape.bounds.x - from.items[0].bounds.x, shape.bounds.y - from.items[0].bounds.y];
+    const moved = (point: { x: number; y: number }) => ({ x: point.x + dx, y: point.y + dy });
+    const both: SceneGroup = {
+      ...group,
+      items: [{ ...shape, fill: { ...fill, start: moved(fill.start), end: moved(fill.end) } }],
+    };
+    await openDocument(page, document);
+    // The drawing's <defs> are keyed by id: one id for both would stop the canvas drawing.
+    const drawing = page.locator('.element[data-id="outline-pattern"]');
+    const ids = await drawing
+      .locator('linearGradient, pattern')
+      .evaluateAll((servers) => servers.map((server) => `${server.tagName} ${server.id}`));
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids.map((id) => id.split(' ')[1])).size).toBe(2);
+    const { image, placement } = await canvasPixels(page, paintsScene.size.width);
+    expectMatches(compareWithScene(image, placement, [both], [{}]), 'fill and outline', [both]);
+  });
+
   test('mixes two stops whose colour and alpha both change with straight alpha', async ({ page }) => {
     // `shapes-drawn`'s element 0: black to white at 50 % at 45°, which CSS mixes premultiplied to 128 at the centre.
     const drawn = JSON.parse(sdkText('crates/mb-studio-render/fixtures/scene/corpus/shapes-drawn.json')) as {

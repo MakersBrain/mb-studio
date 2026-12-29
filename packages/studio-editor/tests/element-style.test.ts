@@ -150,4 +150,23 @@ describe('the paints of a shape’s drawing', () => {
     // The geometry spans the box's top half: angle 90 is the unit square's vertical, stretched to 5 mm.
     expect(paints.stroke.server?.server).toMatchObject({ x1: 20, y1: 0, x2: 20, y2: 5, transform: 'scale(0.05 0.1)' });
   });
+
+  const dots = { type: 'pattern' as const, pattern: 'dots' as const, foreground: '#000000', background: '#ffffff' };
+  const both = () => ({
+    ...sized('both'),
+    type: 'rectangle' as const,
+    fill: gradient,
+    stroke: { paint: { ...dots, scale: 2000 }, width: 500 },
+  });
+
+  it('gives a gradient fill and a pattern outline servers of their own ids', () => {
+    const paints = drawingPaints(both(), 'p-3');
+    // The drawing's <defs> are keyed by id: two servers under one id would stop the canvas drawing.
+    expect([paints.fill.server?.id, paints.stroke.server?.id]).toEqual(['p-3-fill', 'p-3-stroke']);
+    expect([paints.fill.paint, paints.stroke.paint]).toEqual(['url(#p-3-fill)', 'url(#p-3-stroke)']);
+    expect(paints.fill.server?.server.kind).toBe('linearGradient');
+    expect(paints.stroke.server?.server.kind).toBe('pattern');
+  });
+
 });
+
