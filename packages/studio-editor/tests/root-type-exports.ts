@@ -110,6 +110,7 @@ export type {
   ExternalResourceSettings,
   Face,
   FaceResource,
+  FileFingerprint,
   FillGradient,
   FillPattern,
   FontFacets,

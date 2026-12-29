@@ -104,6 +104,7 @@
   "ExternalResourceSettings",
   "Face",
   "FaceResource",
+  "FileFingerprint",
   "FillGradient",
   "FillPattern",
   "FontFacets",
