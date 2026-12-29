@@ -12,9 +12,37 @@ import { COLLECT_LOCK, leasedHashes, leasesOf, pageLocks, withLock, type BlobLoc
 const DB_NAME = 'makersbrain-studio';
 /**
  * Version 1, which every build before story E3-19 wrote, has the seven stores below other than `blobs`; version 2 adds
- * `blobs`. An upgrade only adds the stores a database lacks, so it keeps every store and entry of an older version.
+ * `blobs`. An upgrade adds the stores a database lacks. Version 3 is the first build of the v6 editor (stories E3-23
+ * and E3-24): its upgrade of an older database clears what holds v5 designs or points at them (`V5_CONTENT`), and
+ * keeps every other store and entry.
  */
-const DB_VERSION = 2;
+const DB_VERSION = 3;
+/**
+ * The stores the upgrade to version 3 clears (story E3-24): the designs a v5 build kept, their autosaves, their data
+ * rows, the recent list that names them, and the blobs of their resources. `assets`, `preferences` (with the asset
+ * favourites and recents) and `jobs` (requests already sent) stay.
+ */
+const V5_CONTENT: StoreName[] = ['documents', 'autosaves', 'templates', 'recent', 'blobs'];
+/** The key the Sheets dialog keeps the last library template under in localStorage, which names a cleared design. */
+const SHEETS_LAYOUT_KEY = 'makersbrain.sheets.layout';
+/**
+ * The key in `preferences` of the record that the clear of story E3-24 ran in this browser profile, and whether its
+ * notice has shown.
+ */
+export const FORMAT_SWITCH_KEY = 'format-switch';
+/** The record under `FORMAT_SWITCH_KEY`. */
+export interface FormatSwitchRecord {
+  /** When the clear ran. */
+  clearedAt: string;
+  /** Whether the editor has shown its notice: it shows once. */
+  noticeShown: boolean;
+}
+/**
+ * The notice the editor shows once in Home after the clear (story E3-24, English copy), with "OK".
+ */
+export const formatSwitchNotice =
+  'Studio now uses a new file format. Designs kept in this browser were removed, because they used the old format. ' +
+  'Open your saved files to keep working. Your assets and settings are still here.';
 export type StoreName =
   'documents' | 'autosaves' | 'templates' | 'assets' | 'recent' | 'preferences' | 'jobs' | 'blobs';
 export interface PersistedJob {
@@ -40,12 +68,12 @@ export interface StoredPreferences {}
 type Preferences = StoredPreferences extends { editor: infer P } ? P : unknown;
 const stores: StoreName[] = ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs', 'blobs'];
 /**
- * How `documents` and `autosaves` hold a document (story E3-07): the v5 file's JSON value, which the editor's changes
- * to its in-memory model never break. `formats/files.ts` gives the editor's (`storedDocuments`): this layer cannot
- * import the engine, which writes v5.
+ * How `documents` and `autosaves` hold a document (story E3-07): a file's JSON value, which the editor's changes to its
+ * in-memory model never break; the v5 file's until story E3-23, the v6 document since. `formats/files.ts` gives the
+ * editor's (`storedDocuments`): this layer cannot import the formats layer.
  *
  * Since story E3-19 the bytes of the document's resources are kept once, by SHA-256, in the store `blobs`, and the
- * stored value holds the rest of the file, with `null` in place of the bytes the store keeps (`detached` names them).
+ * stored value holds the rest of the file, without the bytes the store keeps (`detached` names them).
  * Since story E3-20 the document holds no bytes: the database gives the writer each resource's bytes, `null` where the
  * store keeps them, and the reader gives back the bytes a stored value holds itself, which the database keeps in the
  * page's index (`core/resource-data.ts`) with the store's blobs.
@@ -227,10 +255,24 @@ export class EditorDatabase {
         if (!blocked) changeBlocked(1);
         blocked = true;
       };
-      request.onupgradeneeded = () => {
+      request.onupgradeneeded = (event) => {
         unblock();
         for (const name of stores)
           if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
+        // The first start of the v6 build, here or in a Sheets dialog, in a profile an older build used (story E3-24).
+        // The upgrade's transaction clears and records in one step, and a tab of the older build, whose connection
+        // closes for the upgrade, cannot open version 2 again to store v5 designs afterwards.
+        if (event.oldVersion >= 1 && event.oldVersion < 3) {
+          const transaction = request.transaction!;
+          for (const name of V5_CONTENT) transaction.objectStore(name).clear();
+          const record: FormatSwitchRecord = { clearedAt: new Date().toISOString(), noticeShown: false };
+          transaction.objectStore('preferences').put(record, FORMAT_SWITCH_KEY);
+          try {
+            globalThis.localStorage?.removeItem(SHEETS_LAYOUT_KEY);
+          } catch {
+            // A page without localStorage keeps no such key.
+          }
+        }
       };
       request.onsuccess = () => {
         unblock();
@@ -785,6 +827,17 @@ export class EditorDatabase {
       .map((entry) => entry.value)
       .sort((a, b) => b.openedAt.localeCompare(a.openedAt))
       .slice(0, limit);
+  }
+  /** Whether the notice of story E3-24 is still to show: the clear ran in this profile, and it has not shown. */
+  async formatSwitchNoticePending(): Promise<boolean> {
+    const record = await this.get<FormatSwitchRecord>('preferences', FORMAT_SWITCH_KEY);
+    return !!record && record.noticeShown === false;
+  }
+  /** Records that the notice of story E3-24 has shown, so that it never shows again in this profile. */
+  async formatSwitchNoticeShown(): Promise<void> {
+    const record = await this.get<FormatSwitchRecord>('preferences', FORMAT_SWITCH_KEY);
+    if (record && !record.noticeShown)
+      await this.put('preferences', FORMAT_SWITCH_KEY, { ...record, noticeShown: true });
   }
   /** The editor's preferences, stored as one value under the `editor` key. */
   savePreferences(preferences: Preferences): Promise<void> {
