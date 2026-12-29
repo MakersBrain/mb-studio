@@ -153,10 +153,21 @@ const blobTrials = new WeakMap<ResourceData, Promise<void>>();
  * it takes none.
  */
 /**
- * Rejects with the browser's error of the first of `blobs` it no longer reads: a slice of a file that changed on disk
- * since it was opened (story E3-23). Chromium stores such a Blob without an error, and the stored copy does not read
- * either, so a write checks its blobs first, and the copies it reads back. That is no refusal of Blobs: the page keeps
- * storing them, and the caller gets the read's error (`NotReadableError`), which the file paths report as
+ * The error a failed read of a Blob's bytes gives the caller: the file changed on disk or went away (story E3-23).
+ * Chromium says `NotReadableError` or `NotFoundError`, which the file paths report as `file.changed`; Firefox rejects
+ * every failed read of a Blob with `AbortError`, which is made a `NotReadableError` here, since a Blob the database
+ * reads holds bytes or a slice of a file, and nothing else fails its read.
+ */
+function readError(error: DOMException): DOMException {
+  return error.name === 'NotReadableError' || error.name === 'NotFoundError'
+    ? error
+    : new DOMException(`The bytes no longer read: ${error.message}`, 'NotReadableError');
+}
+/**
+ * Rejects with the read error of the first of `blobs` it no longer reads (`readError`): a slice of a file that changed
+ * on disk since it was opened (story E3-23). Chromium stores such a Blob without an error, and the stored copy does
+ * not read either, so a write checks its blobs first, and the copies it reads back. That is no refusal of Blobs: the
+ * page keeps storing them, and the caller gets a `NotReadableError` or `NotFoundError`, which the file paths report as
  * `file.changed`. Resolves where every blob reads.
  */
 async function throwIfUnreadable(blobs: Iterable<Blob>): Promise<void> {
@@ -168,21 +179,26 @@ async function throwIfUnreadable(blobs: Iterable<Blob>): Promise<void> {
         () => undefined,
         (error: unknown) => error,
       );
-    if (failure instanceof DOMException) throw failure;
+    if (failure instanceof DOMException) throw readError(failure);
   }
 }
 /**
- * Reads each of `blobs`, by SHA-256, in full, after a write of them failed (story E3-23): Firefox aborts the commit of
- * a slice of a file that changed on disk, whose first byte still reads, so `throwIfUnreadable` passes it. Rejects with
- * the browser's error of the first that no longer reads in full, or with a `NotReadableError` for one whose bytes no
- * longer hash to it: the file changed, as `throwIfUnreadable` says, and no refusal of Blobs. Else gives, where `copy`,
+ * Reads each of `blobs`, by SHA-256, in full, after a write of them failed (story E3-23): a commit can fail on a slice
+ * of a file that changed on disk past its first byte, which `throwIfUnreadable` passes. Rejects with the read error of
+ * the first that no longer reads in full (`readError`), or with a `NotReadableError` for one whose bytes no longer
+ * hash to it: the file changed, as `throwIfUnreadable` says, and no refusal of Blobs. Else gives, where `copy`,
  * a copy in memory of each, which the write tries once more: a copy holds bytes, never a reference to a file. Only a
  * write that failed reads its blobs so, one at a time.
  */
 async function readInFull(blobs: Iterable<[string, Blob]>, copy: boolean): Promise<Map<string, Blob>> {
   const copies = new Map<string, Blob>();
   for (const [sha256, blob] of blobs) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const bytes = await blob.arrayBuffer().then(
+      (buffer) => new Uint8Array(buffer),
+      (error: unknown) => {
+        throw error instanceof DOMException ? readError(error) : error;
+      },
+    );
     if ((await sha256Hex(bytes)) !== sha256)
       throw new DOMException('The bytes changed since they were checked.', 'NotReadableError');
     if (copy) copies.set(sha256, new Blob([bytes], { type: blob.type }));

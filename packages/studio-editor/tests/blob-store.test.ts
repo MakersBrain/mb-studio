@@ -905,7 +905,7 @@ describe("copying an opened package's resources into the blob store (story E3-23
   });
 });
 
-/** A slice of a file that changed on disk, as Firefox reads it: its first byte reads, the whole of it does not. */
+/** A slice of a file that changed on disk past its first byte: its first byte reads, the whole of it does not. */
 class ChangedSlice extends Blob {
   override arrayBuffer(): Promise<ArrayBuffer> {
     return Promise.reject(new DOMException('The file changed.', 'NotReadableError'));
@@ -917,6 +917,25 @@ class GoneSlice extends Blob {
     return new ChangedSlice([]);
   }
 }
+/**
+ * A slice of a file that changed on disk, as Firefox reads it: Firefox rejects every failed read of a Blob with
+ * `AbortError`, from its first byte, or, where `past`, past it.
+ */
+class AbortedSlice extends Blob {
+  constructor(
+    parts: BlobPart[],
+    options: BlobPropertyBag,
+    private readonly past = false,
+  ) {
+    super(parts, options);
+  }
+  override arrayBuffer(): Promise<ArrayBuffer> {
+    return Promise.reject(new DOMException('The operation was aborted. ', 'AbortError'));
+  }
+  override slice(...args: Parameters<Blob['slice']>): Blob {
+    return this.past ? super.slice(...args) : new AbortedSlice([], {});
+  }
+}
 /** A slice that reads in full, but other bytes than those checked: the file changed under it, keeping its length. */
 class OtherBytes extends Blob {
   override async arrayBuffer(): Promise<ArrayBuffer> {
@@ -924,8 +943,8 @@ class OtherBytes extends Blob {
   }
 }
 /**
- * Aborts the transaction of each put of a Blob that `when` names once the put has succeeded, as Firefox aborts the
- * commit of a slice of a file that changed on disk; `times` puts at most.
+ * Aborts the transaction of each put of a Blob that `when` names once the put has succeeded, as a browser may abort
+ * the commit of a slice of a file that changed on disk; `times` puts at most.
  */
 function abortCommits(when: (blob: Blob) => boolean, times = Infinity) {
   const put = IDBObjectStore.prototype.put;
@@ -1105,6 +1124,31 @@ describe('a write whose bytes no longer read, or whose commit fails (story E3-23
     }
     expect(await blobKeys(database)).toEqual([]);
     expect(await storesBlobs(data, database, 156)).toBe(true);
+  });
+
+  it('says a read that Firefox aborts is the file changed, at its first byte or past it, and goes on storing Blobs', async () => {
+    const { data, database } = v6Tab();
+    for (const [past, seed] of [
+      [false, 158],
+      [true, 159],
+    ] as const) {
+      const bytes = someBytes(seed);
+      const hash = await sha256(bytes);
+      data.put(hash, new AbortedSlice([bytes], { type: 'image/png' }, past), true);
+      const aborting = abortCommits((blob) => blob instanceof AbortedSlice);
+      try {
+        expect(await readFailure(database.storeBlobs([hash]))).toBe('NotReadableError');
+      } finally {
+        aborting.mockRestore();
+      }
+    }
+    const image = await resource('aborted.png', someBytes(160));
+    const document = design('aborted', [image], [], data);
+    data.put(image.sha256, new AbortedSlice([someBytes(160)], { type: 'image/png' }), true);
+    expect(await readFailure(database.saveDocument(document, emptyCarry()))).toBe('NotReadableError');
+    expect(await database.get('documents', document.id)).toBeUndefined();
+    expect(await blobKeys(database)).toEqual([]);
+    expect(await storesBlobs(data, database, 161)).toBe(true);
   });
 
   it('stores a document once more, with copies of its bytes, where its commit failed and every blob reads', async () => {

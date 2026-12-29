@@ -473,11 +473,12 @@ test('a checked slice of a file that changed on disk is never stored unreadable,
 }) => {
   // Story E3-23: the editor no longer stores slices of an opened file: the background copy keeps the bytes the engine
   // worker checked, and a check on the page keeps the bytes it read. The database still guards against a checked slice
-  // of a file another program saved over: Chromium refuses it at its first byte, and Firefox aborts its commit, after
-  // which the write reads it in full. It is then the file changed (`NotReadableError`, which the file paths report as
-  // `file.changed`), or, where the slice still reads its checked bytes in full, they are stored as a copy, once more;
-  // never the browser's AbortError, never an unreadable copy, and the page goes on storing Blobs. The origin private
-  // file system stands in for the picked file.
+  // of a file another program saved over: Chromium refuses to read it with `NotReadableError`, and Firefox with
+  // `AbortError`, its error for any failed read of a Blob; where a commit fails past a first byte that reads, the write
+  // reads it in full. It is then the file changed (`NotReadableError`, which the file paths report as `file.changed`),
+  // or, where the slice still reads its checked bytes in full, they are stored as a copy, once more; never the
+  // browser's AbortError, never an unreadable copy, and the page goes on storing Blobs. The origin private file system
+  // stands in for the picked file; the test logs what the browser's reads of the slice give.
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   const result = await page.evaluate(async (base) => {
@@ -503,8 +504,15 @@ test('a checked slice of a file that changed on disk is never stored unreadable,
     const [sha256, otherSha] = [await hex(bytes), await hex(other)];
     await save(new Blob([bytes]));
     const data = new ResourceData();
-    data.put(sha256, (await handle.getFile()).slice(0, bytes.length, 'application/octet-stream'), true);
+    const slice = (await handle.getFile()).slice(0, bytes.length, 'application/octet-stream');
+    data.put(sha256, slice, true);
     await save(new Blob([bytes, new Uint8Array(1)]));
+    const outcome = (read: Promise<ArrayBuffer>) =>
+      read.then(
+        (buffer: ArrayBuffer) => `read ${buffer.byteLength}`,
+        (error: unknown) => (error as Error).name,
+      );
+    const reads = { first: await outcome(slice.slice(0, 1).arrayBuffer()), full: await outcome(slice.arrayBuffer()) };
     const database = new EditorDatabase(storedDocuments, { resources: data, locks: null });
     const failure = await database.storeBlobs([sha256]).then(
       async (stored: Map<string, Blob>) => ({
@@ -521,6 +529,7 @@ test('a checked slice of a file that changed on disk is never stored unreadable,
     const kept = await database.blob(sha256);
     return {
       sha256,
+      reads,
       failure,
       blobStored: stored.get(otherSha) instanceof Blob,
       kept:
@@ -532,6 +541,9 @@ test('a checked slice of a file that changed on disk is never stored unreadable,
     };
   }, `/@fs${root}`);
   test.skip(!result, 'This browser has no origin private file system with createWritable.');
+  console.log(
+    `E3-23 changed slice in ${test.info().project.name}: ${JSON.stringify({ reads: result!.reads, failure: result!.failure })}`,
+  );
   if ('name' in result!.failure) {
     expect(result!.failure).toEqual({ name: 'NotReadableError', fileChanged: true });
     expect(result!.kept).toBeUndefined();
