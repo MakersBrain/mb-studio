@@ -78,6 +78,14 @@ function bars(svg: string) {
         else y += Number(first);
         corners.push([x, y]);
       }
+      // A bar is a rectangle: its four corners in turn, from the top left, clockwise.
+      const [[left, top], [right], [, bottom]] = corners;
+      expect(corners).toEqual([
+        [left, top],
+        [right, top],
+        [right, bottom],
+        [left, bottom],
+      ]);
       const xs = corners.map(([cornerX]) => cornerX);
       const ys = corners.map(([, cornerY]) => cornerY);
       return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
@@ -198,7 +206,65 @@ describe('Export SVG barcodes', () => {
   });
 });
 
+/** Code 39's characters as the published table gives their bars and spaces in turn, W wide and N narrow. */
+const CODE39_TABLE: Record<string, string> = {
+  '0': 'NNNWWNWNN',
+  '1': 'WNNWNNNNW',
+  '2': 'NNWWNNNNW',
+  '3': 'WNWWNNNNN',
+  '4': 'NNNWWNNNW',
+  '5': 'WNNWWNNNN',
+  '6': 'NNWWWNNNN',
+  '7': 'NNNWNNWNW',
+  '8': 'WNNWNNWNN',
+  '9': 'NNWWNNWNN',
+  A: 'WNNNNWNNW',
+  B: 'NNWNNWNNW',
+  C: 'WNWNNWNNN',
+  D: 'NNNNWWNNW',
+  E: 'WNNNWWNNN',
+  F: 'NNWNWWNNN',
+  G: 'NNNNNWWNW',
+  H: 'WNNNNWWNN',
+  I: 'NNWNNWWNN',
+  J: 'NNNNWWWNN',
+  K: 'WNNNNNNWW',
+  L: 'NNWNNNNWW',
+  M: 'WNWNNNNWN',
+  N: 'NNNNWNNWW',
+  O: 'WNNNWNNWN',
+  P: 'NNWNWNNWN',
+  Q: 'NNNNNNWWW',
+  R: 'WNNNNNWWN',
+  S: 'NNWNNNWWN',
+  T: 'NNNNWNWWN',
+  U: 'WWNNNNNNW',
+  V: 'NWWNNNNNW',
+  W: 'WWWNNNNNN',
+  X: 'NWNNWNNNW',
+  Y: 'WWNNWNNNN',
+  Z: 'NWWNWNNNN',
+  '-': 'NWNNNNWNW',
+  '.': 'WWNNNNWNN',
+  ' ': 'NWWNNNWNN',
+  $: 'NWNWNWNNN',
+  '/': 'NWNWNNNWN',
+  '+': 'NWNNNWNWN',
+  '%': 'NNNWNWNWN',
+  '*': 'NWNNWNWNN',
+};
+const code39Modules = (elements: string) =>
+  [...elements].map((element, index) => String(1 - (index % 2)).repeat(element === 'W' ? 3 : 1)).join('');
+
 describe('barcodeModules', () => {
+  it("gives each Code 39 character the published table's bars and spaces, a wide one three modules", () => {
+    const star = code39Modules(CODE39_TABLE['*']);
+    for (const [char, elements] of Object.entries(CODE39_TABLE)) {
+      if (char === '*') continue;
+      expect(barcodeModules(char, 'code39').map(Number).join('')).toBe(`${star}0${code39Modules(elements)}0${star}`);
+    }
+  });
+
   // The engine's own test vectors (mb-studio-render `codes/barcode.rs`).
   it("gives the engine's modules", () => {
     const bits = (modules: boolean[]) => modules.map(Number).join('');
