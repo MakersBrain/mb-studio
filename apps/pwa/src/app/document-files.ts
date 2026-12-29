@@ -2,6 +2,7 @@
 import {
   copyPackageResources,
   openDocument,
+  type FileFingerprint,
   reopenPackage,
   saveDocument,
   type LabelDocument,
@@ -28,6 +29,10 @@ export interface DocumentSaveOptions {
   opened?: OpenedPackageFile;
   /** The `lastModified` of `existing`'s file when the design was opened from it or last saved to it (`saveDocument`). */
   modified?: number;
+  /** The content fingerprint of `existing`'s file, taken with `modified` (`saveDocument`). */
+  fingerprint?: FileFingerprint;
+  /** A file whose folder the save picker opens in. */
+  startIn?: DocumentFileHandle;
 }
 
 /** The editor's Open and Save of Studio files (story E3-23): a `.mbs` package or a `.mbs.json` flat file of v6. */

@@ -157,7 +157,9 @@ test('a design made in Studio saves as a .mbs that opens again with the same doc
   expect(await exportFlat(other)).toBe(before);
 });
 
-test('a flat file opened and saved keeps its name, and its handle while the file is unchanged', async ({ page }) => {
+test('a flat file opened and saved keeps its name, and asks before saving over a file changed since', async ({
+  page,
+}) => {
   const fixture = await readFile(
     new URL('../../packages/studio-editor/tests/fixtures/sdk-v5-text.mbs.json', import.meta.url),
     'utf8',
@@ -172,48 +174,140 @@ test('a flat file opened and saved keeps its name, and its handle while the file
   expect(saved.suggestedFilename()).toBe('Shelf tags.mbs.json');
   expect(JSON.parse(await readFile((await saved.path())!, 'utf8'))).toMatchObject({ version: 6 });
 
-  // With a file handle from the open picker: Save writes through it, without asking where.
+  // With a file handle from the open picker: Save writes through it, without asking where. Each handle gives back
+  // what was last written to it, with a time that each write moves; the save picker records what it is asked.
   const picked = await page.context().newPage();
   await picked.addInitScript((source) => {
-    // The file's time, which another program saving over it changes.
-    const state = { writes: [] as string[], savePickers: 0, modified: 1 };
-    Object.assign(window, { pickedFile: state });
-    const handle = {
-      kind: 'file',
-      name: 'Picked.mbs.json',
-      getFile: async () =>
-        new File([source], 'Picked.mbs.json', { type: 'application/json', lastModified: state.modified }),
-      createWritable: async () => ({
-        write: async (contents: Blob | string) =>
-          void state.writes.push(typeof contents === 'string' ? contents : await contents.text()),
-        close: async () => {},
-      }),
+    type Disk = { bytes: string; modified: number };
+    const files: Record<string, Disk> = {};
+    const state = {
+      files,
+      writes: [] as { name: string; text: string }[],
+      pickers: [] as { suggestedName: string; types: string[]; startIn?: string }[],
     };
+    Object.assign(window, { pickedFile: state });
+    const handleFor = (name: string, bytes: string) => {
+      files[name] = { bytes, modified: 1 };
+      return {
+        kind: 'file',
+        name,
+        getFile: async () =>
+          new File([files[name].bytes], name, { type: 'application/json', lastModified: files[name].modified }),
+        createWritable: async () => {
+          const parts: string[] = [];
+          return {
+            write: async (contents: Blob | string) =>
+              void parts.push(typeof contents === 'string' ? contents : await contents.text()),
+            close: async () => {
+              files[name] = { bytes: parts.join(''), modified: files[name].modified + 1 };
+              state.writes.push({ name, text: files[name].bytes });
+            },
+            abort: async () => {},
+          };
+        },
+      };
+    };
+    const handle = handleFor('Picked.mbs.json', source);
     Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: async () => [handle] });
     Object.defineProperty(window, 'showSaveFilePicker', {
       configurable: true,
-      value: async () => {
-        state.savePickers++;
-        throw new DOMException('No picker in this test.', 'AbortError');
+      value: async (options: {
+        suggestedName: string;
+        types: { description: string }[];
+        startIn?: { name: string };
+      }) => {
+        state.pickers.push({
+          suggestedName: options.suggestedName,
+          types: options.types.map((type) => type.description),
+          ...(options.startIn && { startIn: options.startIn.name }),
+        });
+        return handleFor(options.suggestedName, '');
       },
     });
   }, fixture);
+  type Picked = {
+    writes: { name: string; text: string }[];
+    pickers: { suggestedName: string; types: string[]; startIn?: string }[];
+  };
+  const state = () => picked.evaluate(() => Reflect.get(window, 'pickedFile') as Picked);
+  /** Another program saves over the file: its time moves, and its bytes change where `bytes` is true. */
+  const outsideChange = (bytes: boolean) =>
+    picked.evaluate((bytes) => {
+      const disk = (Reflect.get(window, 'pickedFile') as { files: Record<string, { bytes: string; modified: number }> })
+        .files['Picked.mbs.json'];
+      disk.modified += 5;
+      if (bytes) disk.bytes += '\n';
+    }, bytes);
   await picked.goto('/');
   await fileAction(picked, 'Open picker');
   await expect(picked.locator('footer')).toContainText('Opened SDK compatibility');
   await picked.getByLabel('Document title', { exact: true }).fill('Picked again');
   await picked.getByLabel('Document title', { exact: true }).press('Enter');
   await fileAction(picked, 'Save');
-  const state = () =>
-    picked.evaluate(() => Reflect.get(window, 'pickedFile') as { writes: string[]; savePickers: number });
   await expect.poll(async () => (await state()).writes.length).toBe(1);
-  expect((await state()).savePickers).toBe(0);
-  expect(JSON.parse((await state()).writes[0])).toMatchObject({ version: 6, title: 'Picked again' });
-  // Another program saves over the file: Save asks where, rather than write over its changes.
-  await picked.evaluate(() => void ((Reflect.get(window, 'pickedFile') as { modified: number }).modified = 2));
+  expect((await state()).pickers).toEqual([]);
+  expect((await state()).writes[0].name).toBe('Picked.mbs.json');
+  expect(JSON.parse((await state()).writes[0].text)).toMatchObject({ version: 6, title: 'Picked again' });
+
+  // A sync client moves the time and leaves the bytes: Save writes without asking.
+  await outsideChange(false);
   await fileAction(picked, 'Save');
-  await expect.poll(async () => (await state()).savePickers).toBe(1);
-  expect((await state()).writes).toHaveLength(1);
+  await expect.poll(async () => (await state()).writes.length).toBe(2);
+  const question = picked.getByRole('dialog', { name: 'Save' });
+  await expect(question).toBeHidden();
+
+  // Another program saves other bytes over it: Save writes nothing and asks (question 20).
+  await outsideChange(true);
+  await fileAction(picked, 'Save');
+  await expect(question).toContainText(
+    'Picked.mbs.json has changed since you opened or last saved it here. Replace it with this design and lose those changes, or save this design as a new file?',
+  );
+  await expect(question.getByRole('button', { name: 'Save as…' })).toBeFocused();
+  // Tab keeps to the dialog: its close button, then the three answers.
+  const focused: string[] = [];
+  for (let at = 0; at < 4; at++) {
+    await picked.keyboard.press('Tab');
+    focused.push(
+      await picked.evaluate(
+        () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '',
+      ),
+    );
+  }
+  expect(focused).toEqual(['Close Save', 'Cancel', 'Replace', 'Save as…']);
+  // Escape writes nothing and opens no picker; the next Save asks again.
+  await picked.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  expect((await state()).writes).toHaveLength(2);
+  expect((await state()).pickers).toEqual([]);
+  await fileAction(picked, 'Save');
+  await expect(question).toBeVisible();
+  // Replace: one write over the file, and the next Save writes without asking.
+  await question.getByRole('button', { name: 'Replace' }).click();
+  await expect.poll(async () => (await state()).writes.length).toBe(3);
+  expect((await state()).writes[2].name).toBe('Picked.mbs.json');
+  await expect(picked.locator('footer')).toContainText('Saved');
+  await fileAction(picked, 'Save');
+  await expect.poll(async () => (await state()).writes.length).toBe(4);
+  await expect(question).toBeHidden();
+
+  // Save as…: one picker in the file's folder, suggesting a copy; the design saves to the copy from then on.
+  await outsideChange(true);
+  await fileAction(picked, 'Save');
+  await question.getByRole('button', { name: 'Save as…' }).click();
+  await expect.poll(async () => (await state()).writes.length).toBe(5);
+  expect((await state()).pickers).toEqual([
+    {
+      suggestedName: 'Picked copy.mbs.json',
+      types: ['MakersBrain Studio flat file', 'MakersBrain Studio design'],
+      startIn: 'Picked.mbs.json',
+    },
+  ]);
+  expect((await state()).writes[4].name).toBe('Picked copy.mbs.json');
+  await fileAction(picked, 'Save');
+  await expect.poll(async () => (await state()).writes.length).toBe(6);
+  expect((await state()).writes[5].name).toBe('Picked copy.mbs.json');
+  expect((await state()).pickers).toHaveLength(1);
+  await expect(question).toBeHidden();
 });
 
 for (const name of ['leaflet-a5', 'shape-sampler-sheets', 'sticker-print-and-cut'])

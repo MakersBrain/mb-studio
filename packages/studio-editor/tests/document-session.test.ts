@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import {
   createDocumentSession,
+  fileChangedSinceText,
   flatFileGrownText,
   openedStatus,
   type DocumentSessionDependencies,
@@ -10,7 +11,7 @@ import {
 import { createEditorStore, defaultDocument, updateDocument, type LabelDocument } from '../src/index.js';
 import { effectScope } from './helpers/runes.svelte.js';
 import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
-import type { OpenedDocumentFile } from '../src/formats/files.js';
+import { FileChangedSinceError, type OpenedDocumentFile } from '../src/formats/files.js';
 import type { OpenedPackageFile } from '../src/formats/studio-file.js';
 
 type DocumentFiles = DocumentSessionDependencies['files'];
@@ -363,6 +364,90 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 5 });
     await f.session.save();
     expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 9 });
+  });
+
+  it('asks before saving over a file changed since, and writes nothing until it is answered (question 20)', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf tags' };
+    const first = { size: 5, sha256: 'a'.repeat(64) };
+    f.files.open.mockResolvedValueOnce(
+      opened(next, { name: 'Shelf tags.mbs.json', handle, modified: 5, fingerprint: first }),
+    );
+    await f.session.open();
+    const checked = { kind: 'flat', existing: handle, modified: 5, fingerprint: first };
+    const refuse = () => f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs.json'));
+    refuse();
+    f.status.mockClear();
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, checked);
+    expect(f.session.changedFile).toBe('Shelf tags.mbs.json');
+    expect(fileChangedSinceText('Shelf tags.mbs.json')).toBe(
+      'Shelf tags.mbs.json has changed since you opened or last saved it here. Replace it with this design and lose those changes, or save this design as a new file?',
+    );
+    // Nothing written, nothing said, and the design is not marked saved.
+    expect(f.database.saveDocument).not.toHaveBeenCalled();
+    expect(f.status).not.toHaveBeenCalled();
+    // Cancel: no save, and the next Save checks against the same time and content.
+    await f.session.answerChangedFile('cancel');
+    expect(f.session.changedFile).toBeUndefined();
+    expect(f.files.save).toHaveBeenCalledOnce();
+    refuse();
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, checked);
+    // Replace: once through the same handle, unchecked; the new time and content are kept for the next Save.
+    const replaced = { size: 9, sha256: 'b'.repeat(64) };
+    f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 8, fingerprint: replaced });
+    await f.session.answerChangedFile('replace');
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle });
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { ...checked, modified: 8, fingerprint: replaced });
+  });
+
+  it('saves a copy next to a changed file, and links the design to it; a closed picker says nothing', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs');
+    const next = defaultDocument();
+    f.files.open.mockResolvedValueOnce(
+      opened(next, {
+        kind: 'package',
+        name: 'Shelf tags.mbs',
+        handle,
+        modified: 5,
+        fingerprint: { size: 1, sha256: '' },
+      }),
+    );
+    await f.session.open();
+    f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs'));
+    await f.session.save();
+    f.status.mockClear();
+    // The picker closed without a choice: nothing written, and the status line stays.
+    f.files.save.mockRejectedValueOnce(new DOMException('The user aborted a request.', 'AbortError'));
+    await f.session.answerChangedFile('copy');
+    const copy = { kind: 'package', suggestedName: 'Shelf tags copy.mbs', startIn: handle };
+    expect(f.files.save).toHaveBeenLastCalledWith(next, copy);
+    expect(f.status).not.toHaveBeenCalled();
+    expect(f.session.changedFile).toBeUndefined();
+    // Save as…, then Save: the design saves to the new file, with its time, and never to the changed one.
+    f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs'));
+    await f.session.save();
+    const saved = handleOf('Shelf tags copy.mbs');
+    f.files.save.mockResolvedValueOnce({
+      kind: 'package',
+      handle: saved,
+      modified: 7,
+      fingerprint: { size: 2, sha256: '' },
+    });
+    await f.session.answerChangedFile('copy');
+    expect(f.files.save).toHaveBeenLastCalledWith(next, copy);
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, {
+      kind: 'package',
+      existing: saved,
+      modified: 7,
+      fingerprint: { size: 2, sha256: '' },
+    });
   });
 
   it('opens a package again where the worker that held it stopped, and never says it closed', async () => {

@@ -58,7 +58,7 @@
     setStudioServices,
   } from '@makersbrain/studio-editor';
   import { createApp } from './app/create-app.svelte.js';
-  import { flatFileGrownText } from './app/document-session.svelte.js';
+  import { fileChangedSinceText, flatFileGrownText, type ChangedFileAnswer } from './app/document-session.svelte.js';
   import { createIntegrationHost, type IntegrationSlot } from './app/integrations.svelte.js';
   import { createRoutes } from './app/routes.svelte.js';
   import { openDataFile } from './data/files.js';
@@ -298,6 +298,10 @@
   }
   function persistPreferences() {
     void app.savePreferences();
+  }
+  /** Answers the question of a file changed since it was opened or saved (story E3-23, question 20). */
+  function answerChangedFile(answer: ChangedFileAnswer) {
+    session.answerChangedFile(answer).catch(() => {});
   }
   /** Answers the question of a flat file grown past 16 MiB (story E3-23); the save says in the status how it went. */
   function answerGrownFlatFile(saveAsPackage: boolean) {
@@ -852,6 +856,19 @@
       <button type="button" class="primary" data-autofocus onclick={() => answerGrownFlatFile(true)}
         >Save as .mbs</button
       >
+    {/snippet}
+  </Modal>
+  <Modal
+    open={!!session.changedFile}
+    title="Save"
+    describedBy="changed-file"
+    onClose={() => answerChangedFile('cancel')}
+  >
+    <p id="changed-file">{fileChangedSinceText(session.changedFile ?? '')}</p>
+    {#snippet footer()}
+      <button type="button" onclick={() => answerChangedFile('cancel')}>Cancel</button>
+      <button type="button" onclick={() => answerChangedFile('replace')}>Replace</button>
+      <button type="button" class="primary" data-autofocus onclick={() => answerChangedFile('copy')}>Save as…</button>
     {/snippet}
   </Modal>
   <Modal open={!!printFailure} title="Print problem" onClose={() => (printFailure = '')}>

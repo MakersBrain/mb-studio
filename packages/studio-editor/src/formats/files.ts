@@ -129,6 +129,62 @@ export interface OpenedDocumentFile extends OpenedStudioFile {
   readonly handle?: FileSystemFileHandle;
   /** The file's `lastModified` where it has a handle: a save to the handle passes it back (`SaveDocumentOptions`). */
   readonly modified?: number;
+  /** The file's content fingerprint where it has a handle, passed back with `modified` (`fileFingerprint`). */
+  readonly fingerprint?: FileFingerprint;
+}
+
+/**
+ * What tells a file's content apart, cheaply (story E3-23, question 20): its size and a SHA-256 of a flat file whole,
+ * or of a package from the start of its zip central directory to its end, which holds every entry's name, sizes and
+ * CRC-32, so that a package of 500 MB is never hashed whole.
+ */
+export interface FileFingerprint {
+  size: number;
+  sha256: string;
+}
+
+/** The fingerprint of `file`, read as a file of `kind` (`FileFingerprint`). */
+export async function fileFingerprint(file: Blob, kind: StudioFileKind): Promise<FileFingerprint> {
+  const from = kind === 'package' ? await centralDirectoryStart(file) : 0;
+  return { size: file.size, sha256: await sha256(await file.slice(from).arrayBuffer()) };
+}
+
+/**
+ * Where the zip central directory of `file` starts, by its end record (and the zip64 one where the offset does not fit
+ * in 32 bits); the last 64 KiB where no end record is found, as in a file that is no zip.
+ */
+async function centralDirectoryStart(file: Blob): Promise<number> {
+  const tailStart = Math.max(0, file.size - (22 + 0xffff));
+  const tail = new DataView(await file.slice(tailStart).arrayBuffer());
+  const fallback = Math.max(0, file.size - 0x10000);
+  for (let at = tail.byteLength - 22; at >= 0; at--) {
+    if (tail.getUint32(at, true) !== 0x06054b50) continue;
+    const offset = tail.getUint32(at + 16, true);
+    if (offset !== 0xffffffff) return offset <= file.size ? offset : fallback;
+    // Zip64: the locator before the end record names the zip64 end record, which holds the offset.
+    if (at < 20 || tail.getUint32(at - 20, true) !== 0x07064b50) return fallback;
+    const record = Number(tail.getBigUint64(at - 12, true));
+    if (record + 56 > file.size) return fallback;
+    const zip64 = new DataView(await file.slice(record, record + 56).arrayBuffer());
+    if (zip64.getUint32(0, true) !== 0x06064b50) return fallback;
+    const start = Number(zip64.getBigUint64(48, true));
+    return start <= file.size ? start : fallback;
+  }
+  return fallback;
+}
+
+/**
+ * Save found the file it would write over changed since the design was opened from it or last saved to it: both its
+ * `lastModified` and its content (story E3-23, question 20). Nothing was written; the editor asks whether to replace
+ * the file or save the design as a new one.
+ */
+export class FileChangedSinceError extends Error {
+  readonly fileName: string;
+  constructor(fileName: string) {
+    super(`${fileName} has changed since it was opened or last saved.`);
+    this.name = 'FileChangedSinceError';
+    this.fileName = fileName;
+  }
 }
 
 /** The message of an error of a file or of the engine: an `EngineError` is a plain value with its own `message`. */
@@ -174,7 +230,13 @@ export async function openDocument(
       ...opened,
       carry: emptyCarry(),
       name: selected.name,
-      ...(handle && { handle, modified: selected.lastModified }),
+      ...(handle && {
+        handle,
+        modified: selected.lastModified,
+        fingerprint: await fileFingerprint(selected, opened.kind).catch((error: unknown) => {
+          throw isFileReadError(error) ? fileChangedError() : error;
+        }),
+      }),
     };
   } catch (error) {
     throw new StudioFileOpenError(selected.name, error);
@@ -189,13 +251,20 @@ export interface SaveDocumentOptions extends StudioFileWriteOptions {
   existing?: FileSystemFileHandle;
   /** The name the picker or the download suggests; `studioFileName` of the title by default. */
   suggestedName?: string;
+  /** A file whose folder the save picker opens in, where it opens. */
+  startIn?: FileSystemFileHandle;
   /**
    * The `lastModified` of the file behind `existing` when the design was opened from it or last saved to it
-   * (`OpenedDocumentFile`, `SavedDocumentFile`). Where the file has another one now, another program or tab saved over
-   * it, and the save picker opens as for a new file, suggesting its name, so that neither its changes nor the
-   * design's are lost.
+   * (`OpenedDocumentFile`, `SavedDocumentFile`), with its `fingerprint`. Where the file has another time now, its
+   * content is compared with `fingerprint`: the same content (a sync client or a network drive moved the time) is
+   * written over; other content, or a file that does not read, means another program, tab, device or person saved over
+   * it, and the save rejects with `FileChangedSinceError`, writing nothing (question 20). A file the browser can no
+   * longer find opens the save picker with its name. Without `modified`, the save writes over the file unchecked, as
+   * Replace does.
    */
   modified?: number;
+  /** The content fingerprint of the file behind `existing`, taken with `modified` (`fileFingerprint`). */
+  fingerprint?: FileFingerprint;
 }
 
 /** What `saveDocument` wrote: the kind, and the handle where it wrote through one (undefined for a download). */
@@ -204,6 +273,8 @@ export interface SavedDocumentFile {
   handle?: FileSystemFileHandle;
   /** The `lastModified` of the file written through `handle`, for the next save to it (`SaveDocumentOptions`). */
   modified?: number;
+  /** The fingerprint of what was written through `handle`, for the next save to it (`SaveDocumentOptions`). */
+  fingerprint?: FileFingerprint;
 }
 
 /** The `lastModified` of the file behind `handle`, undefined where the browser cannot read it. */
@@ -217,8 +288,8 @@ async function lastModified(handle: FileSystemFileHandle): Promise<number | unde
 
 /**
  * Writes `document` as a file of `options.kind` (`writeStudioFile`): to `existing`, unless the file changed since
- * (`modified`), or to the file the save picker gives, which offers both kinds, the asked one first, and writes the kind
- * of the name chosen; or, without a picker, as a download of the kind's media type.
+ * (`modified`, `fingerprint`), or to the file the save picker gives, which offers both kinds, the asked one first, and
+ * writes the kind of the name chosen; or, without a picker, as a download of the kind's media type.
  *
  * The file is written before any picker opens: the browser creates or empties the file picked as the picker returns,
  * so a refusal after it (`format.flat_file_too_large`, a package's, `file.changed`, `ResourceDataMissingError`, a
@@ -227,19 +298,28 @@ async function lastModified(handle: FileSystemFileHandle): Promise<number | unde
  * browser leaves the file as it was; one that cannot read the opened file rejects with `file.changed`.
  */
 export async function saveDocument(document: LabelDocument, options: SaveDocumentOptions): Promise<SavedDocumentFile> {
-  const { existing, modified, suggestedName = studioFileName(document.title, '', options.kind), ...write } = options;
+  const {
+    existing,
+    modified,
+    fingerprint,
+    startIn,
+    suggestedName = studioFileName(document.title, '', options.kind),
+    ...write
+  } = options;
   assertResolved(document);
   const built: Partial<Record<StudioFileKind, Blob>> = {
     [options.kind]: await writeStudioFile(document, options.kind, write),
   };
-  // Where another program or tab saved over the file since, the save goes where the user picks, as a new file's.
-  const changed = await changedSince(existing, modified);
-  let handle = changed ? undefined : existing;
+  // Another program or tab saved over the file since: the editor asks (question 20). A file gone opens the picker.
+  const state = existing ? await fileState(existing, options.kind, modified, fingerprint) : 'unchanged';
+  if (state === 'changed') throw new FileChangedSinceError(existing!.name);
+  let handle = state === 'gone' ? undefined : existing;
   if (!handle && typeof window !== 'undefined' && (window as PickerWindow).showSaveFilePicker) {
     const flatFits = options.kind === 'flat' || flatFileSize(document, write.data) <= MAX_FLAT_FILE_BYTES;
     handle = await (window as PickerWindow).showSaveFilePicker!({
-      suggestedName: changed && existing ? existing.name : suggestedName,
+      suggestedName: state === 'gone' && existing ? existing.name : suggestedName,
       types: flatFits ? studioFileTypes(options.kind) : [STUDIO_FILE_TYPES.package],
+      ...(startIn && { startIn }),
     });
   }
   const kind = (handle && handle !== existing && studioFileKindOfName(handle.name)) || options.kind;
@@ -256,7 +336,11 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
       throw isFileReadError(error) ? fileChangedError() : error;
     }
     const written = await lastModified(handle);
-    return { kind, handle, ...(written !== undefined && { modified: written }) };
+    return {
+      kind,
+      handle,
+      ...(written !== undefined && { modified: written, fingerprint: await fileFingerprint(contents, kind) }),
+    };
   }
   downloadBytes(new Uint8Array(await contents.arrayBuffer()), {
     filename: suggestedName,
@@ -266,11 +350,27 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
 }
 
 /**
- * Whether the file behind `existing` has another `lastModified` than `modified`, the one it had when the design was
- * opened from it or last saved to it. False without a handle or without a time to compare.
+ * Whether the file behind `existing` is as the design left it at its open or last save (`modified`, `fingerprint`):
+ * 'unchanged' where its time is the same, or its content is though the time moved, or there is no time to compare;
+ * 'gone' where the browser can no longer find it; 'changed' otherwise, a file that does not read among them. The
+ * content is read only once the time has moved.
  */
-async function changedSince(existing: FileSystemFileHandle | undefined, modified: number | undefined) {
-  return !!existing && modified !== undefined && (await lastModified(existing)) !== modified;
+async function fileState(
+  existing: FileSystemFileHandle,
+  kind: StudioFileKind,
+  modified: number | undefined,
+  fingerprint: FileFingerprint | undefined,
+): Promise<'unchanged' | 'changed' | 'gone'> {
+  if (modified === undefined) return 'unchanged';
+  try {
+    const file = await existing.getFile();
+    if (file.lastModified === modified) return 'unchanged';
+    if (!fingerprint || file.size !== fingerprint.size) return 'changed';
+    const now = await fileFingerprint(file, kind);
+    return now.sha256 === fingerprint.sha256 ? 'unchanged' : 'changed';
+  } catch (error) {
+    return error instanceof DOMException && error.name === 'NotFoundError' ? 'gone' : 'changed';
+  }
 }
 export async function sha256(data: ArrayBuffer) {
   const digest = await crypto.subtle.digest('SHA-256', data);

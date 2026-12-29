@@ -4,8 +4,11 @@ import { defaultDocument } from '../src/model/index.js';
 import {
   isStudioFileName,
   labelFileTypes,
+  FileChangedSinceError,
+  fileFingerprint,
   openDocument,
   saveDocument,
+  sha256,
   serializeDocument,
   studioFileKindOfName,
   studioFileName,
@@ -158,38 +161,243 @@ describe('saving a Studio file (story E3-23)', () => {
     return { handle, written, abort };
   }
 
-  it('writes through the handle while its file is unchanged, and gives the time it has after', async () => {
-    vi.stubGlobal('window', { showSaveFilePicker: vi.fn() });
-    const { handle, written } = timedHandle('Shelf.mbs.json', [10, 20]);
+  /**
+   * A handle of `name` over a file on disk, which gives back what was last written to it, with a time that moves at
+   * each write. `touch` moves the time alone, as a sync client may; `change` writes other bytes, as another program
+   * does; `remove` deletes the file; `unreadable` makes every read fail.
+   */
+  function diskHandle(name: string, bytes: BlobPart = 'first', time = 10) {
+    const disk = { bytes: new Blob([bytes]), time, gone: false, unreadable: false };
+    const written: Blob[] = [];
+    const handle = {
+      name,
+      getFile: vi.fn(async () => {
+        if (disk.gone) throw new DOMException('A requested file could not be found.', 'NotFoundError');
+        if (disk.unreadable) throw new DOMException('The file could not be read.', 'NotReadableError');
+        return new File([disk.bytes], name, { lastModified: disk.time });
+      }),
+      createWritable: async () => ({
+        write: async (data: Blob | string) => {
+          written.push(new Blob([data]));
+          disk.bytes = new Blob([data]);
+          disk.time += 10;
+        },
+        close: async () => {},
+        abort: async () => {},
+      }),
+    };
+    return {
+      handle,
+      written,
+      touch: () => void (disk.time += 1),
+      change: (next: BlobPart) => {
+        disk.bytes = new Blob([next]);
+        disk.time += 1;
+      },
+      remove: () => void (disk.gone = true),
+      unreadable: () => void (disk.unreadable = true),
+    };
+  }
+
+  it('writes through the handle while its file is unchanged, and gives the time and fingerprint it has after', async () => {
+    const picker = vi.fn();
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    const file = diskHandle('Shelf.mbs.json');
     const { engine } = recorder();
+    const opened = await fileFingerprint(await file.handle.getFile(), 'flat');
     const saved = await saveDocument(defaultDocument(), {
       kind: 'flat',
-      existing: handle,
+      existing: file.handle,
       modified: 10,
+      fingerprint: opened,
       engine,
       generatorVersion: 't',
     });
-    expect(saved).toEqual({ kind: 'flat', handle, modified: 20 });
-    expect(written).toHaveLength(1);
+    expect(picker).not.toHaveBeenCalled();
+    expect(file.written).toHaveLength(1);
+    expect(saved).toEqual({
+      kind: 'flat',
+      handle: file.handle,
+      modified: 20,
+      fingerprint: await fileFingerprint(file.written[0], 'flat'),
+    });
+    // The time the save gave: the next save writes again without reading the content.
+    const read = file.handle.getFile.mock.calls.length;
+    await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: file.handle,
+      modified: saved.modified,
+      fingerprint: saved.fingerprint,
+      engine,
+      generatorVersion: 't',
+    });
+    expect(file.written).toHaveLength(2);
+    expect(file.handle.getFile.mock.calls.length - read).toBe(2);
   });
 
-  it('opens the save picker, with the name of the file, where another program saved over it since', async () => {
-    const picked = timedHandle('Shelf copy.mbs.json', [30]);
+  it('writes nothing and opens no picker where the time and the content changed since (question 20)', async () => {
+    const picker = vi.fn();
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    const { engine } = recorder();
+    const save = async (file: ReturnType<typeof diskHandle>, kind: 'flat' | 'package' = 'flat') =>
+      saveDocument(defaultDocument(), {
+        kind,
+        existing: file.handle,
+        modified: 10,
+        fingerprint: await fileFingerprint(new Blob(['first']), kind),
+        engine,
+        generatorVersion: 't',
+      }).then(
+        () => 'saved',
+        (error: unknown) => error,
+      );
+    // Other bytes of the same size: the fingerprint decides, not the size.
+    const same = diskHandle('Shelf.mbs.json');
+    same.change('frist');
+    const refused = await save(same);
+    expect(refused).toBeInstanceOf(FileChangedSinceError);
+    expect((refused as FileChangedSinceError).fileName).toBe('Shelf.mbs.json');
+    // Another size, and a file that does not read, ask too, flat or package.
+    const longer = diskHandle('Shelf.mbs');
+    longer.change('first, and more');
+    expect(await save(longer, 'package')).toBeInstanceOf(FileChangedSinceError);
+    const unreadable = diskHandle('Shelf.mbs.json');
+    unreadable.unreadable();
+    expect(await save(unreadable)).toBeInstanceOf(FileChangedSinceError);
+    expect([...same.written, ...longer.written, ...unreadable.written]).toEqual([]);
+    expect(picker).not.toHaveBeenCalled();
+  });
+
+  it('writes over a file whose time alone moved, flat or package, as sync clients leave it', async () => {
+    const picker = vi.fn();
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    const { engine } = recorder();
+    for (const kind of ['flat', 'package'] as const) {
+      const file = diskHandle(kind === 'flat' ? 'Shelf.mbs.json' : 'Shelf.mbs');
+      file.touch();
+      const saved = await saveDocument(defaultDocument(), {
+        kind,
+        existing: file.handle,
+        modified: 10,
+        fingerprint: await fileFingerprint(new Blob(['first']), kind),
+        engine,
+        generatorVersion: 't',
+      });
+      expect(saved.handle).toBe(file.handle);
+      expect(file.written).toHaveLength(1);
+    }
+    expect(picker).not.toHaveBeenCalled();
+  });
+
+  it('opens the save picker with the name of a file the browser can no longer find, in the folder asked', async () => {
+    const picked = diskHandle('Shelf.mbs.json', '', 30);
     const picker = vi.fn(async (_options: unknown) => picked.handle);
     vi.stubGlobal('window', { showSaveFilePicker: picker });
-    const changed = timedHandle('Shelf.mbs.json', [11]);
+    const gone = diskHandle('Shelf.mbs.json');
+    gone.remove();
     const { engine } = recorder();
     const saved = await saveDocument(defaultDocument(), {
       kind: 'flat',
-      existing: changed.handle,
+      existing: gone.handle,
       modified: 10,
+      fingerprint: await fileFingerprint(new Blob(['first']), 'flat'),
       engine,
       generatorVersion: 't',
     });
+    expect(picker).toHaveBeenCalledOnce();
     expect(picker.mock.calls[0][0]).toMatchObject({ suggestedName: 'Shelf.mbs.json' });
-    expect(changed.written).toEqual([]);
-    expect(saved).toEqual({ kind: 'flat', handle: picked.handle, modified: 30 });
-    expect(picked.written).toHaveLength(1);
+    expect(saved).toMatchObject({ kind: 'flat', handle: picked.handle, modified: 40 });
+    // A save as a copy opens the picker in the linked file's folder.
+    await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      suggestedName: 'Shelf copy.mbs.json',
+      startIn: gone.handle,
+      engine,
+      generatorVersion: 't',
+    });
+    expect(picker.mock.calls[1][0]).toEqual({
+      suggestedName: 'Shelf copy.mbs.json',
+      types: studioFileTypes('flat'),
+      startIn: gone.handle,
+    });
+  });
+
+  it('asks only whether to save as a package where a flat file grew past 16 MiB and changed on disk too', async () => {
+    const picker = vi.fn();
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    const data = new ResourceData();
+    const large = await withImage(
+      new Uint8Array(13 * 1024 * 1024).map((_, at) => (at * 7919) & 255),
+      data,
+    );
+    const file = diskHandle('Big.mbs.json');
+    file.change('other');
+    const refusal = await saveDocument(large, {
+      kind: 'flat',
+      existing: file.handle,
+      modified: 10,
+      fingerprint: await fileFingerprint(new Blob(['first']), 'flat'),
+      engine: recorder().engine,
+      generatorVersion: 't',
+      data,
+    }).catch((error: unknown) => error);
+    expect((refusal as EngineError).code).toBe('format.flat_file_too_large');
+    expect(picker).not.toHaveBeenCalled();
+    expect(file.written).toEqual([]);
+  });
+
+  it('fingerprints a package by its central directory, and anything else whole', async () => {
+    // Two stored entries, and the central directory and end record that list them.
+    const entries = ['meta.json', 'document.json'];
+    const enc = new TextEncoder();
+    const local = (name: string, body: string) => {
+      const header = new DataView(new ArrayBuffer(30));
+      header.setUint32(0, 0x04034b50, true);
+      header.setUint16(26, name.length, true);
+      return [new Uint8Array(header.buffer), enc.encode(name), enc.encode(body)];
+    };
+    const directory = (bodies: string[]) => {
+      const parts: Uint8Array[] = [];
+      let offset = 0;
+      const records: Uint8Array[] = [];
+      entries.forEach((name, at) => {
+        const header = new DataView(new ArrayBuffer(46));
+        header.setUint32(0, 0x02014b50, true);
+        header.setUint32(20, bodies[at].length, true);
+        header.setUint16(28, name.length, true);
+        header.setUint32(42, offset, true);
+        records.push(new Uint8Array(header.buffer), enc.encode(name));
+        const written = local(name, bodies[at]);
+        parts.push(...written);
+        offset += written.reduce((sum, part) => sum + part.length, 0);
+      });
+      const size = records.reduce((sum, part) => sum + part.length, 0);
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true);
+      end.setUint16(10, entries.length, true);
+      end.setUint32(12, size, true);
+      end.setUint32(16, offset, true);
+      return { zip: new Blob([...parts, ...records, new Uint8Array(end.buffer)] as BlobPart[]), start: offset };
+    };
+    const first = directory(['{"a":1}', '{"b":2}']);
+    const fingerprint = await fileFingerprint(first.zip, 'package');
+    expect(fingerprint).toEqual({
+      size: first.zip.size,
+      sha256: await sha256(await first.zip.slice(first.start).arrayBuffer()),
+    });
+    // Other entry bytes of the same sizes under the same directory: the same fingerprint (a sync client's rewrite
+    // keeps the CRC-32 and sizes the directory holds); another directory, another fingerprint.
+    expect(await fileFingerprint(directory(['{"a":3}', '{"b":4}']).zip, 'package')).toEqual(fingerprint);
+    expect((await fileFingerprint(directory(['{"a":10}', '{"b":2}']).zip, 'package')).sha256).not.toBe(
+      fingerprint.sha256,
+    );
+    // A flat file, and a package without an end record, are hashed whole (up to its last 64 KiB).
+    const flat = new Blob(['{"format":"makersbrain.studio"}']);
+    expect(await fileFingerprint(flat, 'flat')).toEqual({
+      size: flat.size,
+      sha256: await sha256(await flat.arrayBuffer()),
+    });
+    expect(await fileFingerprint(flat, 'package')).toEqual(await fileFingerprint(flat, 'flat'));
   });
 
   it('aborts a write that fails, so the browser keeps the file, and says the opened file changed', async () => {
@@ -209,7 +417,7 @@ describe('saving a Studio file (story E3-23)', () => {
     expect(other.abort).toHaveBeenCalledOnce();
   });
 
-  it('writes through a handle without a time to compare, and opens no picker', async () => {
+  it('writes through a handle without a time to compare, and opens no picker, as Replace does', async () => {
     const picker = vi.fn();
     vi.stubGlobal('window', { showSaveFilePicker: picker });
     const { handle, written } = timedHandle('Shelf.mbs.json', [10, 20]);
@@ -221,7 +429,12 @@ describe('saving a Studio file (story E3-23)', () => {
       generatorVersion: 't',
     });
     expect(picker).not.toHaveBeenCalled();
-    expect(saved).toEqual({ kind: 'flat', handle, modified: 10 });
+    expect(saved).toEqual({
+      kind: 'flat',
+      handle,
+      modified: 10,
+      fingerprint: await fileFingerprint(written[0], 'flat'),
+    });
     expect(written).toHaveLength(1);
   });
 
@@ -257,18 +470,12 @@ describe('saving a Studio file (story E3-23)', () => {
       new Uint8Array(13 * 1024 * 1024).map((_, at) => (at * 7919) & 255),
       data,
     );
-    const refusals: [string, Promise<unknown>][] = [
-      ['too large', saveDocument(large, { kind: 'flat', engine: recorder().engine, generatorVersion: 't', data })],
-      [
-        'missing bytes',
-        saveDocument(await withImage(undefined, data), {
-          kind: 'package',
-          engine: recorder().engine,
-          generatorVersion: 't',
-          data,
-        }),
-      ],
-    ];
+    const outcome = (saving: Promise<unknown>) =>
+      saving.then(
+        () => 'saved',
+        (error: unknown) => error,
+      );
+    const missing = await withImage(undefined, data);
     // The package writer's refusals, a file that changed, and a worker that stopped.
     const refusing = (error: EngineError) => {
       const { engine } = recorder();
@@ -276,23 +483,13 @@ describe('saving a Studio file (story E3-23)', () => {
       return engine;
     };
     const packageRefusal = { version: 1 as const, code: 'package.resource_hash', message: 'hash' };
-    for (const [name, error] of [
-      ['package', packageRefusal],
-      ['file changed', fileChangedError()],
-      ['worker stopped', crashedError()],
-    ] as const)
-      refusals.push([
-        name,
-        saveDocument(defaultDocument(), { kind: 'package', engine: refusing(error), generatorVersion: 't' }),
-      ]);
-    const outcomes = await Promise.all(
-      refusals.map(([, saving]) =>
-        saving.then(
-          () => 'saved',
-          (error: unknown) => error,
-        ),
+    const outcomes = await Promise.all([
+      outcome(saveDocument(large, { kind: 'flat', engine: recorder().engine, generatorVersion: 't', data })),
+      outcome(saveDocument(missing, { kind: 'package', engine: recorder().engine, generatorVersion: 't', data })),
+      ...[packageRefusal, fileChangedError(), crashedError()].map((error) =>
+        outcome(saveDocument(defaultDocument(), { kind: 'package', engine: refusing(error), generatorVersion: 't' })),
       ),
-    );
+    ]);
     expect((outcomes[0] as EngineError).code).toBe('format.flat_file_too_large');
     expect(outcomes[1]).toBeInstanceOf(ResourceDataMissingError);
     expect(outcomes.slice(2)).toEqual([packageRefusal, fileChangedError(), crashedError()]);

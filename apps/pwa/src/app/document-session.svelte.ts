@@ -4,6 +4,8 @@ import { SvelteDate } from 'svelte/reactivity';
 import {
   createAutosaver,
   fileErrorMessage,
+  FileChangedSinceError,
+  type FileFingerprint,
   missingBytesNotice,
   openedFileNotices,
   studioFileErrorText,
@@ -44,8 +46,13 @@ interface LinkedFile {
   handle?: DocumentFileHandle;
   /** The `lastModified` of the handle's file when the design was opened from it or last saved to it. */
   modified?: number;
+  /** The content fingerprint of the handle's file, taken with `modified`. */
+  fingerprint?: FileFingerprint;
   package?: OpenedPackageFile;
 }
+
+/** How a save goes to the linked file: as usual, over it unchecked, or to a new file next to it (question 20). */
+type SaveTarget = 'linked' | 'replace' | 'copy';
 
 /** The status line once a file has opened: its title, then what the editor cannot show of it yet (story E3-23). */
 export function openedStatus(document: Pick<LabelDocument, 'title' | 'pages' | 'outputs'>): string {
@@ -56,6 +63,13 @@ export function openedStatus(document: Pick<LabelDocument, 'title' | 'pages' | '
 /** The question when a design opened from a flat file no longer fits in one (story E3-23, English copy). */
 export const flatFileGrownText = (name: string) =>
   `${name} no longer fits in a .mbs.json file (16 MiB). Save it as a Studio design (.mbs)?`;
+
+/** The question when the linked file changed since it was opened or saved (story E3-23, question 20). */
+export const fileChangedSinceText = (name: string) =>
+  `${name} has changed since you opened or last saved it here. Replace it with this design and lose those changes, or save this design as a new file?`;
+
+/** What the question about a changed file was answered: Save as…, Replace or Cancel. */
+export type ChangedFileAnswer = 'copy' | 'replace' | 'cancel';
 
 /** Owns one editor's persistence lifecycle; create inside a Svelte effect scope. */
 export function createDocumentSession({
@@ -71,6 +85,8 @@ export function createDocumentSession({
   let copying: AbortController | undefined;
   /** The name of the flat file the last save found grown past 16 MiB, while the editor asks what to do. */
   let grownFlatFile = $state<string | undefined>();
+  /** The name of the file the last save found changed since it was opened or saved, while the editor asks. */
+  let changedFile = $state<string | undefined>();
   let savedDocument = $state.raw<LabelDocument | undefined>();
   let armed = $state(false);
   let lastTemplateId: string | undefined;
@@ -112,6 +128,7 @@ export function createDocumentSession({
     if (linked?.package) files.close(linked.package);
     linked = undefined;
     grownFlatFile = undefined;
+    changedFile = undefined;
   }
   // Another design replacing the linked one, from Home, the library, Drive or a recovered autosave, lets the file go.
   $effect(() => {
@@ -153,6 +170,88 @@ export function createDocumentSession({
         status(studioFileErrorText(error, file.name) ?? message(error));
       });
   }
+  async function saveTo(kind: StudioFileKind | undefined, target: SaveTarget) {
+    const document = editor.document;
+    const carry = editor.carry;
+    const session = editor.documentSession;
+    const file = linked?.session === session ? linked : undefined;
+    const writing = kind ?? file?.kind ?? 'package';
+    const same = file?.kind === writing;
+    const through = same && file.handle && target !== 'copy' ? file.handle : undefined;
+    grownFlatFile = undefined;
+    changedFile = undefined;
+    try {
+      const prepared = await prepare(document);
+      // The package as it is now: the background copy opens it again once the worker that held it stopped.
+      const opened = (linked?.session === session ? linked : file)?.package;
+      const saved = await files.save(prepared.document, {
+        kind: writing,
+        // Replace writes over the file unchecked: without its time, the save does not compare.
+        ...(through && {
+          existing: through,
+          ...(target === 'linked' && file!.modified !== undefined && { modified: file!.modified }),
+          ...(target === 'linked' && file!.fingerprint && { fingerprint: file!.fingerprint }),
+        }),
+        // The file's own name, or, for the other kind, its name with that kind's extension ("Grown.mbs"); a copy's
+        // "{name} copy", in the file's folder.
+        ...(file &&
+          !through && {
+            suggestedName:
+              target === 'copy'
+                ? studioFileName(file.name, ' copy', writing)
+                : same
+                  ? file.name
+                  : studioFileName(file.name, '', writing),
+          }),
+        ...(target === 'copy' && file?.handle && { startIn: file.handle }),
+        ...(opened && { opened }),
+      });
+      await database.saveDocument(document, carry);
+      if (editor.documentSession !== session) return;
+      const name = saved.handle?.name ?? (same && target !== 'copy' ? file.name : undefined);
+      const next: LinkedFile = {
+        session,
+        kind: saved.kind,
+        name: name ?? file?.name ?? '',
+        ...(saved.handle && { handle: saved.handle }),
+        ...(saved.modified !== undefined && { modified: saved.modified }),
+        ...(saved.fingerprint && { fingerprint: saved.fingerprint }),
+        ...(opened && { package: opened }),
+      };
+      // A package written over the file it was opened from, which then no longer reads (S7): through the same
+      // handle, or picked in the save picker after an Upload, which only a read of the old file tells. The package
+      // opens again from the new file, and its resources are copied from there.
+      if (
+        saved.kind === 'package' &&
+        saved.handle &&
+        opened &&
+        (saved.handle === file?.handle || !(await stillReads(opened.file)))
+      ) {
+        copying?.abort();
+        copying = undefined;
+        next.package = await files.reopen(opened, await saved.handle.getFile());
+      }
+      if (editor.documentSession !== session) {
+        if (next.package && next.package !== opened) files.close(next.package);
+        return;
+      }
+      linked = next;
+      if (next.package && next.package !== opened) copyResources(next as LinkedFile & { package: OpenedPackageFile });
+      status('Saved');
+    } catch (error) {
+      if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
+        grownFlatFile = file.name;
+        return;
+      }
+      if (error instanceof FileChangedSinceError && file) {
+        changedFile = file.name;
+        return;
+      }
+      // The save picker closed without a choice: nothing was written, and there is nothing to say.
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      status(message(error));
+    }
+  }
   function rememberRecent(id: string) {
     database
       .saveRecent({ id, kind: 'document', openedAt: new SvelteDate().toISOString() })
@@ -165,6 +264,10 @@ export function createDocumentSession({
     /** The name of a flat file grown past 16 MiB while the editor asks whether to save a package instead. */
     get grownFlatFile() {
       return grownFlatFile;
+    },
+    /** The name of the linked file, changed since it was opened or saved, while the editor asks what to do. */
+    get changedFile() {
+      return changedFile;
     },
     get saveState() {
       return !armed ? '' : editor.document === savedDocument ? 'Saved' : 'Unsaved changes';
@@ -203,6 +306,7 @@ export function createDocumentSession({
           name: opened.name,
           ...(opened.handle && { handle: opened.handle }),
           ...(opened.modified !== undefined && { modified: opened.modified }),
+          ...(opened.fingerprint && { fingerprint: opened.fingerprint }),
           ...(opened.package && { package: opened.package }),
         };
         status(openedStatus(opened.document));
@@ -219,75 +323,25 @@ export function createDocumentSession({
     /**
      * Saves the design (story E3-23): a new design as a package; one opened from a file as that file's kind, to its
      * handle where it has one. A design opened from a flat file that no longer fits in 16 MiB asks first
-     * (`grownFlatFile`); `kind` 'package' then saves it as a new `.mbs`.
+     * (`grownFlatFile`); `kind` 'package' then saves it as a new `.mbs`. A linked file changed since it was opened or
+     * saved asks too (`changedFile`, question 20), and nothing is written until it is answered. A save picker closed
+     * without a choice writes nothing and says nothing.
      */
-    async save(kind?: StudioFileKind) {
-      const document = editor.document;
-      const carry = editor.carry;
-      const session = editor.documentSession;
-      const file = linked?.session === session ? linked : undefined;
-      const writing = kind ?? file?.kind ?? 'package';
-      const same = file?.kind === writing;
-      grownFlatFile = undefined;
-      try {
-        const prepared = await prepare(document);
-        // The package as it is now: the background copy opens it again once the worker that held it stopped.
-        const opened = (linked?.session === session ? linked : file)?.package;
-        const saved = await files.save(prepared.document, {
-          kind: writing,
-          ...(same &&
-            file.handle && {
-              existing: file.handle,
-              ...(file.modified !== undefined && { modified: file.modified }),
-            }),
-          // The file's own name, or, for the other kind, its name with that kind's extension ("Grown.mbs").
-          ...(file &&
-            !(same && file.handle) && { suggestedName: same ? file.name : studioFileName(file.name, '', writing) }),
-          ...(opened && { opened }),
-        });
-        await database.saveDocument(document, carry);
-        if (editor.documentSession !== session) return;
-        const name = saved.handle?.name ?? (same ? file.name : undefined);
-        const next: LinkedFile = {
-          session,
-          kind: saved.kind,
-          name: name ?? file?.name ?? '',
-          ...(saved.handle && { handle: saved.handle }),
-          ...(saved.modified !== undefined && { modified: saved.modified }),
-          ...(opened && { package: opened }),
-        };
-        // A package written over the file it was opened from, which then no longer reads (S7): through the same
-        // handle, or picked in the save picker after an Upload, which only a read of the old file tells. The package
-        // opens again from the new file, and its resources are copied from there.
-        if (
-          saved.kind === 'package' &&
-          saved.handle &&
-          opened &&
-          (saved.handle === file?.handle || !(await stillReads(opened.file)))
-        ) {
-          copying?.abort();
-          copying = undefined;
-          next.package = await files.reopen(opened, await saved.handle.getFile());
-        }
-        if (editor.documentSession !== session) {
-          if (next.package && next.package !== opened) files.close(next.package);
-          return;
-        }
-        linked = next;
-        if (next.package && next.package !== opened) copyResources(next as LinkedFile & { package: OpenedPackageFile });
-        status('Saved');
-      } catch (error) {
-        if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
-          grownFlatFile = file.name;
-          return;
-        }
-        status(message(error));
-      }
+    save(kind?: StudioFileKind) {
+      return saveTo(kind, 'linked');
     },
     /** The answer to `grownFlatFile`: save the design as a new `.mbs`, or keep it as it is. */
     answerGrownFlatFile(saveAsPackage: boolean) {
       grownFlatFile = undefined;
-      return saveAsPackage ? this.save('package') : Promise.resolve();
+      return saveAsPackage ? saveTo('package', 'linked') : Promise.resolve();
+    },
+    /**
+     * The answer to `changedFile`: save the design as a new file next to it, suggesting "{name} copy", to which it is
+     * linked from then on; write over it; or leave everything as it was, so that the next Save asks again.
+     */
+    answerChangedFile(answer: ChangedFileAnswer) {
+      changedFile = undefined;
+      return answer === 'cancel' ? Promise.resolve() : saveTo(undefined, answer);
     },
     async dispose() {
       unlink();
