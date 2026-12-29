@@ -33,6 +33,22 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   keep their outline's first colour until E4-05's item 5, and the thermal
   print does not change until E4-22. The `/core` exports gain
   `core/paint-layout.ts`. The Studio SDK pin moves to 32fe1ef (E4-06).
+- **Export SVG draws barcodes across their box.** The export read every
+  barcode's pattern as one bar or space width a character, which only Code
+  128's is, and shared the box's width among the characters. In a 40 mm
+  box an EAN-13, a UPC-A or a Code 39 drew bars that do not read as the
+  code across about 19 to 22 mm, and a Code 128 drew its bars 1.8 times
+  too wide, to about 73 mm, past its box and often off the page. Each
+  barcode's modules now share its box's width, as the engine lays them
+  out on the canvas and in print, and a Code 39's wide bars and spaces
+  are three modules wide, as the engine draws them, where they were two.
+  The print shop PNG (File → Export print PNG) and the data mapping
+  preview draw this SVG and change with it. Printing, the thermal
+  preview, Export PNG and Export PDF draw barcodes in the engine and are
+  unchanged. An exported barcode still opens as an editable code. New in
+  the package: `barcodeModules` (`/core`), the modules of a barcode, one
+  `boolean` each; `encodeBarcode` gives a Code 39's wide elements three
+  modules.
 - **Templates evaluated by the engine** (story E3-22). The canvas, the
   data panel, the template syntax panel, the data sheet and the data
   mapping evaluate `{{...}}` expressions, compute derived columns and list
