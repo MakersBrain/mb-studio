@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { emptyLayout, emptyLayoutCarry, openDocument, type LabelDocument } from '@makersbrain/studio-editor';
-import { fieldsDocument, type DocumentFields } from '@makersbrain/studio-editor/engine';
+import { fieldsDocument, isEngineError, type DocumentFields } from '@makersbrain/studio-editor/engine';
 import { tr } from '../../locale.js';
 import { loadPrinterSdk, loadTemplateHosts } from '../../app/printer-sdk.js';
 import { validTemplate, type TemplateRef } from './handoff.js';
@@ -33,6 +33,8 @@ async function layoutFields(layout: LabelDocument): Promise<DocumentFields> {
     const code = (error as { code?: unknown } | null)?.code;
     if (typeof code === 'string' && code.startsWith('document.'))
       throw new Error(tr('Choose a valid Studio label.', 'Choisissez une étiquette Studio valide.'));
+    // Any other engine error with its own message, which the picker shows in place of its Drive message.
+    if (isEngineError(error)) throw new Error(error.message);
     throw error;
   }
 }
