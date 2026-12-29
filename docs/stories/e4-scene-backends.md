@@ -505,8 +505,9 @@ can compare scenes instead of pixels (plan 3.2).
   3. Opacity multiplies down the chain of groups and is applied to each
      item, with no isolated group (`schema/studio-v6.md:137`: "Opacities
      multiply down the chain of groups"; v5 does the same,
-     `v5/render.rs:845-869`). A group carries no opacity of its own in the
-     scene; every backend draws each item with its multiplied alpha
+     `v5/render.rs:845-869`). A group of the document carries no opacity of its
+     own in the scene (only a group inside a placed SVG's items does, the SVG's
+     own, E4-07); every backend draws each item with its multiplied alpha
      (decision 9, which E1 question 11, S8, had already settled).
   4. The builder walks a materialized page in paint order, with visibility
      and locking through groups (as `project.rs:854-872` reads them), group
@@ -531,8 +532,9 @@ can compare scenes instead of pixels (plan 3.2).
     the PR for paint order, groups and clips.
   - In the `groups` golden, each child's alpha in the scene is its own
     opacity times its groups', and no group item has an opacity.
-  - A colour with alpha and a gradient page background reach the scene
-    unchanged.
+  - A colour with alpha reaches the scene unchanged, and a gradient page
+    background keeps its stops and their alpha, laid out in the bleed box as
+    E4-06 lays out a shape's paint in its box.
   - The scene builder makes no `project.unsupported` refusal; what it
     cannot draw yet is a typed error of its own until the story that draws
     it lands, and none is left after E4-13.
@@ -585,9 +587,11 @@ inside its box as the canvas draws it, so that what I see is what prints.
     is (2000, 7999, 12000, 2) µm.
   - The scene fixtures of `shapes-drawn` and `elements` show every kind
     with the geometry above.
-  - Rendered by E4-18 at 4 px per mm, each shape of the shape sampler is
-    within one pixel of the canvas's drawing in the browser test E4-37 adds
-    (the shape check runs there, since the canvas draws shapes in the DOM).
+  - Rendered by E4-18 at the canvas's scale (3.78 px per mm at 100 %; E4-37
+    compares at 200 %, 192 dpi), each shape of the shape sampler
+    (`fixtures/v6/sampler/shape-sampler.mbs.json`) is within one pixel of the
+    canvas's drawing in the browser test E4-37 adds (the shape check runs there,
+    since the canvas draws shapes in the DOM).
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-04; the ellipse fix and E3-52 (rebase on them).
@@ -619,8 +623,18 @@ vector PDF and prints without being turned into a picture first.
      or ellipse, straight-alpha mixing between stops, and a pattern's tile
      and the range its scale is drawn in.
 - **Acceptance criteria:**
-  - The gradient, pattern and dash cases of the shape sampler build their
-    scene and render in E4-18 within one pixel of the canvas.
+  - The gradient, pattern and dash cases of the shape sampler build their scene
+    and render in E4-18 within one pixel of the canvas. Leave out of the pixel
+    comparison, until mb-studio fixes the canvas, the cases where the canvas
+    differs: gradient or pattern triangles, polygons and stars (Appendix A):
+    `linear-triangle`, `radial-polygon`, `linear-star`, `diagonal-triangle`,
+    `grid-polygon`, `dots-star`; a path's radial gradient (`path-radial`) and
+    pattern (`path-pattern`); gradient and pattern outlines (E3-11's limit):
+    every `outline-*` case and `path-gradient-outline`; E4-05's line, linecap
+    and path-dash defects: `dashed-line`, `dotted-line-round`,
+    `dashed-line-square`, `outline-linear-line`, `dotted-rectangle-round`,
+    `dotted-pattern-fill`, `dashed-path`, `dotted-path-two-squares`; the
+    crossings of `grid-translucent`.
   - A gradient stroke is drawn as a gradient, where the canvas shows
     E3-11's limit (Appendix A).
 - **Test level:** unit, contract.
@@ -662,7 +676,8 @@ crop is not rounded to whole source pixels.
   - The `images` and `image-crop-small` goldens' scenes hold the crop in
     exact source coordinates and the `cover` fit.
   - A placed SVG reaches the PDF as vector paths (E4-23 checks it with
-    `pdfimages -list`, which lists none for it).
+    `pdfimages -list`, which lists none for it but the PNG and JPEG images it
+    embeds).
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-04.
@@ -686,15 +701,36 @@ every output.
      segmentation and mask (`v5/render.rs:1891-1933`), as decision 3,
      cause (a), settles. Checked with qrcode 0.14 against
      `npm-qrcode.json`: `{{qr}}` at level M and `{{reference}}` give the
-     same matrix, so `example-label` and `product-label` do not change;
-     `common`'s code, `makersbrain.com/l`, `makersbrain.com/m` and
-     `{{name}}` differ, so the `common` and `elements` goldens do, and
-     E4-22 checks that each re-baselined code decodes.
+     same matrix, so `example-label` and `product-label` do not change. The
+     corpus QR codes whose npm matrix differs from the qrcode crate's are
+     `common` M (`common`), `hidden` M (`groups`, inside a hidden group, never
+     drawn), `https://makersbrain.com/l` L and `https://makersbrain.com/m` M
+     (`elements`), `{{name}}` M (`template`, fitted, so the editor already
+     prints the npm matrix), and `https://example.com/p/MUG-001` M
+     (`fixtures/v6/valid/label-thermal.json`, which has no thermal record). Only
+     `common`'s `qr-zone` and `elements`' `qr-l` and `qr-m` change printed dots:
+     480 and 1,628 grey dots, which are 324 and 1,628 mono dots under the
+     records' dithers (Auto and Threshold(160)). E4-22 checks that each
+     re-baselined code decodes.
   3. A fitted code keeps its modules snapped to whole dots at the
      profile's dpi (`qr.rs:450-491`, `:493`), so its thermal bytes stay as
-     today; a code for a vector output is drawn at its box size.
+     today. A fitted QR code in a scene with a dpi keeps the opaque white square
+     v5 pastes the editor's drawing in (decoded on white), drawn under its
+     modules when the code is upright. When it is turned, v5 merges the drawing
+     darken-only, so the scene draws no square, and no modules when they print
+     white. In a scene without a dpi a code is drawn at its box size as
+     `formats/svg-export.ts` draws it. A barcode's modules share the box's
+     width, and its human-readable line takes min(h/4, 4 mm), set in the bitmap
+     face on a dot a tenth of that band. A QR code's modules and quiet zone
+     share the box's shorter side, centred, fitted or not.
   4. Barcode and QR groups carry their kind and data on the scene item,
      for the SVG backend's `data-mb` markers (E4-29).
+  5. The scene refuses data a barcode type cannot encode with `scene.barcode`,
+     empty or too-long QR data with `scene.qr`, and a fitted QR code with fewer
+     dots than its modules and quiet zone with `scene.qr_too_small`, whose
+     `SceneError::dots` gives the dots it needs. `scene.code_pending` goes.
+     These codes are internal; E4-19 maps them to the engine's `render.barcode`,
+     `render.qr` and `render.qr_too_small`.
 - **Acceptance criteria:**
   - Every corpus QR code has the matrix of
     `crates/mb-studio-render/fixtures/qr/npm-qrcode.json`
@@ -800,10 +836,11 @@ instead of after seconds.
      boxes (`runs.rs`), and such a frame bound by its height takes the
      canvas's size. `TextMetrics.scale` reports the scale.
   4. `auto-height`: `TextMetrics.height` is the story's height plus both
-     insets, the size the editor gives the frame (E4-38) and the size the
-     scene draws.
-  5. `TextMetrics.overflows` is true when a line is dropped or the story
-     was shrunk.
+     insets, the size the editor gives the frame (E4-38) and the size the scene
+     draws. An auto-height frame's height is `TextMetrics.height` whether that
+     is taller or shorter than its stored box.
+  5. `TextMetrics.overflows` is true when a line is dropped, the story was
+     shrunk, or a frame that clips keeps a line wider than its content box.
   6. For the editor's shrink-to-fit fallback (E4-40's record): a layout at
      a scale the caller gives, one layout, so that a keystroke in a frame
      whose search misses the keystroke budget, such as a story of many
@@ -947,8 +984,20 @@ canvas and the print use one layout.
      (`docs/engine-api.md:771-818`: `request.invalid_json`,
      `request.too_large`, `document.invalid` with `details.field`,
      `template.*`, and `resource.missing` with the field
-     `/fonts/<i>/source/resource`). It is synchronous, for the inline
-     host.
+     `/fonts/<i>/source/resource`). It is synchronous, for the inline host. The
+     layout's own errors (E4-09) join them. Five can come from a valid document,
+     and each gets its case in `fixtures/engine-errors.json` and in mb-studio's
+     `STUDIO_ERROR_CODES`, with `details.field` the font's source
+     (`/fonts/<i>/source/resource`, or `/fonts/<i>/source/builtin` for the
+     bitmap face): `resource.missing`, the code the store's readers give;
+     `layout.font_unreadable`; `layout.font_too_large`; `layout.bitmap_pending`,
+     until E4-11 lays out the bitmap face; and `layout.out_of_range`, which a
+     negative content width would reach, so E4-10 clamps the content width at 0.
+     `layout.unknown_font`, `layout.story_runs` and `resource.hash_mismatch` (a
+     document's `dataBase64` without its resource's hash), which validation
+     refuses first, map to `document.invalid` with `details.field`.
+     `layout.out_of_range` comes only from a fixed scale outside 1 to 1000,
+     never from an inset.
   2. The record is evaluated as `materialize` evaluates it: its fields,
      then `derived` in order, with the locale and date (E3-03's evaluator).
      The derived columns, which only the editor computes today, are
@@ -1051,8 +1100,9 @@ so that E4 changes thermal output only where the re-baseline list says.
      `mb_printer_core::page::plan_pages` with the printer module's limits
      and error texts. `thermal_plan.rs`'s case list and planning step move
      to `tests/support/`, so both tests run the same code. Each record's
-     head rasters and plan are compared, or, for the 140 records that hold
-     an error (127 of the 266 and 13 of the 18), the error text.
+     head rasters and plan are compared, or, for the 133 records that hold an
+     error (127 of the 266 and 6 of the 18, whose reference is
+     `engine-print.json`), the error text.
   3. The reference for 266 of those records is
      `fixtures/thermal-plan/records.json`. For the 18 that name
      `v5/images` or `v5/image-crop-small` it is `fixtures/engine-print.json`
@@ -1122,8 +1172,11 @@ shapes v5 could not draw print sharp at the printer's resolution.
      dpi with tiny-skia (already in the module through resvg), without
      anti-aliasing, as v5 draws its native shapes: each dot is inside or
      outside the path, never a partly covered edge (decision 3, cause
-     (c)). Fitted QR codes are already drawn in dots
-     (`project/qr.rs:450-491`) and stay as they are.
+     (c)). Fitted QR codes are already drawn in dots (`project/qr.rs:450-491`)
+     and stay as they are. A placed SVG, which v5 rasterises at its own size in
+     CSS pixels and scales by nearest neighbour (`v5/resources.rs`,
+     `decode_svg`), is drawn from its scene items the same way (cause (c),
+     E4-07).
   3. Outline glyph runs are drawn from their outlines (E4-12) with
      tiny-skia into the grey raster, anti-aliased: glyphs keep their
      coverage (decision 3).
@@ -1175,7 +1228,9 @@ and transparent where my design is, so that they look like the canvas.
      `engine.ts:321-328`), anti-aliased, with tiny-skia 0.11: shapes,
      gradients, patterns, dashes, images, glyph runs, bitmap cells and
      clips, each item drawn with its multiplied alpha (E4-04, decision 9),
-     never as an isolated group.
+     never as an isolated group. A placed SVG's own group opacity
+     (`Group::opacity`, E4-07) is the exception: its items are drawn as one and
+     composited at that opacity, as SVG, resvg and the canvas draw a placed SVG.
   2. Where nothing is drawn the pixels are transparent; `paperColor` is
      never drawn, since the schema says it is "never printed", and the
      caller shows it.
@@ -1429,7 +1484,9 @@ prints it sharp.
      Opacity is each item's multiplied alpha (E4-04, decision 9), never a
      transparency group: every backend, the dots one included, combines
      opacity the same way, and isolated groups would come only as one
-     change to all of them and the canvas (decision 9's follow-up).
+     change to all of them and the canvas (decision 9's follow-up). A placed
+     SVG's own group opacity (`Group::opacity`, E4-07) is a transparency group
+     at that opacity, as SVG composites it.
   3. Images embedded once per resource hash in the document: a JPEG passed
      through without decoding where krilla allows, others compressed
      without loss, the crop as a clip.
@@ -1444,8 +1501,8 @@ prints it sharp.
   - Each corpus page's PDF passes `qpdf --check`, has the boxes above in
     `pdfinfo -box`, and its poppler render at 4 px per mm is within a
     tolerance of E4-18's render.
-  - A placed SVG adds no image (`pdfimages -list`), and an image used on
-    ten pages is embedded once.
+  - A placed SVG adds no image but those it embeds (`pdfimages -list`), and an
+    image used on ten pages is embedded once.
   - The `groups` golden's poppler render matches E4-18's render where its
     translucent children overlap.
   - The PDF checks run in the CI job E4-47 equips.
@@ -1674,8 +1731,9 @@ elsewhere and bring it back.
   2. Shapes as SVG elements with fills, strokes and dashes; gradients and
      patterns in `<defs>`; clips. Each item's multiplied alpha (E4-04,
      decision 9) is its `fill-opacity` and `stroke-opacity`, or `opacity`
-     on an `<image>`, never `<g opacity>`, which composites a group's
-     children in isolation.
+     on an `<image>`, never `<g opacity>`, which composites a group's children
+     in isolation. A placed SVG's own group opacity (`Group::opacity`, E4-07) is
+     written as `<g opacity>`, as the SVG had it.
   3. Images as `<image>` with a data URL of their bytes, the crop as a
      nested viewport; a placed SVG as an `<image>` data URL or a
      re-serialised usvg tree, never its markup inline (E5-15).
@@ -2371,13 +2429,13 @@ the dev shell.
      changed.
   3. The shared dev shell does not change (decision 13). For local runs, the
      SDK's testing notes name `nix shell nixpkgs#ghostscript
-     nixpkgs#poppler_utils nixpkgs#qpdf -c ...` inside the dev shell; if `nix
+     nixpkgs#poppler-utils nixpkgs#qpdf -c ...` inside the dev shell; if `nix
      shell` is refused, the PDF tests run in CI only. The owner may ask for
      the shell change later.
 - **Acceptance criteria:**
   - `rust-tests` runs a test that calls each tool and passes.
-  - Locally, a PDF test that cannot find a tool fails with a message that
-    names the `nix shell` line; in CI it never lacks one.
+  - A PDF test without its tools skips locally with the `nix shell` line; it
+    fails under `MB_STUDIO_REQUIRE_PDF_TOOLS`, which CI sets.
 - **Test level:** contract.
 - **Size:** S.
 - **Depends on:** none.
@@ -2597,13 +2655,13 @@ list (`universal-editor-plan.md:1329` onwards) and of section 9:
 | What | Where | Notes |
 | --- | --- | --- |
 | parley 0.14 | `https://github.com/MakersBrain/parley` (public fork of linebender/parley), branch `makersbrain/soft-hyphen-first-opportunity`, commit `29fd529c2a32b1a7af5052aa7cf28c822a4256b5` | linebender/parley `v0.14.0` plus about 30 commits (#983, #998, #1012, #1019 and others), #999's head `8c1b36c`, and one commit: the change `prev_boundary.is_some() \|\| style.overflow_wrap != OverflowWrap::Normal` and the test `soft_hyphen_first_opportunity_stays_in_box_with_overflow_wrap` (`parley_tests`: 275 passed, 1 ignored). E4-01 patches `parley` alone; it takes `fontique`, `parlance`, `parley_engine`, `parley_data` and `parley_emoji` from the fork's workspace by path. Features used: `std`, not `system` (the default) and not `complex-scripts` (decision 11). Apache-2.0 OR MIT (`parley_emoji` MIT). Return: when a parley release carries #999 and the fix, bump the version, drop the patch and restore the archive's `--all-features` test. Proposing the fix upstream is the owner's step. |
-| krilla 0.8.2 | `https://github.com/MakersBrain/krilla` (fork of LaurenzV/krilla), branch `makersbrain/overprint`, commit `cff03cf408d9c4997906ed38386faed07ebf9a92` | One commit on krilla 0.8.2 (`3ffdf05`), S4's patch: `Surface::push_overprint(fill, stroke)`, ended with `pop`, in `surface.rs`, `content.rs` and `graphics/graphics_state.rs`. Its commit message names it `set_overprint`. No test in the fork; E4-02 adds one in the SDK. `default-features = false`, `raster-images`. Keep the fork if upstream has not taken the change by the end of E4; review at E6b. MIT OR Apache-2.0. |
+| krilla 0.8.2 | `https://github.com/MakersBrain/krilla` (fork of LaurenzV/krilla), branch `makersbrain/overprint`, commit `cff03cf408d9c4997906ed38386faed07ebf9a92` | One commit on krilla 0.8.2 (`3ffdf05`, the commit crates.io's 0.8.2 was published from): S4's patch, line for line. `Surface::push_overprint(fill, stroke)`, ended with `pop`, in `surface.rs`, `content.rs` and `graphics/graphics_state.rs`. Its commit message names it `set_overprint`. The fork's `krilla` takes no other crate from its workspace. No test in the fork; E4-02 added one in the SDK, `crates/mb-studio-render/tests/separations.rs` (Ghostscript `tiffsep`). E4-02 patches `krilla` alone, behind mb-studio-render's `pdf` feature, which the Studio module turns on. `default-features = false`, `raster-images`. Timebox (S4): offering the change upstream is the owner's step; keep the fork if upstream has not taken the change by the end of E4, and review it at E6b. Return: when a krilla release can set overprint, bump the version, drop the patch and test the crate archive with `pdf` again (with `--all-features` once no fork is left). MIT OR Apache-2.0. |
 | tiny-skia 0.11.4, usvg and resvg 0.45.1 | already in the Studio module (`Cargo.lock:1665`, `:1783`); resvg without `text` | E4-07, E4-17, E4-18. usvg has no fonts, so text in a placed SVG is not drawn, as today. |
 | skrifa and read-fonts | today only through hayro in the PDF module (`Cargo.lock:1311`, `:1545`); the fork's parley brings read-fonts 0.47 and skrifa 0.50, krilla 0.8.2 skrifa 0.42 and read-fonts 0.39 | The scene uses parley's (E4-12, E4-24); krilla subsets with its own. The duplicate is recorded by E4-03 until krilla moves up. |
 | wuff 0.2.9 | already a dependency | WOFF and WOFF2 for the font store (E4-09) |
 | rustybuzz 0.20.1, fontdue 0.9.4, font8x8 0.3.1, qrcode 0.14.1, barcoders 2 | already, for v5 | stay until C2; the scene uses v5's barcode encoders and font8x8 (E4-08, E4-11) and, as decision 3 settles, the npm-identical QR port (`project/qr.rs`) instead of `qrcode`'s own masks |
 | mb-printer-core as a dev-dependency | `crates/mb-studio-render/Cargo.toml:124`, `crates/mb-studio-wasm/Cargo.toml:71`, `tools/convert-v5/Cargo.toml:54`, at `fb3c2e7` | moves to the commit that adds `raster::prepare` (E4-20) for E4-16 and E4-17; `scripts/check_printer_core_revision.py` checks it is on mb-printer-sdk's `main` |
-| Ghostscript, poppler's tools, qpdf | not in the `makersbrain` or `web` shell (qpdf only on the host's PATH), not in the SDK's CI | E4-47 installs them with apt in the `rust-tests` job; local runs use `nix shell nixpkgs#ghostscript nixpkgs#poppler_utils nixpkgs#qpdf` (decision 13: the shared shell does not change) |
+| Ghostscript, poppler's tools, qpdf | not in the `makersbrain` or `web` shell (qpdf only on the host's PATH), not in the SDK's CI | E4-47 installs them with apt in the `rust-tests` job; local runs use `nix shell nixpkgs#ghostscript nixpkgs#poppler-utils nixpkgs#qpdf` (decision 13: the shared shell does not change) |
 | Adobe NotDef | `https://github.com/adobe-fonts/adobe-notdef`, SIL Open Font License 1.1 | E4-37: the canvas's fallback face for characters a frame's fonts lack (decision 10), kept in `packages/studio-editor/assets/fonts/` with its licence and named in the third-party notices |
 | A QR decoder, as a dev-dependency | for example `rqrr` | E4-22: every re-baselined QR code decodes from its dots (decision 3); its licence recorded in the inventory |
 | S2 harness | mb-printer-sdk `spike/s2-text-layout` at `3398782` (`spikes/s2/textlayout/`, `spikes/s2/web/run.mjs`, `run-phone.mjs`, `phone-run.sh`), built on crates.io's parley 0.14.0 | E4-09's line fixture, E4-36, E4-40 |
@@ -2721,8 +2779,12 @@ Each question has a recommended answer and the reason for it.
    - (c) Shapes v5 prints through an SVG at 96 dpi, scaled by nearest
      neighbour: 26 drawings in 5 goldens (`common` 1, `elements` 3,
      `groups` 1, `shapes-drawn` 20, `text` 1). Fitted QR codes are already
-     drawn in dots and do not change. Avoidable only by emulating 96 dpi
-     and nearest-neighbour scaling in the dots backend.
+     drawn in dots and do not change. Avoidable only by emulating 96 dpi and
+     nearest-neighbour scaling in the dots backend. A placed SVG is printed the
+     same way: v5 rasterises it at its own size in CSS pixels, 96 dpi, and
+     scales it by nearest neighbour (`v5/resources.rs`, `decode_svg`), while the
+     scene keeps it as vectors (E4-07), so the placed SVGs of `common` (2) and
+     `elements` (1) change too.
    - (e) `cover` images: v5 stretches them (`project.rs:628-632`); the
      `images` golden has one. Avoidable by stretching in dots only, unlike
      the canvas.
@@ -2941,14 +3003,15 @@ and 18 widened to the radial gradient and the pattern.
    line's text and each baseline to within one dot; differences in glyph dots
    are recorded, not failed. E4-35 stays M.
 3. **The re-baseline (E4-07, E4-08, E4-16, E4-17, E4-22, E4-46).** Decided:
-   (a), (c), (e) and (f) join the one re-baseline with outline text; under
-   decision 9, (g) changes no record. Reason: avoiding them prints other QR
-   modules, coarser shapes and other crops than the canvas shows. Conditions:
-   every re-baselined QR code decodes to its data from its printed dots at the
-   profile's dpi, with a decoder as a dev-dependency (E4-22). The dots backend
-   draws scene paths without anti-aliasing, as v5 draws native shapes, and
-   glyphs keep their coverage (E4-17). E4-46's guide and the release notes
-   name all four causes.
+   (a), (c), (e) and (f) join the one re-baseline with outline text; (c)
+   includes the placed SVGs of `common` and `elements`, which E4-07 keeps as
+   vectors; under decision 9, (g) changes no record. Reason: avoiding them
+   prints other QR modules, coarser shapes and other crops than the canvas
+   shows. Conditions: every re-baselined QR code decodes to its data from its
+   printed dots at the profile's dpi, with a decoder as a dev-dependency
+   (E4-22). The dots backend draws scene paths without anti-aliasing, as v5
+   draws native shapes, and glyphs keep their coverage (E4-17). E4-46's guide
+   and the release notes name all four causes.
 4. **A line whose stored box has a height (E4-05, E3-52).** Changed on
    2026-12-29 by an owner decision taken by an agent: every v6 line is the
    segment through the middle of its box, whatever its cap, dash or height,
@@ -3031,7 +3094,7 @@ and 18 widened to the radial gradient and the pattern.
 13. **The PDF tools (E4-47).** Changed: no change to the shared dev shell.
     Reason: CI is ours and installs the tools with apt, and a local run needs
     nothing permanent. Conditions: for local runs, E4-47 names `nix shell
-    nixpkgs#ghostscript nixpkgs#poppler_utils nixpkgs#qpdf -c ...`; if `nix
+    nixpkgs#ghostscript nixpkgs#poppler-utils nixpkgs#qpdf -c ...`; if `nix
     shell` is refused, the PDF tests run in CI only. The owner may ask for the
     shell change later.
 14. **`shrink-to-fit` never wraps (E4-10, E4-40, E4-42).** Decided: as

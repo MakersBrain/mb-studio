@@ -847,6 +847,9 @@ Studio can keep the file I placed instead of converting it.
      so without this E5 would break printing a WebP label through the agent
      or the cloud (D1).
   5. The module sizes before and after, against E2-05's ceiling.
+  6. GIF and WebP images a placed SVG embeds, which v5 draws through resvg and
+     the scene leaves out and reports (`SvgPart::Image`, E4-07), are decoded and
+     drawn.
 - **Acceptance criteria:**
   - A lossless WebP, a still GIF and a JPEG with EXIF orientation 6
     validate, render and export as their PNG equivalents do (a raster
