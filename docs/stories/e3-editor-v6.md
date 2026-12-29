@@ -153,7 +153,8 @@ These apply to every E3 story, in addition to its own criteria:
    of no height, and draws turned (recorded on 2026-12-29 with decision 17);
    and E3-43 makes new text use embedded DejaVu Sans, which changes
    documents created after it and no fixture.
-2. **Nothing changes for users before E3-23, but for decision 17.** Until
+2. **Nothing changes for users before E3-23, but for decisions 17 and
+   19.** Until
    the switch deploys, the editor opens and saves v5 as today, and
    `npm run check:v5-corpus` passes in the form E3-07 gives it. That form
    also converts each corpus `.editor.json`, exactly what a build before
@@ -163,11 +164,17 @@ These apply to every E3 story, in addition to its own criteria:
    `tests/pure/v5-corpus.test.ts`). A story from E3-08 to E3-15 that changes
    the model or the v5 writer keeps it passing, for example by converting
    `version: 4` entries with a frozen copy of the writer from before its
-   change (added on 2026-12-27 with E3-07). Four small visible changes are
+   change (added on 2026-12-27 with E3-07). Five small visible changes are
    named where they happen: the **Layer** field shows the paint order
    (E3-09), **Show cut line** leaves the undo history (E3-14), texts show
    their `{{...}}` expressions as written until the engine's evaluator is
-   ready, about 66 ms after the worker starts (E3-22), and from E3-21,
+   ready, about 66 ms after the worker starts (E3-22), a derived column is
+   computed in the browser's language and on today's date wherever it
+   prints or shows, as the batch print computed it, where the single-label
+   outputs, the sheet panel, the canvas and the data panels used English
+   and 1970-01-01, so one with `{{@date}}`, or with `number:` or
+   `decimals:` in a browser set to French, changes there, and the canvas
+   shows `{{@date}}` as today's date (E3-22, decision 18), and from E3-21,
    which sends the outputs the v6 document, an unedited v5 file previews,
    exports, prints and is measured as v6 draws it, still saving byte for
    byte (decision 17): a line the SDK drew along its box's diagonal prints
@@ -176,7 +183,22 @@ These apply to every E3 story, in addition to its own criteria:
    line can be one dot row longer; a dashed, dotted or capped line in a box
    of no height that an editor before E3-52 or another writer saved prints
    its outline; and an image crop outside v6's range prints clamped, as
-   criterion 1's `v6` rasters show.
+   criterion 1's `v6` rasters show. From E3-21b, whose mb-studio-sdk
+   change mb-studio pins, a rotated element prints whole, and only gains
+   dots (decisions 17 and 19): what its drawing held beyond the label's
+   edge before the turn prints, so a steep diagonal line near the left or
+   right edge prints the end nearest it, and a rotated text, image or code
+   across an edge prints what turns onto the label; a rotated line's ends
+   and a rotated triangle outline's corners, from an outline 4 to 8 dots
+   wide (0.5 to 1 mm at 203 dpi) by shape, length and angle, and a rotated
+   rectangle outline wider than its box's shorter side, print as the same
+   element prints unturned; a rotated element whose drawing starts in the
+   label's first column or row prints that column or row; and a
+   fit-content roll whose lowest ink is such an element can be longer,
+   never shorter. A page whose rotated part needs a layer of more than the
+   engine's 100 million pixels, such as an A3 page at 600 dpi with a
+   background turned 45 degrees, is refused as too large, where it printed
+   with its corners blank.
 3. **CI passes as it runs today.** mb-studio: `npm test`, `npm run check`,
    lint with the warning cap not raised (`--max-warnings 85`),
    `npm run format:check`, `npm run test:package`, `npm run check:workflows`,
@@ -1628,7 +1650,8 @@ story moves the calls left on the v5 method table, except batches, which
 E3-22 moves with template evaluation (task 3).
 
 - **Repository:** mb-studio, and mb-studio-sdk for task 6.
-- **Serves:** labels unchanged; B.
+- **Serves:** labels unchanged, apart from rotated elements, which print
+  whole from task 6 (decisions 17 and 19); B.
 - **Tasks:**
   1. The editor gets the `Engine` object for the worker and inline hosts
      (`engine/engine.ts`, mb-studio-sdk `docs/engine-api.md`). It replaces
@@ -1660,7 +1683,15 @@ E3-22 moves with template evaluation (task 3).
      it: a diagonal line held flat and turned (E3-52) loses the end nearest
      the label's left or right edge. Draw such a part on a layer that holds
      its whole unrotated placement, stroke and brush included, and turn it
-     from there. This may land as its own mb-studio-sdk PR before this
+     from there. The square of canvas dots `rotate_layer` turns a part onto
+     holds the part's stroke as well, so a wide stroke's ends and corners
+     turn whole at every angle; a point halfway between two dots goes to
+     the dot on the right or below on both sides of the canvas's left and
+     top edges, so a part's first column and row on the canvas turn as
+     every other does; and the layer, never larger than the turned image
+     of the canvas, is refused as too large past the limits' canvas pixels
+     and counted in their total by its own pixels, as the canvas is
+     (decision 19). This may land as its own mb-studio-sdk PR before this
      story's mb-studio PR.
 - **Acceptance criteria:**
   - `rg 'validateV6|StudioValidator' packages apps` finds nothing.
@@ -1679,9 +1710,20 @@ E3-22 moves with template evaluation (task 3).
     tests' fixtures, and the sheet plan the plan it gives today for the
     sheet tests' layouts.
   - The 12 by 12 mm review line of E3-52, solid, 0.3 mm, in a box at
-    (2, 2) mm, prints its top-left end at (1.876, 1.876) mm, as the canvas
-    shows it, where it printed from (2.252, 2.377) mm; and no thermal
-    record changes. If one does, the PR stops and asks the owner.
+    (2, 2) mm, prints at 203 dpi its top-left end at (1.876, 1.876) mm, as
+    the canvas shows it: its first row, row 15, starts at dot 15. It prints
+    390 dots, the dots of the same line 1 mm to the right moved 8 dots
+    left, where it printed 374 from (2.252, 2.377) mm. v5's square brush,
+    3 dots wide for 0.3 mm, reaches one dot further left in row 16, so its
+    ink bounds and its measure start at (1.751, 1.876) mm (decision 19).
+  - Each element kind, turned 30, 90, 135 and 300 degrees across each edge
+    of a label, prints as the same element on a label 10 mm larger on
+    every side, cut back; a wide line, rectangle outline and triangle
+    outline turned 90, 180 and 270 degrees print as many dots as unturned;
+    and a rotated part whose layer passes the limits' canvas pixels is
+    refused as too large (decision 19).
+  - No thermal record changes. If one does, the PR stops and asks the
+    owner.
   - The emulator browser tests, the print-shop and downloads specs and the
     visual baselines pass.
 - **Test level:** unit, contract, browser, emulator.
@@ -1697,7 +1739,8 @@ the same way and the TypeScript evaluator is left only to the v5 save path
 until E3-25 and to the root exports until E3-26 (plan, phase 3).
 
 - **Repository:** mb-studio.
-- **Serves:** B; labels unchanged.
+- **Serves:** B; labels unchanged, apart from the locale and date of
+  derived columns that decision 18 names.
 - **Tasks:**
   1. The canvas and the panels that show evaluated text call the inline
      host (E2-39), synchronously as today: `Engine.evaluate` in
@@ -1754,6 +1797,23 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
      The root entry exports the four modules (`src/index.ts:56-60`,
      `:104-110`) and so does `/core` (`core/index.ts:29-33`); E0's shared
      criterion 3 keeps them until E3-26's major release.
+  6. Every record is filled with one locale and date (decision 18): the
+     browser's language (`navigator.language`, else `en`) and today's date
+     in the browser's time zone, from one helper that the adapter's
+     `materializeOptions` (`engine/printer-sdk-adapter.ts`) uses too. The
+     outputs get them from the adapter, which `materialize`,
+     `planZoneBatchV6` and `materializeZoneBatchV6` use, so the engine
+     computes each derived column with them, as the batch print did. The
+     canvas (`ui/canvas/text-fit.ts`, the preview record of
+     `ElementLayer.svelte`), the data panel, the template syntax panel,
+     the data sheet's derived cells, formula preview and CSV export, and
+     the data mapping's preview pass them to `evaluate`, `explain` and
+     `resolveRecord`. A derived column that uses `{{@date}}`, or
+     `number:` or `decimals:`, whose decimal separator follows the
+     locale, then shows what every output prints, and `{{@date}}` shows
+     today's date on the canvas, where it showed 1970-01-01. The engine's
+     defaults, `en` and `1970-01-01`, stay for a caller that passes
+     neither.
 - **Acceptance criteria:**
   - The template, derived and placeholder unit tests run against the
     engine and pass unchanged in their expectations.
@@ -1769,6 +1829,12 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
     without, gives through E3-04's methods the pages the v5 module's
     `materializeRecord` and `materializeZoneBatch` gave, and the batch
     panel the plan its `planZoneBatch` gave (decision 16).
+  - In a browser set to French with the clock fixed on 2026-12-29, a
+    design whose derived column is `{{price | number:2}} {{@date}}` shows
+    `4,50 2026-12-29` for a price of 4.5 on the canvas, in the data panel
+    and in the data sheet, and prints it in the thermal preview, Export
+    PDF, the sheet panel and the batch (decision 18; a browser test with
+    `locale: 'fr-FR'` and Playwright's clock).
 - **Test level:** unit, browser, perf.
 - **Size:** L.
 - **Depends on:** E3-21, E3-04.
@@ -3418,8 +3484,11 @@ Each question has a recommended answer. Questions 1 to 14 were decided on
 2026-12-27, when the product owner accepted every recommended answer;
 question 15, added the same day after S7's real-Drive runs, was decided the
 same day with its recommended answer. Questions 16 and 17, raised by
-E3-21's review, were decided on 2026-12-29 by an agent on the owner's
-behalf. The last section records the decisions. The stories are written to
+E3-21's review, and question 18, raised by E3-22's pull request, were
+decided on 2026-12-29 by an agent on the owner's behalf. Question 19, raised
+by the review of E3-21b's mb-studio-sdk pull request, was decided the same
+way on the same day. The last section
+records the decisions. The stories are written to
 those
 answers, and the ones that read a decision are named. Two questions of the
 first draft are settled and removed: the bindings (E6a-07 builds them; E3
@@ -3569,6 +3638,46 @@ E3-44).
     Recommended by E3-21's review: accept it as inherent to sending v6,
     record it, and say the fit-content change plainly in the CHANGELOG.
 
+18. **Which locale and date do derived columns use once the engine fills
+    records (E3-22, shared criterion 2)?** E3-22's task 3 has
+    `materialize` fill each record, so the engine computes derived
+    columns with the call's locale and date: the browser's language and
+    today's date, as the batch print already did. The thermal preview,
+    Export PNG and PDF, a print of the previewed record and the sheet
+    panel computed them in English on 1970-01-01, the evaluator's
+    defaults for a call that names neither, so `{{@date}}` in a derived
+    column printed 1970-01-01 there and today's date in a batch, and the
+    canvas showed 1970-01-01. Option A keeps the call's locale and date;
+    option B computes the derived columns with the engine's defaults
+    before the call and sends them without `data.derived`, which gives
+    exactly the output of before. Recommended by E3-22's author: A.
+
+19. **What may E3-21b's fix of the v5 turn change (E3-21b, decision 17,
+    shared criterion 2)?** mb-studio-sdk #47 draws a rotated part on a
+    window of the canvas that holds all its ink that can turn onto the
+    label, which mends decision 17's fault, and four more things change
+    with it. The square a part is turned onto holds its stroke's reach,
+    so the ends of a wide rotated line and the corners of a wide rotated
+    triangle outline, which the old square cut anywhere on the label,
+    print as the same element prints unturned: from an outline 4 to 8
+    dots wide (0.5 to 1 mm at 203 dpi), and for a rectangle only past an
+    outline wider than its box's shorter side; 1.5% of random documents
+    with no element across an edge print differently, and no corpus file
+    does. A point halfway between two dots goes to the dot on the right
+    or below on both sides of the canvas's left and top edges, so a
+    rotated part whose drawing starts in the label's first column or row
+    prints it, which the old rounding read for only some of its dots: a
+    20 by 2.1 mm bar at x = 0 turned 90 degrees prints 2,720 dots, as it
+    does 1 mm to the right, where it printed 2,703. The review line
+    prints 390 dots, its first row from (1.876, 1.876) mm and its ink
+    from (1.751, 1.876) mm, where decision 17's record computed 388 with
+    the old rounding. And a rotated part's layer is refused as too large
+    past 100 million pixels, as the canvas is: an A3 page at 600 dpi with
+    a background turned 45 degrees, which printed with its corners blank,
+    is refused, while a page refused for charging a whole canvas per
+    rotated part prints. Recommended by the review: accept all four and
+    name them.
+
 ## Decisions on the open questions
 
 The product owner accepted every recommended answer on 2026-12-27. Each
@@ -3577,7 +3686,14 @@ the same day, also with its recommended answer.
 
 On 2026-12-29 an agent took questions 16 and 17, raised by E3-21's review,
 on the owner's behalf: both were accepted as recommended, 17 with one more
-change named, a renderer fault sent to E3-21b, and three guards.
+change named, a renderer fault sent to E3-21b, and three guards. The same
+day an agent took question 18, raised by E3-22's pull request: accepted as
+recommended, and widened to the canvas and the panels.
+
+The same day an agent took question 19, raised by the review of
+mb-studio-sdk #47 (E3-21b, task 6): accepted as recommended, with the
+review line's figures corrected and each change named in shared
+criterion 2 and the CHANGELOG.
 
 1. **The way to v6 (E3-07 to E3-15, E3-23, E3-24).** Decided: the
    in-memory model converges on `main` in nine steps with no behaviour
@@ -3686,4 +3802,83 @@ change named, a renderer fault sent to E3-21b, and three guards.
     the CHANGELOG names each change, the fit-content one with its figures;
     E3-21b fixes, before E3-23, the v5 renderer's loss of a rotated
     element's ink beyond the canvas, which cuts the end of a steep diagonal
-    line near the label's left or right edge.
+    line near the label's left or right edge. Amended by decision 19: the
+    fix also turns a stroke's ends and corners whole and reads the label's
+    first column and row as any other, and the review line it restores
+    prints 390 dots, not the 388 this decision's record computed with the
+    old rounding.
+
+18. **Derived columns use the call's locale and date (E3-22, shared
+    criterion 2).** Decided: A, widened. From E3-22 a derived column is
+    computed in the browser's language and on today's date in the
+    browser's time zone wherever a record is filled or shown: the thermal
+    preview, Export PNG and PDF, a print of the previewed record, the
+    sheet panel, the batch, the Sheets print, the canvas, the data panel
+    and sheet, the template syntax panel and the data mapping's preview;
+    the label's own expressions get the same, so `{{@date}}` in a text
+    shows today's date on the canvas, the date every output already
+    printed. Only a derived column with `{{@date}}`, which printed
+    1970-01-01 in the single-label outputs and the sheet panel, or with
+    `number:` or `decimals:` in a browser set to French, which printed a
+    decimal point there, changes. Reason: 1970-01-01 is the evaluator's
+    value for a call that names no date, which those outputs and the
+    canvas reached because derived columns were added without options,
+    while the batch has passed today's date since 2026-12-18; the label's
+    own `{{@date}}` already printed today's date in every output; v6 keeps
+    only the definitions (`data.derived`) and the engine computes them
+    with each call's options in every host, so B would only move the
+    change to E3-23 and add code to strip `data.derived`; label tools and
+    spreadsheet formulas take "today" as the date of the print, and the
+    canvas shows what prints. No corpus file, golden, thermal record, plan
+    record or visual baseline computes a derived column with a date or a
+    French locale, so none moves. Conditions: E3-22's task 6 brings the
+    canvas and the panels to the same locale and date, in #147 or in a
+    follow-up pull request under E3-22 before E3-23; the CHANGELOG names
+    the change; the user guide's derived-columns paragraph says that
+    `{{@date}}` is the day of the print and that `number:` and `decimals:`
+    follow the browser's language.
+
+19. **E3-21b's turn prints a rotated element whole, and each change is
+    named (E3-21b, decision 17, shared criterion 2).** Decided: as
+    recommended, with the review's figures corrected. From the mb-studio
+    re-pin that takes mb-studio-sdk #47, a rotated element prints, is
+    previewed, exported and measured as its unturned drawing turned, at
+    the label's edges and at every angle, and only gains dots: what its
+    drawing held beyond the edge before the turn (decision 17's fault); a
+    stroke's ends and corners past the old turn square, which a line has
+    from an outline 4 to 8 dots wide by its box, length and angle, a
+    triangle's outline from 4 dots, and a rectangle's outline only past
+    its box's shorter side; and a part's dots in the label's first column
+    or row, which the old rounding read from one half-dot position where
+    it read every other column and row from two. Ellipses, and fills,
+    text, images and codes away from an edge, keep their dots. The review
+    line prints 390 dots, the dots of the same line 1 mm to the right
+    moved 8 dots left: its first row from (1.876, 1.876) mm, where the
+    canvas's drawing starts, and its ink and measure from (1.751, 1.876)
+    mm, where v5's 3-dot brush for a 0.3 mm outline reaches one dot past
+    the segment, as it does for every line of that width; decision 17's
+    388 came from the old rounding, which drops dots (14, 16) and
+    (15, 15). A rotated part's layer is refused as too large past the
+    limits' canvas pixels and charged to their total by its own pixels,
+    as the canvas is. Reason: task 6 asks for the whole element, stroke
+    and brush included, turned from a layer that holds it, and the old
+    square and rounding each lost part of it; a turn should change where
+    dots go, not which, and the unturned print is the one the records
+    hold; the line ends added are v5's square brush past the segment,
+    which the canvas's square-cut ends do not show at any angle, 0
+    degrees included, and which E4-05's scene, drawing caps as the
+    canvas, removes at every angle when the outputs move to it (E4-22),
+    while the triangle corners added lie in the canvas's mitred corners;
+    the refusal needs a page past about 50 million pixels with a large
+    rotated part, which no label at a thermal printer's dpi reaches, and
+    replaces a print with blank corners; no corpus file, golden, thermal
+    or plan record changes. Conditions: #47 is brought up to the SDK's
+    `main` and passes there; its tests also fail when the open extents
+    of auto-height text and codes are bounded, when the turn square loses
+    its 2-dot margin, when the measure's canvas is a row short, when the
+    budget charges other than a layer's pixels, and when a part with no
+    ink to read gets more than a one-dot layer; #47's CHANGELOG and
+    mb-studio's at the re-pin name every change, the stroke one with its
+    figures; the re-pin updates the edited review line's 374 dots in
+    `tests/line-box.test.ts` to 390; mb-printer-cli's next re-pin names
+    the same changes for the v5 labels it prints.

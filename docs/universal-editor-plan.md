@@ -1325,7 +1325,11 @@ questions of E3-21's review (decisions 16 and 17 of the
   clamped. This amends "labels unchanged" for E3-21 and the bullet above.
   E3-21b also fixes a v5 renderer fault the review's figures showed: a
   rotated element's ink beyond the canvas was lost before it was turned,
-  cutting the end of a steep diagonal line near the label's edge.
+  cutting the end of a steep diagonal line near the label's edge. Decision
+  19 of the E3 stories names what that fix changes: rotated elements print
+  whole at the edge, a wide rotated stroke keeps its ends and corners, the
+  label's first column and row are read as any other, and a rotated part
+  needing a layer past 100 million pixels is refused as too large.
 
 Proposed in section 3, to confirm:
 
@@ -4753,3 +4757,33 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   does not name; `editor.spec.ts`'s asset drag test fails here on main
   too, and `local-api-process.spec.ts` needs cargo, which the web shell
   lacks.
+- 2026-12-29 — E3 decision 18, taken by an agent for the owner: derived
+  columns use the call's locale and date (option A, widened). From E3-22
+  every output computes a derived column in the browser's language and on
+  today's date in the browser's time zone, as the batch print did, where
+  the single-label outputs and the sheet panel used English and
+  1970-01-01, the evaluator's defaults for a call that names neither;
+  E3-22's new task 6 gives the canvas, the data panel, the template syntax
+  panel, the data sheet and the data mapping the same locale and date, so
+  `{{@date}}` shows today's date on the canvas. Only a derived column with
+  `{{@date}}`, or with `number:` or `decimals:` in a French browser,
+  changes; no fixture, golden, thermal record or visual baseline moves.
+  The E3 stories record question and decision 18 and amend E3-22 and
+  shared criterion 2.
+- 2026-12-29 — E3 decision 19, taken by an agent for the owner (review of
+  mb-studio-sdk #47, E3-21b task 6): the fix of the v5 turn is accepted
+  with everything it changes, each named. A rotated element prints whole
+  at the label's edges (decision 17's fault). The square a part is turned
+  onto holds its stroke's reach, so a rotated line's ends and a rotated
+  triangle outline's corners, from an outline 4 to 8 dots wide (0.5 to
+  1 mm at 203 dpi), and a rotated rectangle outline wider than its box's
+  shorter side, print as unturned. The label's first column and row are
+  read as any other: a 20 by 2.1 mm bar at x = 0 turned 90 degrees prints
+  2,720 dots for 2,703. The review line prints 390 dots, its first row
+  from (1.876, 1.876) mm and its ink from (1.751, 1.876) mm, for decision
+  17's computed 388. A rotated part needing a layer past 100 million
+  pixels is refused as too large, as an A3 page at 600 dpi with a
+  background turned 45 degrees is, where it printed with blank corners.
+  Only dots are added; no corpus label, thermal record, plan record or
+  golden changes. mb-studio sees it at its re-pin past #47 (E3-21b's
+  mb-studio PR), mb-printer-cli at its next re-pin from 040947a.
