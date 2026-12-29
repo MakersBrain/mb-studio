@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { test } from './engine-fixture.js';
 import { drawShape } from './draw-shape.js';
@@ -61,6 +62,51 @@ async function textOnLabel(page: Page) {
   await expect(page.locator('.element.selected')).toHaveCount(1);
   await page.getByRole('application', { name: 'Label canvas' }).focus();
   await page.keyboard.press('ControlOrMeta+C');
+}
+
+/**
+ * Connects the chosen printer over a stub transport, instead of real hardware, that reports a 62 by 29 mm die-cut
+ * label, and waits for the panel to show it.
+ */
+async function connectPrinter(page: Page) {
+  await page.evaluate(() => {
+    const reply = new Uint8Array(32);
+    reply.set([0x80, 0x20, 0x42]);
+    reply[10] = 62;
+    reply[11] = 0x0b;
+    reply[17] = 29;
+    const device = {
+      opened: true,
+      configuration: {
+        interfaces: [
+          {
+            interfaceNumber: 0,
+            alternates: [
+              {
+                alternateSetting: 0,
+                endpoints: [
+                  { direction: 'out', type: 'bulk', endpointNumber: 1, packetSize: 64 },
+                  { direction: 'in', type: 'bulk', endpointNumber: 2, packetSize: 64 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      open: async () => {},
+      close: async () => {},
+      selectConfiguration: async () => {},
+      claimInterface: async () => {},
+      selectAlternateInterface: async () => {},
+      transferOut: async (_endpoint: number, data: ArrayBuffer) => ({ status: 'ok', bytesWritten: data.byteLength }),
+      transferIn: async () => ({ status: 'ok', data: new DataView(reply.buffer) }),
+    };
+    // navigator.usb is a prototype accessor, so it has to be replaced outright.
+    Object.defineProperty(navigator, 'usb', { configurable: true, value: { requestDevice: async () => device } });
+  });
+  await page.getByLabel('Connection').selectOption('usb');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.locator('.media-summary')).toContainText('62mm x 29mm');
 }
 
 test('the rendering mode is Design or Proof, and Proof shows the default profile', async ({ page }) => {
@@ -348,45 +394,7 @@ test('the media a printer reports in Proof is set once Design shows', async ({ p
   await showProof(page);
   const raster = page.locator('canvas[aria-label^="Proof of "]');
   const named = await raster.getAttribute('aria-label');
-  // Answer the status query from a stub transport, a 62 by 29 mm die-cut label, instead of real hardware.
-  await page.evaluate(() => {
-    const reply = new Uint8Array(32);
-    reply.set([0x80, 0x20, 0x42]);
-    reply[10] = 62;
-    reply[11] = 0x0b;
-    reply[17] = 29;
-    const device = {
-      opened: true,
-      configuration: {
-        interfaces: [
-          {
-            interfaceNumber: 0,
-            alternates: [
-              {
-                alternateSetting: 0,
-                endpoints: [
-                  { direction: 'out', type: 'bulk', endpointNumber: 1, packetSize: 64 },
-                  { direction: 'in', type: 'bulk', endpointNumber: 2, packetSize: 64 },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      open: async () => {},
-      close: async () => {},
-      selectConfiguration: async () => {},
-      claimInterface: async () => {},
-      selectAlternateInterface: async () => {},
-      transferOut: async (_endpoint: number, data: ArrayBuffer) => ({ status: 'ok', bytesWritten: data.byteLength }),
-      transferIn: async () => ({ status: 'ok', data: new DataView(reply.buffer) }),
-    };
-    // navigator.usb is a prototype accessor, so it has to be replaced outright.
-    Object.defineProperty(navigator, 'usb', { configurable: true, value: { requestDevice: async () => device } });
-  });
-  await page.getByLabel('Connection').selectOption('usb');
-  await page.getByRole('button', { name: 'Connect' }).click();
-  await expect(page.locator('.media-summary')).toContainText('62mm x 29mm');
+  await connectPrinter(page);
   // The proof keeps the label's size while it shows.
   await page.waitForTimeout(500);
   await expect(page.locator('footer')).not.toContainText('Label media set to');
@@ -399,4 +407,24 @@ test('the media a printer reports in Proof is set once Design shows', async ({ p
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('width')).toHaveValue('62');
   await expect(dialog.getByLabel('height')).toHaveValue('29');
+});
+
+test('the media a printer reports in Proof is not set on a design opened before Design shows', async ({ page }) => {
+  await openEditor(page);
+  await openPanel(page, 'Printer');
+  await page.getByLabel('Printer model').selectOption('ql-1110nwb');
+  await showProof(page);
+  await connectPrinter(page);
+  // Another design, 30 by 20 mm, opens while the proof shows: the media was reported to the one it replaced.
+  const fixture = await readFile(new URL('../fixtures/product-label.mbs.json', import.meta.url));
+  await page
+    .locator('input[type=file][accept*=".mbs.json"]')
+    .setInputFiles({ name: 'other.mbs.json', mimeType: 'application/json', buffer: fixture });
+  await expect(page.locator('footer')).toContainText('Opened');
+  await expect(page.getByTitle('Label media')).toContainText('30 × 20 mm');
+  await modes(page).getByRole('button', { name: 'Design', exact: true }).click();
+  // Design lets edits through, and the design opened keeps its own size.
+  await page.waitForTimeout(500);
+  await expect(page.locator('footer')).not.toContainText('Label media set to');
+  await expect(page.getByTitle('Label media')).toContainText('30 × 20 mm');
 });
