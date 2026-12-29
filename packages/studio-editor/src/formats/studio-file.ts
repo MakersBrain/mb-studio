@@ -12,7 +12,9 @@
  * - **After a package opens**, `copyPackageResources` checks the rest of its resources in the engine worker, in the
  *   background, then copies the index's checked bytes into the blob store (`EditorDatabase.storeBlobs`) and moves the
  *   index to the store's copies, which a save, a Drive save and offline use need (S7, "Consequences for the plan").
- *   Until then, and where the browser refuses to store Blobs, the design reads the opened file.
+ *   The check reads at most 8 MiB a call (`PACKAGE_CHECK_BYTES`), so that a preview's render waits one call at most,
+ *   as between a batch export's chunks (E2-30), and it stops between calls once the design is replaced. Until the copy
+ *   ends, and where the browser refuses to store Blobs, the design reads the opened file.
  * - **Save** (`writeStudioFile`) writes the open design as either kind: `v6FileDocument` of the document, with the
  *   index's bytes of each resource. A package copies from the open package only the resources the index still holds
  *   as its slices, which the worker checked or checks first, and takes the rest from the index. A flat file over
@@ -27,8 +29,8 @@
 import { canonicalBytes, resourceData as pageResourceData, type ResourceData } from '../core/resource-data.js';
 import { fromV6Document, v6FileDocument } from '../core/v6-document.js';
 import type { EditorEngine } from '../engine/editor-engine.js';
-import { isEngineError, type EngineError } from '../engine/engine.js';
-import { fileChangedError, isFileReadError, type OpenedPackageInfo } from '../engine/package-host.js';
+import { crashedError, isEngineError, type EngineError } from '../engine/engine.js';
+import { PACKAGE_CLOSED, fileChangedError, isFileReadError, type OpenedPackageInfo } from '../engine/package-host.js';
 import {
   PACKAGE_NOTICES,
   PACKAGE_REFUSALS,
@@ -128,6 +130,21 @@ export async function readStudioFile(
 ): Promise<OpenedStudioFile> {
   if ((await studioFileKind(file)) === 'flat')
     return { kind: 'flat', document: flatFileDocument(await readFlatFile(file, engine), data) };
+  try {
+    return await openPackageFile(file, engine, data);
+  } catch (error) {
+    if (!isEngineError(error) || error.code !== PACKAGE_CLOSED) throw error;
+  }
+  // The worker that opened the package stopped during the open: the open runs again in the next one, and a worker
+  // that stops again says so as any stopped call does, never that the package closed.
+  try {
+    return await openPackageFile(file, engine, data);
+  } catch (error) {
+    throw isEngineError(error) && error.code === PACKAGE_CLOSED ? crashedError() : error;
+  }
+}
+
+async function openPackageFile(file: Blob, engine: StudioFileEngine, data: ResourceData): Promise<OpenedStudioFile> {
   const info = await engine.packages.openPackage(file);
   try {
     // The first page's resources, read and checked now in the worker, as the reader's `firstPage` reads them: a
@@ -265,13 +282,14 @@ async function copyResources(
   const refused: { sha256: Sha256; error: EngineError }[] = [];
   const checked: number[] = [];
   while (pending.length && !signal?.aborted) {
+    const batch = checkBatch(pending, resources);
     try {
-      await engine.packages.checkPackageResources(opened.info.id, pending);
-      checked.push(...pending.splice(0));
+      await engine.packages.checkPackageResources(opened.info.id, batch);
+      checked.push(...pending.splice(0, batch.length));
     } catch (error) {
       // The worker checks in order: those before the refused one passed, the rest are tried again.
       const failed = isEngineError(error) ? refusedItem(error, byEntry) : undefined;
-      const at = failed === undefined ? -1 : pending.indexOf(failed);
+      const at = failed === undefined ? -1 : batch.indexOf(failed);
       if (at < 0) throw error;
       checked.push(...pending.splice(0, at));
       pending.shift();
@@ -291,6 +309,18 @@ async function copyResources(
     if (data.blob(sha256) === blob) stored.push(sha256);
   }
   return { stored, refused };
+}
+
+/** The most bytes one call of the background check reads, as the module's comment says: the reader's longest read. */
+const PACKAGE_CHECK_BYTES = 8 * 1024 * 1024;
+
+/** The first resources of `pending` whose bytes come to `PACKAGE_CHECK_BYTES` at most, or the first one alone. */
+function checkBatch(pending: readonly number[], resources: readonly { byteLength: number }[]): number[] {
+  let bytes = resources[pending[0]].byteLength;
+  let end = 1;
+  while (end < pending.length && bytes + resources[pending[end]].byteLength <= PACKAGE_CHECK_BYTES)
+    bytes += resources[pending[end++]].byteLength;
+  return pending.slice(0, end);
 }
 
 /** The resource a refusal of step 8 names: by its index in `resources`, or by its entry's index in the zip. */

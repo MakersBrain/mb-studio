@@ -20,8 +20,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ResourceData, canonicalBytes } from '../src/core/resource-data.js';
 import { fromV6Document, v6FileDocument } from '../src/core/v6-document.js';
 import { createLocalEngine, type EditorEngine } from '../src/engine/editor-engine.js';
-import { isEngineError, type EngineError } from '../src/engine/engine.js';
-import { PACKAGE_CLOSED, fileChangedError } from '../src/engine/package-host.js';
+import { crashedError, isEngineError, type EngineError } from '../src/engine/engine.js';
+import { PACKAGE_CLOSED, fileChangedError, packageClosedError } from '../src/engine/package-host.js';
 import { crc32 } from '../src/engine/zip/crc32.js';
 import { openPackage } from '../src/engine/package/reader.js';
 import { blobSource } from '../src/engine/package/source.js';
@@ -1081,6 +1081,110 @@ describe('a file that changed on disk since it was opened (E3-23)', () => {
       fileChangedError(),
     );
     await engine.packages.closePackage(opened.package!.info.id);
+  });
+});
+
+describe('the background check in calls of 8 MiB (E3-23)', () => {
+  it('checks at most 8 MiB a call, a larger resource alone, and stops between calls once replaced', async () => {
+    const MiB = 1024 * 1024;
+    const source = new ResourceData();
+    const design = studioDesign(source);
+    const sizes = [3 * MiB, 3 * MiB, 3 * MiB, 9 * MiB];
+    const extra = sizes.map((size, index) => {
+      const bytes = new Uint8Array(size).map((_, at) => (at * 13 + index * 101) & 255);
+      const sha256 = sha256Sync(bytes);
+      source.putBytes(sha256, bytes, 'application/octet-stream', true);
+      return { sha256, name: `big-${index}.bin`, mediaType: 'application/octet-stream', byteLength: size };
+    });
+    const file = await writeStudioFile({ ...design, resources: [...design.resources, ...extra] }, 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      data: source,
+    });
+    const calls: number[][] = [];
+    const counting = (abortAfter?: AbortController): StudioFileEngine => ({
+      ...engine,
+      packages: {
+        ...engine.packages,
+        async checkPackageResources(id, items) {
+          calls.push([...items]);
+          await engine.packages.checkPackageResources(id, items);
+          abortAfter?.abort();
+        },
+      },
+    });
+    const data = new ResourceData();
+    const opened = await readStudioFile(file, engine, data);
+    const copy = await copyPackageResources(opened.package!, { engine: counting(), data });
+    expect(copy.refused).toEqual([]);
+    const bytesOfCall = (items: number[]) =>
+      items.reduce((sum, item) => sum + opened.document.resources[item].byteLength, 0);
+    // In the file's order: each call takes the resources that come to 8 MiB at most, or one alone, and the next
+    // resource would pass 8 MiB.
+    expect(calls).toHaveLength(3);
+    for (const [index, items] of calls.entries()) {
+      expect(items.length === 1 || bytesOfCall(items) <= 8 * MiB).toBe(true);
+      if (index + 1 < calls.length) expect(bytesOfCall([...items, calls[index + 1][0]])).toBeGreaterThan(8 * MiB);
+    }
+    expect(calls.flat().sort()).toEqual(
+      extra.map((resource) => opened.document.resources.findIndex(({ sha256 }) => sha256 === resource.sha256)).sort(),
+    );
+    for (const resource of extra) expect(data.checked(resource.sha256)).toBe(true);
+    await engine.packages.closePackage(opened.package!.info.id);
+    // Replaced after the first call: no other call runs.
+    calls.length = 0;
+    const replaced = new ResourceData();
+    const again = await readStudioFile(file, engine, replaced);
+    const controller = new AbortController();
+    const stopped = await copyPackageResources(again.package!, {
+      engine: counting(controller),
+      data: replaced,
+      signal: controller.signal,
+    });
+    expect(stopped).toEqual({ stored: [], refused: [] });
+    expect(calls).toHaveLength(1);
+    await engine.packages.closePackage(again.package!.info.id);
+  });
+});
+
+describe('a package whose worker stopped during the open (E3-23)', () => {
+  /** `engine`, whose first page's check finds the worker stopped `times` times. */
+  function stopping(times: number) {
+    const { engine: watching, openedIds, closedIds } = watched(engine);
+    let left = times;
+    const stops: StudioFileEngine = {
+      ...watching,
+      packages: {
+        ...watching.packages,
+        async checkPackageResources(id, items) {
+          if (left-- > 0) throw packageClosedError();
+          return watching.packages.checkPackageResources(id, items);
+        },
+      },
+    };
+    return { engine: stops, openedIds, closedIds };
+  }
+
+  it('opens again in the next worker, once, and says a second stop as any stopped call', async () => {
+    const source = new ResourceData();
+    const file = await writeStudioFile(studioDesign(source), 'package', {
+      engine,
+      generatorVersion: GENERATOR,
+      data: source,
+    });
+    const once = stopping(1);
+    const data = new ResourceData();
+    const opened = await readStudioFile(file, once.engine, data);
+    expect(once.openedIds).toHaveLength(2);
+    expect(once.closedIds).toEqual([once.openedIds[0]]);
+    expect(opened.package!.info.id).toBe(once.openedIds[1]);
+    expect(data.checked(PNG.sha256)).toBe(true);
+    await engine.packages.closePackage(opened.package!.info.id);
+    const twice = stopping(2);
+    const empty = new ResourceData();
+    expect(await refusal(readStudioFile(file, twice.engine, empty))).toEqual(crashedError());
+    expect(twice.closedIds).toEqual(twice.openedIds);
+    expect(empty.hashes()).toEqual([]);
   });
 });
 
