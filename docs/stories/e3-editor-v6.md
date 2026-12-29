@@ -1857,7 +1857,13 @@ file tells me why it does not open.
      types (`labelFileTypes`, `files.ts:54`). After a package opens, its
      resources are copied into the blob store in the background, as slices
      of the opened file (S7, "Consequences for the plan"), which saving and
-     working offline need.
+     working offline need. Amended on 2026-12-29, by the third review of
+     part 2: Chromium's private windows, and Playwright's default context,
+     store a slice of a file in IndexedDB as a reference to the file, which
+     no longer reads once the file changes on disk. The copy stores the
+     bytes the engine worker checked instead, read in calls of 8 MiB at
+     most, each call's bytes stored before the next, and the first page's
+     are kept the same way at the open.
   2. A v6 file can hold what the editor cannot show before E3-33 to E3-39:
      `fixtures/v6/valid/leaflet-a5.json` and `shape-sampler-sheets.json`
      have two pages, and `sticker-print-and-cut.json` has `cut` and `pdf`
