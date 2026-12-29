@@ -14,6 +14,7 @@ export * from './insert.js';
 export * from './layers.js';
 export * from './page-setup.js';
 export * from './paint.js';
+export * from './paint-layout.js';
 export * from './print-products.js';
 export * from './raster.js';
 export * from './resources.js';

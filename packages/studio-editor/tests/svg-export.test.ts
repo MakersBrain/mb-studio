@@ -185,7 +185,7 @@ describe('SVG export', () => {
           { kind: 'M', values: [0.25, 0] },
           { kind: 'L', values: [0.75, 0] },
           { kind: 'L', values: [0.75, 0.5] },
-          { kind: 'Z' },
+          { kind: 'Z', values: [] },
         ],
         fill: {
           type: 'linear',

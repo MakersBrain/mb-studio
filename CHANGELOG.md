@@ -31,8 +31,8 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   three exports turned a shape's gradient in its box's unit square and
   started patterns at the page's corner; they now match the canvas. Lines
   keep their outline's first colour until E4-05's item 5, and the thermal
-  print does not change until E4-22. The Studio SDK pin moves to 32fe1ef
-  (E4-06).
+  print does not change until E4-22. The `/core` exports gain
+  `core/paint-layout.ts`. The Studio SDK pin moves to 32fe1ef (E4-06).
 - **Templates evaluated by the engine** (story E3-22). The canvas, the
   data panel, the template syntax panel, the data sheet and the data
   mapping evaluate `{{...}}` expressions, compute derived columns and list

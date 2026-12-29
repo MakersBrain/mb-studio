@@ -126,6 +126,7 @@ describe('the paints of a shape’s drawing', () => {
     const element = {
       ...sized('solid'),
       type: 'star' as const,
+      points: 5,
       fill: { type: 'solid' as const, color: '#2E5E4E80' },
       stroke: { paint: { type: 'solid' as const, color: '#000000' }, width: 500 },
     };
@@ -140,7 +141,7 @@ describe('the paints of a shape’s drawing', () => {
         { kind: 'M' as const, values: [0, 0] as [number, number] },
         { kind: 'L' as const, values: [1, 0.5] as [number, number] },
         { kind: 'L' as const, values: [0, 0.5] as [number, number] },
-        { kind: 'Z' as const },
+        { kind: 'Z' as const, values: [] as [] },
       ],
       stroke: { paint: gradient, width: 500 },
     };

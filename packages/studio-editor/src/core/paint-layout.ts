@@ -24,7 +24,7 @@
  * that mixes premultiplied would stray from that.
  */
 import type { ColorRef, LabelElement, Paint, PathCommand } from '../model/model.js';
-import { BLACK, colourAlpha, colourHex, opaqueHex } from './colour.js';
+import { BLACK, colourAlpha, opaqueHex } from './colour.js';
 
 /** An upright rectangle, in micrometres. */
 export interface PaintRect {
@@ -83,7 +83,7 @@ const KAPPA = 0.5522847498307934;
 /** Rounds half away from zero, as Rust's `f64::round`; a negative zero becomes zero. */
 const roundHalfAway = (value: number): number => Math.sign(value) * Math.round(Math.abs(value)) + 0;
 /** A length or coordinate as the scene holds it, rounded to whole nanometres (`coordinate` in `scene/build.rs`). */
-export const coordinate = (micrometres: number): number => roundHalfAway(micrometres * 1000) / 1000;
+const coordinate = (micrometres: number): number => roundHalfAway(micrometres * 1000) / 1000;
 const point = (x: number, y: number): PaintPoint => ({ x: coordinate(x), y: coordinate(y) });
 
 /** The sine and cosine of an angle in millidegrees, clockwise on the page, exact at each quarter turn. */
@@ -491,7 +491,3 @@ export function svgPaintServer(paint: Exclude<LaidOutPaint, { type: 'solid' }>, 
     stops,
   };
 }
-
-/** The colour `paint` shows where one colour stands for it: a solid's, else none (it needs a paint server). */
-export const solidColour = (paint: LaidOutPaint): string | undefined =>
-  paint.type === 'solid' ? colourHex(paint.color) : undefined;
