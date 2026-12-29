@@ -223,7 +223,7 @@
   async function insertFromHome({ item, source, content, profile }: AssetInsertRequest) {
     if (content.kind === 'template') {
       const carry = content.carry ? cloneCarry(content.carry) : emptyCarry();
-      editor.replace(templateDocument(content.document, item.title, carry), carry);
+      editor.replace(templateDocument(content.document, item.title), carry);
       routes.dismissHomeAssets();
       routes.leaveHome();
       status = `Opened ${item.title} as a new design.`;

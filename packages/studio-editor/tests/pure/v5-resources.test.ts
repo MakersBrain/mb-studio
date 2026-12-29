@@ -9,7 +9,6 @@ import { fontFile, shownResources } from '../../src/core/resources.js';
 import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { documentTexts, toSdkDocument, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { readStoredEntry } from '../../src/formats/stored-model.js';
-import { templateDocument } from '../../src/sources/asset-insert.js';
 import { activePage, defaultDocument, type LabelElement, type ResourceFile } from '../../src/model/model.js';
 import { storedDefault } from '../helpers/stored.js';
 import { parseV5Document, serializeV5Document, storedV5Documents } from '../../src/formats/v5-file.js';
@@ -90,21 +89,6 @@ describe('resources by hash', () => {
       `res-${sha256.slice(0, 16)}`,
       `res-${sha256.slice(0, 16)}`,
     ]);
-  });
-});
-
-describe('templates', () => {
-  it('refuse a v5 file in which two ids declare one SHA-256 over different data', () => {
-    const text = committed.files.get('resources.mbs.json')!;
-    // Twins of the same bytes open, as text or as JSON.
-    expect(templateDocument(text, 'Twins').resources).toHaveLength(7);
-    expect(templateDocument(JSON.parse(text), 'Twins').resources).toHaveLength(7);
-    const file = JSON.parse(text);
-    const twin = file.resources.find(({ id }: { id: string }) => id === 'res-browser-twin');
-    twin.dataBase64 = file.resources.find(({ id }: { id: string }) => id === 'res-drive').dataBase64;
-    const refused = /res-browser and res-browser-twin declare one SHA-256 over different data/;
-    expect(() => templateDocument(JSON.stringify(file), 'Liar')).toThrow(refused);
-    expect(() => templateDocument(file, 'Liar')).toThrow(refused);
   });
 });
 

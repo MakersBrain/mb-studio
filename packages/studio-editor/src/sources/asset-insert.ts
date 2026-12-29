@@ -2,10 +2,7 @@
 /** Turns what an asset source loads into an edit: a placed graphic, an applied font or an opened template. */
 import { editStory, patchElement, setStoryText } from '../core/commands.js';
 import { boxStyle } from '../core/text/text-runs.js';
-import { adoptDocument, adoptTexts, resourceBytes } from '../core/resource-data.js';
-import { fromSdkDocument } from '../engine/sdk-document.js';
-import type { V5Carry } from '../core/v5-carry.js';
-import { conflictingHashes, type V5Resource } from '../core/v5-resources.js';
+import { adoptDocument, resourceBytes } from '../core/resource-data.js';
 import { createAssetPlacement } from './asset-placement.js';
 import { insertElement, insertPlacement } from '../core/insert.js';
 import {
@@ -134,38 +131,13 @@ export function applyFontContent(editor: EditorPort, content: Extract<AssetConte
   return { applied: 0, family: regular.family, added: added.id };
 }
 
-const isLabelDocument = (value: unknown): value is LabelDocument =>
-  !!value &&
-  typeof value === 'object' &&
-  (value as { version?: unknown }).version !== 5 &&
-  Array.isArray((value as LabelDocument).pages) &&
-  Array.isArray((value as LabelDocument).pages[0]?.elements) &&
-  Array.isArray((value as LabelDocument).resources);
-
 /**
- * A template as an independent document: a fresh id, so saving never overwrites the template itself. A v5 file, as
- * text or JSON, is read into `carry` (story E3-07); a document already read keeps the carry it was read with, which
- * the caller passes as `carry`. The copy keeps the element ids, so the carry applies to it. A v5 file in which two ids
- * declare one SHA-256 over different data is refused (`conflictingHashes`): no validator has read it.
+ * A template as an independent document: a fresh id, so saving never overwrites the template itself. `document` is a
+ * document already read, as every asset source gives one since story E3-23 (a stored design, or a v6 file read by
+ * `parseDocument`); it keeps the carry it was read with, which the caller keeps. The copy keeps the element ids.
  */
-export function templateDocument(value: unknown, title?: string, carry?: V5Carry): LabelDocument {
-  const read = (file: unknown) => {
-    const resources = (file as { resources?: unknown } | null)?.resources;
-    const conflict = Array.isArray(resources) ? conflictingHashes(resources as V5Resource[]) : undefined;
-    if (conflict)
-      throw new Error(`Template resources ${conflict[0]} and ${conflict[1]} declare one SHA-256 over different data`);
-    // The model holds no bytes (story E3-20): the file's go into the page's index.
-    const texts = new Map<string, string>();
-    const document = fromSdkDocument(file, carry, texts);
-    adoptTexts(document, texts);
-    return document;
-  };
-  const parsed =
-    typeof value === 'string'
-      ? read(JSON.parse(value) as unknown)
-      : isLabelDocument(value)
-        ? adoptDocument(structuredClone(value))
-        : read(value);
+export function templateDocument(document: LabelDocument, title?: string): LabelDocument {
+  const parsed = adoptDocument(structuredClone(document));
   const now = new Date().toISOString();
   return { ...parsed, id: uuid(), title: title ?? parsed.title, createdAt: now, modifiedAt: now };
 }
