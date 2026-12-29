@@ -251,3 +251,15 @@ export function encodeBarcode(value: string, symbology: 'code128' | 'ean13' | 'u
   const pattern = `101${[...left].map((digit, index) => (parity[index] === 'G' ? EAN_G : EAN_L)[Number(digit)]).join('')}01010${[...full.slice(7)].map((digit) => EAN_R[Number(digit)]).join('')}101`;
   return { pattern, text: symbology === 'upc-a' ? full.slice(1) : full };
 }
+
+/**
+ * The modules of the data's barcode, left to right, `true` for a bar, each one module wide, as the engine draws them
+ * (mb-studio-render's `codes/barcode.rs`, `modules`) but for the five Code 39 characters its table mixes up (`CODE39`).
+ * They read `encodeBarcode`'s pattern for its symbology: Code 128's is the widths of its bars and spaces in turn, a
+ * bar first, and the others' are their modules, `1` for a bar. Throws as `encodeBarcode` does.
+ */
+export function barcodeModules(value: string, symbology: Parameters<typeof encodeBarcode>[1]): boolean[] {
+  const { pattern } = encodeBarcode(value, symbology);
+  if (symbology !== 'code128') return [...pattern].map((module) => module === '1');
+  return [...pattern].flatMap((width, index) => Array<boolean>(Number(width)).fill(index % 2 === 0));
+}
