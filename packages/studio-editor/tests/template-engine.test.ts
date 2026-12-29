@@ -278,6 +278,11 @@ describe('TemplateEngine and the worker', () => {
     await answered();
     expect(engine.evaluate('{{name}}', context)).toEqual({ value: 'Ada' });
     expect(host.evaluate).toHaveBeenCalledTimes(9);
+    // The template's error stays kept through those answers.
+    expect(engine.evaluate('{{nme}}', context)).toEqual({
+      error: expect.objectContaining({ code: 'template.unknown_field' }),
+    });
+    expect(host.evaluate).toHaveBeenCalledTimes(9);
   });
 
   it("keeps a document's error, which the engine gives the same call again", async () => {
