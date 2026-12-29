@@ -468,6 +468,62 @@ async function saveWithImage(page: Page, title: string, image: Buffer) {
   await page.getByRole('button', { name: 'Close Library', exact: true }).click();
 }
 
+test('a slice of a file that changed on disk before its copy commits is the file changed, and blobs go on (E3-23)', async ({
+  page,
+}) => {
+  // Story E3-23: the background copy stores the slices of an opened package. A file another program saves over
+  // meanwhile no longer reads, and the write of its slice fails: that is the file changed, which the copy reports as
+  // `file.changed`, not the browser refusing Blobs, and the page goes on storing them. The origin private file system
+  // stands in for the picked file: a write through its handle makes the File read before it unreadable, as S7 found.
+  await page.goto('/');
+  await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
+  const result = await page.evaluate(async (base) => {
+    const { storedDocuments } = await import(`${base}packages/studio-editor/src/formats/files.ts`);
+    const { EditorDatabase } = await import(`${base}packages/studio-editor/src/persistence/database.ts`);
+    const { ResourceData } = await import(`${base}packages/studio-editor/src/core/resource-data.ts`);
+    const { isFileReadError } = await import(`${base}packages/studio-editor/src/engine/package-host.ts`);
+    const directory = await navigator.storage?.getDirectory?.().catch(() => undefined);
+    if (!directory) return undefined;
+    const handle = await directory.getFileHandle('e3-23-changed.bin', { create: true });
+    if (!('createWritable' in handle)) return undefined;
+    const save = async (data: Blob) => {
+      const writable = await handle.createWritable();
+      await writable.write(data);
+      await writable.close();
+    };
+    const hex = async (bytes: Uint8Array<ArrayBuffer>) =>
+      Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
+    const bytes = new Uint8Array(4096).map((_, at) => (at * 31 + 7) & 255);
+    const other = new Uint8Array(512).map((_, at) => (at * 13 + 5) & 255);
+    const [sha256, otherSha] = [await hex(bytes), await hex(other)];
+    await save(new Blob([bytes]));
+    const data = new ResourceData();
+    data.put(sha256, (await handle.getFile()).slice(0, bytes.length, 'application/octet-stream'), true);
+    await save(new Blob([bytes, new Uint8Array(1)]));
+    const database = new EditorDatabase(storedDocuments, { resources: data, locks: null });
+    const failure = await database.storeBlobs([sha256]).then(
+      (stored: Map<string, Blob>) => ({ resolved: [...stored.keys()] }),
+      (error: unknown) => ({ name: (error as Error).name, fileChanged: isFileReadError(error) }),
+    );
+    // Bytes that read are still stored as a Blob: the page did not stop storing them.
+    data.putBytes(otherSha, other, 'application/octet-stream', true);
+    const stored = await database.storeBlobs([otherSha]);
+    await directory.removeEntry('e3-23-changed.bin');
+    // Chromium would store the slice without an error, and its copy would not read: none is kept.
+    return {
+      failure,
+      blobStored: stored.get(otherSha) instanceof Blob,
+      kept: (await database.blob(sha256)) !== undefined,
+    };
+  }, `/@fs${root}`);
+  test.skip(!result, 'This browser has no origin private file system with createWritable.');
+  expect(result!.failure).toEqual({ name: 'NotReadableError', fileChanged: true });
+  expect(result!.blobStored).toBe(true);
+  expect(result!.kept).toBe(false);
+});
+
 // The app's service worker, once installed, answers every navigation with the app, which `page.route` does not see:
 // these tests' blank tabs would then run the app, and the second tab would open the autosave and hold its blobs.
 test.describe('the blobs the tabs hold (E3-20)', () => {

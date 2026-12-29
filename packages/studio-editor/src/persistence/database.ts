@@ -152,6 +152,25 @@ const blobTrials = new WeakMap<ResourceData, Promise<void>>();
  * known by then. Returns the function that ends the caller's turn, to call however its write ends, or undefined when
  * it takes none.
  */
+/**
+ * Rejects with the browser's error of the first of `blobs` it no longer reads: a slice of a file that changed on disk
+ * since it was opened (story E3-23). Chromium stores such a Blob without an error, and the stored copy does not read
+ * either, so a write checks its blobs first, and the copies it reads back. That is no refusal of Blobs: the page keeps
+ * storing them, and the caller gets the read's error (`NotReadableError`), which the file paths report as
+ * `file.changed`. Resolves where every blob reads.
+ */
+async function throwIfUnreadable(blobs: Iterable<Blob>): Promise<void> {
+  for (const blob of blobs) {
+    const failure = await blob
+      .slice(0, 1)
+      .arrayBuffer()
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    if (failure instanceof DOMException) throw failure;
+  }
+}
 async function tryBlobsAlone(data: ResourceData): Promise<(() => void) | undefined> {
   for (;;) {
     if (blobsRefused.has(data) || blobsStored.has(data)) return undefined;
@@ -477,6 +496,7 @@ export class EditorDatabase {
           if (blob) checked.set(sha256, blob);
         }
         if (!checked.size) return stored;
+        await throwIfUnreadable(checked.values());
         turn = await tryBlobsAlone(this.#data);
         if (blobsRefused.has(this.#data)) return stored;
         const db = await this.open();
@@ -502,6 +522,7 @@ export class EditorDatabase {
         try {
           await done;
         } catch (error) {
+          await throwIfUnreadable(put.map(([, blob]) => blob));
           if (!refused) throw error;
           if (!blobsRefused.has(this.#data))
             console.warn('This browser refused to store resource bytes as blobs; storing them in each entry.');
@@ -522,6 +543,21 @@ export class EditorDatabase {
           };
         }
         await read;
+        // A file that changed while the write ran: the copies of its slices do not read, and go.
+        const unreadable: string[] = [];
+        let failure: unknown;
+        for (const [sha256, blob] of stored)
+          await throwIfUnreadable([blob]).catch((error: unknown) => {
+            unreadable.push(sha256);
+            failure ??= error;
+          });
+        if (unreadable.length) {
+          const removing = db.transaction('blobs', 'readwrite');
+          const removed = transactionComplete(removing, this.#stallMs);
+          for (const sha256 of unreadable) removing.objectStore('blobs').delete(sha256);
+          await removed;
+          throw failure;
+        }
         return stored;
       })
       .finally(() => {
@@ -643,6 +679,7 @@ export class EditorDatabase {
             stored.set(sha256, blob);
           } else texts.set(sha256, (await this.#data.text(sha256)) ?? (used.has(sha256) ? null : undefined));
         }
+        await throwIfUnreadable(stored.values());
         const entry = structuredClone(wrap(codec.encode(portable, carry, (resource) => texts.get(resource.sha256)!)));
         const db = await this.open();
         const transaction = db.transaction([store, 'blobs'], 'readwrite');
@@ -673,6 +710,7 @@ export class EditorDatabase {
           for (const [sha256, blob] of put) markChecked(sha256, blob.size);
           if (put.length) blobsStored.add(this.#data);
         } catch (error) {
+          await throwIfUnreadable(put.map(([, blob]) => blob));
           if (!refused) throw error;
           // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
           // later one of the page with its bytes, as before E3-19. The index's blobs, in memory, are then the open document's
