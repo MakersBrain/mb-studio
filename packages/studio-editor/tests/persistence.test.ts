@@ -8,11 +8,7 @@ import {
   defaultDocument,
   EditorDatabase,
   type EditorPreferences,
-  parseDocument,
-  parseDocumentStrict,
   readStoredAsset,
-  serializeDocument,
-  storedDocuments,
   toSdkDocument,
   downgradeSdkDocument,
   type LabelDocument,
@@ -23,11 +19,17 @@ import { transformFromMm } from '../src/model/units.js';
 import { withElements } from './helpers/text.js';
 import { setPage } from './helpers/page.js';
 import { storedDefault } from './helpers/stored.js';
+import {
+  parseV5Document,
+  parseV5DocumentStrict,
+  serializeV5Document,
+  storedV5Documents,
+} from '../src/formats/v5-file.js';
 describe('local persistence', () => {
   it('round-trips saved files', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
-    expect(parseDocument(await serializeDocument(doc, emptyCarry()))).toEqual(doc);
-    expect(() => parseDocument('{"version":3}')).toThrow(/version 5/);
+    expect(parseV5Document(await serializeV5Document(doc, emptyCarry()))).toEqual(doc);
+    expect(() => parseV5Document('{"version":3}')).toThrow(/version 5/);
   });
   it('keeps shape paint and element opacity through a save', async () => {
     const doc = defaultDocument('2026-01-01T00:00:00Z');
@@ -76,8 +78,8 @@ describe('local persistence', () => {
         lineHeight: 1.33,
       },
     ]);
-    const saved = await serializeDocument(doc, emptyCarry());
-    expect(parseDocument(saved)).toEqual(doc);
+    const saved = await serializeV5Document(doc, emptyCarry());
+    expect(parseV5Document(saved)).toEqual(doc);
     // The SDK fields carry the printable form; the editor state keeps the exact values.
     const sdk = JSON.parse(saved);
     expect(sdk.version).toBe(5);
@@ -87,7 +89,7 @@ describe('local persistence', () => {
     sdk.elements[0].fillColor = '#00ff00';
     sdk.elements[0].opacityPermille = 250;
     sdk.elements[2].lineHeightPermille = 2000;
-    const edited = parseDocument(JSON.stringify(sdk));
+    const edited = parseV5Document(JSON.stringify(sdk));
     expect(activePage(edited).elements[0]).toMatchObject({
       fill: { type: 'solid', color: '#00ff00' },
       stroke: { paint: { type: 'solid', color: '#3d3b3a' } },
@@ -116,14 +118,14 @@ describe('local persistence', () => {
       },
       { ...common, id: 'qr', name: 'QR', type: 'qr-code', data: 'makersbrain', errorCorrection: 'M', color: '#003366' },
     ];
-    const saved = await serializeDocument(doc, emptyCarry());
+    const saved = await serializeV5Document(doc, emptyCarry());
     const sdk = JSON.parse(saved);
     expect(sdk.media.background).toBe('#f5f0e6');
     // Paper colour is the stock, never ink: only the editor state keeps it.
     expect(sdk.media).not.toHaveProperty('paperColor');
     expect(JSON.stringify(sdk.elements)).not.toContain('#fdf6e3');
     expect(sdk.elements.map((element: { color?: string }) => element.color)).toEqual(['#1f2a44', '#003366']);
-    expect(parseDocument(saved)).toEqual(doc);
+    expect(parseV5Document(saved)).toEqual(doc);
     const old = downgradeSdkDocument(toSdkDocument(doc, emptyCarry()));
     expect(old.media).not.toHaveProperty('background');
     expect(old.elements[0]).not.toHaveProperty('color');
@@ -182,15 +184,15 @@ describe('local persistence', () => {
     ];
     const v4 = JSON.stringify(downgradeSdkDocument(toSdkDocument(doc, emptyCarry())));
     expect(JSON.parse(v4).version).toBe(4);
-    expect(() => parseDocument(v4)).toThrow(/version 5/);
+    expect(() => parseV5Document(v4)).toThrow(/version 5/);
   });
   it('stores documents in IndexedDB as the value of their v5 file (story E3-07)', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     const doc = defaultDocument();
     await database.saveDocument(doc, emptyCarry());
     expect(await database.get('documents', doc.id)).toEqual(toSdkDocument(doc, emptyCarry()));
     expect(JSON.stringify(await database.get('documents', doc.id)) + '\n').toBe(
-      JSON.stringify(JSON.parse(await serializeDocument(doc, emptyCarry()))) + '\n',
+      JSON.stringify(JSON.parse(await serializeV5Document(doc, emptyCarry()))) + '\n',
     );
     expect(await database.getDocument(doc.id)).toEqual({ document: doc, carry: emptyCarry(), missing: [] });
     expect((await database.listDocuments()).find((item) => item.document.id === doc.id)).toEqual({
@@ -208,7 +210,7 @@ describe('local persistence', () => {
     expect(() => database.autosave(defaultDocument(), emptyCarry())).toThrow(/without a document codec/);
   });
   it('reads and writes back documents and autosaves stored in the old form', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     // What the editor stored until E3-07: the in-memory model itself, its media in millimetres.
     const stored = { ...storedDefault('2030-01-01T00:00:00Z'), title: 'Stored before E3-07' };
     const storedDraft = { ...storedDefault('2030-01-02T00:00:00Z'), title: 'Draft before E3-07' };
@@ -245,10 +247,10 @@ describe('local persistence', () => {
     const newer: LabelDocument = { ...doc, title: 'Saved while it was converted', modifiedAt: '2030-01-04T00:00:00Z' };
     // A save that lands after `listDocuments` read the entry and before its write-back: the codec starts it while it
     // converts the entry, so its transaction comes before the write-back's.
-    const codec: typeof storedDocuments = {
-      ...storedDocuments,
+    const codec: typeof storedV5Documents = {
+      ...storedV5Documents,
       decode(value) {
-        const read = storedDocuments.decode(value);
+        const read = storedV5Documents.decode(value);
         if (read.upgraded !== undefined && read.document.id === doc.id)
           raw
             .transaction('documents', 'readwrite')
@@ -274,7 +276,7 @@ describe('local persistence', () => {
     await database.removeDocument(doc.id);
   });
   it('leaves out stored documents that cannot be read', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     await database.put('documents', 'broken', { version: 5, elements: 'none' });
     await database.put('autosaves', 'broken', { document: { version: 9 }, savedAt: '2999-01-01T00:00:00Z' });
     expect(await database.getDocument('broken')).toBeUndefined();
@@ -284,7 +286,7 @@ describe('local persistence', () => {
     await database.removeDocument('broken');
   });
   it('stores resource origins without the account while the open document keeps the full key', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     const origin = { key: 'drive:account-one:file-1', source: 'drive' as const };
     const resource = {
       sha256: 'h-origin',
@@ -313,7 +315,7 @@ describe('local persistence', () => {
     await database.delete('assets', 'h-origin');
   });
   it('reads saved resources in both forms and keeps them in the form of E3-13', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     const resource = { sha256: 'h-new', name: 'Logo.png', mediaType: 'image/png', byteLength: 2, dataBase64: 'AAA=' };
     await database.saveAsset(resource);
     expect(await database.get('assets', 'h-new')).toEqual(resource);
@@ -358,7 +360,7 @@ describe('local persistence', () => {
     await database.delete('assets', 'h-old');
   });
   it('selects the newest autosave for crash recovery', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     const older = defaultDocument('2026-01-01T00:00:00Z');
     older.title = 'older';
     const newer = defaultDocument('2026-01-02T00:00:00Z');
@@ -438,10 +440,11 @@ describe('stored preferences', () => {
   it('loads preferences that an earlier version of the app saved', async () => {
     await raw('readwrite', (store) => store.put(structuredClone(saved), 'editor'), 1);
     expect(await new EditorDatabase().getPreferences()).toEqual(saved);
-    // Opening it upgraded the database to version 2, which adds the blob store of story E3-19 and keeps the rest.
+    // Opening it upgraded the database to version 3: the blob store of story E3-19, and the clear of story E3-24, which
+    // keeps the preferences.
     const db = await openRaw();
     expect({ version: db.version, stores: [...db.objectStoreNames].sort() }).toEqual({
-      version: 2,
+      version: 3,
       stores: [...stores, 'blobs'].sort(),
     });
     db.close();
@@ -461,7 +464,7 @@ describe('strict document opening', () => {
       valid: !(value as Record<string, unknown>).unknownField,
       errors: ['unknown field unknownField'],
     }));
-    await expect(parseDocumentStrict(JSON.stringify(raw), { validateCanonical })).rejects.toThrow(/unknown field/);
+    await expect(parseV5DocumentStrict(JSON.stringify(raw), { validateCanonical })).rejects.toThrow(/unknown field/);
     expect(validateCanonical).toHaveBeenCalledWith(raw);
   });
 });
@@ -477,12 +480,12 @@ describe('persistence lifecycle', () => {
     expect(entries.find((item) => item.key === 'second')?.value).toEqual(second);
   });
   it('flushes only the latest pending autosave and ignores schedules after disposal', async () => {
-    const database = new EditorDatabase(storedDocuments);
+    const database = new EditorDatabase(storedV5Documents);
     const autosaver = createAutosaver(database, 60_000);
     const first = defaultDocument('2026-01-01T00:00:00Z');
     const latest = { ...first, title: 'latest' };
     const title = async () =>
-      storedDocuments.decode((await database.get<{ document: unknown }>('autosaves', first.id))?.document).document
+      storedV5Documents.decode((await database.get<{ document: unknown }>('autosaves', first.id))?.document).document
         .title;
     autosaver(first, emptyCarry());
     autosaver(latest, emptyCarry());

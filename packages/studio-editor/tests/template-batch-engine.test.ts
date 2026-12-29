@@ -9,10 +9,10 @@ import { emptyCarry } from '../src/core/v5-carry.js';
 import type { ZoneBatchPlan } from '../src/engine/materialization.js';
 import { type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import { fromSdkDocument, toSdkDocument } from '../src/engine/sdk-document.js';
-import { parseDocument } from '../src/formats/files.js';
 import { activePage, storyOf, type LabelDocument } from '../src/model/model.js';
 import { zoneFromMm } from './helpers/page.js';
 import { studioMethods } from './helpers/studio-methods.js';
+import { parseV5Document } from '../src/formats/v5-file.js';
 
 /**
  * Story E3-22 (decision 16 of the E3 stories): the batch of the `template` golden with its records, with zones and
@@ -38,7 +38,9 @@ const OPTIONS = { locale: 'en', currentDate: '2026-12-29' };
 
 /** The corpus's v5 template, as the editor opens it, with a third record. */
 function template(): LabelDocument {
-  const document = parseDocument(readFileSync(join(sdkRoot, 'tools/convert-v5/fixtures/v5/template.mbs.json'), 'utf8'));
+  const document = parseV5Document(
+    readFileSync(join(sdkRoot, 'tools/convert-v5/fixtures/v5/template.mbs.json'), 'utf8'),
+  );
   document.data!.records.push({ name: 'Gamma', price: '3.75', qty: '1' });
   return document;
 }

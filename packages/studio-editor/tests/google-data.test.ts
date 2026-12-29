@@ -33,8 +33,7 @@ function fixture() {
   const drive = createDrive(config);
   const editor = createEditorStore(defaultDocument());
   const files = {
-    open: vi.fn(async () => ({ document: defaultDocument(), carry: emptyCarry() })),
-    save: vi.fn(async () => undefined),
+    read: vi.fn(async () => ({ kind: 'flat' as const, document: defaultDocument(), carry: emptyCarry() })),
   };
   const prepare = vi.fn(async (document: LabelDocument) => ({ document }));
   const session = createDriveSession(drive, { editor, files, prepare, status: vi.fn() });
@@ -144,7 +143,7 @@ describe('read-only Google Drive data', () => {
       .mockResolvedValueOnce(Response.json({}))
       .mockResolvedValueOnce(Response.json(file));
     const carry = emptyCarry();
-    files.open.mockResolvedValueOnce({ document: layout, carry });
+    files.read.mockResolvedValueOnce({ kind: 'flat', document: layout, carry });
     const loaded = await session.pickTemplate(signal);
     expect(loaded?.document.data?.records).toEqual([]);
     expect(loaded?.document.id).not.toBe(layout.id);
@@ -153,6 +152,5 @@ describe('read-only Google Drive data', () => {
     expect(loaded?.carry).toEqual(carry);
     expect(editor.document).toBe(original);
     expect(session.saveState).toBe('');
-    expect(files.save).not.toHaveBeenCalled();
   });
 });

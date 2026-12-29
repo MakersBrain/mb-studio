@@ -5,7 +5,8 @@ import { test } from './engine-fixture.js';
 
 /**
  * Story E3-21: the editor previews through the v6 engine (`renderPage`). The thermal preview of three files of the v5
- * corpus (mb-studio-sdk tools/convert-v5/fixtures/v5, at the pinned commit) shows the raster of its thermal record
+ * corpus, in the v6 form the converter gives them (mb-studio-sdk tools/convert-v5/fixtures/expected/<name>.mbs.json,
+ * at the pinned commit), which the editor opens since story E3-23, shows the raster of its thermal record
  * (tools/convert-v5/fixtures/expected/<name>.thermal.json): its `v6` raster where it has one, as `check:v6-corpus`
  * reads it. `elements` has one: since the outputs send v6, its diagonal line runs along the same diagonal, drawn turned
  * with its outline's own width, so with fewer dots (story E3-52, decision 17 of the E3 stories). A design the engine
@@ -29,7 +30,7 @@ async function showThermalPreview(page: Page) {
 
 for (const name of ['groups', 'text', 'elements']) {
   test(`the thermal preview of the corpus file ${name} shows the raster of its record`, async ({ page }) => {
-    const file = committedSdkFile(`tools/convert-v5/fixtures/v5/${name}.mbs.json`);
+    const file = committedSdkFile(`tools/convert-v5/fixtures/expected/${name}.mbs.json`);
     const record = JSON.parse(committedSdkFile(`tools/convert-v5/fixtures/expected/${name}.thermal.json`)) as {
       editor: RecordedRaster;
       v6?: RecordedRaster;

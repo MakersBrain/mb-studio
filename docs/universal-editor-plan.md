@@ -4804,9 +4804,11 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   wide. Left open, in mb-studio-sdk: the engine's Code 39 table
   (`codes/barcode.rs`, from v5) draws the start and stop `*` as `%`, and
   `$`, `/`, `+` and `%` as other characters, so every Code 39 it prints
-  starts and ends with `%`; the SVG draws the standard `*`. Not run here:
-  the visual baselines, which show no barcode, and Firefox and WebKit,
-  which run none of the specs this touches.
+  starts and ends with `%`; the SVG draws the standard `*`. (Closed the
+  same day: mb-studio-sdk #54 gives the table the standard's order, and
+  the re-pin to its merge, `933582d`, below, drops the test's workaround.)
+  Not run here: the visual baselines, which show no barcode, and Firefox
+  and WebKit, which run none of the specs this touches.
 - 2026-12-29 — E4-50: gradients and patterns on the canvas as they print
   (decisions 17 and 18 of the E4 stories). The Studio SDK pin moves from
   499590d to 32fe1ef, E4-06's merge (schema and error codes unchanged).
@@ -4922,6 +4924,161 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   newest. `38651b1a` carries this PR's two file renames, so it does not
   build alone, and `e1148cdb` ends with a `Co-Authored-By` line; both are
   pushed and stay.
+- 2026-12-29 — E3-23's first half is in mb-studio (part 1 of 2, branch
+  `feat/e3-23-open-save-v6`; nothing users see changes): the paths that
+  open and save v6 files, which the switch (part 2, `feat/e3-23-switch`,
+  with E3-24) wires into the app. `formats/studio-file.ts` opens a `.mbs`
+  or a `.mbs.json` by its first bytes (`readStudioFile`): a flat file's
+  bytes go into the index checked, a package opens lazily in the engine
+  worker with its first page checked, then its stored resources go into the
+  index as slices of the file (a refused open leaves nothing there).
+  `writeStudioFile` saves the open design as either kind, a flat file
+  refused over 16 MiB (`format.flat_file_too_large`); a package copies from
+  the open package only what the index still holds as its slices
+  (`fromOpened`). `copyPackageResources` checks an opened package's other
+  resources in the worker, copies them into the blob store
+  (`EditorDatabase.storeBlobs`) and moves the index to the stored copies
+  (`ResourceData.rebase`); until then, or where the browser refuses Blobs,
+  the design reads the file, and a file changed on disk is refused with
+  `file.changed` and E3-28's "The file changed while loading. Open it
+  again." on save, copy and open alike. `reopenPackage` opens the saved
+  file after a save to the same handle.
+  The worker serves the package reader and writer (`engine/package-host.ts`,
+  reached as `EditorEngine.packages`), pinned on the page to the worker that
+  opened the package (`package.closed` once it stops), with a package
+  refusal mapped to an `EngineError` whose `details.field` is `/resources`;
+  every invalid package fixture gives its contract code at the open.
+  `fromV6Document` and `v6FileDocument` fill and leave out the fields the
+  model always holds: the 22 goldens read and write through the model as
+  their bytes, the three partly shown fixtures keep their other pages and
+  profiles, every v4 and v5 file of the SDK is refused with E3-16's
+  old-format message, and a v6 line keeps its box (`studio-file.test.ts`).
+  An element or resource named `""` is written without its name. E3-06's
+  mb-studio half (local-api and cloud through `projectForPrint`,
+  `v4-downgrade.ts`) is not on main, and E3-25 needs it. For part 2:
+  `DocumentFileService` opens through `readStudioFile`, keeps the opened
+  package per document session, runs the copy after an open and
+  `reopenPackage` after a save to the same handle, and closes the package
+  when the design is replaced; the meta.json version is the build tag.
+- 2026-12-29 — The Studio SDK pin moves from `946573c` to `933582d`, the
+  merge of mb-studio-sdk #54, which puts the engine's Code 39 table in the
+  standard's order (the point the Export SVG line above left open), over
+  #49 (E4-14: `measureText`'s pieces in the bitmap face carry `bitmap`, and
+  the result their `cells` as a `Uint8Array`) and #50 (E4-23's PDF
+  backend, which the Studio module builds but does not reach). Nothing
+  mb-studio calls changes: `measureText` is not wired (E4-15) and
+  `TextMetrics` has no pieces yet; the schema is the same, so the
+  generated types change only by the commit they name; `STUDIO_ERROR_CODES`
+  keeps its 56 codes, since the SDK's new error case, Code 39 data that
+  holds `*`, answers `render.barcode`; and the package reference changes
+  only its pin. In the SDK's CI (the npm-wasm-runtime job of its pushes to
+  main), the Studio module is 4,837,401 bytes raw and 1,398,150 brotli at
+  `933582d`, 3,606 and 2,052 more than the 4,833,795 and 1,396,098 at
+  `946573c` (CI's figures; E3-21b's line above gives a local build's); the
+  PDF module keeps 3,497,039 and 1,328,623.
+  No record of mb-studio's own moves: no mb-studio fixture holds a Code 39.
+  The records #54 rewrites are the SDK's, which the tests read at the pin
+  and pass: `print-through-pages.test.ts` prints the 33 changed plan
+  records of `records.json` through the editor's print, `check:v6-corpus`
+  the new `elements` raster and its plans, `engine-v6-outputs.test.ts` the
+  3 changed plans of `engine-print.json`, and `engine-v6.test.ts` and the
+  engine worker spec the `elements` page of `engine-v6.json`.
+  `svg-barcode.test.ts` drops its workaround for the old table and holds
+  `A`, `MB-2026 LOT.7` and `A$B/C+D%E` to the engine's modules (all three
+  fail against `946573c`'s build); `encoders.ts` drops its notes on that
+  table. The E4 stories record the fix as a third deliberate change to v5,
+  beside E3-11 and the ellipse fix. The printer SDK pin moves from
+  `13fe0f7` to `53b838f` (MakersBrain/mb-printer-sdk#61, branch
+  `test/code39-page-plans`), which re-records the page-plan case `defaults
+  thermal-plan/tape-12mm p12` in both copies of `page-plans.json` with the
+  Studio page the fix prints, as mb-printer-sdk #59 did for the ellipse
+  fix: the page differs only in the barcode's first and last character, by
+  576 dots, and the plan is 11,476 bytes where it was 11,324, as
+  `records.json` holds it. `print-through-pages.test.ts` holds that case to
+  it. `53b838f` is branched from `13fe0f7`, so the pin brings none of #60
+  (E4-20), whose error codes E4-21 takes; #61 merges first, with a merge
+  commit, so that `53b838f` itself is on mb-printer-sdk's main, which CI
+  checks for each pin. For users: printed Code 39 barcodes scan; the
+  thermal print, its preview and Export PNG and PDF of every label with a
+  Code 39 change on purpose. Left open: mb-printer-cli prints the old
+  Code 39 until it re-pins the Studio SDK at or past `933582d`, which
+  rewrites 5 of its plan records.
+  Not run here: Firefox and WebKit, whose engine worker spec renders the
+  `elements` page in CI's engines job, and the visual baselines, which
+  show no barcode.
+- 2026-12-29 — E3-23's switch and E3-24 are in mb-studio (part 2 of 2, branch
+  `feat/e3-23-switch`, part 1 merged in): the editor opens and saves v6 only.
+  Open, Upload and Home's Open a file read a `.mbs` or a `.mbs.json` by its
+  first bytes; a package stays open per document session
+  (`apps/pwa/src/app/document-files.ts`), its resources are checked in worker
+  calls of 8 MiB at most and copied into the blob store in the background, it
+  opens again from the same file where its worker stopped (the user never sees
+  `package.closed`), and from the saved file after a save over it, or after an
+  Upload saved over its own file. Save builds the file before any picker
+  opens, writes a new design as a `.mbs` and a flat file back to its name or
+  handle while it fits in 16 MiB, else asks to save a `.mbs`, and aborts a
+  failed write. A handle whose file has another `lastModified` and another
+  fingerprint (size and SHA-256 of a flat file, or of a package's central
+  directory) asks Save as…, Replace or Cancel (E3 decision 20); a time alone
+  moved saves. Nothing prints a design without a thermal output on a label
+  printer: the header's Print, the Print menu's current label, Direct print,
+  Review's Print batch and the Cloud printers dialog are disabled with the
+  reason, and the direct, local service and cloud routes refuse it before they
+  journal or send (`assertThermalOutput`, decision 21); Batch printing…, Label
+  sheet… and the exports stay. The status line says what the editor cannot
+  show yet. The copy stores the bytes the engine worker checked, never the
+  file's slices, which Chromium's private windows keep in IndexedDB as
+  references to the file (E3-23 task 1 amended); the first page's are kept the
+  same way at the open, in calls of 8 MiB, and a slice the page checks keeps
+  the bytes it read. A blob that no longer reads (Chromium says
+  `NotReadableError` and Firefox `AbortError`, both at its first byte), or no
+  longer reads in full after a failed commit, is `file.changed` and leaves the
+  page storing blobs; where every blob it tried reads, the write tries once
+  more with copies of those, and a commit refused for its quota, or that tried
+  none, is not read or tried again. The reads of a picked file's bytes (the
+  package reader's source in the engine worker, `readStudioFile`'s and a
+  save's, `fileFingerprint`'s, the package writer's, and `ResourceData`'s
+  check and reads of a file's slice) give Firefox's `AbortError` as a
+  `NotReadableError` (`readFileBytes`, `/core`), so a changed file says
+  `file.changed` in every browser; only the save picker's and a writable's
+  `AbortError` are a save cancelled (`SaveCancelledError`), which says
+  nothing. A save takes the fingerprint of what it writes before the write,
+  links the file before the browser's storage answers, and, over the package's
+  own file, stops the copy and opens the package again from the saved file
+  before the design is stored, so that neither reads the file it replaced. A
+  storage failure says "Saved. Autosave unavailable: {message}". Measured in
+  Chromium under a load average of 67 to 109, as the PSS of the browser's
+  processes over the idle editor, the previous build's in brackets: a 36 MB
+  package whose three images are on the first page opens in 0.3 to 1.3 s and
+  is copied by 0.8 to 1.3 s, at a peak of +273 to +280 MiB (+115 to +240); a
+  300 MB package with 24 of its 25 images on a second page is copied by 6.8 s
+  in a private context and 19.1 s in a profile on disk (7.5 and 6.3 s), at a
+  peak of +765 and +456 MiB (+275 and +135), settling at +765 and +117 MiB
+  (+226 and +111). A private window keeps the copies in memory, so its memory
+  grows with the package; no limit is set. The page's blobs are let go only
+  after a save or a removal (`collectBlobs`): a private window that opens
+  three packages in turn keeps the blobs of all three until then, as the
+  design replaced still names them in its autosave. **Export JSON** is
+  **Export flat JSON**. `serializeDocument`, `parseDocument`,
+  `parseDocumentStrict` and `storedDocuments` are v6; the v5 forms are in
+  `formats/v5-file.ts` for the tests and tools that read v5 until E3-25, and
+  `outputDocument` is in `engine/output-document.ts`. Drive stays flat-only
+  (v6, 8 MiB) until E3-28. The four known files are their converted goldens
+  (`known-files.test.ts`), and CI runs `check:v6-corpus` in place of
+  `check:v5-corpus`. E3-24: the database opens at version 3, whose upgrade
+  clears `documents`, `autosaves`, `templates`, `recent`, `blobs` and the
+  `makersbrain.sheets.layout` key, keeps the rest, and writes the
+  `format-switch` marker; Home shows the notice once at the next start of the
+  editor (`format-switch.spec.ts`). Nothing is migrated, converted or
+  exported: the owner said no file needs migrating, so the clear runs at the
+  first start of the v6 build. Once this is on Pages, reverting it gives the
+  old build a version-3 database it cannot open, so the only way out is
+  forward. Show cut line and a v5 file's orientation are no longer kept.
+  E3-06's mb-studio half (local-api and cloud through `projectForPrint`,
+  `v4-downgrade.ts`) is still not on main, and E3-25 needs it. Contracts
+  freeze with this PR (task 10): the merge commit is to be named here once it
+  merges, and the one-line mb-studio-sdk change to `VERSIONING.md` is prepared
+  on a local branch, `docs/e3-23-contracts-follow-versioning`, not pushed.
 - 2026-12-29 — E3-44 is done in mb-studio: the preview is called Proof (U6,
   group 2, decision 5). The status bar's rendering mode reads Design or Proof,
   titled "Show the output's proof", or "Choose a printer to show the proof"

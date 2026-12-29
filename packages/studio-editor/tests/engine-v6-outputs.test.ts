@@ -32,12 +32,12 @@ import { adaptSdkProtocolPlan } from '../src/engine/sdk-types.js';
 import { jobRequest, PRINT_PART_DOCUMENTS, printParts, printProfile } from '../src/engine/module-engine.js';
 import { hostToday } from '../src/engine/template-hosts.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
-import { parseDocument } from '../src/formats/files.js';
 import type { StudioDocument } from '../src/model/generated.js';
 import type { LabelDocument } from '../src/model/model.js';
 import { prepareDocumentForOutput } from '../src/output/output-preparation.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
+import { parseV5Document } from '../src/formats/v5-file.js';
 
 /**
  * Story E3-05: the outputs, imports and prints of a v6 document through the engine worker, over a `MessageChannel`,
@@ -302,7 +302,7 @@ function greyPng(png: Uint8Array): { width: number; height: number; pixels: Uint
 describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
   it("writes the batch PDF and the sheet PDF of the template golden that today's adapter writes", async () => {
     // Today's editor: the corpus's v5 template, as it opens it, with the third record.
-    const document = parseDocument(
+    const document = parseV5Document(
       readFileSync(join(sdkRoot, 'tools/convert-v5/fixtures/v5/template.mbs.json'), 'utf8'),
     );
     document.data!.records.push(today.third);

@@ -10,7 +10,6 @@ import {
   readCommittedCorpus,
   type CommittedCorpus,
 } from '../../../../tools/convert-v5-corpus/check.js';
-import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
 import type { StoredDocumentCodec } from '../../src/persistence/database.js';
 import { documentTexts, toThermalDocument } from '../../src/engine/sdk-document.js';
 import { emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
@@ -20,6 +19,7 @@ import * as printerNode from '@makersbrain/printer-sdk/node';
 import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../../src/engine/printer-sdk-adapter.js';
 import { prepareDocumentForOutput } from '../../src/output/output-preparation.js';
 import { activePage } from '../../src/model/model.js';
+import { parseV5Document, serializeV5Document, storedV5Documents } from '../../src/formats/v5-file.js';
 
 /**
  * `npm run check:v5-corpus` in the form story E3-07 gives it: today's editor must open, save and print every corpus
@@ -54,10 +54,11 @@ describe('the v5 corpus check', () => {
     expect(await checkFiles(withOneByte('groups.mbs.json', nextDigit('x')))).toEqual([
       'groups.thermal-input.json: the editor no longer prints it byte for byte',
     ]);
-    // A known file, which the editor did not write, must stay the copy in this repository.
-    expect(await checkFiles(withOneByte('product-label.mbs.json', nextDigit('dpi')))).toContainEqual(
-      `product-label: tests/fixtures/product-label.mbs.json differs from product-label.mbs.json in ${committed.source}`,
-    );
+    // A known file, which the editor did not write, is still printed from the corpus; its copy in this repository is
+    // the converted golden since story E3-23, which `known-files.test.ts` compares instead.
+    expect(await checkFiles(withOneByte('product-label.mbs.json', nextDigit('dpi')))).toEqual([
+      'product-label.thermal-input.json: the editor no longer prints it byte for byte',
+    ]);
   });
 
   it('fails when one byte of a thermal input changes', async () => {
@@ -86,12 +87,12 @@ describe('entries stored before E3-07', () => {
     // formats/stored-model.ts)
     // would drop the value of every code element.
     const renamed: StoredDocumentCodec = {
-      ...storedDocuments,
+      ...storedV5Documents,
       decode(value) {
         const model = structuredClone(value) as { elements: Record<string, unknown>[] };
         for (const element of model.elements)
           if (element.type === 'qr' || element.type === 'barcode') delete element.value;
-        return storedDocuments.decode(model);
+        return storedV5Documents.decode(model);
       },
     };
     const problems = checkStoredEntries(committed, renamed);
@@ -243,7 +244,7 @@ describe('the v5 input written for the module with moduleCarry()', () => {
     };
     for (const name of corpusNames(committed)) {
       const carry = emptyCarry();
-      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
+      const document = parseV5Document(committed.files.get(`${name}.mbs.json`)!, carry);
       // A carry with an entry for every element, as E3-08 to E3-13 fill it.
       for (const element of activePage(document).elements)
         carry.elements[element.id] = {
@@ -289,7 +290,7 @@ describe('a line the SDK drew along its box’s diagonal (story E3-52)', () => {
     let lines = 0;
     for (const name of corpusNames(committed)) {
       const carry = emptyCarry();
-      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, carry);
+      const document = parseV5Document(committed.files.get(`${name}.mbs.json`)!, carry);
       const golden = JSON.parse(committedFile(`tools/convert-v5/fixtures/expected/${name}.mbs.json`)) as {
         pages: { elements: { id: string; transform: unknown }[] }[];
       };
@@ -334,7 +335,7 @@ describe('the v5 corpus measured through v6 (decision 17 of the E3 stories)', ()
     expect(names).toHaveLength(18);
     for (const name of names) {
       // Unprepared, as the editor measures a fit-content label to prepare it.
-      const document = parseDocument(committed.files.get(`${name}.mbs.json`)!, emptyCarry());
+      const document = parseV5Document(committed.files.get(`${name}.mbs.json`)!, emptyCarry());
       const now = await sdk.measure!(document);
       const thermal = JSON.stringify(toThermalDocument(document, moduleCarry(), await documentTexts(document)));
       if (name === 'image-crop-small') {
@@ -380,7 +381,7 @@ describe('the v5 corpus measured through v6 (decision 17 of the E3 stories)', ()
 describe('a fit-content label with a line the SDK drew along its box’s diagonal (story E3-52)', () => {
   it('is measured with the line the model holds, edited or not, since the outputs send v6 (story E3-21)', async () => {
     const text = committed.files.get('media-continuous-fit.mbs.json')!;
-    const document = parseDocument(text, emptyCarry());
+    const document = parseV5Document(text, emptyCarry());
     expect(Object.keys(document.lineBoxes ?? {})).toHaveLength(1);
     const sdk = createPrinterSdk(studioNode as unknown as StudioSdkWasm, printerNode as unknown as PrinterSdkWasm);
     const length = async (value: typeof document) =>
@@ -404,10 +405,10 @@ describe('a fit-content label with a line the SDK drew along its box’s diagona
       delete file.extensions['makersbrain.editor:state'].continuousSettings;
       if (!withLines) file.elements = file.elements.filter((element) => element.type !== 'line');
       const carry = emptyCarry();
-      const document = parseDocument(`${JSON.stringify(file, null, 2)}\n`, carry);
+      const document = parseV5Document(`${JSON.stringify(file, null, 2)}\n`, carry);
       expect(activePage(document).elements.some((element) => element.type === 'line')).toBe(withLines);
       const prepared = await prepareDocumentForOutput(document, { measurer: sdk, materializer: sdk });
-      const saved = JSON.parse(await serializeDocument(prepared.document, carry)) as typeof file;
+      const saved = JSON.parse(await serializeV5Document(prepared.document, carry)) as typeof file;
       return saved.extensions['makersbrain.editor:state'].continuousSettings;
     };
     // The document the writer puts its lines in keeps the stamp of the resolved copy (`writtenLines`), so the label

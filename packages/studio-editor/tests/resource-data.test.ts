@@ -9,13 +9,13 @@ import {
   adoptDocument,
   adoptResource,
   adoptTexts,
+  fileReadError,
   resourceBytes,
   resourceTexts,
   type ResourceDataChange,
 } from '../src/core/resource-data.js';
 import type { ResourceFile } from '../src/model/model.js';
 import { parseDocument, serializeDocument } from '../src/formats/files.js';
-import { emptyCarry } from '../src/core/v5-carry.js';
 
 /**
  * Story E3-20: the page's index of resource bytes (src/core/resource-data.ts), which every reader asks since the
@@ -153,9 +153,8 @@ describe('the forms of the bytes', () => {
     const damaged = JSON.parse(text) as Value;
     damaged.resources.find((resource) => resource.sha256 === target.sha256)!.dataBase64 = base64(bytes);
     const data = new ResourceData();
-    parseDocument(JSON.stringify(damaged), emptyCarry(), data);
-    const carry = emptyCarry();
-    const saved = await serializeDocument(parseDocument(text, carry, data), carry, data);
+    parseDocument(JSON.stringify(damaged), data);
+    const saved = await serializeDocument(parseDocument(text, data), data);
     const resource = (JSON.parse(saved) as Value).resources.find((item) => item.sha256 === target.sha256)!;
     expect(resource.dataBase64).toBe(target.dataBase64);
   });
@@ -221,6 +220,146 @@ describe('object URLs', () => {
     data.retain([]);
     expect(made).not.toHaveBeenCalled();
     expect(revoked).not.toHaveBeenCalled();
+  });
+});
+
+describe('moving bytes to another blob of them (story E3-23)', () => {
+  it('moves an entry to a blob of the same size, as checked as it says, and revokes the old URL', async () => {
+    const data = new ResourceData();
+    const image = file(5);
+    const { revoked } = urls();
+    // A package's resource, as a slice of the opened file, unchecked.
+    const opened = new Blob([new Uint8Array(8), bytesOf(5), new Uint8Array(8)]).slice(8, 72, 'image/png');
+    data.put(image.sha256, opened);
+    const url = data.url(image.sha256)!;
+    const changes: ResourceDataChange[] = [];
+    data.subscribe((change) => changes.push(change));
+    changes.length = 0;
+    // To the blob store's copy, checked.
+    const stored = new Blob([bytesOf(5)], { type: 'image/png' });
+    expect(data.rebase(image.sha256, stored, true)).toBe(true);
+    expect(data.blob(image.sha256)).toBe(stored);
+    expect(data.checked(image.sha256)).toBe(true);
+    expect(revoked).toHaveBeenCalledWith(url);
+    expect(changes).toEqual([{ added: [], removed: [], replaced: [image.sha256] }]);
+    // To the same resource in a file saved since, unchecked until it is checked again.
+    const saved = new Blob([bytesOf(5)], { type: 'image/png' });
+    expect(data.rebase(image.sha256, saved, false)).toBe(true);
+    expect(data.checked(image.sha256)).toBe(false);
+    expect(await data.check(image.sha256)).toBe(true);
+    expect(new Uint8Array(await data.blob(image.sha256)!.arrayBuffer())).toEqual(bytesOf(5));
+  });
+
+  it('leaves an entry of text, of another size, the same blob, or a hash it lacks as it is', () => {
+    const data = new ResourceData();
+    const image = file(6);
+    const blob = new Blob([bytesOf(6)], { type: 'image/png' });
+    expect(data.rebase(image.sha256, blob, true)).toBe(false);
+    expect(data.has(image.sha256)).toBe(false);
+    data.put(image.sha256, blob, true);
+    expect(data.rebase(image.sha256, blob, false)).toBe(false);
+    expect(data.rebase(image.sha256, new Blob([bytesOf(6, 10)]), true)).toBe(false);
+    expect(data.blob(image.sha256)).toBe(blob);
+    expect(data.checked(image.sha256)).toBe(true);
+    const text = file(7);
+    data.putText(text.sha256, `data:image/png;base64,${text.dataBase64}`, text.mediaType);
+    expect(data.rebase(text.sha256, new Blob([bytesOf(7)]), true)).toBe(false);
+    expect(data.rawText(text.sha256)).toBe(`data:image/png;base64,${text.dataBase64}`);
+  });
+});
+
+describe('a slice of an opened file (story E3-23)', () => {
+  it("reads a slice of an opened file as every browser refuses a changed one, Firefox's AbortError as NotReadableError", async () => {
+    // Firefox rejects every failed read of a Blob with AbortError, where Chromium says NotReadableError.
+    class AbortedSlice extends Blob {
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        return Promise.reject(new DOMException('The operation was aborted. ', 'AbortError'));
+      }
+    }
+    const data = new ResourceData();
+    const [image, held] = [file(24), file(25)];
+    data.put(image.sha256, new AbortedSlice([bytesOf(24)], { type: 'image/png' }), false, true);
+    const failure = (promise: Promise<unknown>) =>
+      promise.then(
+        () => 'read',
+        (error: unknown) => (error as Error).name,
+      );
+    expect(await failure(data.check(image.sha256))).toBe('NotReadableError');
+    expect(await failure(data.bytes(image.sha256))).toBe('NotReadableError');
+    expect(await failure(data.text(image.sha256))).toBe('NotReadableError');
+    // A blob of the page's own, which is no slice of a file, keeps its error as it is.
+    data.put(held.sha256, new AbortedSlice([bytesOf(25)], { type: 'image/png' }));
+    expect(await failure(data.bytes(held.sha256))).toBe('AbortError');
+    expect(await failure(data.text(held.sha256))).toBe('AbortError');
+    expect(fileReadError(new DOMException('x', 'NotFoundError'))).toBeInstanceOf(DOMException);
+    expect((fileReadError(new DOMException('x', 'NotFoundError')) as DOMException).name).toBe('NotFoundError');
+  });
+
+  it('gives way to the bytes a check reads, put or moved as one, and a blob of bytes stays itself', async () => {
+    const data = new ResourceData();
+    const [image, moved, plain, bad] = [file(20), file(21), file(22), file(23)];
+    const sliceOf = (bytes: Uint8Array) =>
+      new Blob([new Uint8Array(8), bytes as Uint8Array<ArrayBuffer>, new Uint8Array(8)]).slice(
+        8,
+        8 + bytes.length,
+        'image/png',
+      );
+    const slice = sliceOf(bytesOf(20));
+    data.put(image.sha256, slice, false, true);
+    const url = data.url(image.sha256)!;
+    const { revoked } = urls();
+    const changes: ResourceDataChange[] = [];
+    data.subscribe((change) => changes.push(change));
+    changes.length = 0;
+    expect(await data.check(image.sha256)).toBe(true);
+    const own = data.blob(image.sha256)!;
+    expect(own).not.toBe(slice);
+    expect(own.type).toBe('image/png');
+    expect(new Uint8Array(await own.arrayBuffer())).toEqual(bytesOf(20));
+    expect(data.checked(image.sha256)).toBe(true);
+    // The canvas loads the new blob: the old URL goes, and the hash is replaced.
+    expect(revoked).toHaveBeenCalledWith(url);
+    expect(changes).toEqual([{ added: [], removed: [], replaced: [image.sha256] }]);
+    // Checked once: a second check keeps the blob.
+    expect(await data.check(image.sha256)).toBe(true);
+    expect(data.blob(image.sha256)).toBe(own);
+    // Moved to the same resource in a file saved since, as a slice of it.
+    data.put(moved.sha256, new Blob([bytesOf(21)], { type: 'image/png' }), true);
+    const saved = sliceOf(bytesOf(21));
+    expect(data.rebase(moved.sha256, saved, false, true)).toBe(true);
+    expect(await data.check(moved.sha256)).toBe(true);
+    expect(data.blob(moved.sha256)).not.toBe(saved);
+    // A blob that is no slice of a file stays itself.
+    const blob = new Blob([bytesOf(22)], { type: 'image/png' });
+    data.put(plain.sha256, blob);
+    expect(await data.check(plain.sha256)).toBe(true);
+    expect(data.blob(plain.sha256)).toBe(blob);
+    // Bytes that fail their check stay the slice they were, checked as failing.
+    const wrong = sliceOf(bytesOf(99));
+    data.put(bad.sha256, wrong, false, true);
+    expect(await data.check(bad.sha256)).toBe(false);
+    expect(data.blob(bad.sha256)).toBe(wrong);
+  });
+
+  it('keeps an entry put meanwhile, rather than the bytes a check read of the slice before', async () => {
+    const data = new ResourceData();
+    const image = file(24);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const bytes = bytesOf(24);
+    // A slice whose read waits, as a large file's does, while the blob store's copy comes in.
+    const slow = new Blob([bytes], { type: 'image/png' });
+    vi.spyOn(slow, 'arrayBuffer').mockImplementation(async () => {
+      await gate;
+      return bytes.slice().buffer;
+    });
+    data.put(image.sha256, slow, false, true);
+    const checking = data.check(image.sha256);
+    const stored = new Blob([bytes], { type: 'image/png' });
+    expect(data.rebase(image.sha256, stored, true)).toBe(true);
+    release();
+    expect(await checking).toBe(true);
+    expect(data.blob(image.sha256)).toBe(stored);
   });
 });
 

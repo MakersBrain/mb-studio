@@ -213,10 +213,14 @@ export interface OpenedPackage {
   /** Step 8 for one resource: its checked bytes. Calls no sink. */
   readResource(item: number): Promise<Uint8Array>;
   /**
-   * Reads and checks `items`, in their order, and gives each to `putBlob`, and to `putResource` where `engine`. Items
-   * that follow each other and lie close in the file are read as one, up to `mergeLimit` bytes.
+   * Reads and checks `items`, in their order, and gives each to `putBlob`, to `putResource` where `engine`, and to
+   * `take` where given, which gets its index in `items` and its checked bytes. Items that follow each other and lie
+   * close in the file are read as one, up to `mergeLimit` bytes.
    */
-  loadResources(items: readonly number[], options?: { engine?: boolean }): Promise<void>;
+  loadResources(
+    items: readonly number[],
+    options?: { engine?: boolean; take?: (index: number, bytes: Uint8Array) => void },
+  ): Promise<void>;
   /** `loadResources(pageResources(page), { engine: true })`. */
   loadPage(page: number): Promise<void>;
 }
@@ -776,7 +780,10 @@ class PackageReader implements OpenedPackage {
     if (engine) await this.sinks.putResource?.(resource, bytes);
   }
 
-  async loadResources(items: readonly number[], { engine = false }: { engine?: boolean } = {}): Promise<void> {
+  async loadResources(
+    items: readonly number[],
+    { engine = false, take }: { engine?: boolean; take?: (index: number, bytes: Uint8Array) => void } = {},
+  ): Promise<void> {
     // One merged read at a time, along `items`: a run of items whose data lie within `mergeGap` of each other, up to
     // `mergeLimit` bytes in all, is read as one, and dropped before the next run is read. Items in file order, as
     // `pageResources` gives them, take the fewest reads; a resource longer than `mergeLimit` is read in pieces.
@@ -804,7 +811,9 @@ class PackageReader implements OpenedPackage {
           held = [start, end - start];
           this.cache.put(start, await this.read(start, end - start));
         }
-        await this.put(items[i], await this.readResource(items[i]), engine);
+        const bytes = await this.readResource(items[i]);
+        await this.put(items[i], bytes, engine);
+        take?.(i, bytes);
       }
     } finally {
       this.cache.clear();

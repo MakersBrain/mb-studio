@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { drawShape } from './draw-shape.js';
 import { expect, test } from '@playwright/test';
 import { openPanel } from './panels.js';
-import { emptyCarry } from '../../packages/studio-editor/src/core/v5-carry.js';
 import { serializeDocument } from '../../packages/studio-editor/src/formats/files.js';
 import { defaultDocument } from '../../packages/studio-editor/src/model/model.js';
 import { transformFromMm } from '../../packages/studio-editor/src/model/units.js';
@@ -68,17 +67,25 @@ test('group properties move and resize its children', async ({ page }) => {
 
 test('a child at 50 % in a group at 50 % shows at 25 % on the canvas', async ({ page }) => {
   // Groups are not drawn: their opacity multiplies into each child's, as it prints (story E4-49, decision 9).
+  // The 80 by 40 mm label of the triangle fixture holding a filled rectangle in a group, each at 50 %: the v5 elements
+  // this spec wrote before story E3-23, converted to v6 once.
   const file = JSON.parse(
-    await readFile(
-      new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url),
-      'utf8',
-    ),
-  ) as { elements: unknown[] };
-  const common = { zOrder: 0, visible: true, locked: false, constraints: null, opacityPermille: 500 };
-  const transform = { x: 2000, y: 2000, width: 20000, height: 10000, rotationMillidegrees: 0 };
-  file.elements = [
-    { ...common, id: 'child', transform, groupId: 'half', type: 'rectangle', strokeWidth: 400, fill: true },
-    { ...common, id: 'half', transform, zOrder: 1, groupId: null, type: 'group', children: ['child'] },
+    await readFile(new URL('../fixtures/v6/triangle-hits.mbs.json', import.meta.url), 'utf8'),
+  ) as {
+    pages: { elements: unknown[] }[];
+  };
+  const common = { locked: false, opacity: 500, visible: true };
+  const transform = { height: 10000, rotation: 0, width: 20000, x: 2000, y: 2000 };
+  file.pages[0].elements = [
+    {
+      ...common,
+      cornerRadius: 0,
+      fill: { color: '#000000', type: 'solid' },
+      id: 'child',
+      transform,
+      type: 'rectangle',
+    },
+    { ...common, children: ['child'], id: 'half', transform, type: 'group' },
   ];
   await page.goto('/');
   await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
@@ -130,7 +137,7 @@ test('text set on a path in a group at 50 % shows at 25 % on the canvas', async 
   await page.locator('input[type=file][accept*=".mbs.json"]').setInputFiles({
     name: 'text-path-opacity.mbs.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(await serializeDocument(document, emptyCarry())),
+    buffer: Buffer.from(await serializeDocument(document)),
   });
   await expect(page.locator('footer')).toContainText('Opened');
   await expect(page.locator('.elements button[data-id="curved"]')).toHaveAttribute('data-group-id', 'half');

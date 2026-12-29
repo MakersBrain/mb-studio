@@ -12,8 +12,8 @@ import {
   importFont,
   insertPlacement,
   isStudioFileName,
+  flatFileSize,
   sha256,
-  toSdkDocument,
   uuid,
   type EditorStore,
   type LabelDocument,
@@ -22,9 +22,8 @@ import {
   type ResourceFile,
   type ResourceOrigin,
   type TextContent,
-  type V5Carry,
 } from '@makersbrain/studio-editor';
-import { fontOf, newText, resourceBytes, resourceData, resourceOf } from '@makersbrain/studio-editor/core';
+import { fontOf, newText, resourceBytes, resourceOf } from '@makersbrain/studio-editor/core';
 import { fromMicrometres, transformFromMm } from '@makersbrain/studio-editor/model';
 import { DriveError } from './google.js';
 import { invalid, type StorageFile } from './storage.js';
@@ -61,7 +60,8 @@ export function kindOf(file: Pick<StorageFile, 'name' | 'mimeType' | 'appPropert
         : 'logos';
   if (file.mimeType.startsWith('font/') || /\.(ttf|otf|woff2?|ttc)$/i.test(file.name)) return 'fonts';
   if (/\.mb-link\.json$/i.test(file.name)) return 'links';
-  if (isStudioFileName(file.name)) return hint === 'templates' ? 'templates' : 'labels';
+  // Drive's library keeps flat files until E3-28 saves packages there.
+  if (isStudioFileName(file.name, 'flat')) return hint === 'templates' ? 'templates' : 'labels';
 }
 export function byteLimit(file: StorageFile) {
   const kind = kindOf(file);
@@ -212,16 +212,11 @@ export async function checkEmbedded(document: LabelDocument) {
   }
 }
 /**
- * Whether `document`, written with its carry (story E3-07), stays within the Drive label limit. The bytes are counted,
- * not written: each resource's base64 has the length the page's index gives it (story E3-20).
+ * Whether `document`, as the v6 flat file Drive saves (story E3-23), stays within the Drive label limit. The bytes are
+ * counted, not written: each resource's base64 has the length the page's index gives it (story E3-20).
  */
-function fits(document: LabelDocument, carry: V5Carry) {
-  let data = 0;
-  const empty = toSdkDocument(document, carry, (resource) => {
-    data += resourceData.textLength(resource.sha256) ?? 0;
-    return '';
-  });
-  return new Blob([JSON.stringify(empty, null, 2), '\n']).size + data <= labelLimit;
+function fits(document: LabelDocument) {
+  return flatFileSize(document) <= labelLimit;
 }
 async function smaller(file: File) {
   const bitmap = await createImageBitmap(file);
@@ -318,7 +313,7 @@ export async function placeAsset(
   }
   signal.throwIfAborted();
   if (editor.document !== doc) throw invalid();
-  if (!fits(command.apply(doc), editor.carry)) {
+  if (!fits(command.apply(doc))) {
     if (!['image/jpeg', 'image/png'].includes(asset.file.type) || asset.file.size < 256 * 1024) throw tooLarge();
     requireConfirmation(
       tr(

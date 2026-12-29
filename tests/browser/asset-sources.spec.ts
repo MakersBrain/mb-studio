@@ -26,7 +26,7 @@ function driveWithLibrary() {
 async function exportedJson(page: Page) {
   const download = page.waitForEvent('download');
   await page.getByLabel('Editor menus').getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON' }).click();
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
   return readFile(await (await download).path(), 'utf8');
 }
 

@@ -1,0 +1,107 @@
+{
+  "createdAt": "2026-12-28T00:00:00Z",
+  "format": "makersbrain.studio",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "modifiedAt": "2026-12-28T00:00:00Z",
+  "outputs": [
+    {
+      "colour": {
+        "space": "mono",
+        "spots": "process"
+      },
+      "dpi": 203,
+      "id": "thermal",
+      "kind": "thermal",
+      "name": "Thermal 40 × 24 mm, 203 dpi",
+      "raster": {
+        "dither": "auto",
+        "threshold": 128
+      }
+    }
+  ],
+  "pages": [
+    {
+      "bleed": 0,
+      "elements": [
+        {
+          "cornerRadius": 0,
+          "fill": {
+            "color": "#000000",
+            "type": "solid"
+          },
+          "id": "placed-a",
+          "locked": false,
+          "name": "placed-a",
+          "opacity": 1000,
+          "transform": {
+            "height": 6000,
+            "rotation": 0,
+            "width": 10250,
+            "x": 4625,
+            "y": 3000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "cornerRadius": 0,
+          "fill": {
+            "color": "#000000",
+            "type": "solid"
+          },
+          "id": "placed-b",
+          "locked": false,
+          "name": "placed-b",
+          "opacity": 1000,
+          "transform": {
+            "height": 6000,
+            "rotation": 0,
+            "width": 11375,
+            "x": 3375,
+            "y": 13000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "id": "thin-line",
+          "locked": false,
+          "name": "thin-line",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 100
+          },
+          "transform": {
+            "height": 2,
+            "rotation": 3576,
+            "width": 16032,
+            "x": 19984,
+            "y": 8499
+          },
+          "type": "line",
+          "visible": true
+        }
+      ],
+      "id": "page-1",
+      "safeArea": {
+        "height": 24000,
+        "width": 40000,
+        "x": 0,
+        "y": 0
+      },
+      "size": {
+        "height": 24000,
+        "width": 40000
+      }
+    }
+  ],
+  "title": "Untitled label",
+  "version": 6
+}

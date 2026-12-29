@@ -17,6 +17,8 @@ export * from './core/layers.js';
 export * from './core/print-products.js';
 export * from './ui/store.svelte.js';
 export * from './formats/files.js';
+// The v6 files the editor opens and saves, a package or a flat file (story E3-23).
+export * from './formats/studio-file.js';
 export * from './core/geometry/snapping.js';
 export * from './output/continuous-media.js';
 export * from './output/output-preparation.js';

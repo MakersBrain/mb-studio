@@ -43,15 +43,16 @@ for (const shape of ['Rectangle', 'Ellipse', 'Star'] as const) {
 }
 
 /**
- * A v5 file as the build before story E3-11 saved it: rectangles A (`#cccccc`, 0.3 mm) and B (`silver`, 0.5 mm) are
- * filled with an outline width but no outline colour, so v5 printed no outline on them.
+ * A v5 file as the build before story E3-11 saved it, converted to v6 once (story E3-23), as are the files below:
+ * rectangles A (`#cccccc`) and B (`silver`) were filled with an outline width but no outline colour, so v5 printed no
+ * outline on them, and the converted file holds none.
  */
-const olderPaints = new URL('../../packages/studio-editor/tests/fixtures/older-paints.mbs.json', import.meta.url);
+const olderPaints = new URL('../fixtures/v6/older-paints.mbs.json', import.meta.url);
 
-const bareShapes = new URL('../../packages/studio-editor/tests/fixtures/bare-shapes.mbs.json', import.meta.url);
-const outlineWidths = new URL('../../packages/studio-editor/tests/fixtures/outline-widths.mbs.json', import.meta.url);
-const triangleHits = new URL('../../packages/studio-editor/tests/fixtures/triangle-hits.mbs.json', import.meta.url);
-const shapePlacement = new URL('../../packages/studio-editor/tests/fixtures/shape-placement.mbs.json', import.meta.url);
+const bareShapes = new URL('../fixtures/v6/bare-shapes.mbs.json', import.meta.url);
+const outlineWidths = new URL('../fixtures/v6/outline-widths.mbs.json', import.meta.url);
+const triangleHits = new URL('../fixtures/v6/triangle-hits.mbs.json', import.meta.url);
+const shapePlacement = new URL('../fixtures/v6/shape-placement.mbs.json', import.meta.url);
 async function openFile(page: Page, buffer: Buffer, name: string) {
   await page
     .locator('input[type=file][accept*=".mbs.json"]')
@@ -109,14 +110,13 @@ test('a copy of an unticked shape gets its fill back, and another document opene
   await expect(filled).not.toBeChecked();
   await filled.check();
   await expect(page.getByLabel('Fill color')).toHaveValue('#cccccc');
-  // The same file with A saved unfilled: the fill the first document's A lost stays with that document.
-  const text = (await readFile(olderPaints, 'utf8'))
-    .replace(
-      '"strokeWidth": 300,\n      "fill": true,\n      "fillColor": "#cccccc"\n',
-      '"strokeWidth": 300,\n      "fill": false\n',
-    )
-    .replace('"fillColor": "#cccccc"\n          }', '"fillColor": "#000000"\n          }');
-  expect(text).toContain('"fill": false\n    },\n    {\n      "id": "filled-named"');
+  // The same file with A saved unfilled: the fill the first document's A lost stays with that document, and ticking
+  // fills A with the tool's colour.
+  const file = JSON.parse(await readFile(olderPaints, 'utf8')) as {
+    pages: { elements: { id: string; fill?: unknown }[] }[];
+  };
+  delete file.pages[0].elements.find((element) => element.id === 'filled-plain')!.fill;
+  const text = JSON.stringify(file);
   await expect(page.locator('.elements button')).toHaveCount(8);
   await openFile(page, Buffer.from(text), 'older-paints.mbs.json');
   await expect(page.locator('.elements button')).toHaveCount(7);
@@ -436,74 +436,87 @@ test('a triangle shows its whole hover mark and focus ring', async ({ page }) =>
   await expect.poll(() => changed(outside, before.outside)).toBeGreaterThan(outside.width);
 });
 
-test('an older file’s filled shape gets an outline as wide as its file held when a stroke colour is chosen', async ({
+test('an older file’s filled shape gets an outline of the default width when a stroke colour is chosen', async ({
   page,
 }) => {
+  // The v5 file held an outline width without an outline colour; its v6 form holds no outline, nor its width, since a
+  // v6 stroke is a paint and a width together. Choosing a colour gives the outline the editor's default width.
   await openOlderPaints(page);
   await selectLayer(page, 'B');
   await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0');
   await page.getByLabel('Stroke color').fill('#ff0000');
-  await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0.5');
+  await expect(page.getByLabel('Stroke (mm)')).toHaveValue('0.3');
 });
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-/** A corpus file of mb-studio-sdk at the pin, as `npm run check:v5-corpus` reads it. */
+/**
+ * A file of the v5 corpus of mb-studio-sdk at the pin, in the v6 form the converter gives it
+ * (`tools/convert-v5/fixtures/expected`), which `npm run check:v6-corpus` reads: the editor opens v6 only (story E3-23).
+ */
 function corpusFile(name: string) {
   const sdk = process.env.MB_STUDIO_SDK_DIR ?? resolve(root, '../mb-studio-sdk');
   const ref = readFileSync(resolve(root, '.github/studio-sdk-ref'), 'utf8').trim();
-  const text = execFileSync('git', ['-C', sdk, 'show', `${ref}:tools/convert-v5/fixtures/v5/${name}.mbs.json`]);
+  const text = execFileSync('git', ['-C', sdk, 'show', `${ref}:tools/convert-v5/fixtures/expected/${name}.mbs.json`]);
   return { name: `${name}.mbs.json`, buffer: text };
 }
 /**
- * A v5 file with one line the SDK draws itself, in a 12 by 12 mm box with a 0.3 mm outline, at 2, 2 mm: the line of
- * E3-11's review, which printed the box's diagonal.
+ * A file with one line in a 12 by 12 mm box with a 0.3 mm outline, at 2, 2 mm: the line of E3-11's review, which v5
+ * printed as the box's diagonal. The v5 file, converted once (story E3-23): the line runs along that diagonal, turned
+ * 45 degrees about the box's centre, its box as tall as v6 makes a line's (2 micrometres).
  */
 function tallLine() {
-  const media = { width: 50000, height: 30000 };
+  const stroke = {
+    cap: 'butt',
+    dash: 'solid',
+    join: 'miter',
+    paint: { color: '#000000', type: 'solid' },
+    width: 300,
+  };
   const value = {
-    version: 5,
-    name: 'A line',
-    media: {
-      ...media,
-      unit: 'micrometre',
-      dpi: 203,
-      orientation: 'landscape',
-      printableBounds: { x: 0, y: 0, ...media },
-      shape: 'rectangle',
-      continuous: false,
-      zones: [],
-    },
-    coordinateSystem: { unit: 'micrometre', origin: 'top-left', rounding: 'half-away-from-zero' },
-    elements: [
+    createdAt: '2026-12-21T12:00:00Z',
+    format: 'makersbrain.studio',
+    id: 'v5-e88f0fde98315410a07f138da374e7bf',
+    modifiedAt: '2026-12-21T12:00:00Z',
+    outputs: [
       {
-        id: 'under',
-        type: 'rectangle',
-        transform: { x: 20000, y: 2000, width: 12000, height: 12000, rotationMillidegrees: 0 },
-        zOrder: 0,
-        visible: true,
-        locked: false,
-        groupId: null,
-        constraints: null,
-        strokeWidth: 300,
-        strokeColor: '#000000',
-        fill: false,
-      },
-      {
-        id: 'line',
-        type: 'line',
-        transform: { x: 2000, y: 2000, width: 12000, height: 12000, rotationMillidegrees: 0 },
-        zOrder: 1,
-        visible: true,
-        locked: false,
-        groupId: null,
-        constraints: null,
-        strokeWidth: 300,
-        strokeColor: '#000000',
+        colour: { space: 'mono', spots: 'process' },
+        dpi: 203,
+        id: 'thermal',
+        kind: 'thermal',
+        name: 'Thermal 50 × 30 mm, 203 dpi',
+        raster: { dither: 'auto', threshold: 128 },
       },
     ],
-    resources: [],
-    fields: [],
-    extensions: {},
+    pages: [
+      {
+        bleed: 0,
+        elements: [
+          {
+            cornerRadius: 0,
+            id: 'under',
+            locked: false,
+            opacity: 1000,
+            stroke,
+            transform: { height: 12000, rotation: 0, width: 12000, x: 20000, y: 2000 },
+            type: 'rectangle',
+            visible: true,
+          },
+          {
+            id: 'line',
+            locked: false,
+            opacity: 1000,
+            stroke,
+            transform: { height: 2, rotation: 45000, width: 16970, x: -485, y: 7999 },
+            type: 'line',
+            visible: true,
+          },
+        ],
+        id: 'page-1',
+        size: { height: 30000, width: 50000 },
+      },
+    ],
+    title: 'A line',
+    version: 6,
   };
   return { name: 'tall-line.mbs.json', buffer: Buffer.from(JSON.stringify(value, null, 2) + '\n') };
 }
@@ -610,12 +623,12 @@ test('the crop fields show an image’s crop as fractions of the source and save
   await expect(page.locator('canvas[aria-label^="Proof of "]')).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByText('File', { exact: true }).click();
-  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Export flat JSON', exact: true }).click();
   const file = JSON.parse(await readFile((await (await download).path())!, 'utf8')) as {
-    elements: { id: string; crop?: unknown }[];
+    pages: { elements: { id: string; crop?: unknown }[] }[];
   };
   // As the build before E3-15 saved the same fractions.
-  expect(file.elements.find((item) => item.id === 'crop-1200')?.crop).toEqual({
+  expect(file.pages[0].elements.find((item) => item.id === 'crop-1200')?.crop).toEqual({
     x: 100,
     y: 0,
     width: 500,
@@ -631,56 +644,32 @@ test.describe('a line is drawn on the canvas where it prints (story E3-52)', () 
     'media-continuous-fit': ['fit-rule'],
     'shapes-drawn': ['dashed', 'dotted', 'round-cap', 'square-cap'],
   };
-  // The files whose lines the SDK draws itself along their boxes' diagonals, which the model reads as those diagonals.
-  const diagonals = new Set(['colours', 'elements', 'media-continuous-fit']);
   for (const [name, ids] of Object.entries(corpusLines))
     test(`each line of the ${name} corpus file, within a screen pixel of the thermal preview at 200%`, async ({
       page,
     }) => {
-      const file = corpusFile(name);
-      await openWide(page, file);
+      await openWide(page, corpusFile(name));
       await zoomTo(page, 2);
-      const within = async (limit: number, state: string) => {
-        for (const [id, { worst, compared, lanes }] of await lineOffsets(page, ids)) {
-          // A dashed or dotted line is compared where the preview prints a dash or a dot; a solid one along most of it.
-          expect(compared, `${name} ${id} ${state}: ${compared} of ${lanes} compared`).toBeGreaterThan(
-            lanes * (id === 'dashed' || id === 'dotted' ? 0.2 : 0.7),
-          );
-          expect(
-            worst,
-            `${name} ${id} ${state} is drawn ${worst.toFixed(2)} screen pixels from where it prints`,
-          ).toBeLessThanOrEqual(limit);
-        }
-      };
-      // Unedited, the preview prints the file's box as before. The SDK draws its diagonal from the middle of the box's
-      // first dot to the middle of its last, so up to half a dot nearer level at each end than the diagonal the canvas
-      // shows, in steps of whole dots: 1.5 screen pixels at 200%.
-      await within(diagonals.has(name) ? 1.5 : 1, 'unedited');
-      if (!diagonals.has(name)) return;
-      // Moved a millimetre right, an edit (a rename is not one: it leaves the print alone), each prints the line the
-      // canvas shows.
-      const state = JSON.parse(file.buffer.toString()).extensions['makersbrain.editor:state'] as {
-        elements: Record<string, { name: string }>;
-      };
-      await openPanel(page, 'Layers');
-      for (const id of ids) {
-        const before = await elementBox(page, id);
-        await page.locator('aside ol > li').getByRole('button', { name: state.elements[id].name, exact: true }).click();
-        await page.keyboard.press('Shift+ArrowRight');
-        await expect.poll(async () => (await elementBox(page, id)).x - before.x).toBeGreaterThan(4);
+      // The v6 form of each file holds each line with its box as the engine draws it, through the middle of the box,
+      // where the v5 file held the box whose diagonal the SDK drew (story E3-52, E4 decision 4): the preview prints
+      // each line where the canvas draws it, unedited.
+      for (const [id, { worst, compared, lanes }] of await lineOffsets(page, ids)) {
+        // A dashed or dotted line is compared where the preview prints a dash or a dot; a solid one along most of it.
+        expect(compared, `${name} ${id}: ${compared} of ${lanes} compared`).toBeGreaterThan(
+          lanes * (id === 'dashed' || id === 'dotted' ? 0.2 : 0.7),
+        );
+        expect(
+          worst,
+          `${name} ${id} is drawn ${worst.toFixed(2)} screen pixels from where it prints`,
+        ).toBeLessThanOrEqual(1);
       }
-      // Unselected, without the handles at its ends: a click on the canvas beside the label.
-      const media = (await page.locator('.media').first().boundingBox())!;
-      await page.mouse.click(media.x - 20, media.y + 10);
-      await expect(page.locator('.elements button.selected')).toHaveCount(0);
-      await within(1, 'moved');
     });
 
   test('a line whose box had a height turns about its centre, where it prints', async ({ page }) => {
     await openWide(page, tallLine());
     await zoomTo(page, 2);
     const diagonal = await elementBox(page, 'line');
-    // Read as the diagonal it prints: from the box's corner (2, 2) mm to (14, 14) mm, about its centre (8, 8) mm.
+    // Along the diagonal v5 printed: from the box's corner (2, 2) mm to (14, 14) mm, about its centre (8, 8) mm.
     expect(Math.abs(diagonal.width - diagonal.height)).toBeLessThan(2);
     for (const [id, { worst }] of await lineOffsets(page, ['line']))
       expect(worst, `${id} unedited: ${worst.toFixed(2)} px`).toBeLessThanOrEqual(1);

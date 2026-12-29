@@ -23,6 +23,7 @@
   } from '../../engine/sdk-types.js';
   import type { PrintRoute } from '../../output/print-types.js';
   import { emptyCarry, type V5Carry } from '../../core/v5-carry.js';
+  import { hasThermalOutput, NO_THERMAL_OUTPUT } from '../../formats/studio-file.js';
 
   import { untrack } from 'svelte';
   interface Props {
@@ -64,6 +65,8 @@
   }: Props = $props();
 
   type RouteKind = 'local' | 'bluetooth' | 'spp' | 'usb';
+  /** Until E3-38 adds one, a design without a thermal output does not print on a label printer (story E3-23). */
+  const thermal = $derived(hasThermalOutput(document));
   let route = $state<RouteKind>('bluetooth');
   let routePinned = $state(false);
   let service = $state('0000ff00-0000-1000-8000-00805f9b34fb');
@@ -496,10 +499,14 @@
       class="primary print"
       onclick={print}
       disabled={continuousPrinterUnsupported ||
+        !thermal ||
         (route === 'local' ? !localConnection : connection !== 'connected') ||
         !!cancellation}
-      title={continuousPrinterUnsupported ? 'The selected printer is not qualified for continuous media.' : undefined}
-      >{cancellation ? 'Printing…' : 'Print label'}</button
+      title={continuousPrinterUnsupported
+        ? 'The selected printer is not qualified for continuous media.'
+        : thermal
+          ? undefined
+          : NO_THERMAL_OUTPUT}>{cancellation ? 'Printing…' : 'Print label'}</button
     >
   </div>
   {#if cancellation}<button class="cancel" onclick={() => cancellation?.abort()}>Cancel current job</button>{/if}

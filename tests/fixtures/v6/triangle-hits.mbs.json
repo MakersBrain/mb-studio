@@ -1,0 +1,106 @@
+{
+  "createdAt": "2026-12-28T00:00:00Z",
+  "format": "makersbrain.studio",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "modifiedAt": "2026-12-28T00:00:00Z",
+  "outputs": [
+    {
+      "colour": {
+        "space": "mono",
+        "spots": "process"
+      },
+      "dpi": 203,
+      "id": "thermal",
+      "kind": "thermal",
+      "name": "Thermal 80 × 40 mm, 203 dpi",
+      "raster": {
+        "dither": "auto",
+        "threshold": 128
+      }
+    }
+  ],
+  "pages": [
+    {
+      "bleed": 0,
+      "elements": [
+        {
+          "cornerRadius": 0,
+          "fill": {
+            "color": "#dddddd",
+            "type": "solid"
+          },
+          "id": "under",
+          "locked": false,
+          "name": "under",
+          "opacity": 1000,
+          "transform": {
+            "height": 36000,
+            "rotation": 0,
+            "width": 76000,
+            "x": 2000,
+            "y": 2000
+          },
+          "type": "rectangle",
+          "visible": true
+        },
+        {
+          "id": "tri-open",
+          "locked": false,
+          "name": "tri-open",
+          "opacity": 1000,
+          "stroke": {
+            "cap": "butt",
+            "dash": "solid",
+            "join": "miter",
+            "paint": {
+              "color": "#000000",
+              "type": "solid"
+            },
+            "width": 600
+          },
+          "transform": {
+            "height": 20000,
+            "rotation": 0,
+            "width": 30000,
+            "x": 5000,
+            "y": 5000
+          },
+          "type": "triangle",
+          "visible": true
+        },
+        {
+          "fill": {
+            "color": "#000000",
+            "type": "solid"
+          },
+          "id": "tri-filled",
+          "locked": false,
+          "name": "tri-filled",
+          "opacity": 1000,
+          "transform": {
+            "height": 20000,
+            "rotation": 0,
+            "width": 30000,
+            "x": 42000,
+            "y": 5000
+          },
+          "type": "triangle",
+          "visible": true
+        }
+      ],
+      "id": "page-1",
+      "safeArea": {
+        "height": 40000,
+        "width": 80000,
+        "x": 0,
+        "y": 0
+      },
+      "size": {
+        "height": 40000,
+        "width": 80000
+      }
+    }
+  ],
+  "title": "Untitled label",
+  "version": 6
+}

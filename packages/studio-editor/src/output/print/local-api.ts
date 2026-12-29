@@ -12,6 +12,7 @@ import { moduleCarry, type V5Carry } from '../../core/v5-carry.js';
 import type { JobJournal } from '../jobs.js';
 import type { PersistedJob } from '../../persistence/database.js';
 import { assertDocumentReadyForOutput } from '../continuous-media.js';
+import { assertThermalOutput } from '../../formats/studio-file.js';
 
 export type LocalApiTransport =
   | { kind: 'file'; path: string }
@@ -335,6 +336,7 @@ export class LocalApiPrintRoute implements PrintRoute {
   }
 
   private async prepare(request: PrintRequest) {
+    assertThermalOutput(request.document);
     assertDocumentReadyForOutput(request.document);
     validateContinuousPrintOptions(request.document, request.printer, request.continuous);
     const connection = this.options.connection?.();
@@ -363,6 +365,7 @@ export class LocalApiPrintRoute implements PrintRoute {
   private async prepareBatch(request: Parameters<NonNullable<PrintRoute['printBatch']>>[0]) {
     if (!request.documents.length) throw new Error('Batch printing requires at least one document.');
     request.documents.forEach((document) => {
+      assertThermalOutput(document);
       assertDocumentReadyForOutput(document);
       validateContinuousPrintOptions(document, request.printer, request.continuous);
     });

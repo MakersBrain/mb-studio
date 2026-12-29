@@ -38,6 +38,7 @@
  * of P10 (`package.entry_too_large`, `package.too_many_entries`, `package.total_too_large`, `package.too_large`) for a
  * package the reader would refuse for its size. A thumbnail outside P18 is a `RangeError`, a mistake of the caller.
  */
+import { readFileBytes } from '../../core/resource-data.js';
 import { canonicalDocumentJson, canonicalJson } from '../../model/canonical.js';
 import type { Resource, StudioDocument } from '../../model/generated.js';
 import type { EngineError } from '../engine.js';
@@ -167,7 +168,7 @@ async function resourceEntry(resource: Resource, lookups: readonly PackageResour
   }
   // A length that does not match is refused before the bytes are read.
   if (sizeOf(source) !== resource.byteLength) throw writeError('format.resource_data_mismatch');
-  const bytes = source instanceof Uint8Array ? source : new Uint8Array(await source.arrayBuffer());
+  const bytes = source instanceof Uint8Array ? source : new Uint8Array(await readFileBytes(source));
   if ((await sha256Hex(bytes)) !== resource.sha256) throw writeError('format.resource_data_mismatch');
   // A Blob is copied as it is, so that its bytes need not stay in memory until the package is written.
   return { name, data: source, crc32: crc32(bytes) };

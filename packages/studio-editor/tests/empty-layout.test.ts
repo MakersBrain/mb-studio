@@ -6,7 +6,6 @@ import {
   defaultProfile,
   activePage,
   emptyLayout,
-  fromSdkDocument,
   parseDocument,
   removeElements,
   serializeDocument,
@@ -16,55 +15,57 @@ import {
   type ResourceOrigin,
 } from '../src/index.js';
 import { printRaster } from '../src/core/raster.js';
-import { emptyCarry } from '../src/core/v5-carry.js';
-import { emptyLayoutCarry } from '../src/core/template/layout.js';
+import type { StudioDocument } from '../src/model/generated.js';
 import { adoptResource } from '../src/core/resource-data.js';
 import { FontTable } from '../src/core/text/faces.js';
 
+/**
+ * A resource of the bytes of `id`, under their SHA-256 and length, which a v6 file checks (story E3-23); its bytes go
+ * into the page's index, as the document holds none (story E3-20).
+ */
+async function fileOf(id: string, mediaType: string, origin?: ResourceOrigin) {
+  const bytes = new TextEncoder().encode(id);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const sha256 = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return adoptResource({
+    sha256,
+    name: id,
+    mediaType,
+    byteLength: bytes.length,
+    dataBase64: btoa(id),
+    ...(origin && { origin }),
+  });
+}
+
 /** Embeds a font `id` in `document`, with a file of its own. */
-function addFont(document: LabelDocument, id: string): Font {
-  const font: Font = { id, family: id, weight: 400, style: 'normal', source: { resource: `sha-${id}` } };
-  // The document holds no bytes (story E3-20): they go into the page's index.
-  document.resources.push(
-    adoptResource({
-      sha256: `sha-${id}`,
-      name: id,
-      mediaType: 'font/ttf',
-      byteLength: 1,
-      dataBase64: btoa(id),
-    }),
-  );
+async function addFont(document: LabelDocument, id: string): Promise<Font> {
+  const file = await fileOf(id, 'font/ttf');
+  const font: Font = { id, family: id, weight: 400, style: 'normal', source: { resource: file.sha256 } };
+  document.resources.push(file);
   document.fonts.push(font);
   return font;
 }
 
-/** An SVG of `id` on the page and in the resources, with `origin`. */
-function addArt(document: LabelDocument, id: string, origin?: ResourceOrigin) {
-  document.resources.push(
-    adoptResource({
-      sha256: id,
-      name: id,
-      mediaType: 'image/svg+xml',
-      byteLength: 1,
-      dataBase64: btoa(id),
-      ...(origin && { origin }),
-    }),
-  );
+/** An SVG of `id` on the page and in the resources, with `origin`; returns its resource. */
+async function addArt(document: LabelDocument, id: string, origin?: ResourceOrigin) {
+  const file = await fileOf(id, 'image/svg+xml', origin);
+  document.resources.push(file);
   activePage(document).elements.push({
     type: 'svg',
     id,
     name: id,
-    resource: id,
+    resource: file.sha256,
     transform: activePage(document).elements[0].transform,
     visible: true,
     locked: false,
   });
+  return file;
 }
 
 /**
  * C3 of the Sheets contract (story E3-15): the reusable copy has the pages and the stories they show, the resources
  * keyed by hash, the data without records, the default profile's raster set to the dither the label prints with
- * (`printRaster`), and a new id.
+ * (`printRaster`), and a new id. Since story E3-23 the copy is written as a v6 flat file, from the v6 fixture.
  */
 it('makes the reusable copy C3 describes, and drops deleted art, unused fonts, private extras and row values', async () => {
   const document = parseDocument(JSON.stringify(fixture));
@@ -80,60 +81,27 @@ it('makes the reusable copy C3 describes, and drops deleted art, unused fonts, p
   document.extensions = { 'vendor:source': { rows: records } };
   // A story no frame shows.
   document.stories.push({ ...document.stories[0], id: 'unshown', text: 'Not on the label' });
-  // Another program's dither is the profile's raster, and the carry keeps the file's own value (story E3-14).
   defaultProfile(document).raster = { dither: 'threshold', threshold: 119 };
-  const carry = emptyCarry();
-  carry.document.exact = {
-    dither: {
-      value: { dither: 'threshold', threshold: 119 },
-      exact: { algorithm: 'threshold', threshold: 119, extra: 'private-source' },
-    },
-  };
-  // The template the file held, with what today's editor does not read, and an extension of the editor's it keeps.
-  carry.document.template = {
-    value: structuredClone(data),
-    exact: {
-      fields: ['name', 'copies'],
-      fieldLabels: { name: 'Customer name', removed: 'private-label' },
-      quantityField: 'copies',
-      derived: [{ name: 'greeting', expression: 'Hello {{name}}', sample: 'private-preview' }],
-      currentRecord: 1,
-      records,
-      cache: 'private-rows',
-    },
-  };
-  carry.document.extensions = {
-    order: ['vendor:source', 'makersbrain.other:cache'],
-    held: { 'makersbrain.other:cache': 'private-extension' },
-  };
-  addFont(document, 'unused-font');
-  addArt(document, 'kept', { key: 'browser::private-origin', source: 'browser' });
-  addArt(document, 'removed');
+  await addFont(document, 'unused-font');
+  const kept = await addArt(document, 'kept', { key: 'browser::private-origin', source: 'browser' });
+  await addArt(document, 'removed');
   const source = removeElements(['removed']).apply(document);
-  const before = await serializeDocument(source, carry);
+  const before = await serializeDocument(source);
   const layout = emptyLayout(source);
-  const encoded = await serializeDocument(layout, emptyLayoutCarry(layout, carry));
-  for (const value of [
-    'private-',
-    'vendor:source',
-    'makersbrain.other:cache',
-    'removed',
-    btoa('removed'),
-    'unused-font',
-    btoa('unused-font'),
-  ]) {
+  const encoded = await serializeDocument(layout);
+  for (const value of ['private-', 'vendor:source', 'removed', btoa('removed'), 'unused-font', btoa('unused-font')]) {
     expect(before).toContain(value);
     expect(JSON.stringify(layout)).not.toContain(value);
     expect(encoded).not.toContain(value);
   }
-  expect(await serializeDocument(source, carry)).toBe(before);
+  expect(await serializeDocument(source)).toBe(before);
   // 1. The pages, with every element, and the stories they show.
   expect(layout.pages.map((page) => page.elements.map((element) => element.id))).toEqual(
     source.pages.map((page) => page.elements.map((element) => element.id)),
   );
   expect(layout.stories.map((story) => story.id)).toEqual([source.stories[0].id]);
   // 2. The resources keyed by hash, without their origins.
-  expect(layout.resources).toEqual([{ sha256: 'kept', name: 'kept', mediaType: 'image/svg+xml', byteLength: 1 }]);
+  expect(layout.resources).toEqual([{ sha256: kept.sha256, name: 'kept', mediaType: 'image/svg+xml', byteLength: 4 }]);
   // 3. The data without records.
   expect(layout.data).toEqual({ ...data, records: [], previewRecord: 0 });
   // 4. The raster the label prints with, in the default profile; no extension.
@@ -143,26 +111,23 @@ it('makes the reusable copy C3 describes, and drops deleted art, unused fonts, p
   // And a new id.
   expect(layout.id).not.toBe(source.id);
   assertStudioDocument(layout);
-  expect(JSON.parse(encoded).extensions['makersbrain.render:dither']).toEqual({
-    algorithm: 'threshold',
-    threshold: 119,
-  });
   const reopened = parseDocument(encoded);
-  expect(reopened.resources.map((item) => item.sha256)).toEqual(['kept']);
+  expect(reopened.resources.map((item) => item.sha256)).toEqual([kept.sha256]);
   expect(reopened.stories[0]).toMatchObject({ text: 'Hello {{name}}' });
-  // v5 writes a field without a label with its key as the label, which reads back as the field's label.
-  expect(reopened.data).toEqual({ ...layout.data, fields: [data.fields[0], { key: 'copies', label: 'copies' }] });
+  expect(defaultProfile(reopened).raster).toEqual({ dither: 'threshold', threshold: 119 });
+  // v6 keeps a field without a label as it is.
+  expect(reopened.data).toEqual(layout.data);
 });
 
-it("sets the copy's raster to the dither of an image, which v5 prints the whole label with", () => {
+it("sets the copy's raster to the dither of an image, which v5 prints the whole label with", async () => {
   const document = parseDocument(JSON.stringify(fixture));
   defaultProfile(document).raster = { dither: 'threshold', threshold: 119 };
-  addArt(document, 'art');
+  const art = await addArt(document, 'art');
   activePage(document).elements.push({
     type: 'image',
     id: 'photo',
     name: 'Photo',
-    resource: 'art',
+    resource: art.sha256,
     fit: 'contain',
     rasterHint: { dither: 'floyd-steinberg', threshold: 140 },
     transform: activePage(document).elements[0].transform,
@@ -176,13 +141,13 @@ it("sets the copy's raster to the dither of an image, which v5 prints the whole 
   expect(layout.extensions).toBeUndefined();
 });
 
-it('keeps canonical, implicit and outlined font references and regenerates vector fallbacks once', async () => {
-  const doc = fromSdkDocument(fixture);
+it('keeps canonical, implicit and outlined font references, and leaves out an unused font', async () => {
+  const doc = parseDocument(JSON.stringify(fixture));
   const text = activePage(doc).elements[0];
   if (text.type !== 'text') throw new Error('Expected text fixture');
   doc.resources = [];
   doc.fonts = [];
-  for (const id of ['explicit', 'implicit', 'outline', 'unused']) addFont(doc, id);
+  for (const id of ['explicit', 'implicit', 'outline', 'unused']) await addFont(doc, id);
   // Text in the family `implicit` without its file, which prints in the embedded face of that family (story E3-12).
   const implicit = new FontTable(doc.fonts).builtin('implicit', 400);
   doc.fonts.push(implicit);
@@ -208,25 +173,13 @@ it('keeps canonical, implicit and outlined font references and regenerates vecto
       ],
     },
   );
-  const input = JSON.parse(await serializeDocument(doc, emptyCarry()));
-  const state = input.extensions['makersbrain.editor:state'];
-  state.fonts[0].rowCache = 'private-font-cache';
-  state.elements.vector.fallback.rowCache = 'private-path-cache';
-  state.elements.vector.fallback.commands[0].sample = 'private-command-cache';
-  const source = parseDocument(JSON.stringify(input));
-  expect(await serializeDocument(source, emptyCarry())).toContain('private-path-cache');
+  const source = parseDocument(await serializeDocument(doc));
   const layout = emptyLayout(source);
-  expect(await serializeDocument(layout, emptyCarry())).not.toContain('private-');
-  // Reopened, the hidden text names the font its v5 field names, as before E3-12: no font of the built-in face is left.
-  expect(layout.fonts.map((item) => item.id)).toEqual(['explicit', 'implicit', 'outline']);
-  expect(layout.resources.map((item) => item.sha256)).toEqual(['sha-explicit', 'sha-implicit', 'sha-outline']);
-  const encoded = JSON.parse(await serializeDocument(layout, emptyCarry()));
-  expect(encoded.elements[0].fontResource).toBe('explicit');
-  expect(encoded.elements[1].fontResource).toBe('implicit');
-  expect(encoded.resources.map((r: { id: string }) => r.id)).toEqual([
-    'explicit',
-    'implicit',
-    'outline',
-    'thermal-svg-vector',
-  ]);
+  expect(layout.fonts.map((item) => item.id)).toEqual(['explicit', 'implicit', 'outline', implicit.id]);
+  expect(layout.resources.map((item) => item.name)).toEqual(['explicit', 'implicit', 'outline']);
+  const encoded = JSON.parse(await serializeDocument(layout)) as StudioDocument;
+  expect(encoded.stories!.map((item) => item.defaults.font)).toEqual(['explicit', implicit.id]);
+  expect(encoded.fonts!.map((item) => item.id)).toEqual(['explicit', 'implicit', 'outline', implicit.id]);
+  expect(encoded.resources!.map((item) => item.name)).toEqual(['explicit', 'implicit', 'outline']);
+  expect(JSON.stringify(encoded)).not.toContain('unused');
 });

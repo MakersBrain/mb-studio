@@ -17,6 +17,7 @@ import {
 import type { LabelDocument } from '../../model/model.js';
 import type { JobJournal } from '../jobs.js';
 import { assertDocumentReadyForOutput } from '../continuous-media.js';
+import { assertThermalOutput } from '../../formats/studio-file.js';
 import { batchJobs } from '../../engine/batch-jobs.js';
 import { documentTexts, toSdkDocument } from '../../engine/sdk-document.js';
 import { printLock, sharedOutput } from './print-lock.js';
@@ -35,6 +36,7 @@ export interface DirectTransport {
 /** Checks every document of a batch, so that one the printer cannot take stops it before the first prints. */
 function assertPrintable(request: Parameters<NonNullable<PrintRoute['batchJobs']>>[0]) {
   request.documents.forEach((document) => {
+    assertThermalOutput(document);
     assertDocumentReadyForOutput(document);
     validateContinuousPrintOptions(document, request.printer, request.continuous);
   });
@@ -111,6 +113,7 @@ export class DirectPrintRoute implements PrintRoute {
   }
   private async printExclusive(request: PrintRequest): Promise<PrintResult> {
     if (request.signal?.aborted) return { outcome: 'cancelled-before-send', bytesSent: 0, lastCompletedAction: -1 };
+    assertThermalOutput(request.document);
     assertDocumentReadyForOutput(request.document);
     validateContinuousPrintOptions(request.document, request.printer, request.continuous);
     return await this.executePrint(

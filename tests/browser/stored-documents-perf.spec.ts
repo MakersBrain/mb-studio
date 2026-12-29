@@ -6,8 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * Story E3-07's performance criteria, at 4x CPU throttling in desktop Chromium, the median of five runs (X2): the
  * autosave of the largest corpus file, `product-label.mbs.json`, stays under 100 ms, and Home's recent list shows
- * 50 stored documents in under 1 s. Each autosave writes the v5 file's value (`toSdkDocument`), and each listed
- * document is read back with `fromSdkDocument`. Story E3-19's: the autosave of a design with 50 MB of images stays
+ * 50 stored documents in under 1 s. Each autosave writes the v6 document's value (`storedDocuments`, story E3-23; the
+ * v5 file's value before it), and each listed document is read back from it. Story E3-19's: the autosave of a design with 50 MB of images stays
  * under 100 ms after the first save, which puts the images in the blob store. Story E3-20's: the same autosave once
  * the document holds no bytes and the page's index holds them, and, for the record, how long opening such a design
  * takes and how large the opened document is. Not a required browser test: run it with MB_STUDIO_PERF=1.
@@ -27,7 +27,8 @@ async function throttle(page: Page) {
 test('an autosave of product-label stays under 100 ms at 4x CPU throttling', async ({ page }) => {
   test.setTimeout(120_000);
   const text = await readFile(new URL('../fixtures/product-label.mbs.json', import.meta.url), 'utf8');
-  expect(Buffer.byteLength(text)).toBe(181_742);
+  // The converted golden since story E3-23.
+  expect(Buffer.byteLength(text)).toBe(183_441);
   await page.goto('/');
   await expect(page.locator('footer')).toContainText(/sdk-[0-9]/, { timeout: 20000 });
   // Loads the modules before the clock starts, as the open app has them.
@@ -43,7 +44,7 @@ test('an autosave of product-label stays under 100 ms at 4x CPU throttling', asy
       const { emptyCarry } = await import(`${base}packages/studio-editor/src/core/v5-carry.ts`);
       const database = new EditorDatabase(storedDocuments);
       const carry = emptyCarry();
-      const document = parseDocument(text, carry);
+      const document = parseDocument(text);
       await database.autosave(document, carry);
       const times: number[] = [];
       for (let run = 0; run < runs; run++) {
@@ -224,7 +225,7 @@ test('an autosave of a design with 50 MB of images stays under 100 ms after the 
       await database.autosave(next, carry);
       times.push(performance.now() - started);
     }
-    // For the record, what the same autosave cost before E3-19: the v5 file's value with every image as base64.
+    // For the record, what the same autosave cost before E3-19: the stored value with every image as base64.
     const inline: number[] = [];
     for (let run = 0; run < 3; run++) {
       const next = edited(run);

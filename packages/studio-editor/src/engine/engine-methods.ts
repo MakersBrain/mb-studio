@@ -16,6 +16,9 @@
  *   parts. `planPrint` is the page's, and calls these.
  * - `validateCanonical`, the v5 file path's check (`PrinterSdk.validateCanonical`, the Studio module's
  *   `validateDocument`), which is no `Engine` method and stays here until E3-23 opens v6 files.
+ * - The `.mbs` package methods of story E3-23 (`package-host.ts`), which are no `Engine` methods either: the worker
+ *   alone reads and writes packages. Each crosses as it is: its document as the bytes of its JSON, never as an object,
+ *   so that no resource goes to the worker's store for it.
  *
  * Each method's arguments cross as the `Engine` types them, except its last `EngineCall` (`CALL_PARAMETERS`), which
  * stays on the page: its signal becomes the host's `cancel` message. A document crosses as an object, so that its
@@ -28,6 +31,7 @@
  * false })`). Every method rejects with an `EngineError` only, on the page as in the worker.
  */
 import type { ModuleMethods } from './module-engine.js';
+import type { PackageMethods } from './package-host.js';
 import type { PagePlanner } from './printer-sdk-adapter.js';
 
 /** The v5 file path's check, which the worker answers beside the `Engine`'s methods until E3-23. */
@@ -40,12 +44,12 @@ export interface CanonicalValidator {
  * What the engine worker serves: with the `Engine`'s methods, the v5 file path's check and the printer module's plan of
  * pages, by which the page refuses a batch the printer module refuses whatever its pages show before any is rendered.
  */
-export type WorkerMethods = ModuleMethods & CanonicalValidator & PagePlanner;
+export type WorkerMethods = ModuleMethods & CanonicalValidator & PagePlanner & PackageMethods;
 
 /**
  * The methods of the engine worker: the `Engine`'s worker methods but `planPrint`, in the order `engine.ts` lists them,
- * the inline methods the worker also answers, the parts of a print, the printer module's plan of pages and the v5 file
- * path's check.
+ * the inline methods the worker also answers, the parts of a print, the printer module's plan of pages, the v5 file
+ * path's check and the package methods.
  */
 export const WORKER_TABLE = [
   'putResource',
@@ -69,6 +73,11 @@ export const WORKER_TABLE = [
   'dropPrint',
   'planPages',
   'validateCanonical',
+  'openPackage',
+  'readPackageResource',
+  'checkPackageResources',
+  'writePackage',
+  'closePackage',
 ] as const satisfies readonly (keyof WorkerMethods)[];
 export type TableMethod = (typeof WORKER_TABLE)[number];
 

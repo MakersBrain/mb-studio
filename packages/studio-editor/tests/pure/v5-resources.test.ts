@@ -8,11 +8,10 @@ import { emptyLayout, emptyLayoutCarry } from '../../src/core/template/layout.js
 import { fontFile, shownResources } from '../../src/core/resources.js';
 import { copyCarryEntries, emptyCarry, moduleCarry } from '../../src/core/v5-carry.js';
 import { documentTexts, toSdkDocument, toThermalDocument } from '../../src/engine/sdk-document.js';
-import { parseDocument, serializeDocument, storedDocuments } from '../../src/formats/files.js';
 import { readStoredEntry } from '../../src/formats/stored-model.js';
-import { templateDocument } from '../../src/sources/asset-insert.js';
 import { activePage, defaultDocument, type LabelElement, type ResourceFile } from '../../src/model/model.js';
 import { storedDefault } from '../helpers/stored.js';
+import { parseV5Document, serializeV5Document, storedV5Documents } from '../../src/formats/v5-file.js';
 
 /**
  * Resources by hash, fonts by source (story E3-13), against the v5 files of the corpus, whose ids the carry keeps:
@@ -22,7 +21,7 @@ const committed = readCommittedCorpus();
 const open = (name: string) => {
   const text = committed.files.get(`${name}.mbs.json`)!;
   const carry = emptyCarry();
-  return { text, carry, document: parseDocument(text, carry) };
+  return { text, carry, document: parseV5Document(text, carry) };
 };
 const v5 = (text: string) =>
   JSON.parse(text) as {
@@ -41,7 +40,7 @@ describe('resources by hash', () => {
     const named = (id: string) =>
       activePage(document).elements.find((element) => element.id === id) as { resource?: string };
     expect([named('contain').resource, named('cover').resource]).toEqual([ramp, ramp]);
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('keeps the id an image was read with when it is duplicated, deleted and restored', async () => {
@@ -50,16 +49,16 @@ describe('resources by hash', () => {
     const duplicate = duplicateElements(['cover']);
     const duplicated = duplicate.apply(document);
     const [[copy]] = [...duplicate.copied!];
-    const saved = await serializeDocument(duplicated, carry);
+    const saved = await serializeV5Document(duplicated, carry);
     copyCarryEntries(carry, duplicate.copied!);
-    const kept = await serializeDocument(duplicated, carry);
+    const kept = await serializeV5Document(duplicated, carry);
     // Without an entry, as a new element has none, a copy names the first id of its bytes.
     expect([resourceOf(saved, 'cover'), resourceOf(saved, copy)]).toEqual(['res-ramp-copy', 'res-ramp']);
     expect([resourceOf(kept, 'cover'), resourceOf(kept, copy)]).toEqual(['res-ramp-copy', 'res-ramp-copy']);
     // Deleted, the file still lists the resource; restored (Undo gives the document back), the image names its id.
-    const deleted = await serializeDocument(removeElements(['cover']).apply(document), carry);
+    const deleted = await serializeV5Document(removeElements(['cover']).apply(document), carry);
     expect(v5(deleted).resources.map(({ id }) => id)).toContain('res-ramp-copy');
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('keeps the name and origin of the first id of the same bytes, and writes the twin without an origin', async () => {
@@ -70,7 +69,7 @@ describe('resources by hash', () => {
       name: 'browser.png',
       origin: { source: 'browser' },
     });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('writes a new resource under an id of its hash, once however many images show it', () => {
@@ -93,29 +92,14 @@ describe('resources by hash', () => {
   });
 });
 
-describe('templates', () => {
-  it('refuse a v5 file in which two ids declare one SHA-256 over different data', () => {
-    const text = committed.files.get('resources.mbs.json')!;
-    // Twins of the same bytes open, as text or as JSON.
-    expect(templateDocument(text, 'Twins').resources).toHaveLength(7);
-    expect(templateDocument(JSON.parse(text), 'Twins').resources).toHaveLength(7);
-    const file = JSON.parse(text);
-    const twin = file.resources.find(({ id }: { id: string }) => id === 'res-browser-twin');
-    twin.dataBase64 = file.resources.find(({ id }: { id: string }) => id === 'res-drive').dataBase64;
-    const refused = /res-browser and res-browser-twin declare one SHA-256 over different data/;
-    expect(() => templateDocument(JSON.stringify(file), 'Liar')).toThrow(refused);
-    expect(() => templateDocument(file, 'Liar')).toThrow(refused);
-  });
-});
-
 describe('templates without data', () => {
   it('keep the resource ids their layout names, and no origin, as emptyLayout keeps the resources', async () => {
     // `cover` names the twin id of the bytes `contain` names; without it, nothing names the twin.
     const images = open('images');
     const layout = emptyLayout(removeElements(['cover']).apply(images.document));
     const ids = (text: string) => v5(text).resources.map(({ id }) => id);
-    expect(ids(await serializeDocument(layout, images.carry))).toContain('res-ramp-copy');
-    const saved = await serializeDocument(layout, emptyLayoutCarry(layout, images.carry));
+    expect(ids(await serializeV5Document(layout, images.carry))).toContain('res-ramp-copy');
+    const saved = await serializeV5Document(layout, emptyLayoutCarry(layout, images.carry));
     expect(ids(saved)).not.toContain('res-ramp-copy');
     expect(resourceOf(saved, 'contain')).toBe('res-ramp');
     // A twin with an origin after a first id without one: today's writer gives the twin its own origin back while the
@@ -126,16 +110,16 @@ describe('templates without data', () => {
     delete origins['res-browser'];
     const text = `${JSON.stringify(value, null, 2)}\n`;
     const carry = emptyCarry();
-    const document = parseDocument(text, carry);
-    const before = await serializeDocument(document, carry);
+    const document = parseV5Document(text, carry);
+    const before = await serializeV5Document(document, carry);
     const template = emptyLayout(document);
     const stateOf = (written: string) =>
       v5(written).extensions['makersbrain.editor:state'] as {
         resourceOrigins?: Record<string, unknown>;
         fonts: Record<string, unknown>[];
       };
-    expect(stateOf(await serializeDocument(template, carry)).resourceOrigins).toHaveProperty('res-browser-twin');
-    const written = await serializeDocument(template, emptyLayoutCarry(template, carry));
+    expect(stateOf(await serializeV5Document(template, carry)).resourceOrigins).toHaveProperty('res-browser-twin');
+    const written = await serializeV5Document(template, emptyLayoutCarry(template, carry));
     expect(stateOf(written).resourceOrigins).toBeUndefined();
     expect(stateOf(written).fonts.map((font) => 'origin' in font)).toEqual([false]);
     const named = (file: string) =>
@@ -144,7 +128,7 @@ describe('templates without data', () => {
         .map(({ resource }) => resource);
     expect(named(written)).toEqual(named(text));
     // The carry it was made from is unchanged.
-    expect(await serializeDocument(document, carry)).toBe(before);
+    expect(await serializeV5Document(document, carry)).toBe(before);
   });
 });
 
@@ -187,7 +171,7 @@ describe('fonts by source', () => {
       name: 'Corpus Demo 400 normal.ttf',
       family: 'Corpus Demo',
     });
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
   });
 
   it('keeps the key order and the other keys of a font of the editor state while it is unchanged', async () => {
@@ -198,12 +182,12 @@ describe('fonts by source', () => {
     fonts[0] = { family, id, weight, ...rest, style, foundry: 'Other program' };
     const text = `${JSON.stringify(file, null, 2)}\n`;
     const carry = emptyCarry();
-    const document = parseDocument(text, carry);
-    expect(await serializeDocument(document, carry)).toBe(text);
+    const document = parseV5Document(text, carry);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     // Changed, the font is written as today's editor writes it.
     const bold = structuredClone(document);
     bold.fonts[0].weight = 700;
-    const written = v5(await serializeDocument(bold, carry)).extensions['makersbrain.editor:state'].fonts![0];
+    const written = v5(await serializeV5Document(bold, carry)).extensions['makersbrain.editor:state'].fonts![0];
     expect(Object.keys(written)).toEqual(['id', 'name', 'mimeType', 'sha256', 'data', 'family', 'weight', 'style']);
     // A font with an origin, the origin first: the editor state's reader puts it last, as it always has.
     const library = JSON.parse(committed.files.get('resources.mbs.json')!);
@@ -212,8 +196,9 @@ describe('fonts by source', () => {
     state[0] = { origin, ...face, foundry: 'Other program' };
     const first = `${JSON.stringify(library, null, 2)}\n`;
     const read = emptyCarry();
-    const saved = v5(await serializeDocument(parseDocument(first, read), read)).extensions['makersbrain.editor:state']
-      .fonts!;
+    const saved = v5(await serializeV5Document(parseV5Document(first, read), read)).extensions[
+      'makersbrain.editor:state'
+    ].fonts!;
     expect(saved[0]).toEqual(state[0]);
     expect(Object.keys(saved[0])).toEqual([...Object.keys(face), 'foundry', 'origin']);
   });
@@ -223,7 +208,7 @@ describe('fonts by source', () => {
     // has that face's family but names no face, so prints in the built-in face.
     const text = readFileSync(new URL('../fixtures/face-beside-font-resource.mbs.json', import.meta.url), 'utf8');
     const carry = emptyCarry();
-    const document = parseDocument(text, carry);
+    const document = parseV5Document(text, carry);
     const library = v5(text).resources.find(({ id }) => id === 'font-library')!.sha256;
     // Story E3-12 gives the font resource a font under its id, and `plain-text` names the font of the built-in face in
     // its family.
@@ -235,7 +220,7 @@ describe('fonts by source', () => {
       ['shared-face', 'font-library'],
       ['plain-text', 'bitmap-8x8:corpus-demo:400'],
     ]);
-    expect(await serializeDocument(document, carry)).toBe(text);
+    expect(await serializeV5Document(document, carry)).toBe(text);
     const faces = (sdk: ReturnType<typeof toSdkDocument>) => {
       const named = Object.fromEntries(sdk.elements.map((element) => [element.id, element.fontResource]));
       return {
@@ -251,13 +236,13 @@ describe('fonts by source', () => {
   it('names a face by the id it was read with when the text is pasted into a document without its bytes', async () => {
     const text = readFileSync(new URL('../fixtures/face-beside-font-resource.mbs.json', import.meta.url), 'utf8');
     const carry = emptyCarry();
-    const source = parseDocument(text, carry);
+    const source = parseV5Document(text, carry);
     const target = open('images');
     copyElements(source, ['shared-face'], carry);
     const pasted = pasteElements(undefined, target.carry);
     const document = addElements(pasted.elements, pasted).apply(target.document);
     expect(document.resources.some(({ mediaType }) => mediaType.startsWith('font/'))).toBe(false);
-    const saved = JSON.parse(await serializeDocument(document, target.carry)) as {
+    const saved = JSON.parse(await serializeV5Document(document, target.carry)) as {
       elements: { id: string; fontResource?: string | null }[];
     };
     expect(saved.elements.find(({ id }) => id === pasted.elements[0].id)?.fontResource).toBe('font-library');
@@ -315,7 +300,7 @@ describe('documents stored before E3-07', () => {
     };
     // The model holds no bytes (story E3-20): the reader gives them beside it.
     const texts = new Map<string, string>();
-    const read = storedDocuments.decode(stored, texts);
+    const read = storedV5Documents.decode(stored, texts);
     const upgraded = read.upgraded as ReturnType<typeof toSdkDocument>;
     expect(upgraded.resources.map(({ id }) => id)).toEqual(['r1', 'r2', 'f1']);
     expect(upgraded.elements.map(({ resource, fontResource }) => resource ?? fontResource)).toEqual(['r1', 'r2', 'f1']);
@@ -416,7 +401,7 @@ describe('documents stored before E3-07', () => {
     });
     // The model holds no bytes (story E3-20): the reader gives them beside it.
     const texts = new Map<string, string>();
-    const read = storedDocuments.decode(stored, texts);
+    const read = storedV5Documents.decode(stored, texts);
     const upgraded = read.upgraded as ReturnType<typeof toSdkDocument>;
     expect(upgraded.resources.map(({ id }) => id)).toEqual(['r1', 'r2', 'r3']);
     expect(

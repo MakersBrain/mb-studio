@@ -120,8 +120,8 @@ test('Atelier Products maps bilingual headings without confusing the price and i
   const folder = resolve(import.meta.dirname, '../../integrations/google-sheets');
   const sidebar = readFileSync(resolve(folder, 'addon/Columns.html'), 'utf8');
   const product = JSON.parse(readFileSync(resolve(folder, 'atelier-products.mbs.json'), 'utf8'));
-  const fields = product.fields.map((field: { key: string }) => field.key);
-  const template = { source: 'library', id: 'products', title: product.name, fields };
+  const fields = product.data.fields.map((field: { key: string }) => field.key);
+  const template = { source: 'library', id: 'products', title: product.title, fields };
   const headers = [
     'Référence\nReference',
     'Désignation\nDescription',
@@ -248,28 +248,38 @@ test('pasting CLI values sets a blank batch and a QR expression, and reopening k
 });
 
 const addonOrigin = 'https://addon.example.test';
-const example = () => JSON.parse(template.buffer.toString());
+/** The v6 label files these tests build from the example label, the converted golden of story E3-23. */
+type Label = {
+  title: string;
+  data: { fields: { key: string; label?: string }[] } & Record<string, unknown>;
+  pages: ({ size: { width: number; height: number }; elements: Record<string, unknown>[] } & Record<string, unknown>)[];
+  stories: { id: string; text: string }[];
+  resources?: Record<string, unknown>[];
+} & Record<string, unknown>;
+const example = () => JSON.parse(template.buffer.toString()) as Label;
 /** The example label at another size, in millimetres. */
-const sized = <T extends { media: { width: number; height: number } }>(label: T, width: number, height: number): T => ({
+const sized = (label: Label, width: number, height: number): Label => ({
   ...label,
-  media: {
-    ...label.media,
-    width: width * 1000,
-    height: height * 1000,
-    printableBounds: { x: 0, y: 0, width: width * 1000, height: height * 1000 },
-  },
+  pages: label.pages.map((page, index) =>
+    index ? page : { ...page, size: { width: width * 1000, height: height * 1000 } },
+  ),
 });
-const badge = {
-  ...example(),
-  name: 'Ticket',
-  fields: ['qr', 'color', 'department'].map((key) => ({ key, label: key })),
-  elements: [
-    { ...example().elements[0], data: '{{qr}}' },
-    { ...example().elements[1], text: '{{color}}' },
-    { ...example().elements[2], text: '{{department}}' },
-    { ...example().elements[3], text: '€' },
-  ],
-};
+/**
+ * The example label's QR code and first three text boxes, set to the ticket's fields: its stories (a text box shows a
+ * story) say `{{color}}`, `{{department}}` and `€`; the name's box and story are left out.
+ */
+const badge: Label = (() => {
+  const label = example();
+  const [qr, ...texts] = label.pages[0].elements.slice(0, 4);
+  const shown: Record<string, string> = { ref: '{{color}}', price: '{{department}}', batch: '€' };
+  return {
+    ...label,
+    title: 'Ticket',
+    data: { ...label.data, fields: ['qr', 'color', 'department'].map((key) => ({ key, label: key })) },
+    pages: [{ ...label.pages[0], elements: [{ ...qr, data: '{{qr}}' }, ...texts] }],
+    stories: label.stories.filter((story) => story.id in shown).map((story) => ({ ...story, text: shown[story.id] })),
+  };
+})();
 async function chooseTemplate(page: Page, baseURL: string, fromDrive = false, layout = badge) {
   const sidebar = readFileSync(
     resolve(import.meta.dirname, '../../integrations/google-sheets/addon/Columns.html'),
@@ -307,7 +317,7 @@ async function chooseTemplate(page: Page, baseURL: string, fromDrive = false, la
       .setInputFiles({ ...template, buffer: Buffer.from(JSON.stringify(layout)) });
   if (!fromDrive)
     await expect(
-      picker.getByText(`${layout.media.width / 1000} × ${layout.media.height / 1000} mm · 203 dpi`),
+      picker.getByText(`${layout.pages[0].size.width / 1000} × ${layout.pages[0].size.height / 1000} mm · 203 dpi`),
     ).toBeVisible();
   await expect(picker.getByText('qr · color · department')).toBeVisible();
   await picker.getByRole('button', { name: 'Use this template' }).click();
@@ -500,27 +510,25 @@ async function blackShare(page: Page, x: number, y: number, width: number, heigh
 
 /** The ticket with a black logo under its fields, whose bytes the file carries. */
 function withLogo(logo: Buffer) {
+  return withImage(badge, logo, { x: 750, y: 17_200, width: 10_000, height: 2_500, rotation: 0 });
+}
+
+/** `label` with an image of `png` on top, in `transform`, its bytes in the file. */
+function withImage(label: Label, png: Buffer, transform: Record<string, number>): Label {
+  const sha256 = createHash('sha256').update(png).digest('hex');
   return {
-    ...badge,
-    elements: [
-      ...badge.elements,
+    ...label,
+    pages: [
       {
-        id: 'logo',
-        type: 'image',
-        resource: 'res-logo',
-        transform: { x: 750, y: 17_200, width: 10_000, height: 2_500, rotationMillidegrees: 0 },
-        visible: true,
-        locked: false,
-        zOrder: 4,
+        ...label.pages[0],
+        elements: [
+          ...label.pages[0].elements,
+          { id: 'logo', type: 'image', resource: sha256, fit: 'contain', transform, visible: true, locked: false },
+        ],
       },
     ],
     resources: [
-      {
-        id: 'res-logo',
-        mediaType: 'image/png',
-        sha256: createHash('sha256').update(logo).digest('hex'),
-        dataBase64: logo.toString('base64'),
-      },
+      { sha256, name: 'logo.png', mediaType: 'image/png', byteLength: png.length, dataBase64: png.toString('base64') },
     ],
   };
 }
@@ -630,30 +638,13 @@ test('a template chosen from the library draws its image from the blob store in 
 }) => {
   test.slow();
   const logo = png(40, 10, 0);
-  const pictured = {
-    ...example(),
-    name: 'Pictured',
-    elements: [
-      ...example().elements,
-      {
-        id: 'logo',
-        type: 'image',
-        resource: 'res-logo',
-        transform: { x: 17_500, y: 10_100, width: 12_000, height: 1_800, rotationMillidegrees: 0 },
-        visible: true,
-        locked: false,
-        zOrder: 5,
-      },
-    ],
-    resources: [
-      {
-        id: 'res-logo',
-        mediaType: 'image/png',
-        sha256: createHash('sha256').update(logo).digest('hex'),
-        dataBase64: logo.toString('base64'),
-      },
-    ],
-  };
+  const pictured = withImage({ ...example(), title: 'Pictured' }, logo, {
+    x: 17_500,
+    y: 10_100,
+    width: 12_000,
+    height: 1_800,
+    rotation: 0,
+  });
   // One review opens the template from a file and saves it to the library.
   let frame = await loadDialog(page, baseURL!);
   let popup = context.waitForEvent('page');
@@ -1438,10 +1429,9 @@ test('a Drive layout populates only the isolated review and the library keeps no
   const review = await preview(page, baseURL!);
   expect(mock.scripts).toBe(0);
   const saved = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/product-label.mbs.json'), 'utf8'));
-  saved.extensions['makersbrain.editor:state'] = {
-    id: 'remote-template-id',
-    template: { fields: ['name'], records: [{ name: 'Private row' }, { name: 'Second row' }], currentRecord: 1 },
-  };
+  // The id and the rows of the design it was saved from, which the library never keeps.
+  saved.id = 'remote-template-id';
+  saved.data = { ...saved.data, records: [{ name: 'Private row' }, { name: 'Second row' }], previewRecord: 1 };
   mock.data = JSON.stringify(saved);
   await review.getByRole('button', { name: 'Ouvrir un modèle Drive' }).click();
   await expect(review.locator('canvas')).toHaveCount(9);
@@ -1459,8 +1449,8 @@ test('a Drive layout populates only the isolated review and the library keeps no
   expect(storage.data).not.toMatch(
     /Tasse|Café|DRIVE-BATCH|Synthetic inventory|remote-template-id|Private row|Second row/,
   );
-  expect(storage.data).toContain('"currentRecord":0');
-  expect(storage.data).toContain('"records":[]');
+  // Stored as a v6 document (story E3-23): its data holds no record, and previews the first.
+  expect(storage.data).toContain('"records":[],"previewRecord":0');
   expect(storage.data).not.toContain(testToken);
   expect(mock.requests).toHaveLength(3);
   expect(mock.requests.join(' ')).not.toMatch(/Tasse|Café|DRIVE-BATCH|Synthetic inventory/);
@@ -1518,7 +1508,7 @@ test('a later local selection and discard invalidate pending Drive downloads', a
   await expect.poll(() => mock.requests.length).toBe(2);
   await review.locator('input[type=file]').setInputFiles({
     ...template,
-    buffer: Buffer.from(JSON.stringify({ ...JSON.parse(mock.data), name: 'Modèle local' })),
+    buffer: Buffer.from(JSON.stringify({ ...JSON.parse(mock.data), title: 'Modèle local' })),
   });
   release();
   await expect(review.locator('canvas')).toHaveCount(9);

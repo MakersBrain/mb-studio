@@ -7,8 +7,10 @@
  * A read that fails rejects with its own error, never a package error: after a save to the same file handle, the old
  * `File` throws on every read (`NotReadableError` in Chromium, `AbortError` in Firefox; S7, "Lazy open from disk"),
  * so the caller opens the package again from the new file (`fileHandleSource`), and E3-28's source checks whether the
- * Drive file changed before it reports a refusal.
+ * Drive file changed before it reports a refusal. A `Blob`'s read gives Firefox's as a `NotReadableError`, as Chromium
+ * says (`readFileBytes`, core/resource-data.ts), which the editor reports as `file.changed` (story E3-23).
  */
+import { readFileBytes } from '../../core/resource-data.js';
 
 /** A package's bytes, read in ranges. */
 export interface PackageSource {
@@ -31,7 +33,7 @@ export function blobSource(blob: Blob): BlobPackageSource {
     blob,
     size: blob.size,
     async read(offset, length) {
-      return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());
+      return new Uint8Array(await readFileBytes(blob.slice(offset, offset + length)));
     },
   };
 }

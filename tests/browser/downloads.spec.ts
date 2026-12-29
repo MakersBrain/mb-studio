@@ -11,12 +11,12 @@ test('document fallback preserves serialized UTF-8 bytes and filename', async ({
   const expected = await page.evaluate(async (root) => {
     const { defaultDocument } = await import(`${root}packages/studio-editor/src/model/model.ts`);
     const { saveDocument, serializeDocument } = await import(`${root}packages/studio-editor/src/formats/files.ts`);
-    const { emptyCarry } = await import(`${root}packages/studio-editor/src/core/v5-carry.ts`);
     const document = defaultDocument();
     document.title = 'Étiquettes';
     Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined });
-    await saveDocument(document, emptyCarry());
-    return serializeDocument(document, emptyCarry());
+    // A flat file, which needs no engine to write (story E3-23).
+    await saveDocument(document, { kind: 'flat' });
+    return serializeDocument(document);
   }, `/@fs${root}`);
   const result = await download;
   expect(result.suggestedFilename()).toBe('Étiquettes.mbs.json');

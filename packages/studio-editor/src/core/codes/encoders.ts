@@ -125,8 +125,8 @@ const CODE128 = [
   '2331112',
 ] as const;
 /**
- * Each character's modules, `1` for a bar, a wide element three modules wide as the engine draws it. The engine's
- * table draws `*` as `%`, `$` as `*`, `/` as `$`, `+` as `/` and `%` as `+` (mb-studio-render `codes/barcode.rs`).
+ * Each character's modules, `1` for a bar, a wide element three modules wide, as the engine draws it
+ * (mb-studio-render `codes/barcode.rs`).
  */
 const CODE39: Record<string, string> = {
   '0': '101000111011101',
@@ -254,9 +254,9 @@ export function encodeBarcode(value: string, symbology: 'code128' | 'ean13' | 'u
 
 /**
  * The modules of the data's barcode, left to right, `true` for a bar, each one module wide, as the engine draws them
- * (mb-studio-render's `codes/barcode.rs`, `modules`) but for the five Code 39 characters its table mixes up (`CODE39`).
- * They read `encodeBarcode`'s pattern for its symbology: Code 128's is the widths of its bars and spaces in turn, a
- * bar first, and the others' are their modules, `1` for a bar. Throws as `encodeBarcode` does.
+ * (mb-studio-render's `codes/barcode.rs`, `modules`). They read `encodeBarcode`'s pattern for its symbology: Code
+ * 128's is the widths of its bars and spaces in turn, a bar first, and the others' are their modules, `1` for a bar.
+ * Throws as `encodeBarcode` does.
  */
 export function barcodeModules(value: string, symbology: Parameters<typeof encodeBarcode>[1]): boolean[] {
   const { pattern } = encodeBarcode(value, symbology);

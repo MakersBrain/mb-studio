@@ -3,11 +3,29 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import {
   createDocumentSession,
+  fileChangedSinceText,
+  flatFileGrownText,
+  openedStatus,
   type DocumentSessionDependencies,
 } from '../../../apps/pwa/src/app/document-session.svelte.js';
 import { createEditorStore, defaultDocument, updateDocument, type LabelDocument } from '../src/index.js';
 import { effectScope } from './helpers/runes.svelte.js';
 import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
+import { FileChangedSinceError, SaveCancelledError, type OpenedDocumentFile } from '../src/formats/files.js';
+import type { OpenedPackageFile } from '../src/formats/studio-file.js';
+
+type DocumentFiles = DocumentSessionDependencies['files'];
+/** A flat file `files.open` read, without a handle unless one is given. */
+const opened = (
+  document: LabelDocument,
+  more: Partial<Omit<OpenedDocumentFile, 'document' | 'carry'>> = {},
+): OpenedDocumentFile => ({ kind: 'flat', document, carry: emptyCarry(), name: 'opened.mbs.json', ...more });
+/** A file handle of `name`, whose `getFile` gives a file of that name. */
+const handleOf = (name: string) => ({
+  name,
+  getFile: vi.fn(async () => new File(['saved'], name)),
+  createWritable: vi.fn(),
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -37,10 +55,14 @@ function fixture() {
     saveDocument: vi.fn(async (_document: LabelDocument, _carry: V5Carry) => {}),
     saveTemplate: vi.fn(async () => {}),
   };
-  const files: DocumentSessionDependencies['files'] = {
-    open: vi.fn(async () => ({ document: defaultDocument(), carry: emptyCarry() })),
-    save: vi.fn(async () => undefined),
-  };
+  const files = {
+    open: vi.fn<DocumentFiles['open']>(async () => opened(defaultDocument())),
+    read: vi.fn<DocumentFiles['read']>(async () => opened(defaultDocument())),
+    save: vi.fn<DocumentFiles['save']>(async (_document, { kind }) => ({ kind })),
+    copyResources: vi.fn<DocumentFiles['copyResources']>(async () => ({ stored: [], refused: [] })),
+    reopen: vi.fn<DocumentFiles['reopen']>(async (previous) => previous),
+    close: vi.fn<DocumentFiles['close']>(),
+  } satisfies DocumentFiles;
   const prepare = vi.fn(async (document: LabelDocument) => ({ document }));
   const status = vi.fn();
   /** The order of the engine's `replacing` (story E2-47), its end, and what the file service did. */
@@ -66,7 +88,7 @@ describe('PWA document session', () => {
       f.order.push('picked');
       beforeCheck?.();
       f.order.push('check');
-      return { document: next, carry: emptyCarry() };
+      return opened(next);
     });
     expect(await f.session.open()).toBe(true);
     expect(f.order).toEqual(['picked', 'replacing', 'check', 'ended']);
@@ -157,7 +179,8 @@ describe('PWA document session', () => {
     f.editor.execute(updateDocument({ title: 'new edit' }));
     prepared.resolve({ document: snapshot });
     await saving;
-    expect(f.files.save).toHaveBeenCalledWith(snapshot, carry, undefined);
+    // A new design saves as a package (story E3-23).
+    expect(f.files.save).toHaveBeenCalledWith(snapshot, { kind: 'package' });
     expect(f.database.saveDocument).toHaveBeenCalledWith(snapshot, carry);
     expect(f.editor.document.title).toBe('new edit');
   });
@@ -169,10 +192,10 @@ describe('PWA document session', () => {
     const first = f.session.save();
     await Promise.resolve();
     f.editor.replace(structuredClone(f.editor.document), emptyCarry());
-    write.resolve({ getFile: vi.fn(), createWritable: vi.fn() });
+    write.resolve({ kind: 'package', handle: handleOf('Label.mbs') });
     await first;
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, f.editor.carry, undefined);
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, { kind: 'package' });
   });
 
   it('persists records under a new copy ID even when the template object is unchanged', async () => {
@@ -222,5 +245,551 @@ describe('PWA document session', () => {
     await f.session.save();
     expect(f.status).toHaveBeenCalledWith('write failed');
     expect(f.database.saveDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe('opening and saving v6 files (story E3-23)', () => {
+  /** A package `files.open` read: its open package, which the session keeps until the design is replaced. */
+  const packageFile = (id: string) =>
+    ({ info: { id }, file: new Blob(), slices: new Map() }) as unknown as OpenedPackageFile;
+
+  it('saves a flat file back through its handle, under its name, while it fits', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf' };
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Shelf.mbs.json', handle }));
+    expect(await f.session.open()).toBe(true);
+    expect(f.status).toHaveBeenLastCalledWith('Opened Shelf');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle });
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    // Without a handle, as from Upload, the picker suggests the file's own name.
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Upload.mbs.json' }));
+    await f.session.open(new File(['{}'], 'Upload.mbs.json'));
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', suggestedName: 'Upload.mbs.json' });
+  });
+
+  it('asks before saving a flat file grown past 16 MiB as a .mbs, and saves nothing on Cancel', async () => {
+    const f = fixture();
+    const handle = handleOf('Big.mbs.json');
+    const next = defaultDocument();
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Big.mbs.json', handle }));
+    await f.session.open();
+    const tooLarge = { version: 1, code: 'format.flat_file_too_large', message: 'too large' };
+    f.files.save.mockRejectedValueOnce(tooLarge);
+    await f.session.save();
+    expect(f.session.grownFlatFile).toBe('Big.mbs.json');
+    expect(flatFileGrownText('Big.mbs.json')).toBe(
+      'Big.mbs.json no longer fits in a .mbs.json file (16 MiB). Save it as a Studio design (.mbs)?',
+    );
+    await f.session.answerGrownFlatFile(false);
+    expect(f.session.grownFlatFile).toBeUndefined();
+    expect(f.files.save).toHaveBeenCalledOnce();
+    f.files.save.mockRejectedValueOnce(tooLarge);
+    await f.session.save();
+    // Save as .mbs: a new package, through the picker, not over the flat file.
+    const saved = handleOf('Big.mbs');
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: saved });
+    await f.session.answerGrownFlatFile(true);
+    // One picker, which suggests the file's name as a package's.
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package', suggestedName: 'Big.mbs' });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package', existing: saved });
+  });
+
+  it('says why a file does not open and leaves the open design as it was', async () => {
+    const f = fixture();
+    const before = f.editor.document;
+    f.files.open.mockRejectedValueOnce(new Error('old.mbs.json uses an older Studio format and cannot be opened.'));
+    expect(await f.session.open(new File(['{}'], 'old.mbs.json'))).toBe(false);
+    expect(f.editor.document).toBe(before);
+    expect(f.status).toHaveBeenLastCalledWith('old.mbs.json uses an older Studio format and cannot be opened.');
+  });
+
+  it('says what the editor cannot show yet of the file it opened', () => {
+    const page = defaultDocument().pages[0];
+    const document = { ...defaultDocument(), title: 'Leaflet', pages: [page, { ...page, id: 'p2' }] };
+    expect(openedStatus(document)).toBe(
+      'Opened Leaflet. Showing page 1 of 2. The other pages are kept and saved with the design.',
+    );
+    expect(openedStatus({ ...document, pages: [page], outputs: [] })).toBe(
+      'Opened Leaflet. This design has no thermal output. Its other outputs are kept and saved with it. It cannot be ' +
+        'printed on a label printer yet.',
+    );
+  });
+
+  it('copies a package in the background, opens it again after a save over it, and lets it go when replaced', async () => {
+    const f = fixture();
+    const handle = handleOf('Design.mbs');
+    const first = packageFile('first');
+    const again = packageFile('again');
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', handle, package: first }),
+    );
+    await f.session.open();
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(first, expect.any(AbortSignal));
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle });
+    f.files.reopen.mockResolvedValueOnce(again);
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
+      kind: 'package',
+      existing: handle,
+      opened: first,
+    });
+    // The browser no longer reads the old file: the package opens again from the saved one.
+    expect(handle.getFile).toHaveBeenCalled();
+    expect(f.files.reopen).toHaveBeenCalledWith(first, expect.any(File));
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal));
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
+      kind: 'package',
+      existing: handle,
+      opened: again,
+    });
+    // Another design replaces it: the package closes.
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    expect(f.files.close).toHaveBeenCalledWith(again);
+  });
+
+  it('says an AbortError that is no save cancelled, which a read the browser aborted gives', async () => {
+    const f = fixture();
+    f.files.save.mockRejectedValueOnce(new DOMException('The operation was aborted.', 'AbortError'));
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith('The operation was aborted.');
+  });
+
+  it('stops the copy from the old file at once, and opens the package again before it stores the design', async () => {
+    const f = fixture();
+    const handle = handleOf('Design.mbs');
+    const first = packageFile('first');
+    const again = packageFile('again');
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', handle, package: first }),
+    );
+    // The copy from the opened file runs on until the save stops it.
+    const order: string[] = [];
+    f.files.copyResources.mockImplementation(
+      (pkg, signal) =>
+        new Promise((resolve) => {
+          order.push(`copy ${pkg.info.id}`);
+          signal?.addEventListener('abort', () => {
+            order.push(`stopped ${pkg.info.id}`);
+            resolve({ stored: [], refused: [] });
+          });
+        }),
+    );
+    await f.session.open();
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8 });
+    f.files.reopen.mockImplementationOnce(async () => {
+      order.push('reopen');
+      return again;
+    });
+    f.database.saveDocument.mockImplementationOnce(async () => void order.push('store'));
+    await f.session.save();
+    // The storage checks the bytes it has not from the saved file, which the package opened again reads.
+    expect(order).toEqual(['copy first', 'stopped first', 'reopen', 'store', 'copy again']);
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+  });
+
+  it('lets the package opened again go where the design is replaced, or saved again, while it opens or fails', async () => {
+    for (const [meanwhile, outcome] of [
+      ['replaced', 'opens'],
+      ['saved again', 'opens'],
+      ['replaced', 'fails'],
+      ['saved again', 'fails'],
+    ] as const) {
+      const label = `${meanwhile}, ${outcome}`;
+      const f = fixture();
+      const handle = handleOf('Design.mbs');
+      const first = packageFile('first');
+      const again = packageFile('again');
+      const third = packageFile('third');
+      const design = { ...defaultDocument(), title: 'Design' };
+      f.files.open.mockResolvedValueOnce(
+        opened(design, { kind: 'package', name: 'Design.mbs', handle, package: first }),
+      );
+      await f.session.open();
+      let settle!: { resolve: (opened: OpenedPackageFile) => void; reject: (error: unknown) => void };
+      const reopen = new Promise<OpenedPackageFile>((resolve, reject) => (settle = { resolve, reject }));
+      f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+      f.files.reopen.mockReturnValueOnce(reopen).mockResolvedValueOnce(third);
+      const saving = f.session.save();
+      await vi.waitFor(() => expect(f.files.reopen).toHaveBeenCalledTimes(1));
+      if (meanwhile === 'replaced') {
+        f.editor.replace(defaultDocument(), emptyCarry());
+        flushSync();
+      } else await f.session.save();
+      f.status.mockClear();
+      f.database.saveDocument.mockClear();
+      if (outcome === 'opens') settle.resolve(again);
+      else settle.reject(new DOMException('The file could not be read.', 'NotReadableError'));
+      await saving;
+      if (outcome === 'opens') expect(f.files.close, label).toHaveBeenCalledWith(again);
+      expect(f.files.copyResources, label).not.toHaveBeenCalledWith(again, expect.anything());
+      expect(f.status, label).not.toHaveBeenCalled();
+      if (meanwhile === 'replaced') {
+        // The library keeps the design the file was written for.
+        expect(f.database.saveDocument, label).toHaveBeenCalledWith(design, expect.anything());
+        continue;
+      }
+      // The later save's package stays linked, and the later save stores: the next save writes from its package.
+      expect(f.database.saveDocument, label).not.toHaveBeenCalled();
+      await f.session.save();
+      expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
+        kind: 'package',
+        existing: handle,
+        modified: 8,
+        opened: third,
+      });
+    }
+  });
+
+  it("passes the file's time back on a save to its handle, and keeps the time the save gives", async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf' };
+    f.files.open.mockResolvedValueOnce(opened(next, { name: 'Shelf.mbs.json', handle, modified: 5 }));
+    await f.session.open();
+    f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 9 });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 5 });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 9 });
+  });
+
+  it('asks before saving over a file changed since, and writes nothing until it is answered (question 20)', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf tags' };
+    const first = { size: 5, sha256: 'a'.repeat(64) };
+    f.files.open.mockResolvedValueOnce(
+      opened(next, { name: 'Shelf tags.mbs.json', handle, modified: 5, fingerprint: first }),
+    );
+    await f.session.open();
+    const checked = { kind: 'flat', existing: handle, modified: 5, fingerprint: first };
+    const refuse = () => f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs.json'));
+    refuse();
+    f.status.mockClear();
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, checked);
+    expect(f.session.changedFile).toBe('Shelf tags.mbs.json');
+    expect(fileChangedSinceText('Shelf tags.mbs.json')).toBe(
+      'Shelf tags.mbs.json has changed since you opened or last saved it here. Replace it with this design and lose those changes, or save this design as a new file?',
+    );
+    // Nothing written, nothing said, and the design is not marked saved.
+    expect(f.database.saveDocument).not.toHaveBeenCalled();
+    expect(f.status).not.toHaveBeenCalled();
+    // Cancel: no save, and the next Save checks against the same time and content.
+    await f.session.answerChangedFile('cancel');
+    expect(f.session.changedFile).toBeUndefined();
+    expect(f.files.save).toHaveBeenCalledOnce();
+    refuse();
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, checked);
+    // Replace: once through the same handle, unchecked; the new time and content are kept for the next Save.
+    const replaced = { size: 9, sha256: 'b'.repeat(64) };
+    f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 8, fingerprint: replaced });
+    await f.session.answerChangedFile('replace');
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle });
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, { ...checked, modified: 8, fingerprint: replaced });
+  });
+
+  it('stores the design a file was written for, though another design replaced it during the write', async () => {
+    const f = fixture();
+    const saved = { ...defaultDocument(), title: 'Original file' };
+    f.editor.replace(saved, emptyCarry());
+    flushSync();
+    const write = deferred<Awaited<ReturnType<typeof f.files.save>>>();
+    vi.mocked(f.files.save).mockReturnValueOnce(write.promise);
+    const first = f.session.save();
+    await Promise.resolve();
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    write.resolve({ kind: 'flat', handle: handleOf('Label.mbs.json'), modified: 8 });
+    await first;
+    expect(f.database.saveDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Original file' }),
+      expect.anything(),
+    );
+    expect(f.status).not.toHaveBeenCalledWith('Saved');
+    // The design that replaced it is linked to no file: its Save opens the picker.
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, { kind: 'package' });
+  });
+
+  it('keeps the time and content a save wrote where the storage then fails, so the next Save writes without asking', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs.json');
+    const next = { ...defaultDocument(), title: 'Shelf tags' };
+    const first = { size: 5, sha256: 'a'.repeat(64) };
+    f.files.open.mockResolvedValueOnce(
+      opened(next, { name: 'Shelf tags.mbs.json', handle, modified: 5, fingerprint: first }),
+    );
+    await f.session.open();
+    const written = { size: 9, sha256: 'b'.repeat(64) };
+    f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 8, fingerprint: written });
+    // The site's storage is full, or blocked: the file holds the design all the same.
+    f.database.saveDocument.mockRejectedValueOnce(
+      new DOMException('The quota has been exceeded.', 'QuotaExceededError'),
+    );
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith('Saved. Autosave unavailable: The quota has been exceeded.');
+    // The next Save compares with what the save wrote: it writes, and asks nothing.
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, {
+      kind: 'flat',
+      existing: handle,
+      modified: 8,
+      fingerprint: written,
+    });
+    expect(f.session.changedFile).toBeUndefined();
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    // The browser's words for a file it no longer reads are never shown: the file changed, as E3-28 says.
+    f.database.saveDocument.mockRejectedValueOnce(
+      new DOMException(
+        'The requested file could not be read, typically due to permission problems.',
+        'NotReadableError',
+      ),
+    );
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith(
+      'Saved. Autosave unavailable: The file changed while loading. Open it again.',
+    );
+  });
+
+  it('keeps the link a save made where the package then fails to open again', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs');
+    const pkg = packageFile('first');
+    const first = { size: 5, sha256: 'a'.repeat(64) };
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), {
+        kind: 'package',
+        name: 'Shelf tags.mbs',
+        handle,
+        modified: 5,
+        fingerprint: first,
+        package: pkg,
+      }),
+    );
+    await f.session.open();
+    const written = { size: 9, sha256: 'b'.repeat(64) };
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8, fingerprint: written });
+    f.files.reopen.mockRejectedValueOnce(new DOMException('The file could not be read.', 'NotReadableError'));
+    f.database.saveDocument.mockClear();
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith('The file changed while loading. Open it again.');
+    // The design is stored all the same, and no copy starts.
+    expect(f.database.saveDocument).toHaveBeenCalledOnce();
+    expect(f.files.copyResources).toHaveBeenCalledTimes(1);
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(expect.anything(), {
+      kind: 'package',
+      existing: handle,
+      modified: 8,
+      fingerprint: written,
+      opened: pkg,
+    });
+  });
+
+  it('forgets the changed-file question once another design replaces the linked one', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs.json');
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), {
+        name: 'Shelf tags.mbs.json',
+        handle,
+        modified: 5,
+        fingerprint: { size: 1, sha256: '' },
+      }),
+    );
+    await f.session.open();
+    f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs.json'));
+    await f.session.save();
+    expect(f.session.changedFile).toBe('Shelf tags.mbs.json');
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    expect(f.session.changedFile).toBeUndefined();
+  });
+
+  it('saves a copy next to a changed file, and links the design to it; a closed picker says nothing', async () => {
+    const f = fixture();
+    const handle = handleOf('Shelf tags.mbs');
+    const next = defaultDocument();
+    f.files.open.mockResolvedValueOnce(
+      opened(next, {
+        kind: 'package',
+        name: 'Shelf tags.mbs',
+        handle,
+        modified: 5,
+        fingerprint: { size: 1, sha256: '' },
+      }),
+    );
+    await f.session.open();
+    f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs'));
+    await f.session.save();
+    f.status.mockClear();
+    // The picker closed without a choice: nothing written, and the status line stays.
+    f.files.save.mockRejectedValueOnce(
+      new SaveCancelledError(new DOMException('The user aborted a request.', 'AbortError')),
+    );
+    await f.session.answerChangedFile('copy');
+    const copy = { kind: 'package', suggestedName: 'Shelf tags copy.mbs', startIn: handle };
+    expect(f.files.save).toHaveBeenLastCalledWith(next, copy);
+    expect(f.status).not.toHaveBeenCalled();
+    expect(f.session.changedFile).toBeUndefined();
+    // Save as…, then Save: the design saves to the new file, with its time, and never to the changed one.
+    f.files.save.mockRejectedValueOnce(new FileChangedSinceError('Shelf tags.mbs'));
+    await f.session.save();
+    const saved = handleOf('Shelf tags copy.mbs');
+    f.files.save.mockResolvedValueOnce({
+      kind: 'package',
+      handle: saved,
+      modified: 7,
+      fingerprint: { size: 2, sha256: '' },
+    });
+    await f.session.answerChangedFile('copy');
+    expect(f.files.save).toHaveBeenLastCalledWith(next, copy);
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(next, {
+      kind: 'package',
+      existing: saved,
+      modified: 7,
+      fingerprint: { size: 2, sha256: '' },
+    });
+  });
+
+  it('opens a package again where the worker that held it stopped, and never says it closed', async () => {
+    const closed = { version: 1 as const, code: 'package.closed', message: 'The package is no longer open.' };
+    const f = fixture();
+    const first = packageFile('first');
+    const again = packageFile('again');
+    f.files.copyResources.mockRejectedValueOnce(closed);
+    f.files.reopen.mockResolvedValueOnce(again);
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    // The same file opens again in the next worker, and the copy goes on from there.
+    await vi.waitFor(() => expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal)));
+    expect(f.files.reopen).toHaveBeenCalledWith(first, first.file);
+    f.files.save.mockResolvedValueOnce({ kind: 'package' });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
+      kind: 'package',
+      suggestedName: 'Design.mbs',
+      opened: again,
+    });
+    // A worker that stops again is said as any stopped call is.
+    const g = fixture();
+    g.files.copyResources.mockRejectedValue(closed);
+    g.files.reopen.mockResolvedValueOnce(again);
+    g.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await g.session.open();
+    await vi.waitFor(() => expect(g.status).toHaveBeenLastCalledWith('The label engine stopped. Try again.'));
+    expect(g.files.reopen).toHaveBeenCalledOnce();
+    for (const call of [...f.status.mock.calls, ...g.status.mock.calls])
+      expect(call[0]).not.toContain('no longer open');
+  });
+
+  it('saves with the package the copy opened again while the save was being prepared', async () => {
+    const closed = { version: 1 as const, code: 'package.closed', message: 'The package is no longer open.' };
+    const f = fixture();
+    const first = packageFile('first');
+    const again = packageFile('again');
+    const gate = deferred<void>();
+    f.prepare.mockImplementationOnce(async (document: LabelDocument) => {
+      await gate.promise;
+      return { document };
+    });
+    let fail!: (error: unknown) => void;
+    f.files.copyResources.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    f.files.reopen.mockResolvedValueOnce(again);
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    const saving = f.session.save();
+    fail(closed);
+    await vi.waitFor(() => expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal)));
+    gate.resolve();
+    await saving;
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, expect.objectContaining({ opened: again }));
+  });
+
+  it('stops the background copy once another design replaces the one it copies', async () => {
+    const f = fixture();
+    let signal: AbortSignal | undefined;
+    f.files.copyResources.mockImplementationOnce(async (_opened, given) => {
+      signal = given;
+      return new Promise(() => {});
+    });
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: packageFile('first') }),
+    );
+    await f.session.open();
+    expect(signal?.aborted).toBe(false);
+    f.editor.replace(defaultDocument(), emptyCarry());
+    flushSync();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('opens the package again from the saved file where a save over it, after an Upload, made the old one unreadable', async () => {
+    const f = fixture();
+    // Opened through Upload: no handle. Its File no longer reads once the save picker writes over it.
+    let reads = true;
+    const file = {
+      slice: () => ({
+        arrayBuffer: async () => {
+          if (reads) return new ArrayBuffer(1);
+          throw new DOMException('The file could not be read.', 'NotReadableError');
+        },
+      }),
+    } as unknown as Blob;
+    const first = { info: { id: 'first' }, file, slices: new Map() } as unknown as OpenedPackageFile;
+    const again = packageFile('again');
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    // Saved to another file: the old one still reads, and stays the package.
+    const other = handleOf('Other.mbs');
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: other });
+    await f.session.save();
+    expect(f.files.reopen).not.toHaveBeenCalled();
+    // Saved over the file it came from, picked again: the package opens from what the save wrote.
+    const picked = handleOf('Design.mbs');
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: picked });
+    f.files.reopen.mockResolvedValueOnce(again);
+    reads = false;
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Design.mbs', package: first }),
+    );
+    await f.session.open();
+    await f.session.save();
+    expect(picked.getFile).toHaveBeenCalled();
+    expect(f.files.reopen).toHaveBeenCalledWith(first, expect.any(File));
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal));
+  });
+
+  it('says so when a resource of the package is refused in the background', async () => {
+    const f = fixture();
+    const refusal = { version: 1 as const, code: 'package.resource_hash', message: 'hash' };
+    f.files.copyResources.mockResolvedValueOnce({ stored: [], refused: [{ sha256: 'a'.repeat(64), error: refusal }] });
+    f.files.open.mockResolvedValueOnce(
+      opened(defaultDocument(), { kind: 'package', name: 'Damaged.mbs', package: packageFile('damaged') }),
+    );
+    await f.session.open();
+    await vi.waitFor(() =>
+      expect(f.status).toHaveBeenLastCalledWith(
+        "Could not open Damaged.mbs: A resource entry's bytes do not hash to its name.",
+      ),
+    );
   });
 });

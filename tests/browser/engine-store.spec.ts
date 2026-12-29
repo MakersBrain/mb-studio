@@ -6,8 +6,9 @@ import { expect, test, type Page, type Worker } from '@playwright/test';
  * the memory the first one's images took. WebAssembly memory never shrinks: what the worker's Studio module holds is
  * read as the E2-42 harness's `store` mode reads it, the bytes of its memory (`__mbStudioMemory`, test mode only), and
  * each document's growth is counted from the memory before the first. Each document is opened as a user opens a file:
- * through the File menu's Upload input, so the app checks it (`validateCanonical`, which puts its resources) before it
- * replaces the open one. The app tells the engine to stop keeping the open document first (`replacingEngineDocument`).
+ * through the File menu's Upload input, as a v6 flat file, so the app checks it (`validate`, which puts its resources in
+ * the module) before it replaces the open one. The app tells the engine to stop keeping the open document first
+ * (`replacingEngineDocument`).
  *
  * The images are those of the E2-42 record scaled to what a file may hold: the module checks a file in at most 16 MiB
  * of JSON, the base64 of its images included, so each document has 20 images of 12,000,000 bytes in all (16,000,000
@@ -24,8 +25,6 @@ async function openApp(page: Page): Promise<Worker> {
   await page.evaluate(
     async ({ base }) => {
       const { defaultDocument } = await import(`${base}packages/studio-editor/dist/model/index.js`);
-      const { serializeDocument } = await import(`${base}packages/studio-editor/dist/formats/index.js`);
-      const { emptyCarry } = await import(`${base}packages/studio-editor/dist/core/index.js`);
       const hex = (bytes: ArrayBuffer) =>
         [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
       /** A document of images of `sizes`, the bytes of each a sequence of `seed` and its index. */
@@ -57,9 +56,13 @@ async function openApp(page: Page): Promise<Worker> {
         }
         return document;
       };
-      /** Opens a file of a document of `sizes` in the editor, as Upload does; gives the resources the worker put. */
+      /**
+       * Opens a flat file of a document of `sizes` in the editor, as Upload does; gives the calls of the worker that
+       * checked it, each of which put the file's resources in the module. The images are no element's: the file is
+       * written as it is, since the editor's writer leaves out a resource nothing uses.
+       */
       const open = async (sizes: number[], seed: number) => {
-        const text = await serializeDocument(await make(sizes, seed), emptyCarry());
+        const text = JSON.stringify(await make(sizes, seed));
         const input = document.querySelector<HTMLInputElement>('input[type=file][accept*=".mbs.json"]')!;
         const files = new DataTransfer();
         files.items.add(new File([text], `e2-47-${seed}.mbs.json`, { type: 'application/json' }));
@@ -72,7 +75,7 @@ async function openApp(page: Page): Promise<Worker> {
           if (performance.now() - started > 60_000) throw new Error(`Not opened: ${footer()}`);
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        return window.__mbPerf!.worker.filter((name) => name === 'putResource').length;
+        return window.__mbPerf!.worker.filter((name) => name === 'validate').length;
       };
       (window as unknown as { __e247: { open: typeof open } }).__e247 = { open };
     },
@@ -117,11 +120,11 @@ test.describe('the engine keeps only the open documents resources (E2-47)', () =
   test('a document that replaces another takes at most 10 % more memory than the first took', async ({ page }) => {
     const worker = await openApp(page);
     const base = await memory(worker);
-    expect(await open(page, MIXED, 1)).toBe(20);
+    expect(await open(page, MIXED, 1)).toBe(1);
     const first = (await memory(worker)) - base;
     expect(first).toBeGreaterThanOrEqual(TOTAL);
     // The same sizes in reverse order, other images: the list goes first, so the first document's are freed.
-    expect(await open(page, [...MIXED].reverse(), 2)).toBe(20);
+    expect(await open(page, [...MIXED].reverse(), 2)).toBe(1);
     const second = (await memory(worker)) - base;
     test.info().annotations.push({
       type: 'memory',
@@ -142,7 +145,7 @@ test.describe('the engine keeps only the open documents resources (E2-47)', () =
     ];
     const growth: number[] = [];
     for (let step = 0; step < 20; step++) {
-      expect(await open(page, orders[step % 4](mixedSizes(20, TOTAL, 42 + step)), step + 1)).toBe(20);
+      expect(await open(page, orders[step % 4](mixedSizes(20, TOTAL, 42 + step)), step + 1)).toBe(1);
       growth.push((await memory(worker)) - base);
     }
     const max = Math.max(...growth);

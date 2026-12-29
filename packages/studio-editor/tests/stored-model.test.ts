@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { activePage, type ShapeElement } from '../src/model/model.js';
 import { storedDefault } from './helpers/stored.js';
-import { storedDocuments } from '../src/formats/files.js';
+import { storedV5Documents } from '../src/formats/v5-file.js';
 import { readStoredEntry } from '../src/formats/stored-model.js';
 import { toSdkDocument } from '../src/engine/sdk-document.js';
 
@@ -84,7 +84,7 @@ describe('entries stored before E3-07 with code elements (story E3-08)', () => {
   });
 
   it('convert to the v5 file the writer before E3-08 wrote, and open with the v6 names', () => {
-    const { document, upgraded } = storedDocuments.decode(storedEntry());
+    const { document, upgraded } = storedV5Documents.decode(storedEntry());
     const file = upgraded as { elements: Record<string, unknown>[]; extensions: Record<string, unknown> };
     expect(file.elements.slice(0, 3)).toMatchObject([
       { id: 'upc', type: 'barcode', data: '036000291452', symbology: 'upc-a', humanReadable: false },
@@ -163,7 +163,7 @@ describe('entries stored before E3-07 in millimetres, degrees and fractions (sto
 
   it('convert to the v5 file the writer before E3-10 wrote, the thermal fallback in the stored units', () => {
     const entry = unroundedEntry();
-    const { document, carry, upgraded } = storedDocuments.decode(entry);
+    const { document, carry, upgraded } = storedV5Documents.decode(entry);
     const file = upgraded as {
       elements: Record<string, unknown>[];
       resources: { id: string; dataBase64: string }[];
@@ -288,7 +288,7 @@ describe('entries stored before E3-07 with paints in the v4 form (story E3-11)',
 
   it('convert to the v5 file the writer before E3-11 wrote, the colours as stored', () => {
     const entry = paintedEntry();
-    const { upgraded } = storedDocuments.decode(entry);
+    const { upgraded } = storedV5Documents.decode(entry);
     const file = upgraded as {
       resources: { id: string; dataBase64: string }[];
       extensions: Record<string, { elements: Record<string, { fallback: Record<string, unknown> }> }>;
@@ -412,7 +412,7 @@ describe('entries stored before E3-07 with the media of version 4 (story E3-14)'
   });
 
   it('convert to the v5 file the writer before E3-14 wrote, whose media the next save writes again', () => {
-    const { document, upgraded, carry } = storedDocuments.decode(mediaEntry());
+    const { document, upgraded, carry } = storedV5Documents.decode(mediaEntry());
     const file = upgraded as {
       media: Record<string, unknown>;
       extensions: Record<string, Record<string, unknown>>;

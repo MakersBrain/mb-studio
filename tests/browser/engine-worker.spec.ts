@@ -145,10 +145,11 @@ test('no document call runs on the main thread', async ({ page }) => {
   const results = await page.evaluate(
     async ({ base, source }) => {
       const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
-      const { fromSdkDocument } = await import(`${base}packages/studio-editor/dist/engine/index.js`);
+      // The product label is a v6 file since story E3-23: its document, its resources carrying their bytes.
+      const { fromV6Document } = await import(`${base}packages/studio-editor/dist/core/index.js`);
       const { defaultDocument } = await import(`${base}packages/studio-editor/dist/model/index.js`);
       const sdk = await loadPrinterSdk();
-      const label = fromSdkDocument(source);
+      const label = fromV6Document(source);
       const materialized = await sdk.materializeRecord(defaultDocument(), {});
       const measured = await sdk.measure!(label);
       const png = await sdk.exportPng(label);
@@ -212,9 +213,10 @@ test('the PDF module loads in the worker on the first PDF import, and never on t
   const exported = await page.evaluate(
     async ({ base, source }) => {
       const { loadPrinterSdk } = await import('/src/app/printer-sdk.js');
-      const { fromSdkDocument } = await import(`${base}packages/studio-editor/dist/engine/index.js`);
+      // The product label is a v6 file since story E3-23: its document, its resources carrying their bytes.
+      const { fromV6Document } = await import(`${base}packages/studio-editor/dist/core/index.js`);
       const sdk = await loadPrinterSdk();
-      const label = fromSdkDocument(source);
+      const label = fromV6Document(source);
       await sdk.validate(label);
       await sdk.exportPng(label);
       await sdk.exportPdf([label]);
@@ -291,17 +293,10 @@ test('a print renders and plans in the worker, as in one host, and the inline st
       const inline = engine.createPrinterSdk(studio, printers);
       const sdk = await loadPrinterSdk();
       const perf = window.__mbPerf!;
-      // Since E3-20 the file's bytes go to the map `fromSdkDocument` is given, for the editor's index: here the label
-      // carries them itself, as a caller outside the editor gives them.
-      const texts = new Map<string, string>();
-      const read = engine.fromSdkDocument(source, undefined, texts);
-      const label = {
-        ...read,
-        resources: read.resources.map((resource: { sha256: string }) => ({
-          ...resource,
-          dataBase64: texts.get(resource.sha256),
-        })),
-      };
+      // The product label, a v6 file since story E3-23, carries its bytes itself, as a caller outside the editor gives
+      // them.
+      const { fromV6Document } = await import(`${base}packages/studio-editor/dist/core/index.js`);
+      const label = fromV6Document(source);
       const definitions = await sdk.printerDefinitions();
       // A printer whose head is wide enough for the label, and a Brother one for the batch.
       const settled = await Promise.allSettled(
@@ -1871,18 +1866,10 @@ test('each resource goes to the worker and its module once: a later call of the 
       const inline = engine.createPrinterSdk(studio, printers);
       const sdk = await loadPrinterSdk();
       const perf = window.__mbPerf!;
-      // Since E3-20 the file's bytes go to the map `fromSdkDocument` is given, for the editor's index: here the label
-      // carries them itself, as a caller outside the editor gives them, and the worker's resource store strips and
-      // restores them (E2-46).
-      const texts = new Map<string, string>();
-      const read = engine.fromSdkDocument(source, undefined, texts);
-      const label = {
-        ...read,
-        resources: read.resources.map((resource: { sha256: string }) => ({
-          ...resource,
-          dataBase64: texts.get(resource.sha256),
-        })),
-      };
+      // The product label, a v6 file since story E3-23, carries its bytes itself, as a caller outside the editor gives
+      // them, and the worker's resource store strips and restores them (E2-46).
+      const { fromV6Document } = await import(`${base}packages/studio-editor/dist/core/index.js`);
+      const label = fromV6Document(source);
       const record = (index: number) => ({
         name: `Produit ${index}`,
         price: '12.50',

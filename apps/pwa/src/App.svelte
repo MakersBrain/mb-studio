@@ -29,6 +29,9 @@
     printCurrentLabel,
     serializeDocument,
     studioFileName,
+    hasThermalOutput,
+    NO_THERMAL_OUTPUT,
+    STUDIO_FILE_ACCEPT,
     Modal,
     Menu,
     updateDocument,
@@ -55,6 +58,7 @@
     setStudioServices,
   } from '@makersbrain/studio-editor';
   import { createApp } from './app/create-app.svelte.js';
+  import { fileChangedSinceText, flatFileGrownText, type ChangedFileAnswer } from './app/document-session.svelte.js';
   import { createIntegrationHost, type IntegrationSlot } from './app/integrations.svelte.js';
   import { createRoutes } from './app/routes.svelte.js';
   import { openDataFile } from './data/files.js';
@@ -66,7 +70,8 @@
   import ReviewView from './review/ReviewView.svelte';
   import StorageSync from './storage/StorageSync.svelte';
   import { dataFileAccept } from '@makersbrain/studio-editor/data';
-  import { sdkBuildLabel, sdkBuildTitle } from '@makersbrain/studio-editor/engine';
+  import { formatSwitchNotice } from '@makersbrain/studio-editor/persistence';
+  import { isEngineError, sdkBuildLabel, sdkBuildTitle } from '@makersbrain/studio-editor/engine';
   const original = createEditorStore(defaultDocument());
   function changeCount(row: number, value: string) {
     const template = editor.document.data;
@@ -112,6 +117,7 @@
   // `editor`, `routes` and the callbacks below are declared later, so createApp must not call them synchronously.
   const app = createApp({
     editor: original,
+    buildTag: __MB_BUILD_TAG__,
     workingCopy: () => routes.workingCopy,
     status: statusLine,
     prepare: (document) => prepareCurrent(true, selectedPrinterDefinition, document),
@@ -208,11 +214,16 @@
     !!selectedPrinterDefinition && !!integrations.printTarget(selectedRoute.id)?.ready(selectedPrinterDefinition),
   );
   const primaryPrintLabel = $derived(queued ? 'Queue print' : 'Print');
+  /**
+   * Why Print is disabled, as its title: the continuous settings' error, or, until E3-38 adds a thermal output to a
+   * design, a design without one (story E3-23), which Export still writes.
+   */
+  const printBlocked = $derived(outputSettingsError || (hasThermalOutput(editor.document) ? '' : NO_THERMAL_OUTPUT));
   /** From Home, a graphic or font starts a blank design with it, and a template opens as a copy. */
   async function insertFromHome({ item, source, content, profile }: AssetInsertRequest) {
     if (content.kind === 'template') {
       const carry = content.carry ? cloneCarry(content.carry) : emptyCarry();
-      editor.replace(templateDocument(content.document, item.title, carry), carry);
+      editor.replace(templateDocument(content.document, item.title), carry);
       routes.dismissHomeAssets();
       routes.leaveHome();
       status = `Opened ${item.title} as a new design.`;
@@ -236,7 +247,12 @@
   onMount(() => {
     const update = () => (updateAvailable = true);
     window.addEventListener('mb-pwa-update', update);
-    void app.start();
+    // After the clear of story E3-24, Home tells the user once why the designs kept here are gone. A start that waited
+    // (another tab held the database) leaves alone work begun meanwhile: Home shows the notice when next opened.
+    const before = editor.document;
+    void app.start().then(() => {
+      if (app.formatSwitchPending && !routes.home && !routes.launch && editor.document === before) routes.openHome();
+    });
     return () => {
       app.dispose();
       window.removeEventListener('mb-pwa-update', update);
@@ -283,6 +299,14 @@
   function persistPreferences() {
     void app.savePreferences();
   }
+  /** Answers the question of a file changed since it was opened or saved (story E3-23, question 20). */
+  function answerChangedFile(answer: ChangedFileAnswer) {
+    session.answerChangedFile(answer).catch(() => {});
+  }
+  /** Answers the question of a flat file grown past 16 MiB (story E3-23); the save says in the status how it went. */
+  function answerGrownFlatFile(saveAsPackage: boolean) {
+    session.answerGrownFlatFile(saveAsPackage).catch(() => {});
+  }
   const saveState = $derived(integrations.saveState);
   async function open(event?: Event) {
     await session.open((event?.currentTarget as HTMLInputElement)?.files?.[0]);
@@ -316,17 +340,21 @@
   async function save() {
     await session.save();
   }
+  /** Export flat JSON (story E3-23, plan 5.1): the design as a v6 `.mbs.json`, refused over 16 MiB. */
   async function exportJson() {
     try {
       const prepared = await prepareCurrent(true);
-      const filename = studioFileName(editor.document.title);
-      downloadBytes(new TextEncoder().encode(await serializeDocument(prepared.document, editor.carry)), {
+      const filename = studioFileName(editor.document.title, '', 'flat');
+      downloadBytes(new TextEncoder().encode(await serializeDocument(prepared.document)), {
         filename,
         mimeType: 'application/json',
       });
-      status = 'Exported JSON.';
+      status = 'Exported flat JSON.';
     } catch (error) {
-      status = message(error);
+      status =
+        isEngineError(error) && error.code === 'format.flat_file_too_large'
+          ? 'This design is larger than 16 MiB. Save it as a Studio design (.mbs) instead.'
+          : message(error);
     }
   }
   async function prepareCurrent(
@@ -433,6 +461,10 @@
   }
   async function print() {
     if (printing) return;
+    if (!hasThermalOutput(editor.document)) {
+      status = NO_THERMAL_OUTPUT;
+      return;
+    }
     printing = true;
     progress = undefined;
     try {
@@ -608,7 +640,7 @@
         currentCarry={editor.carry}
         accept={dataFileAccept}
         openFile={openDataFile}
-        openTemplate={(file) => files.open(file)}
+        openTemplate={(file) => files.read(file)}
         onCancel={routes.returnToDesign}
         onApply={routes.useData}
         {...integrations.props.data}
@@ -650,6 +682,8 @@
       onAssets={() => routes.openHomeAssets('graphic')}
       onTemplates={() => routes.openHomeAssets('template')}
       loadStock={async () => loadStockGroups(await ensureSdk(), printers, printerId)}
+      notice={app.formatSwitchPending ? formatSwitchNotice : undefined}
+      onNotice={app.dismissFormatSwitch}
       {...integrations.props.home}
     >
       {#snippet brand()}<BrandLockup product="Studio" href="./" />{/snippet}
@@ -674,20 +708,18 @@
               {#if routes.workingCopy}
                 <button onclick={() => saveCopy(false)}>Save template</button>
                 <button onclick={() => saveCopy(true)}>Save with records</button>
-                <button onclick={exportJson} disabled={!!outputSettingsError}>Export JSON with records</button>
+                <button onclick={exportJson} disabled={!!outputSettingsError}>Export flat JSON with records</button>
                 <button onclick={routes.endData}>Return to original</button>
               {:else}
                 <button onclick={routes.openHome} title="Start a new design from Home">New</button>
                 <hr />
                 <button onclick={() => open()}>Open picker</button>
-                <label class="file"
-                  >Upload<input type="file" accept=".mbs.json,.json,application/json" onchange={open} /></label
-                >
+                <label class="file">Upload<input type="file" accept={STUDIO_FILE_ACCEPT} onchange={open} /></label>
                 <button onclick={save} disabled={!!outputSettingsError} title={outputSettingsError || undefined}
                   >Save</button
                 >
                 <button onclick={exportJson} disabled={!!outputSettingsError} title={outputSettingsError || undefined}
-                  >Export JSON</button
+                  >Export flat JSON</button
                 >
                 {@render parts('file-menu')}
               {/if}
@@ -727,9 +759,8 @@
           {#snippet menuEnd()}<Menu label="Print">
               <button
                 onclick={print}
-                disabled={printing || !printAvailable || !!outputSettingsError}
-                title={outputSettingsError || undefined}
-                >{primaryPrintLabel} current label via {selectedRoute.label}</button
+                disabled={printing || !printAvailable || !!printBlocked}
+                title={printBlocked || undefined}>{primaryPrintLabel} current label via {selectedRoute.label}</button
               >
               <button onclick={() => routes.openReview('print')}>Batch printing…</button>
               <button onclick={() => routes.openReview('sheet')}>Label sheet…</button>
@@ -762,8 +793,8 @@
             <button
               class="primary"
               onclick={print}
-              disabled={printing || !printAvailable || !!outputSettingsError}
-              title={outputSettingsError || undefined}>{primaryPrintLabel}</button
+              disabled={printing || !printAvailable || !!printBlocked}
+              title={printBlocked || undefined}>{primaryPrintLabel}</button
             >
           {/snippet}
           {#snippet sidebar()}{#if sdk}<DirectPrintPanel
@@ -815,7 +846,7 @@
               <button onclick={exportPrintImage}>Export print PNG</button>
               <button onclick={exportSvgFile}>Export SVG</button>
               <button onclick={exportJson} disabled={!!outputSettingsError} title={outputSettingsError || undefined}
-                >{routes.workingCopy ? 'Export JSON with records' : 'Export JSON'}</button
+                >{routes.workingCopy ? 'Export flat JSON with records' : 'Export flat JSON'}</button
               >
             </div>
           </div>
@@ -832,6 +863,33 @@
         >{:else}<span title="Studio SDK and Printer SDK (WebAssembly)">sdk-loading</span>{/if}</span
     >
   </footer>
+  <Modal
+    open={!!session.grownFlatFile}
+    title="Save"
+    describedBy="grown-flat-file"
+    onClose={() => answerGrownFlatFile(false)}
+  >
+    <p id="grown-flat-file">{flatFileGrownText(session.grownFlatFile ?? '')}</p>
+    {#snippet footer()}
+      <button type="button" onclick={() => answerGrownFlatFile(false)}>Cancel</button>
+      <button type="button" class="primary" data-autofocus onclick={() => answerGrownFlatFile(true)}
+        >Save as .mbs</button
+      >
+    {/snippet}
+  </Modal>
+  <Modal
+    open={!!session.changedFile}
+    title="Save"
+    describedBy="changed-file"
+    onClose={() => answerChangedFile('cancel')}
+  >
+    <p id="changed-file">{fileChangedSinceText(session.changedFile ?? '')}</p>
+    {#snippet footer()}
+      <button type="button" onclick={() => answerChangedFile('cancel')}>Cancel</button>
+      <button type="button" onclick={() => answerChangedFile('replace')}>Replace</button>
+      <button type="button" class="primary" data-autofocus onclick={() => answerChangedFile('copy')}>Save as…</button>
+    {/snippet}
+  </Modal>
   <Modal open={!!printFailure} title="Print problem" onClose={() => (printFailure = '')}>
     <p class="pending" role="alert">{printFailure}</p>
   </Modal>

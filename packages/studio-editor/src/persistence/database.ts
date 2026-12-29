@@ -4,7 +4,7 @@ import { storedData } from '../core/v5-data.js';
 import { base64ByteLength, modelOrigin, portableOrigins, portableResource } from '../core/resources.js';
 import type { CarriedDocument, V5Carry } from '../core/v5-carry.js';
 import type { ResourceTexts } from '../core/v5-resources.js';
-import { adoptDocument, resourceData, type ResourceData } from '../core/resource-data.js';
+import { adoptDocument, resourceData, sha256Hex, type ResourceData } from '../core/resource-data.js';
 import { usedFaces } from '../core/template/layout.js';
 import { blobChecked, markChecked, wasChecked } from './blob-store.js';
 import { COLLECT_LOCK, leasedHashes, leasesOf, pageLocks, withLock, type BlobLocks } from './blob-leases.js';
@@ -12,9 +12,37 @@ import { COLLECT_LOCK, leasedHashes, leasesOf, pageLocks, withLock, type BlobLoc
 const DB_NAME = 'makersbrain-studio';
 /**
  * Version 1, which every build before story E3-19 wrote, has the seven stores below other than `blobs`; version 2 adds
- * `blobs`. An upgrade only adds the stores a database lacks, so it keeps every store and entry of an older version.
+ * `blobs`. An upgrade adds the stores a database lacks. Version 3 is the first build of the v6 editor (stories E3-23
+ * and E3-24): its upgrade of an older database clears what holds v5 designs or points at them (`V5_CONTENT`), and
+ * keeps every other store and entry.
  */
-const DB_VERSION = 2;
+const DB_VERSION = 3;
+/**
+ * The stores the upgrade to version 3 clears (story E3-24): the designs a v5 build kept, their autosaves, their data
+ * rows, the recent list that names them, and the blobs of their resources. `assets`, `preferences` (with the asset
+ * favourites and recents) and `jobs` (requests already sent) stay.
+ */
+const V5_CONTENT: StoreName[] = ['documents', 'autosaves', 'templates', 'recent', 'blobs'];
+/** The key the Sheets dialog keeps the last library template under in localStorage, which names a cleared design. */
+const SHEETS_LAYOUT_KEY = 'makersbrain.sheets.layout';
+/**
+ * The key in `preferences` of the record that the clear of story E3-24 ran in this browser profile, and whether its
+ * notice has shown.
+ */
+export const FORMAT_SWITCH_KEY = 'format-switch';
+/** The record under `FORMAT_SWITCH_KEY`. */
+export interface FormatSwitchRecord {
+  /** When the clear ran. */
+  clearedAt: string;
+  /** Whether the editor has shown its notice: it shows once. */
+  noticeShown: boolean;
+}
+/**
+ * The notice the editor shows once in Home after the clear (story E3-24, English copy), with "OK".
+ */
+export const formatSwitchNotice =
+  'Studio now uses a new file format. Designs kept in this browser were removed, because they used the old format. ' +
+  'Open your saved files to keep working. Your assets and settings are still here.';
 export type StoreName =
   'documents' | 'autosaves' | 'templates' | 'assets' | 'recent' | 'preferences' | 'jobs' | 'blobs';
 export interface PersistedJob {
@@ -40,12 +68,12 @@ export interface StoredPreferences {}
 type Preferences = StoredPreferences extends { editor: infer P } ? P : unknown;
 const stores: StoreName[] = ['documents', 'autosaves', 'templates', 'assets', 'recent', 'preferences', 'jobs', 'blobs'];
 /**
- * How `documents` and `autosaves` hold a document (story E3-07): the v5 file's JSON value, which the editor's changes
- * to its in-memory model never break. `formats/files.ts` gives the editor's (`storedDocuments`): this layer cannot
- * import the engine, which writes v5.
+ * How `documents` and `autosaves` hold a document (story E3-07): a file's JSON value, which the editor's changes to its
+ * in-memory model never break; the v5 file's until story E3-23, the v6 document since. `formats/files.ts` gives the
+ * editor's (`storedDocuments`): this layer cannot import the formats layer.
  *
  * Since story E3-19 the bytes of the document's resources are kept once, by SHA-256, in the store `blobs`, and the
- * stored value holds the rest of the file, with `null` in place of the bytes the store keeps (`detached` names them).
+ * stored value holds the rest of the file, without the bytes the store keeps (`detached` names them).
  * Since story E3-20 the document holds no bytes: the database gives the writer each resource's bytes, `null` where the
  * store keeps them, and the reader gives back the bytes a stored value holds itself, which the database keeps in the
  * page's index (`core/resource-data.ts`) with the store's blobs.
@@ -124,6 +152,66 @@ const blobTrials = new WeakMap<ResourceData, Promise<void>>();
  * known by then. Returns the function that ends the caller's turn, to call however its write ends, or undefined when
  * it takes none.
  */
+/**
+ * The error a failed read of a Blob's bytes gives the caller: the file changed on disk or went away (story E3-23).
+ * Chromium says `NotReadableError` or `NotFoundError`, which the file paths report as `file.changed`; Firefox rejects
+ * every failed read of a Blob with `AbortError`, which is made a `NotReadableError` here, since a Blob the database
+ * reads holds bytes or a slice of a file, and nothing else fails its read.
+ */
+function readError(error: DOMException): DOMException {
+  return error.name === 'NotReadableError' || error.name === 'NotFoundError'
+    ? error
+    : new DOMException(`The bytes no longer read: ${error.message}`, 'NotReadableError');
+}
+/**
+ * Rejects with the read error of the first of `blobs` it no longer reads (`readError`): a slice of a file that changed
+ * on disk since it was opened (story E3-23). Chromium stores such a Blob without an error, and the stored copy does
+ * not read either, so a write checks its blobs first, and the copies it reads back. That is no refusal of Blobs: the
+ * page keeps storing them, and the caller gets a `NotReadableError` or `NotFoundError`, which the file paths report as
+ * `file.changed`. Resolves where every blob reads.
+ */
+async function throwIfUnreadable(blobs: Iterable<Blob>): Promise<void> {
+  for (const blob of blobs) {
+    const failure = await blob
+      .slice(0, 1)
+      .arrayBuffer()
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    if (failure instanceof DOMException) throw readError(failure);
+  }
+}
+/**
+ * Whether a write whose commit failed reads the blobs it tried in full, and writes once more where the browser refused
+ * none (`readInFull`, story E3-23): not one that tried no blob, nor one the browser refused for its quota, which the
+ * same bytes would meet again, after reading and copying every one of them at each autosave.
+ */
+const retryable = (attempt: { put: readonly unknown[]; error: unknown }): boolean =>
+  attempt.put.length > 0 && !(attempt.error instanceof DOMException && attempt.error.name === 'QuotaExceededError');
+/**
+ * Reads each of `blobs`, by SHA-256, in full, after a write of them failed (story E3-23): a commit can fail on a slice
+ * of a file that changed on disk past its first byte, which `throwIfUnreadable` passes. Rejects with the read error of
+ * the first that no longer reads in full (`readError`), or with a `NotReadableError` for one whose bytes no longer
+ * hash to it: the file changed, as `throwIfUnreadable` says, and no refusal of Blobs. Else gives, where `copy`,
+ * a copy in memory of each, which the write tries once more: a copy holds bytes, never a reference to a file. Only a
+ * write that failed reads its blobs so, those it tried alone, one at a time.
+ */
+async function readInFull(blobs: Iterable<[string, Blob]>, copy: boolean): Promise<Map<string, Blob>> {
+  const copies = new Map<string, Blob>();
+  for (const [sha256, blob] of blobs) {
+    const bytes = await blob.arrayBuffer().then(
+      (buffer) => new Uint8Array(buffer),
+      (error: unknown) => {
+        throw error instanceof DOMException ? readError(error) : error;
+      },
+    );
+    if ((await sha256Hex(bytes)) !== sha256)
+      throw new DOMException('The bytes changed since they were checked.', 'NotReadableError');
+    if (copy) copies.set(sha256, new Blob([bytes], { type: blob.type }));
+  }
+  return copies;
+}
 async function tryBlobsAlone(data: ResourceData): Promise<(() => void) | undefined> {
   for (;;) {
     if (blobsRefused.has(data) || blobsStored.has(data)) return undefined;
@@ -227,10 +315,24 @@ export class EditorDatabase {
         if (!blocked) changeBlocked(1);
         blocked = true;
       };
-      request.onupgradeneeded = () => {
+      request.onupgradeneeded = (event) => {
         unblock();
         for (const name of stores)
           if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
+        // The first start of the v6 build, here or in a Sheets dialog, in a profile an older build used (story E3-24).
+        // The upgrade's transaction clears and records in one step, and a tab of the older build, whose connection
+        // closes for the upgrade, cannot open version 2 again to store v5 designs afterwards.
+        if (event.oldVersion >= 1 && event.oldVersion < 3) {
+          const transaction = request.transaction!;
+          for (const name of V5_CONTENT) transaction.objectStore(name).clear();
+          const record: FormatSwitchRecord = { clearedAt: new Date().toISOString(), noticeShown: false };
+          transaction.objectStore('preferences').put(record, FORMAT_SWITCH_KEY);
+          try {
+            globalThis.localStorage?.removeItem(SHEETS_LAYOUT_KEY);
+          } catch {
+            // A page without localStorage keeps no such key.
+          }
+        }
       };
       request.onsuccess = () => {
         unblock();
@@ -412,6 +514,111 @@ export class EditorDatabase {
     return value instanceof Blob ? value : undefined;
   }
   /**
+   * Copies the bytes the page's index holds checked for each of `hashes` into the blob store, as `#storeDocument`
+   * stores a document's, and gives back the store's `Blob` of each hash it holds then (story E3-23): the resources of a
+   * package the editor opened, which the index holds as slices of the opened file until they are copied (S7,
+   * "Consequences for the plan"), so that the design no longer needs the file, which a save to its handle makes
+   * unreadable. No entry names them yet: the clean-up keeps them while the index holds them (`collectBlobs`), and the
+   * next stored document that names them keeps them after. A hash the index holds unchecked, or as text, is left out;
+   * so is every hash where the browser refuses Blobs (`blobsRefused`). Runs in this instance's order of writes.
+   */
+  storeBlobs(hashes: Iterable<string>): Promise<Map<string, Blob>> {
+    const asked = [...new Set(hashes)];
+    const release = this.#data.pin(asked);
+    let turn: (() => void) | undefined;
+    const written = this.#writes
+      .catch(() => {})
+      .then(async () => {
+        const stored = new Map<string, Blob>();
+        if (blobsRefused.has(this.#data)) return stored;
+        const checked = new Map<string, Blob>();
+        for (const sha256 of asked) {
+          const blob = this.#data.checked(sha256) ? this.#data.blob(sha256) : undefined;
+          if (blob) checked.set(sha256, blob);
+        }
+        if (!checked.size) return stored;
+        await throwIfUnreadable(checked.values());
+        turn = await tryBlobsAlone(this.#data);
+        if (blobsRefused.has(this.#data)) return stored;
+        const db = await this.open();
+        const write = async (candidates: ReadonlyMap<string, Blob>) => {
+          const transaction = db.transaction('blobs', 'readwrite');
+          const done = transactionComplete(transaction, this.#stallMs);
+          const blobs = transaction.objectStore('blobs');
+          const put: [string, Blob][] = [];
+          let refused = false;
+          for (const [sha256, blob] of candidates) {
+            const present = blobs.get(sha256);
+            present.onsuccess = () => {
+              const value = present.result as unknown;
+              if (value instanceof Blob && wasChecked(sha256, value.size)) return;
+              put.push([sha256, blob]);
+              try {
+                blobs.put(blob, sha256).onerror = () => (refused = true);
+              } catch {
+                refused = true;
+                transaction.abort();
+              }
+            };
+          }
+          return done.then(
+            () => ({ put, failed: false as const }),
+            (error: unknown) => ({ put, failed: true as const, refused, error }),
+          );
+        };
+        let attempt = await write(checked);
+        if (attempt.failed && retryable(attempt)) {
+          // The blobs it tried, read in full: one that does not read is the file changed, whatever the browser said.
+          const copies = await readInFull(attempt.put, !attempt.refused);
+          if (!attempt.refused) attempt = await write(new Map([...checked, ...copies]));
+        }
+        if (attempt.failed) {
+          if (!attempt.refused) throw attempt.error;
+          if (!blobsRefused.has(this.#data))
+            console.warn('This browser refused to store resource bytes as blobs; storing them in each entry.');
+          blobsRefused.add(this.#data);
+          return stored;
+        }
+        const { put } = attempt;
+        for (const [sha256, blob] of put) markChecked(sha256, blob.size);
+        if (put.length) blobsStored.add(this.#data);
+        // Read back in a transaction of its own: the store's `Blob`s, which the browser keeps on disk.
+        const reading = db.transaction('blobs');
+        const read = transactionComplete(reading, this.#stallMs);
+        const store = reading.objectStore('blobs');
+        for (const sha256 of checked.keys()) {
+          const request = store.get(sha256);
+          request.onsuccess = () => {
+            const value = request.result as unknown;
+            if (value instanceof Blob && wasChecked(sha256, value.size)) stored.set(sha256, value);
+          };
+        }
+        await read;
+        // A file that changed while the write ran: the copies of its slices do not read, and go.
+        const unreadable: string[] = [];
+        let failure: unknown;
+        for (const [sha256, blob] of stored)
+          await throwIfUnreadable([blob]).catch((error: unknown) => {
+            unreadable.push(sha256);
+            failure ??= error;
+          });
+        if (unreadable.length) {
+          const removing = db.transaction('blobs', 'readwrite');
+          const removed = transactionComplete(removing, this.#stallMs);
+          for (const sha256 of unreadable) removing.objectStore('blobs').delete(sha256);
+          await removed;
+          throw failure;
+        }
+        return stored;
+      })
+      .finally(() => {
+        turn?.();
+        release();
+      });
+    this.#writes = written;
+    return written;
+  }
+  /**
    * Deletes the blobs that no stored document or autosave names and no tab holds (stories E3-19 and E3-20). It runs
    * after every change to the library (`saveDocument`, `removeDocument`), in the background, and one call at a time: a
    * call made while one runs runs once more after it, and calls made meanwhile share that run.
@@ -523,37 +730,49 @@ export class EditorDatabase {
             stored.set(sha256, blob);
           } else texts.set(sha256, (await this.#data.text(sha256)) ?? (used.has(sha256) ? null : undefined));
         }
+        await throwIfUnreadable(stored.values());
         const entry = structuredClone(wrap(codec.encode(portable, carry, (resource) => texts.get(resource.sha256)!)));
         const db = await this.open();
-        const transaction = db.transaction([store, 'blobs'], 'readwrite');
-        const done = transactionComplete(transaction, this.#stallMs);
-        const blobs = transaction.objectStore('blobs');
-        let refused = false;
-        const put: [string, Blob][] = [];
-        for (const [sha256, blob] of stored) {
-          // A blob this page checked stays; one it did not, which may hold other bytes, as in a damaged profile, gives
-          // way to the checked bytes. Reading a stored Blob reads none of its bytes.
-          const present = blobs.get(sha256);
-          present.onsuccess = () => {
-            const value = present.result as unknown;
-            if (value instanceof Blob && wasChecked(sha256, value.size)) return;
-            try {
-              blobs.put(blob, sha256).onerror = () => (refused = true);
+        const write = async (candidates: ReadonlyMap<string, Blob>) => {
+          const transaction = db.transaction([store, 'blobs'], 'readwrite');
+          const done = transactionComplete(transaction, this.#stallMs);
+          const blobs = transaction.objectStore('blobs');
+          let refused = false;
+          const put: [string, Blob][] = [];
+          for (const [sha256, blob] of candidates) {
+            // A blob this page checked stays; one it did not, which may hold other bytes, as in a damaged profile,
+            // gives way to the checked bytes. Reading a stored Blob reads none of its bytes.
+            const present = blobs.get(sha256);
+            present.onsuccess = () => {
+              const value = present.result as unknown;
+              if (value instanceof Blob && wasChecked(sha256, value.size)) return;
               put.push([sha256, blob]);
-            } catch {
-              refused = true;
-              transaction.abort();
-            }
-          };
+              try {
+                blobs.put(blob, sha256).onerror = () => (refused = true);
+              } catch {
+                refused = true;
+                transaction.abort();
+              }
+            };
+          }
+          transaction.objectStore(store).put(entry, document.id);
+          return done.then(
+            () => ({ put, failed: false as const }),
+            (error: unknown) => ({ put, failed: true as const, refused, error }),
+          );
+        };
+        let attempt = await write(stored);
+        if (attempt.failed && retryable(attempt)) {
+          // The blobs it tried, read in full, as `storeBlobs` does.
+          const copies = await readInFull(attempt.put, !attempt.refused);
+          if (!attempt.refused) attempt = await write(new Map([...stored, ...copies]));
         }
-        transaction.objectStore(store).put(entry, document.id);
-        try {
-          await done;
+        if (!attempt.failed) {
           // Only bytes the store now holds count as checked there.
-          for (const [sha256, blob] of put) markChecked(sha256, blob.size);
-          if (put.length) blobsStored.add(this.#data);
-        } catch (error) {
-          if (!refused) throw error;
+          for (const [sha256, blob] of attempt.put) markChecked(sha256, blob.size);
+          if (attempt.put.length) blobsStored.add(this.#data);
+        } else {
+          if (!attempt.refused) throw attempt.error;
           // The browser does not store Blobs here, as some private windows refuse them: store this entry and every
           // later one of the page with its bytes, as before E3-19. The index's blobs, in memory, are then the open document's
           // only copy of its bytes.
@@ -707,6 +926,17 @@ export class EditorDatabase {
       .map((entry) => entry.value)
       .sort((a, b) => b.openedAt.localeCompare(a.openedAt))
       .slice(0, limit);
+  }
+  /** Whether the notice of story E3-24 is still to show: the clear ran in this profile, and it has not shown. */
+  async formatSwitchNoticePending(): Promise<boolean> {
+    const record = await this.get<FormatSwitchRecord>('preferences', FORMAT_SWITCH_KEY);
+    return !!record && record.noticeShown === false;
+  }
+  /** Records that the notice of story E3-24 has shown, so that it never shows again in this profile. */
+  async formatSwitchNoticeShown(): Promise<void> {
+    const record = await this.get<FormatSwitchRecord>('preferences', FORMAT_SWITCH_KEY);
+    if (record && !record.noticeShown)
+      await this.put('preferences', FORMAT_SWITCH_KEY, { ...record, noticeShown: true });
   }
   /** The editor's preferences, stored as one value under the `editor` key. */
   savePreferences(preferences: Preferences): Promise<void> {
