@@ -7,6 +7,15 @@
   let { sdk, document, zoom = 1 }: { sdk: PrinterSdk; document: LabelDocument; zoom?: number } = $props();
   let canvas: HTMLCanvasElement | undefined = $state();
   let error = $state('');
+  /**
+   * The engine cannot draw part of this valid design yet (`render.unsupported`, story E3-21): its message, which says
+   * so, is shown itself, where any other error shows as "SDK preview unavailable" with the message as its title.
+   */
+  let unsupported = $state(false);
+  const fail = (reason: unknown) => {
+    error = reason instanceof Error ? reason.message : String(reason);
+    unsupported = (reason as { code?: unknown } | null)?.code === 'render.unsupported';
+  };
   let source: HTMLCanvasElement | undefined;
   let crisp = $state(false);
   // Re-render only for a new prepared document; pan, zoom and selection never reach the WASM rasteriser.
@@ -15,7 +24,7 @@
     const target = document;
     const controller = new AbortController();
     draw(target, controller.signal).catch((reason: unknown) => {
-      if (!controller.signal.aborted) error = reason instanceof Error ? reason.message : String(reason);
+      if (!controller.signal.aborted) fail(reason);
     });
     return () => controller.abort();
   });
@@ -61,7 +70,7 @@
       paint(canvas, zoom);
       error = '';
     } catch (reason) {
-      if (!signal.aborted) error = reason instanceof Error ? reason.message : String(reason);
+      if (!signal.aborted) fail(reason);
     }
   }
   /**
@@ -101,7 +110,7 @@
 </script>
 
 <canvas bind:this={canvas} class:crisp aria-label="Exact thermal SDK preview"></canvas>
-{#if error}<span class="error" title={error}>SDK preview unavailable</span>{/if}
+{#if error}<span class="error" title={error}>{unsupported ? error : 'SDK preview unavailable'}</span>{/if}
 
 <style>
   canvas {
