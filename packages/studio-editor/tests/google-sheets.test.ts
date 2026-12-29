@@ -405,6 +405,25 @@ describe('ceramics review', () => {
       expect(sdk.plan).toHaveBeenNthCalledWith(index + 1, doc, expect.objectContaining({ id: 'm110' }), { copies });
     }
   });
+  // Decision 18 of the E3 stories: in the browser's language and on today's date in its time zone, read on the page.
+  it("fills every row in the browser's language and on its local date", async () => {
+    const { sdk, template, input } = fixture();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 29, 23, 30));
+    vi.stubGlobal('navigator', { language: 'fr-FR' });
+    try {
+      await preparePreviews(template, input, sdk, new AbortController().signal, null);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+    expect(sdk.materializeRecord).toHaveBeenCalledTimes(input.printable.length);
+    for (const [index, { record }] of input.printable.entries())
+      expect(sdk.materializeRecord).toHaveBeenNthCalledWith(index + 1, template, record, {
+        locale: 'fr-FR',
+        currentDate: '2026-12-29',
+      });
+  });
   it('accepts custom dimensions and separates PDF previews from direct printer limits', async () => {
     const { sdk, template, input } = fixture();
     const signal = new AbortController().signal;

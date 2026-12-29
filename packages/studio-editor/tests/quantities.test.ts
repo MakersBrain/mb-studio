@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import type { DocumentMaterializer } from '../src/engine/materialization.js';
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';
+import { prepareDocumentForOutput } from '../src/output/output-preparation.js';
 import { materializeBatchPages } from '../src/output/print/batch-documents.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { executeBatch } from '../src/output/print/batch.js';
@@ -217,6 +218,43 @@ describe('materialization for review, PDF and print', () => {
     const result = await PDFDocument.load(await exportBatchPdf({ exportPdf }, pages));
     expect(exportPdf).toHaveBeenCalledTimes(1);
     expect(result.getPages().map((page) => page.getWidth())).toEqual([18, 18, 18, 18, 72, 72]);
+  });
+});
+
+// Decision 18 of the E3 stories: every output fills its records in the browser's language and on today's date in its
+// time zone, which the page reads and sends to the engine.
+describe('the language and date an output fills its records in (decision 18)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const french = { locale: 'fr-FR', currentDate: '2026-12-29' };
+  /** A French browser on 2026-12-29, a little before midnight in its time zone. */
+  function frenchEvening() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 29, 23, 30));
+    vi.stubGlobal('navigator', { language: 'fr-FR' });
+  }
+
+  it("are the browser's for each record of a batch, and each zone batch", async () => {
+    frenchEvening();
+    const sdk = materializer();
+    await materializeBatchPages(dataLabel(), sdk, [], 'copies');
+    expect(sdk.materializeRecord.mock.calls.map((call) => call[2])).toEqual([french, french]);
+    await materializeBatchPages(dataLabel(), sdk, ['a', 'b'], 'copies');
+    expect(sdk.materializeZoneBatch.mock.calls.map((call) => call[2])).toEqual([{ ...french, zoneIds: ['a', 'b'] }]);
+  });
+
+  it("are the browser's for the record an export, a print or a preview renders", async () => {
+    frenchEvening();
+    const sdk = materializer();
+    await prepareDocumentForOutput(dataLabel(), { materializer: sdk });
+    expect(sdk.materializeRecord).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ sku: '0018' }),
+      french,
+      expect.anything(),
+    );
   });
 });
 
