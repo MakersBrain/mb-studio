@@ -125,9 +125,10 @@ describe('a line whose box has a height (story E3-52)', () => {
     expect(await serializeDocument(document, carry)).toBe(text);
     // Both routes print the file's box, its diagonal, as before.
     expect(routes(document, carry)).toBe(484);
-    // Without it, as once the line is edited, they print the line the model holds: the same place, other dots.
+    // Without it, as once the line is edited, they print the line the model holds: the same place, other dots. Since
+    // mb-studio-sdk#47 (E3-21b, decision 19) the turn keeps the end nearest the left edge: 390 dots, where it was 374.
     const { lineBoxes: _boxes, ...edited } = document;
-    expect(routes(edited, carry)).toBe(374);
+    expect(routes(edited, carry)).toBe(390);
   });
 
   it.each([
@@ -207,8 +208,9 @@ describe('a line whose box has a height (story E3-52)', () => {
       height: 300,
       rotationMillidegrees: 45000,
     });
-    // The whole 0.3 mm outline, dashed, where a box of no height would cut the drawing to a one-dot row.
-    expect(routes(dashed, carry)).toBe(178);
+    // The whole 0.3 mm outline, dashed, where a box of no height would cut the drawing to a one-dot row. Since
+    // mb-studio-sdk#47 (E3-21b, decision 19) the turn keeps the dashes past the left edge before it: 187, where it was 178.
+    expect(routes(dashed, carry)).toBe(187);
   });
 
   it('saves its bytes again after undo, and the edit after redo', async () => {
@@ -322,7 +324,8 @@ describe("the review line through the editor's print (story E3-21b)", () => {
         if (page.pixels[row * stride + (column >> 3)] & (0x80 >> (column & 7))) found.push([column, row]);
     return found;
   }
-  const mm = (dot: number) => Number((dot * DOT_MM).toFixed(3));
+  /** A dot's top or left edge in millimetres, in whole micrometres cut down, as the measure and decision 19 give it. */
+  const mm = (dot: number) => Math.floor(dot * DOT_MM * 1000) / 1000;
   /** What the criterion reads of the line's print and measure. */
   async function figures() {
     const { document } = await open();
@@ -349,35 +352,20 @@ describe("the review line through the editor's print (story E3-21b)", () => {
     };
   }
 
-  it('prints at the pinned mb-studio-sdk as E3-52 recorded: 374 dots from (2.252, 2.377) mm, its end cut', async () => {
-    // Until mb-studio re-pins past mb-studio-sdk#47 (E3-21b, task 6): the turn loses the end nearest the left edge.
+  // mb-studio-sdk#47 draws a rotated v5 part whole. Before it, at 499590d, the turn lost the end nearest the left
+  // edge: 374 dots, whose first row, row 19, started at (2.377, 2.377) mm and whose ink started at (2.252, 2.377) mm.
+  it('prints its top-left end where the canvas shows it, 390 dots, as the same line 1 mm right (decision 19)', async () => {
     expect(await figures()).toEqual({
-      dots: 374,
-      firstRow: 19,
-      firstRowStart: [2.377, 2.377],
-      inkStart: [2.252, 2.377],
-      measureStart: [2.252, 2.377],
-      movedEightLeft: false,
+      dots: 390,
+      // Its first row, row 15, starts at dot 15, (1.876, 1.876) mm, where the canvas's drawing starts.
+      firstRow: 15,
+      firstRowStart: [1.876, 1.876],
+      // v5's square brush, 3 dots wide for 0.3 mm, reaches one dot further left in row 16.
+      inkStart: [1.751, 1.876],
+      measureStart: [1.751, 1.876],
+      movedEightLeft: true,
     });
   });
-
-  // The criterion, which holds from the re-pin past mb-studio-sdk#47: that re-pin turns this into `it`, and the test
-  // above into the figures it gives.
-  it.fails(
-    'prints its top-left end where the canvas shows it, 390 dots, as the same line 1 mm right (decision 19)',
-    async () => {
-      expect(await figures()).toEqual({
-        dots: 390,
-        // Its first row, row 15, starts at dot 15, (1.876, 1.876) mm, where the canvas's drawing starts.
-        firstRow: 15,
-        firstRowStart: [1.876, 1.876],
-        // v5's square brush, 3 dots wide for 0.3 mm, reaches one dot further left in row 16.
-        inkStart: [1.751, 1.876],
-        measureStart: [1.751, 1.876],
-        movedEightLeft: true,
-      });
-    },
-  );
 });
 
 describe('a line the editor makes (story E3-52)', () => {

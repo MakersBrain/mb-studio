@@ -75,6 +75,12 @@ export const STUDIO_ERROR_CODES = [
   // A valid v6 document that the engine cannot draw yet, until E4 draws it (story E3-21): the thermal preview shows
   // its message.
   'render.unsupported',
+  // `measureText`'s refusals of a text frame's fonts and fit (stories E4-10 to E4-14), which E4-15 wires into the editor;
+  // a font the frame names that the store does not hold is `resource.missing`.
+  'layout.font_unreadable',
+  'layout.font_too_large',
+  'layout.out_of_range',
+  'layout.bitmap_pending',
 ] as const;
 
 /**

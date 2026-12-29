@@ -48,6 +48,11 @@ interface ErrorCase {
   error: EngineError;
   /** A test-build feature the case needs (`small-store`, story E2-47): the shipped build skips it. */
   feature?: string;
+  /**
+   * `putResource`'s argument triples, in the fixture's forms, to put into the module's store before the call (story
+   * E4-14): the fonts a `measureText` case reads from the store alone.
+   */
+  puts?: unknown[][];
 }
 interface ErrorFixture {
   codes: { code: string; message: string }[];
@@ -96,6 +101,12 @@ function readForms(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, readForms(item)]));
 }
 
+/** Puts a case's resources into the Studio module's store (story E4-14), where its call reads them. */
+function putCase(test: ErrorCase) {
+  for (const put of test.puts ?? [])
+    studio.putResource(...(readForms(put) as Parameters<StudioSdkWasm['putResource']>));
+}
+
 /** What `call` threw; the test fails if it returned. */
 function thrown(call: () => unknown): unknown {
   try {
@@ -136,6 +147,7 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
   it('rejects every case with an EngineError of the fixture, which holds no value of the request', () => {
     const codes = new Set(fixture.cases.filter((test) => test.feature !== undefined).map((test) => test.error.code));
     for (const test of shipped) {
+      putCase(test);
       const error = thrown(() => moduleOf(test)[test.export](...(readForms(test.args) as unknown[])));
       expect(isEngineError(error), test.name).toBe(true);
       expect(error, test.name).toEqual(test.error);
@@ -180,6 +192,7 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
   it("throws each from the adapter as a StudioSdkError that reads as the code's message", () => {
     const adapted = { studio: withStudioErrors(studio), pdf: withStudioErrors(pdf) };
     for (const test of shipped) {
+      putCase(test);
       const module = moduleOf(test) === pdf ? adapted.pdf : adapted.studio;
       const error = thrown(() => module[test.export](...(readForms(test.args) as unknown[])));
       expect(error, test.name).toBeInstanceOf(StudioSdkError);
