@@ -5230,12 +5230,12 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   shrink-to-fit search p95 1.07 ms (2.22 ms loaded), so decision 15's probe
   is not needed. Against `5019442` the Studio module grows from 3,459,042
   to 4,808,215 bytes raw and from 978,636 to 1,386,892 brotli, as it now
-  carries the text layout; the PDF module is 3,496,554 and 1,329,039. Nothing changes for
-  users. Left open: E4-15 re-pins mb-studio (`STUDIO_ERROR_CODES`, and
-  `engine.ts`'s `pieces`, `story?`, `scale?` and `table?`); the table's
-  wire form went to decision 23.
+  carries the text layout; the PDF module is 3,496,554 and 1,329,039.
+  Nothing changes for users. Left open: E4-15 re-pins mb-studio
+  (`STUDIO_ERROR_CODES`, and `engine.ts`'s `pieces`, `story?`, `scale?` and
+  `table?`); the table's wire form went to decision 23.
 - 2026-12-29 — Owner decision on E4-14 (mb-studio-sdk #45, merged as
-  `315bf39`), taken by an agent on the product owner's behalf (E4 decision
+  315bf39), taken by an agent on the product owner's behalf (E4 decision
   23): the clusters of `measureText`'s editor table cross as one
   `Float64Array` beside the JSON, six numbers a cluster, rather than as
   JSON objects or a JSON array of numbers; `measureText` returns `{
@@ -5243,10 +5243,12 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   in the JSON. On S2's keystroke frame at 4x the table then adds about
   0.2 ms at the median instead of 1.0 to 1.8 ms, and 4 KB of JSON and a
   32 KB array instead of 55 KB of JSON; in a story of eight such
-  paragraphs, about 1 ms instead of 10. A small E4-14 follow-up makes the
-  change before E4-15, which types it; E4-41's helpers read the array with
-  no object per cluster, and E4-41 has no engine task left. No fixture,
-  golden or thermal record changes.
+  paragraphs, about 1 ms instead of 10. A small E4-14 follow-up PR in
+  mb-studio-sdk makes the change before E4-15 types it
+  (`TextTable.clusters: Float64Array`); E4-41 builds its helpers on it
+  and has no engine task left. The table covers every line the frame
+  keeps. No layout, fixture value, golden or thermal record changes.
+  Nothing changes for users.
 - 2026-12-29 — E4-11 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#43,
   `3fc2967`), with decisions 19 to 22: text in the built-in bitmap face is
   laid out as v5 lays it out, in whole dots, by `src/bitmap.rs`, which v5's
@@ -5274,9 +5276,12 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   within 1 µm and 0.01° of their tangent point and of Chromium 156's
   `textPath` (`fixtures/scene/text-path/`); bitmap-face path text stays
   straight (T8); `Glyph.rotation` and `scene::path_length` are added and
-  `scene.text_path_pending` removed; the corpus `text` element 9 now
-  reports `layout.bitmap_pending` with its clip. No thermal record, golden
-  or module byte changes, and nothing changes for users. The browser
+  `scene.text_path_pending` removed; the corpus `text` element 9, all in
+  the bitmap face, is drawn straight by E4-11's arm as one `BitmapText`
+  clipped to its box on dots (decision 22). No thermal record or golden
+  changes; the PDF module is byte for byte main's and the Studio module
+  differs by one byte (a panic location's line number); nothing changes
+  for users. The browser
   criterion waits for E4-18 and E4-37, with the comparison recorded in the
   fixture README. Left open: `measureText` lays a frame with `path` out by
   `layout_on_path` along `scene::path_length(path)`, on one line, its
@@ -5384,10 +5389,12 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   merged a mixed frame exports to SVG. A line feed now starts a paragraph
   in bitmap text without runs (decision 21); text without a line feed keeps
   v5's dots in every overflow mode. `layout.bitmap_pending` is gone from the
-  SDK's error codes (index 55 unused). Against #49 (`50989da`)
-  the Studio module grows from 4,836,111 to 4,853,855 bytes raw and from
-  1,397,060 to 1,403,286 brotli; the PDF module shrinks by 105 bytes.
-  Nothing changes for users until mb-studio pins this release. Left open:
+  SDK's error codes (index 55 unused). Against main at `b10eca5` the
+  Studio module grows from 5,028,169 to 5,063,651 bytes raw and from
+  1,461,728 to 1,473,381 brotli, more than against #50, since #52's SVG
+  export brings the scene's code for a mixed frame into the module; the
+  PDF module shrinks by 105 bytes raw and 1,131 brotli. Nothing changes
+  for users until mb-studio pins this release. Left open:
   E4-22's `bitmap-line-feed` cause, E4-35's agent route for line feeds,
   E4-37's canvas drawing of mixed pieces, the story's limits (a justified
   line does not stretch the spaces in the face; a form feed or U+2028 in a
