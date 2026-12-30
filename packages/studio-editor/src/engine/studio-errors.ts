@@ -70,7 +70,7 @@ export const STUDIO_ERROR_CODES = [
   'resource.store_full',
   // `projectForPrint`'s refusal of a job over the services' limits (story E3-06), which C2 deletes with it.
   'print.too_large',
-  // `exportDocument`'s refusal of `svg` and `cut` until E4 and E6b (story E3-05).
+  // `exportDocument`'s refusal of `cut` until E6b (story E3-05); it writes `svg` since mb-studio-sdk's story E4-29.
   'export.unsupported',
   // A valid v6 document that the engine cannot draw yet, until E4 draws it (story E3-21): the thermal preview shows
   // its message.
