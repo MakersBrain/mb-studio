@@ -274,7 +274,9 @@ Rendering rules:
       packed-raster fixtures. Text in an outline font is laid out by the new
       engine (spike S2), which changes line breaks and no longer rounds font
       sizes to whole dots, so its fixtures are re-baselined once, in phase 4,
-      and stay byte-identical from then on (decided 2026-12-21).
+      and stay byte-identical from then on (decided 2026-12-21). A line
+      feed in bitmap-face text without runs starts a new line from E4-22,
+      as on the canvas (decided 2026-12-29); no fixture holds one.
       Each output profile has a page `raster` default (`dither`, `threshold`)
       for `raster::prepare`; an image's `rasterHint` overrides it for that
       image.
@@ -1330,6 +1332,22 @@ questions of E3-21's review (decisions 16 and 17 of the
   whole at the edge, a wide rotated stroke keeps its ends and corners, the
   label's first column and row are read as any other, and a rotated part
   needing a layer past 100 million pixels is refused as too large.
+
+Settled on 2026-12-29, when the product owner had an agent take two
+questions of E4-11's review (decisions 21 and 22 of the
+[E4 stories](stories/e4-scene-backends.md#decisions-on-the-open-questions)):
+
+- **A line feed starts a line in the bitmap face too.** Text in
+  `bitmap-8x8` without styled words prints a line feed as a new line from
+  E4-22, as the canvas, styled text, outline text and every design tool
+  show it, where v5 printed it as an empty cell or, when the text wraps, a
+  space. Text without a line feed keeps its bytes, and no corpus record
+  changes; the re-baseline names the cause, `bitmap-line-feed`, and the
+  agent and the cloud print such text line by line (E4-35). This amends
+  the bitmap face's byte identity (3.2), as E3-11's rule amended "labels
+  unchanged" for edited shapes.
+- **A text frame clips at its box, not at its inset,** in every face, as
+  the canvas and CSS padding clip.
 
 Proposed in section 3, to confirm:
 
@@ -4717,8 +4735,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   added), with straight-alpha mixing kept and mb-printer-cli unchanged
   until C2. A gradient's `angle` keeps both of the canvas's readings (CSS
   for shapes and the page background, SVG's unit square for paths), which
-  the schema is to describe, with the radial gradient and the pattern's
-  tile, in an mb-studio-sdk follow-up to #41. A new story, E4-50, draws every gradient and pattern on the canvas
+  the schema describes, with the radial gradient and the pattern's tile,
+  since mb-studio-sdk #44 (`5019442`), the follow-up to #41. A new story,
+  E4-50, draws every gradient and pattern on the canvas
   with that layout and fixes the SVG export, the print shop PNG and the
   mapping preview meanwhile; E4-35 brings the agent and the cloud to it.
   No fixture, golden or thermal record changes now.
@@ -5076,9 +5095,9 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   forward. Show cut line and a v5 file's orientation are no longer kept.
   E3-06's mb-studio half (local-api and cloud through `projectForPrint`,
   `v4-downgrade.ts`) is still not on main, and E3-25 needs it. Contracts
-  freeze with this PR (task 10), #153, merged as `15ae40dc`; the one-line
-  mb-studio-sdk change to `VERSIONING.md` is prepared on a local branch,
-  `docs/e3-23-contracts-follow-versioning`, not pushed. After it
+  freeze with this PR (task 10), #153, merged as `15ae40dc`; the
+  mb-studio-sdk change to `VERSIONING.md` is mb-studio-sdk #55, merged as
+  `1a219ba` on 2026-12-30. After it
   (`fix/e3-23-save-order`): a save or an autosave that starts while an earlier
   save opens the package again from the file it wrote waits for that, an
   autosave that a save over the file interrupted tries once more, from the
@@ -5087,7 +5106,15 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   without its swap copy, its `close` blocked by Safe Browsing or a security
   policy) says E7-14's "Stopped. Nothing was written." (`SaveStoppedError`),
   the save picker's cancel alone saying nothing. The blobs of a replaced
-  design still wait for the next save or removal.
+  design still wait for the next save or removal. Limits after #155: a save
+  that waits for the package to open again, when another design replaces
+  this one meanwhile, resumes with the old design and shows its read error
+  in the new design's status line; an open again that never settles (a
+  `getFile` or an engine call that hangs) holds back the next design's
+  saves, since the wait is not tied to the design it was for; the wait
+  starts once the file is saved, not before the writable is created; and
+  the tests cover an autosave's retry only for errors reading the file, and
+  the wait's end only through its own save.
 - 2026-12-29 — E3-44 is done in mb-studio: the preview is called Proof (U6,
   group 2, decision 5). The status bar's rendering mode reads Design or Proof,
   titled "Show the output's proof", or "Choose a printer to show the proof"
@@ -5132,3 +5159,265 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   `local-api-process.spec.ts` (no cargo in the web shell). `editor.spec.ts`'s
   asset drag test fails here on main too. E3-44 merges after E3-23's switch
   (shared criterion 2).
+- 2026-12-29 — Two owner decisions on E4-11 (mb-studio-sdk #43), taken by
+  an agent on the product owner's behalf (E4 decisions 19 and 20). A story
+  that mixes the bitmap face with an outline face is a new story, E4-51,
+  after E4-11 and E4-12 and before E4-17: parley lays it out, each bitmap
+  character a whole cell on whole dots, and E4-22 re-baselines the
+  corpus's three such stories under `outline-text`. From E4-37 the canvas
+  draws text in the bitmap face as its 8 × 8 dots, as it prints, instead of
+  a browser font. A profile without a dpi lays the face out at the dpi the
+  canvas shows it at: the default profile's, else the first thermal
+  profile's, else 300. The scene applies it and no longer refuses such a
+  page (`scene.bitmap_no_dpi` goes), and `renderPage`'s dpi no longer lays
+  the face out again. No fixture, golden or thermal record changes now.
+- 2026-12-29 — E4-12 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#42,
+  `816e8a3`): with `text-layout`, the scene draws each text frame as glyph
+  runs from E4-10's layout (face hash, size, glyph ids and origins in
+  micrometres, cluster text for ToUnicode), in its swatch colour, slanted by
+  213/1000 when set italic in an upright face, underlined from the face's
+  `post` table, and clips every frame but `auto-height` to its box (decision
+  16); an `auto-height` frame turns about the centre of its box as the
+  document gives it. `scene::GlyphOutlines` gives every backend the same
+  outlines through read-fonts 0.47, already in the tree.
+  `fixtures/scene/frames/` records E4-10's frames page. No backend draws the
+  scene yet: nothing changes for users. Left open: stories with bitmap runs
+  report `layout.bitmap_pending` until E4-11 lays out a frame all in the
+  bitmap face and E4-51 one that mixes it with an outline face (decision
+  19); the `text` golden's run in its document italic face is drawn
+  unslanted where v5 slants it (E4-22's re-baseline); E4-09's tab-width,
+  carriage-return and absent-lineHeight follow-ups.
+- 2026-12-29 — mb-studio-sdk's schema describes how a gradient and a
+  pattern lie in their element (MakersBrain/mb-studio-sdk#44, `5019442`),
+  the follow-up to #41 that E4 decision 18 asked for. `$defs/paint` and
+  `studio-v6.md` give both readings of `angle` (CSS's in the element's box
+  for every type but `path`, and a page's bleed box for its background;
+  SVG's `objectBoundingBox` vector in the box a path's geometry spans), the
+  radial gradient as a circle to the farthest corner or a path's inscribed
+  ellipse, straight-alpha mixing between stops (decision 17), the canvas's
+  tiles for `dots`, `diagonal` and `grid`, and a pattern's `scale` drawn
+  from 500 to 20000 permille, the schema's bounds unchanged. Only doc
+  comments of the generated Rust types change; no document, fixture,
+  golden or thermal record does. The frame layout's module doc gains
+  decision 16's condition on a line height of 1000 or more.
+- 2026-12-29 — Two more owner decisions on E4-11 (mb-studio-sdk #43),
+  taken by an agent on the product owner's behalf (E4 decisions 21 and
+  22). A line feed in text in the bitmap face without runs starts a
+  paragraph, as on the canvas, in styled text and in outline text, where v5
+  prints it as an empty cell or a space: E4-51 lays it out so, each
+  paragraph by v5's rules; E4-22 lists the cause `bitmap-line-feed`, which
+  adds no record (no corpus document or record value has such a line
+  feed); E4-35 prints such frames line by line through the agent and the
+  cloud; E4-11 keeps v5's rule. A text frame with an inset is clipped at
+  its box, not its content box, in the bitmap face as in outline faces:
+  E4-11's `BitmapText::clip` becomes the frame's box on dots, which changes
+  nothing in print, since the projection refuses an inset. No fixture,
+  golden or thermal record changes. Section 9 records decision 21 as an
+  amendment of the bitmap face's byte identity (3.2).
+- 2026-12-29 — E4-14 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#45,
+  `315bf39`): the Studio module exports `measureText`, which lays out one
+  text frame's `TextFrameRequest` with E4-10's `layout_frame`, in a text
+  engine the module instance keeps, with fonts from `putResource`, and
+  returns `TextMetrics` with each line's pieces (UTF-16 range, x, width,
+  run, word spacing, soft-hyphen character, `missing`, and `control` for a
+  run of control characters), the filled `story` when there is a record,
+  and, with `table: true`, the editor's table of the kept lines and their
+  clusters, with the layouts the call made and those it took from the
+  engine's cache. Four codes follow `render.unsupported`: 52
+  `layout.font_unreadable`, 53 `layout.font_too_large`, 54
+  `layout.out_of_range`, 55 `layout.bitmap_pending`. At 4x in Chromium the
+  keystroke p95 is 2.20 ms (3.43 ms on a loaded machine) and the
+  shrink-to-fit search p95 1.07 ms (2.22 ms loaded), so decision 15's probe
+  is not needed. Against `5019442` the Studio module grows from 3,459,042
+  to 4,808,215 bytes raw and from 978,636 to 1,386,892 brotli, as it now
+  carries the text layout; the PDF module is 3,496,554 and 1,329,039.
+  Nothing changes for users. Left open: E4-15 re-pins mb-studio
+  (`STUDIO_ERROR_CODES`, and `engine.ts`'s `pieces`, `story?`, `scale?` and
+  `table?`); the table's wire form went to decision 23.
+- 2026-12-29 — Owner decision on E4-14 (mb-studio-sdk #45, merged as
+  315bf39), taken by an agent on the product owner's behalf (E4 decision
+  23): the clusters of `measureText`'s editor table cross as one
+  `Float64Array` beside the JSON, six numbers a cluster, rather than as
+  JSON objects or a JSON array of numbers; `measureText` returns `{
+  metrics, clusters }`, and the table's lines, `layouts` and `cached` stay
+  in the JSON. On S2's keystroke frame at 4x the table then adds about
+  0.2 ms at the median instead of 1.0 to 1.8 ms, and 4 KB of JSON and a
+  32 KB array instead of 55 KB of JSON; in a story of eight such
+  paragraphs, about 1 ms instead of 10. A small E4-14 follow-up PR in
+  mb-studio-sdk makes the change before E4-15 types it
+  (`TextTable.clusters: Float64Array`); E4-41 builds its helpers on it
+  and has no engine task left. The table covers every line the frame
+  keeps. No layout, fixture value, golden or thermal record changes.
+  Nothing changes for users.
+- 2026-12-29 — E4-11 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#43,
+  `3fc2967`), with decisions 19 to 22: text in the built-in bitmap face is
+  laid out as v5 lays it out, in whole dots, by `src/bitmap.rs`, which v5's
+  renderer now calls and the scene and `layout_frame` share; v5's output
+  does not change. The scene draws a frame whose every run is in the face
+  as `BitmapText` cells (with `slant`, `rules`, `clip` and `rectangles()`
+  for the backends), clipped at the frame's box on dots (decision 22), and
+  every such frame of the 14 goldens that have one matches v5's dots;
+  `layout_frame` gives its lines at the new `FrameContext::dpi`. A profile
+  without a dpi lays the face out at the default profile's dpi, else the
+  first thermal profile's, else 300, in a scene that keeps no dpi of its
+  own (decision 20); `scene.bitmap_no_dpi` is gone, and
+  `layout.bitmap_no_dpi` stays as the layout's guard, which `measureText`
+  maps to `document.invalid` at `/dpi`. A line feed in text without runs
+  keeps v5's rule until E4-51 (decision 21). The Studio module is 22,821
+  bytes raw and 7,755 brotli over `315bf39` (4,831,036 and 1,394,647); the
+  PDF module is unchanged. Nothing changes for users. Left open: a story
+  that mixes the face with an outline face (`text`'s `runs` and
+  `runs-shared-face`, `resources`' `shared-face`) stays
+  `layout.bitmap_pending` for E4-51; the record and PDF criteria moved to
+  E4-17 and E4-23; the bitmap pieces of decision 19 come in an E4-14
+  follow-up.
+- 2026-12-29 — E4-13 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#46,
+  `d1a2b44`): the scene sets path text along its path element, glyphs
+  within 1 µm and 0.01° of their tangent point and of Chromium 156's
+  `textPath` (`fixtures/scene/text-path/`); bitmap-face path text stays
+  straight (T8); `Glyph.rotation` and `scene::path_length` are added and
+  `scene.text_path_pending` removed; the corpus `text` element 9, all in
+  the bitmap face, is drawn straight by E4-11's arm as one `BitmapText`
+  clipped to its box on dots (decision 22). No thermal record or golden
+  changes; the PDF module is byte for byte main's and the Studio module
+  differs by one byte (a panic location's line number); nothing changes
+  for users. The browser
+  criterion waits for E4-18 and E4-37, with the comparison recorded in the
+  fixture README. Left open: `measureText` lays a frame with `path` out by
+  `layout_on_path` along `scene::path_length(path)`, on one line, its
+  `overflows` the layout's, once E4-13 and E4-14 have both landed (an
+  E4-14 follow-up, which also drops `docs/engine-api.md`'s "A frame on a
+  path is laid out in its box until story E4-13").
+- 2026-12-29 — E4-14's follow-up for decision 23 is done in mb-studio-sdk
+  (MakersBrain/mb-studio-sdk#48, `41fcb6a`): `measureText` returns `{
+  metrics, clusters? }`: `metrics` is the `TextMetrics` JSON, whose table no
+  longer holds clusters, and with `table: true` the clusters come as one
+  `Float64Array` of six numbers per cluster (start, end, line, x, advance,
+  flags). Without the table it returns `{ metrics }`, no longer a string. A
+  bitmap story's table uses the same array. With the table, a keystroke's
+  call took 2.64 to 2.70 ms at the p95 at 4x on a quiet machine, 0.13 to
+  0.15 ms over the call without it. Nothing changes for users. E4-15 pins
+  the types.
+- 2026-12-29 — E4-14's follow-up for decision 19 is done in mb-studio-sdk
+  (MakersBrain/mb-studio-sdk#49, `50989da`): `measureText`'s pieces in the
+  bitmap face carry `bitmap` (dot, scale, advance, slant, underline, and x,
+  baseline, first and count in whole dots), and their cells' rows cross as
+  a `Uint8Array` beside the JSON (`MeasuredText.cells`), each cluster's 8
+  rows or none; `BitmapCells` gained `dpi`. A test holds the 32 corpus
+  frames in the face to the scene's `BitmapText::rectangles`. The table
+  now covers the right-to-left and missing flags, and #47's CHANGELOG names
+  its base. Nothing changes for users. Left open: the 3 mixed stories
+  (`text`'s `runs` and `runs-shared-face`, `resources`' `shared-face`) wait
+  for E4-51; E4-15 types `TextPiece.bitmap` and passes decision 20's dpi.
+- 2026-12-29 — E4-23 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#50,
+  `a577589`). `mb-studio-render`'s `backend::pdf` (with `model`, `v5`,
+  `pdf`) writes each page scene as one vector PDF page with krilla:
+  physical size, media and bleed boxes at the bleed, trim box at the page.
+  Each element group is composited once at its alpha. Shapes, dashes,
+  shadings, tiling patterns and clips are drawn, a union of clips as a soft
+  mask. Images are embedded once per hash (JPEG passed through, PNG
+  lossless) and clipped to their crop. Bitmap text is its dots' outline
+  1/128 dot inside, so poppler without anti-aliasing at the thermal dpi
+  gives v5's dots (decision 19). Glyph runs are outlines until E4-24 and
+  spot colours process until E4-26. Output is deterministic (no date unless
+  given, id from content), with no `/ViewerPreferences`. `write_pdf` and
+  `PdfWriter` return internal `pdf.*` codes for E4-28. `tests/pdf_pages.rs`
+  checks all 25 corpus pages with qpdf, pdfinfo, pdfimages and poppler
+  against a test-only SVG and resvg render of the scene, and the review
+  added per-element and later-period gradient checks, bitmap outline and
+  pitch unit tests, a long-label pitch test and crop target tests. No
+  fixture or golden moves; the PDF module is byte-identical and the Studio
+  module grows by 352 bytes. Nothing changes for users until E4-28 exports
+  through it. Left open: E4-18's render replaces the test reference;
+  `tests/separations.rs` keeps E4-02's writer until E4-26 moves it to this
+  backend; PrintScaling waits on E6a-01 and needs a krilla fork change;
+  E4-28 chooses between refusing pages past 14,400 pt (`pdf.page_size`)
+  and writing `/UserUnit`; the human-readable line of a barcode in a scene
+  without a dpi still drops digits on main, in PDFs too.
+- 2026-12-29 — E4-29 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#52,
+  `b10eca5`): `backend::svg` writes a page's scene as one SVG sized in
+  millimetres, as editable vectors, gradients and patterns in
+  `userSpaceOnUse` units at the scene's points, each element's group at its
+  alpha as `<g opacity>`, images as data URLs through a nested viewport over
+  their crop, a placed SVG as the scene's items, bitmap text as its dots and
+  glyph runs as outlines until E4-30, with the `data-mb` markers of today's
+  export on each code; it needs no fork and ships in the crate archive.
+  `exportDocument` writes `svg`, one page of one record, from the scene in
+  the Studio module (`export.unsupported` stays for `cut`, and for `svg` in
+  the PDF module). resvg's render of every corpus page and the sampler's
+  two is held to poppler's render of the PDF backend's page, standing in
+  for E4-18, within E4-23's tolerance; today's reader reads each code's
+  group back; no SVG holds a script, an outside reference or a placed SVG's
+  markup; each image is clipped to its box by a `<g>` as well, which
+  Inkscape 1.4 needs, a union with an even-odd path is a mask, which
+  librsvg needs, every id carries the page's own prefix, and a round trim
+  is not clipped (the bleed shows, as in the PDF). An optional check holds
+  Inkscape 1.4.4's renders to poppler's where Inkscape is installed. The
+  Studio module goes from 4,837,151 to 5,028,588 bytes raw and from
+  1,397,974 to 1,460,590 brotli (CI); the PDF module is unchanged. Nothing
+  changes for users: Export SVG stays `formats/svg-export.ts` until E4-31.
+  Its amendments are in the stories: E4-29 (alpha on the element's group,
+  the PDF backend as E4-18's stand-in, criterion 2 read code by code), E5-15
+  (read each `data-mb` group, and a barcode's drawn line and a fitted QR
+  code's white square) and E4-31 (a round page no longer clipped to its
+  trim; E4-31 depends on E5-15's reader change or carries it).
+- 2026-12-29 — Owner decision on E4-24 (mb-studio-sdk #53, open), taken by
+  an agent on the product owner's behalf (E4 decision 24): E4-24's
+  `pdftotext` criterion covers text in outline faces. Text in the built-in
+  bitmap face, a barcode's human-readable line included, is drawn in a
+  vector PDF as rectangles of dots and gives no text. A new story, E4-52,
+  lays invisible text (render mode 3, with ToUnicode) over the dots so that
+  it can be searched, selected and copied; it is built after E4-28 in track
+  D, gates nothing, and moves to 1.1 if E4 closes first. Until it lands,
+  E4-46's guide says that such text cannot be searched or copied in a PDF.
+  A thermal PDF stays one image per page, with no text in any face. No
+  fixture, golden or thermal record changes.
+- 2026-12-29 — E4-51 is done in mb-studio-sdk (MakersBrain/mb-studio-sdk#51,
+  `2128957`), with decision 21's task 6 and decision 22's clip: text that
+  mixes the bitmap face with an outline face is laid out and drawn as one
+  parley paragraph, at the frame's dpi. Each run in the face becomes inline
+  boxes of whole cells by E4-11's rules, cut at the break opportunities
+  parley's own analysis finds, so each bitmap character prints v5's cell on
+  whole dots and is a cluster of its own; outline glyphs keep parley's x
+  and move with the rounded baseline by under half a dot, and a line's
+  clusters tile it. Bitmap text beside right-to-left text reads left to
+  right between U+200E marks, a bitmap word wider than the frame breaks
+  between its cells, and the white space ending a line's last box hangs.
+  The scene draws such a frame as glyph runs and `BitmapText` in the order
+  of each line, the cells clipped to the frame's box on dots; the three
+  converted mixed stories build without a pending entry, and with E4-29
+  merged a mixed frame exports to SVG. A line feed now starts a paragraph
+  in bitmap text without runs (decision 21); text without a line feed keeps
+  v5's dots in every overflow mode. `layout.bitmap_pending` is gone from the
+  SDK's error codes (index 55 unused). Against main at `b10eca5` the
+  Studio module grows from 5,028,169 to 5,063,651 bytes raw and from
+  1,461,728 to 1,473,381 brotli, more than against #50, since #52's SVG
+  export brings the scene's code for a mixed frame into the module; the
+  PDF module shrinks by 105 bytes raw and 1,131 brotli. Nothing changes
+  for users until mb-studio pins this release. Left open:
+  E4-22's `bitmap-line-feed` cause, E4-35's agent route for line feeds,
+  E4-37's canvas drawing of mixed pieces, the story's limits (a justified
+  line does not stretch the spaces in the face; a form feed or U+2028 in a
+  run in the face is a cell; in a paragraph with right-to-left text a
+  U+200E of the text's own has a break opportunity before it, and the
+  white space ending a line's last box does not hang), and `measureText`'s
+  per-run request cost, shared with outline stories (about 1 ms natively
+  for 800 runs).
+- 2026-12-29 — mb-printer-cli's Studio SDK pin moves from 040947a to
+  933582d (MakersBrain/mb-printer-cli#13, `6cdf259`), the merge of
+  mb-studio-sdk #54 that mb-studio pins too (#154), so every Code 39 the
+  CLI prints, previews or exports starts and stops with `*` and scans.
+  5 of its 108 plan records move, all `elements.thermal-input.json` (m03
+  with `--fit`, and pm241 and ql-1100 with defaults and with `--fit`), and
+  only through the Code 39's start and stop characters; Code 39 data that
+  holds `*` is now refused. The same move takes mb-studio-sdk #47, which
+  prints a rotated element whole and moves no record; the CLI's CHANGELOG
+  names both. `Cargo.lock` is unchanged, and the printer SDK pin stays at
+  its v0.2.0 release. A release tag is the owner's.
+- 2026-12-30 — E3-23's task 10 is done in mb-studio-sdk
+  (MakersBrain/mb-studio-sdk#55, `1a219ba`): `VERSIONING.md` says the
+  Studio document v6 schema, the `.mbs` package contract, the output
+  profile and their fixtures follow the same rules as the other public
+  contracts, since E3-23 made v6 the format the editor saves and opens:
+  while the version is 0.x a breaking change raises the minor version, and
+  from 1.0.0 on it needs a major version. Docs only.
