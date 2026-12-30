@@ -19,6 +19,7 @@ import {
   type SdkMonoPage,
   type StudioSdkWasm,
 } from '../src/engine/printer-sdk-adapter.js';
+import { unknownError } from '../src/engine/host.js';
 import { PrinterModuleError } from '../src/engine/printer-error.js';
 import type { Engine, PrintSource } from '../src/engine/engine.js';
 import { printProfile } from '../src/engine/module-engine.js';
@@ -192,7 +193,7 @@ function fakeWasm(): FakeWasm {
     buildInfo: vi.fn(() => JSON.stringify(BUILD)),
     measure: vi.fn(() => JSON.stringify(MEASUREMENT)),
     renderPage: vi.fn(() => ({ ...RGBA_PAGE, pixels: RGBA_PAGE.pixels.slice() })),
-    exportDocument: vi.fn(() => new Uint8Array([37, 80, 68, 70])),
+    exportDocument: vi.fn(() => ({ bytes: new Uint8Array([37, 80, 68, 70]), notices: [] as unknown[] })),
     renderMonoPageV6: vi.fn(() => studioPage()),
     // Since story E3-22 the records are the v6 functions': each echoes the template.
     materialize: vi.fn((document: Uint8Array) => JSON.stringify([{ document: sentDocument(document) }])),
@@ -363,6 +364,21 @@ describe('createPrinterSdk', () => {
     ]);
     expect(requests[2].document.pages.map((item) => item.id)).toEqual(['p0', 'p1']);
     await expect(sdk.exportPdf([])).rejects.toMatchObject({ code: 'request.empty_batch' });
+  });
+
+  it("gives a PDF's notices beside its bytes, a value it cannot check as engine.unknown, and a PNG's bytes (E4-24)", async () => {
+    const wasm = fakeWasm();
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const outlined = {
+      version: 1,
+      code: 'export.font_outlined',
+      message: 'Text in {font} was turned into shapes, because the font does not allow embedding.',
+      details: { font: 'Display Serif' },
+    };
+    wasm.exportDocument.mockImplementation(() => ({ bytes, notices: [outlined, 'Display Serif'] }));
+    const sdk = createPrinterSdk(wasm, wasm);
+    expect(await sdk.exportPdf([defaultDocument()])).toEqual({ bytes, notices: [outlined, unknownError()] });
+    expect(await sdk.exportPng(defaultDocument())).toEqual(bytes);
   });
 
   it('works without options', async () => {

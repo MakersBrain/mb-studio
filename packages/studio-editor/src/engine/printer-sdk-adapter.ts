@@ -81,7 +81,7 @@ import {
 } from './engine-document.js';
 import { recordDocument, recordError, templateDocument } from './v6-records.js';
 import { templateOptions } from './template-hosts.js';
-import { STUDIO_ERROR_CODES, StudioSdkError } from './studio-errors.js';
+import { STUDIO_ERROR_CODES, StudioSdkError, uniqueNotices } from './studio-errors.js';
 import { sdkPlanExecutor, type SdkExecutePlan } from './sdk-executor.js';
 import {
   adaptSdkProtocolPlan,
@@ -108,9 +108,9 @@ import {
  * E3-04 and E3-05) take a v6 document as the UTF-8 bytes of its JSON, cut to one byte over 16 MiB (`boundDocument`),
  * and their other arguments as JSON text; `renderPage` returns the module's `RgbaPage`, an `RgbaImage`,
  * `renderMonoPageV6` the page `renderPage` draws as the `MonoPage` the printer module plans, `exportDocument` the
- * file's bytes, and the others JSON text of `MeasureResult`, `MaterializedRecord[]`, `ZoneBatchPlan`,
- * `StudioDocument[]`, `DocumentFields`, the resolved record, a `SheetPlan` and story E3-06's `ProjectedDocument[]`,
- * which C2 deletes. The engine worker puts each resource into the module's store once (`putResource`, story E2-35),
+ * file's bytes with its notices (`SdkExportedFile`, story E4-24), and the others JSON text of `MeasureResult`,
+ * `MaterializedRecord[]`, `ZoneBatchPlan`, `StudioDocument[]`, `DocumentFields`, the resolved record, a `SheetPlan` and
+ * story E3-06's `ProjectedDocument[]`, which C2 deletes. The engine worker puts each resource into the module's store once (`putResource`, story E2-35),
  * and the documents then name it with an empty `dataBase64`, which every function reads from the store; a resource the
  * store lacks makes a function throw the wire error of `resource.missing`. `validateDocument` checks a v5 value, for
  * the v5 file path until E3-23. The module's v5 renderers, which nothing in the editor calls since story E3-21b, are
@@ -141,10 +141,19 @@ export interface StudioSdkWasm {
   materializeZoneBatchV6: (document: Uint8Array, requestJson: string) => string;
   fields: (document: Uint8Array) => string;
   resolveRecord: (document: Uint8Array, recordJson: string, optionsJson: string) => string;
-  exportDocument: (document: Uint8Array, requestJson: string) => Uint8Array;
+  exportDocument: (document: Uint8Array, requestJson: string) => SdkExportedFile;
   planSheetV6: (requestJson: string) => string;
   renderMonoPageV6: (document: Uint8Array, page: string, optionsJson: string) => SdkMonoPage;
   projectForPrint: (document: Uint8Array, profile: string, requestJson: string) => string;
+}
+
+/**
+ * What the Studio module's `exportDocument` returns (`ExportedFile` of `@makersbrain/studio-sdk/web`, story E4-24): the
+ * file's bytes, and its notices, which the engine checks (`isEngineError`) before it gives them as `EngineError`s.
+ */
+export interface SdkExportedFile {
+  bytes: Uint8Array;
+  notices: unknown[];
 }
 
 /**
@@ -570,14 +579,16 @@ export function createStudioMethods(
     },
     async exportPng(document) {
       assertDocumentReadyForOutput(document);
-      // At the profile's dpi (story E3-21, task 3), as the v5 export drew the label at its media's.
-      return adapted(() =>
+      // At the profile's dpi (story E3-21, task 3), as the v5 export drew the label at its media's. A PNG draws its
+      // text as pixels, so it has no notices (story E4-24).
+      const file = await adapted(() =>
         engine.export(pageDocument(document), {
           format: 'png',
           profile: outputProfile(document).id,
           pages: [activePage(document).id],
         }),
       );
+      return file.bytes;
     },
     async exportPdf(documents, call) {
       throwIfCancelled(call);
@@ -638,21 +649,23 @@ export function createStudioMethods(
         // Through a `label-sheet` profile on a copy of the documents, which nothing saves (story E3-21, task 5). The
         // labels of one call are one combined document, which the engine reads within its limits, so the sheets go
         // in runs of whole sheets within them (`combinedRuns`); a run after the first starts at the first slot of
-        // its first sheet, and the runs' PDFs are joined in order.
+        // its first sheet, and the runs' PDFs are joined in order, and their notices concatenated in order, each once
+        // (story E4-24).
         const parts: Uint8Array[] = [];
+        const notices: EngineError[] = [];
         for (const run of combinedRuns(sheetsOf(documents, layout, options.firstSlot), (sheet) => sheet)) {
           const firstSlot = parts.length ? 0 : options.firstSlot;
           const sent = run.flat().map(pageDocument);
           const combined = combinedDocument(sent);
           const profile = sheetProfile(combined, layout, { ...options, firstSlot });
-          parts.push(
-            await adapted(() =>
-              engine.export(
-                { ...combined, outputs: [...combined.outputs, profile] },
-                { format: 'pdf', profile: profile.id, pages: firstPages(combined, sent), firstSlot },
-              ),
+          const file = await adapted(() =>
+            engine.export(
+              { ...combined, outputs: [...combined.outputs, profile] },
+              { format: 'pdf', profile: profile.id, pages: firstPages(combined, sent), firstSlot },
             ),
           );
+          parts.push(file.bytes);
+          notices.push(...file.notices);
         }
         const data = parts.length === 1 ? parts[0] : await joinedPdf(parts);
         diagnostics?.({
@@ -661,7 +674,7 @@ export function createStudioMethods(
           durationMs: performance.now() - started,
           items: documents.length,
         });
-        return data;
+        return { bytes: data, notices: uniqueNotices(notices) };
       } catch (error) {
         diagnostics?.({
           operation: 'export',

@@ -5421,3 +5421,62 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   contracts, since E3-23 made v6 the format the editor saves and opens:
   while the version is 0.x a breaking change raises the minor version, and
   from 1.0.0 on it needs a major version. Docs only.
+- 2026-12-30 — E4-24's SDK half is done in mb-studio-sdk
+  (MakersBrain/mb-studio-sdk#53, merged as `b9c6986` after four rounds of
+  review): the PDF backend writes glyph runs as text in subset fonts with
+  `ToUnicode` (selectable, searchable), each font once per document; it
+  draws a font whose `fsType` forbids embedding as outlines with the notice
+  `export.font_outlined`, and a font krilla cannot read or subset as
+  outlines with the notice `export.font_unembeddable`, "Text in {font} was
+  turned into shapes, because the font could not be embedded." Malformed
+  fonts of the kinds its gates recognise are drawn as outlines with
+  `export.font_unembeddable` before krilla reads them. A fuzz test of the
+  export over changed faces is committed. Some malformed fonts still panic
+  the export; that is an E4-28 blocker, recorded in E4-28's story:
+  MakersBrain forks that return an error in place of the panic, the host
+  recovering when the engine traps, and a larger release-build fuzz job,
+  before the PDF export goes through the backend. `exportDocument` returns
+  `{ bytes, notices }`, and `fixtures/engine-errors.json` lists the notice
+  codes apart from the error codes, under `noticeCodes`. In the SDK's CI the
+  Studio module is 5,065,487 bytes raw and 1,473,906 brotli at `b9c6986`;
+  the PDF module, 3,496,935 and 1,329,026, does not change. Text in the
+  bitmap face gives no PDF text until E4-52 (decision 24). The export's
+  notices stay empty until E4-28 writes PDFs with the backend. Its
+  amendments are in the stories: E4-24 (the usage bits, the result and the
+  second notice), E4-28 (the blocker, and the notices it returns) and shared
+  criterion 4 (`noticeCodes` and `STUDIO_NOTICE_CODES`).
+- 2026-12-30 — E4-24's mb-studio half is in mb-studio (branch
+  `feat/e4-24-studio-notices`), with the Studio SDK pinned at `b9c6986`
+  (from `933582d`), which also brings #52 (E4-29's SVG pages), #51 (E4-51's
+  mixed frames) and #55 (`VERSIONING.md`). `Engine.export` returns an
+  `ExportedFile`, `{ bytes, notices }`, its notices checked as
+  `EngineError`s; the printer SDK adapter's `exportPdf` and
+  `exportSheetPdf`, and `exportBatchPdf`, return the same, with the notices
+  of a sheet's runs or a batch's chunks in order, each code and family once;
+  `exportPng` keeps its bytes, since a PNG has no notices.
+  `EngineErrorDetails` gains `font`, at most 128 code points, which only a
+  notice holds; `engineErrorMessage` fills `{font}`; `STUDIO_NOTICE_CODES`
+  lists `export.font_outlined` and `export.font_unembeddable` apart from
+  `STUDIO_ERROR_CODES`, which loses `layout.bitmap_pending` (55 codes). The
+  schema is the same, so the generated types change only by the commit they
+  name, and the package reference only by its pin. Task 4: after a PDF
+  export from the File menu or the batch, sheet and La Poste panels, the
+  editor shows each notice once, one line each, above the status line, until
+  the status changes or the next export starts; the Google Sheets review
+  shows them under its PDF message; both through the new `ExportNotices`
+  component and `libraryText` or `tr`, with the story's English as both
+  arguments. The engine gives no notice until E4-28, so
+  `export-notices.spec.ts` adds notices to the app's export. Every PDF and
+  PNG export keeps its bytes, and the thermal output does not change:
+  `thermal-plan/records.json` and `engine-print.json` are the same at both
+  pins, so no record the printer side checks moves,
+  `print-through-pages.test.ts` passes, and the printer SDK pin stays
+  `53b838f`. `engine-v6-outputs.test.ts` holds each export of
+  `engine-outputs.json` to its bytes and its notices (none), the three new
+  SVG exports included, and refuses only `cut`. The editor writes SVG with
+  `formats/svg-export.ts` until E4-31. The Studio module is 228,086 bytes
+  raw and 75,756 brotli larger than at `933582d` (SDK CI: 4,837,401 and
+  1,398,150 then); the PDF module is 104 bytes smaller raw and 403 larger
+  brotli. Nothing changes for users until E4-28 routes PDF export through
+  the backend. Not run here: Firefox and WebKit, left to CI; no visual
+  baseline moves.

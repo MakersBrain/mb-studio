@@ -121,8 +121,14 @@ const pdf: ContentAdapter = {
     return { ...content, fidelity: 'raster', notices };
   },
   async export(source, _blobs, options, context) {
-    const data = await context.engine.export(source, { format: 'pdf', profile: options.profile ?? 'pdf' }, context);
-    return { name: 'label.pdf', mediaType: 'application/pdf', blob: new Blob([data as BlobPart]), notices };
+    // The engine's notices, such as a font drawn as shapes (story E4-24), go into the result as they are.
+    const file = await context.engine.export(source, { format: 'pdf', profile: options.profile ?? 'pdf' }, context);
+    return {
+      name: 'label.pdf',
+      mediaType: 'application/pdf',
+      blob: new Blob([file.bytes as BlobPart]),
+      notices: file.notices,
+    };
   },
 };
 
@@ -177,7 +183,7 @@ const png: ExportAdapter = {
     },
   },
   async export(source, _blobs, options, context) {
-    const data = await context.engine.export(
+    const file = await context.engine.export(
       source,
       { format: 'png', profile: options.profile ?? 'pdf', ...(options.dpi ? { dpi: options.dpi } : {}) },
       context,
@@ -185,8 +191,8 @@ const png: ExportAdapter = {
     return {
       name: 'label.png',
       mediaType: 'image/png',
-      blob: new Blob([data as BlobPart], { type: 'image/png' }),
-      notices,
+      blob: new Blob([file.bytes as BlobPart], { type: 'image/png' }),
+      notices: file.notices,
     };
   },
 };
@@ -266,7 +272,7 @@ describe('FormatAdapter fakes', () => {
   const engine = {
     validate: () => Promise.resolve({ valid: true, document }),
     importPdf: () => Promise.resolve(placedImage),
-    export: () => Promise.resolve(bytes),
+    export: () => Promise.resolve({ bytes, notices: [] }),
   } as unknown as Engine;
   const context: FormatContext = { engine, signal: new AbortController().signal };
   const file = (name: string, type: string) => new File([bytes], name, { type });

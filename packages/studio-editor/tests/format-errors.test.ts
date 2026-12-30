@@ -20,12 +20,14 @@ describe('format errors', () => {
   interface ErrorFixture {
     codes: { code: string }[];
     hostCodes: { code: string }[];
+    /** The codes of an export's notices (story E4-24), whose namespace the engine keeps too. */
+    noticeCodes: { code: string }[];
   }
   // mb-studio-sdk's fixture, read from the checkout the linked package is built from, as engine-errors.test.ts does.
   const require = createRequire(import.meta.url);
   const studioSdkRoot = join(dirname(realpathSync(require.resolve('@makersbrain/studio-sdk/node'))), '../../../..');
   const fixture = JSON.parse(readFileSync(join(studioSdkRoot, 'fixtures/engine-errors.json'), 'utf8')) as ErrorFixture;
-  const engineCodes = [...fixture.codes, ...fixture.hostCodes].map(({ code }) => code);
+  const engineCodes = [...fixture.codes, ...fixture.hostCodes, ...fixture.noticeCodes].map(({ code }) => code);
   const namespace = (code: string) => code.split('.')[0];
 
   it('gives each code its fixed English message as an engine error', () => {
@@ -49,6 +51,7 @@ describe('format errors', () => {
   it('collide with no code of the engine or its hosts, and take none of their namespaces', () => {
     expect(engineCodes).toContain('pdf.invalid');
     expect(engineCodes).toContain('engine.unknown');
+    expect(engineCodes).toContain('export.font_outlined');
     expect(FORMAT_ERROR_CODES.filter((code) => engineCodes.includes(code))).toEqual([]);
     // The engine keeps `pdf.*`, `laposte.*` and every other namespace of the fixture, and the `svg.*` of E5-16.
     const engineNamespaces = new Set([...engineCodes.map(namespace), 'svg']);

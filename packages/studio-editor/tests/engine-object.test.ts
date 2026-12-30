@@ -180,7 +180,11 @@ describe("every call of the adapter runs on the modules' v6 functions alone (E3-
     expect((await sdk.render(document)).width).toBeGreaterThan(0);
     expect((await sdk.render(document, { exactThermal: true })).width).toBeGreaterThan(0);
     expect((await sdk.exportPng(document)).byteLength).toBeGreaterThan(0);
-    expect((await sdk.exportPdf([document, document])).byteLength).toBeGreaterThan(0);
+    expect(await sdk.exportPdf([document, document])).toEqual({
+      bytes: expect.any(Uint8Array) as Uint8Array,
+      notices: [],
+    });
+    expect((await sdk.exportPdf([document, document])).bytes.byteLength).toBeGreaterThan(0);
     expect((await sdk.measure(document)).elements.length).toBeGreaterThan(0);
     expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
     const options = { firstSlot: 0, dpi: 300 };
@@ -202,7 +206,9 @@ describe("every call of the adapter runs on the modules' v6 functions alone (E3-
     };
     const input = { itemCount: 2, ...label };
     expect((await sdk.planSheet(input, layout, options)).pageCount).toBe(1);
-    expect((await sdk.exportSheetPdf([document, document], layout, options)).byteLength).toBeGreaterThan(0);
+    const sheet = await sdk.exportSheetPdf([document, document], layout, options);
+    expect(sheet.bytes.byteLength).toBeGreaterThan(0);
+    expect(sheet.notices).toEqual([]);
     expect((await sdk.importFirstPdfPage(laPostePdf, 72)).mimeType).toBe('image/png');
     const [slot] = await sdk.inspectLaPoste(laPostePdf, 'L24A');
     expect((await sdk.laPosteSlotDocument(laPostePdf, 'L24A', slot)).resources).toHaveLength(1);
@@ -281,7 +287,7 @@ describe('La Poste through the workflow (E3-21b, task 2)', () => {
           ]);
         }
         const exported = await exportLaPostePdf(sdk, inspection);
-        expect(Buffer.from(exported.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
+        expect(Buffer.from(exported.bytes.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
       }
       // No v5 import ran, so no v4 document was built from a slot.
       expect(touched).toEqual([]);

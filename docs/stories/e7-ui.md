@@ -1280,7 +1280,10 @@ design, so that a batch export holds no surprise (U5, D5).
      E6a-10's download target does (`downloadBytes`,
      `formats/browser-files.ts:38`). **Cancel** closes. When the file is
      written, the dialog closes, focus returns to the opener, and the status
-     says what was written.
+     says what was written; the result's `ExportResult.notices`, such as a
+     font drawn as shapes (E4-24), show beside it, each once and one line
+     each, as E4-24's `ExportNotices` shows them, until the status
+     changes.
 - **Acceptance criteria:** with the price tags fixture, whose three records
   hold 2, 1 and 3 in the `copies` column named by `data.quantityField`
   (`fixtures/v6/valid/price-tags-batch.json`):
@@ -1404,6 +1407,10 @@ that the old export buttons are gone (U5; group 2, decision 3).
      `exportSvgFile` (`App.svelte:307-319`, `:388-409`), their status lines,
      and the file names `label.png`, `label.pdf` and `label.svg` (`:394`,
      `:404`), and `exportPrintImage` (`:411-421`) with its status line.
+     For the exports the dialog takes over, the dialog's notices (E7-13b
+     task 6) replace E4-24's: `exportFile` no longer hands its notices to
+     the app's `ExportNotices` line, which stays for the PDFs of the batch,
+     sheet and La Poste panels and of Review.
      E5-13, E5-15 and E5-20 route the buttons through the adapters first;
      this story removes them.
   5. The specs that drove the buttons drive the dialog:

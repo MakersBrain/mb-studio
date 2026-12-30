@@ -3,6 +3,7 @@ import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
+import type { EngineError } from '../src/engine/engine.js';
 import { combinedRuns, V6_DOCUMENT_LIMITS } from '../src/engine/engine-document.js';
 import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
 import type { SheetDefinition } from '../src/engine/sdk-types.js';
@@ -108,20 +109,25 @@ describe('the batch PDF within the engine limits (story E3-21)', () => {
     const jobs = Array.from({ length: 100 }, () => ({ document: label(101), copies: 1 }));
     const pdf = await exportBatchPdf({ exportPdf }, jobs);
     expect(exportPdf.mock.calls.map(([documents]) => documents.length)).toEqual([99, 1]);
-    expect(await pageCount(pdf)).toBe(100);
+    expect(await pageCount(pdf.bytes)).toBe(100);
+    expect(pdf.notices).toEqual([]);
   }, 60_000);
 });
 
 describe('the sheet PDF within the engine limits (story E3-21)', () => {
-  /** The adapter over the real modules, with the requests of its `exportDocument` calls kept. */
-  function recorded() {
+  /**
+   * The adapter over the real modules, with the requests of its `exportDocument` calls kept, and the notices of
+   * `notices` given with the file of each call, in order (story E4-24).
+   */
+  function recorded(notices: EngineError[][] = []) {
     const requests: { pages: string[]; firstSlot: number }[] = [];
     const engine = createPrinterSdk(
       {
         ...studio,
         exportDocument(document, request) {
           requests.push(JSON.parse(request) as { pages: string[]; firstSlot: number });
-          return studio.exportDocument(document, request);
+          const file = studio.exportDocument(document, request);
+          return { ...file, notices: notices[requests.length - 1] ?? file.notices };
         },
       },
       printers,
@@ -130,10 +136,20 @@ describe('the sheet PDF within the engine limits (story E3-21)', () => {
   }
 
   it('exports 201 labels from slot 5 in runs of whole sheets, the later ones from slot 0', async () => {
-    const { engine, requests } = recorded();
+    // Each run's notices, which the sheet PDF gives in the order of the runs, each once (story E4-24).
+    const notice = (code: string, font: string): EngineError => ({
+      version: 1,
+      code,
+      message: 'Text in {font} was turned into shapes.',
+      details: { font },
+    });
+    const outlined = notice('export.font_outlined', 'Display Serif');
+    const unembeddable = notice('export.font_unembeddable', 'Label Script');
+    const { engine, requests } = recorded([[outlined], [unembeddable, outlined]]);
     const document = defaultDocument();
     const labels = Array.from({ length: 201 }, () => document);
     const pdf = await engine.exportSheetPdf(labels, GRID, { firstSlot: 5, dpi: 300 });
+    expect(pdf.notices).toEqual([outlined, unembeddable]);
     // 19 labels on the first sheet, then 24 a sheet: 8 sheets of 187 labels, then a sheet of 14.
     expect(requests.map(({ pages, firstSlot }) => [pages.length, firstSlot])).toEqual([
       [187, 5],
@@ -143,7 +159,7 @@ describe('the sheet PDF within the engine limits (story E3-21)', () => {
       firstSlot: 5,
       dpi: 300,
     });
-    expect(await pageCount(pdf)).toBe(plan.pageCount);
+    expect(await pageCount(pdf.bytes)).toBe(plan.pageCount);
     expect(plan.pageCount).toBe(9);
   }, 120_000);
 
@@ -154,6 +170,7 @@ describe('the sheet PDF within the engine limits (story E3-21)', () => {
     const pdf = await engine.exportSheetPdf(labels, GRID, { firstSlot: 0, dpi: 300 });
     expect(requests.map(({ pages }) => pages.length)).toEqual([192, 192, 192, 192, 192, 40]);
     expect(requests.every(({ firstSlot }) => firstSlot === 0)).toBe(true);
-    expect(await pageCount(pdf)).toBe(42);
+    expect(await pageCount(pdf.bytes)).toBe(42);
+    expect(pdf.notices).toEqual([]);
   }, 120_000);
 });

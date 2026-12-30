@@ -20,8 +20,14 @@
 import type * as pdf from '@makersbrain/studio-sdk/pdf';
 import type * as web from '@makersbrain/studio-sdk/web';
 import type { EngineError, ImportedContent, LaPosteStamp, RgbaImage } from '../src/engine/engine.js';
-import type { PdfCallOptions, PdfSdkWasm, SdkMonoPage, StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
-import type { STUDIO_ERROR_CODES } from '../src/engine/studio-errors.js';
+import type {
+  PdfCallOptions,
+  PdfSdkWasm,
+  SdkExportedFile,
+  SdkMonoPage,
+  StudioSdkWasm,
+} from '../src/engine/printer-sdk-adapter.js';
+import type { STUDIO_ERROR_CODES, STUDIO_NOTICE_CODES } from '../src/engine/studio-errors.js';
 
 /** The real module, as `import * as wasm from '@makersbrain/studio-sdk/web'` gives it, assigned to the interface. */
 export const realModule = (module: typeof web): StudioSdkWasm => module;
@@ -53,3 +59,12 @@ export const thrownPdfError = (error: pdf.StudioError): EngineError => error;
 /** The editor's list of codes and the package's union of them name the same codes. */
 export const listedCode = (code: (typeof STUDIO_ERROR_CODES)[number]): web.StudioErrorCode => code;
 export const unionCode = (code: web.StudioErrorCode): (typeof STUDIO_ERROR_CODES)[number] => code;
+/**
+ * What `exportDocument` returns (story E4-24) is the adapter's `SdkExportedFile`, and each of its notices, in the shape
+ * of the wire error, an `EngineError`, which the engine still checks as it arrives. The editor's list of notice codes
+ * and the package's union of them name the same codes.
+ */
+export const exportedFile = (file: web.ExportedFile): SdkExportedFile => file;
+export const exportNotice = (notice: web.StudioNotice): EngineError => notice;
+export const listedNoticeCode = (code: (typeof STUDIO_NOTICE_CODES)[number]): web.StudioNoticeCode => code;
+export const unionNoticeCode = (code: web.StudioNoticeCode): (typeof STUDIO_NOTICE_CODES)[number] => code;

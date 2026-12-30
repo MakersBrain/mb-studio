@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Bounds, LabelDocument } from '../model/model.js';
+import type { ExportedFile } from './engine.js';
 
 export type ProtocolAction =
   | { type: 'job-boundary'; phase: 'start' | 'end'; id: string }
@@ -273,8 +274,10 @@ export interface PrinterSdk extends Partial<DocumentMeasurer> {
     options?: { exactThermal?: boolean; record?: number },
     call?: SdkCall,
   ): Promise<RasterPreview>;
+  /** The PNG's bytes: a PNG draws its text as pixels, so it has no notices (story E4-24). */
   exportPng(document: LabelDocument, options?: { record?: number }): Promise<Uint8Array>;
-  exportPdf(documents: LabelDocument[], call?: SdkCall): Promise<Uint8Array>;
+  /** The PDF, with the notices of what it could not keep as the documents ask (story E4-24), each once. */
+  exportPdf(documents: LabelDocument[], call?: SdkCall): Promise<ExportedFile>;
   plan(
     document: LabelDocument,
     printer: PrinterDefinition,
@@ -401,7 +404,8 @@ export interface SheetPlan {
 
 export interface SheetExporter {
   planSheet(input: SheetPlanInput, layout: SheetDefinition, options: SheetOptions): Promise<SheetPlan>;
-  exportSheetPdf(documents: LabelDocument[], layout: SheetDefinition, options: SheetOptions): Promise<Uint8Array>;
+  /** The sheet PDF, with its notices, as `PrinterSdk.exportPdf` gives them (story E4-24). */
+  exportSheetPdf(documents: LabelDocument[], layout: SheetDefinition, options: SheetOptions): Promise<ExportedFile>;
 }
 
 export interface SheetDiagnostic {

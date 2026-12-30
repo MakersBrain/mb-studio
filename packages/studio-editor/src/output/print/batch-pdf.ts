@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { PDFDocument } from 'pdf-lib';
 import type { LabelDocument } from '../../model/model.js';
-import type { EngineCall } from '../../engine/engine.js';
+import type { EngineCall, EngineError, ExportedFile } from '../../engine/engine.js';
 import { combinedRuns } from '../../engine/engine-document.js';
 import { holdResources } from '../../engine/resource-retainer.js';
 import type { PrinterSdk } from '../../engine/sdk-types.js';
+import { uniqueNotices } from '../../engine/studio-errors.js';
 import { maxBatchLabels } from './quantities.js';
 
 // The engine exports at most 100 PDF pages a call, v5's limit, until E4. Since story E3-21 no budget of document bytes
@@ -24,13 +25,14 @@ export const maxBatchPdfPages = maxBatchLabels;
  * export stops if `call.signal` has fired, and reports the labels done so far to `call.onProgress`, a count that only
  * rises and ends at the total. The signal also cancels the chunk under way, so the export stops within one chunk;
  * whenever it fires, the export rejects with its reason. The engine keeps the labels' resources until the export
- * ends (`holdResources`, story E2-47).
+ * ends (`holdResources`, story E2-47). The chunks' notices come with the PDF, in the order of the chunks, each once
+ * (story E4-24).
  */
 export async function exportBatchPdf(
   sdk: Pick<PrinterSdk, 'exportPdf'>,
   jobs: readonly { document: LabelDocument; copies: number }[],
   call: EngineCall = {},
-): Promise<Uint8Array> {
+): Promise<ExportedFile> {
   const release = holdResources(sdk, jobs);
   try {
     return await exportHeld(sdk, jobs, call);
@@ -43,7 +45,7 @@ async function exportHeld(
   sdk: Pick<PrinterSdk, 'exportPdf'>,
   jobs: readonly { document: LabelDocument; copies: number }[],
   call: EngineCall,
-): Promise<Uint8Array> {
+): Promise<ExportedFile> {
   if (!jobs.length) throw new Error('Choose at least one label to export.');
   let total = 0;
   for (const { copies } of jobs) {
@@ -72,10 +74,10 @@ async function exportHeld(
   };
 
   if (total === jobs.length && groups.length === 1) {
-    const data = await exportChunk(jobs.map((job) => job.document));
-    if (data.byteLength > maxPdfBytes) throw new Error('PDF too large. Select fewer labels.');
+    const file = await exportChunk(jobs.map((job) => job.document));
+    if (file.bytes.byteLength > maxPdfBytes) throw new Error('PDF too large. Select fewer labels.');
     progress(total);
-    return data;
+    return { bytes: file.bytes, notices: uniqueNotices(file.notices) };
   }
 
   // Render each row once. Copying repeated indices together shares the original image
@@ -83,9 +85,11 @@ async function exportHeld(
   const output = await PDFDocument.create({ updateMetadata: false });
   let bytes = 0;
   let done = 0;
+  const notices: EngineError[] = [];
   for (const rows of groups) {
     signal?.throwIfAborted();
-    const data = await exportChunk(rows.map((job) => job.document));
+    const { bytes: data, notices: chunkNotices } = await exportChunk(rows.map((job) => job.document));
+    notices.push(...chunkNotices);
     bytes += data.byteLength;
     if (bytes > maxPdfBytes) throw new Error('PDF too large. Select fewer labels.');
     const source = await PDFDocument.load(data, { updateMetadata: false });
@@ -98,5 +102,5 @@ async function exportHeld(
   signal?.throwIfAborted();
   const data = await output.save();
   if (data.byteLength > maxPdfBytes) throw new Error('PDF too large. Select fewer labels.');
-  return data;
+  return { bytes: data, notices: uniqueNotices(notices) };
 }

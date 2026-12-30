@@ -13,6 +13,7 @@
   import { reviewQuantities } from '../../output/print/quantities.js';
   import { exportBatchPdf } from '../../output/print/batch-pdf.js';
   import type { ContinuousPrintOptions, PrinterDefinition, PrinterSdk } from '../../engine/sdk-types.js';
+  import type { EngineError } from '../../engine/engine.js';
   import type { PrintRoute } from '../../output/print-types.js';
   import {
     continuousSettings,
@@ -37,6 +38,11 @@
     /** The editable copies column of a Data view batch. */
     quantityField?: string;
     onQuantityChange?: (row: number, value: string) => void;
+    /**
+     * The notices of each PDF the panel exports (story E4-24), none included, for the host to show beside its status
+     * (`ExportNotices`).
+     */
+    onExportNotices?: (notices: EngineError[]) => void;
   }
   let {
     title = 'Batch',
@@ -48,6 +54,7 @@
     printer,
     quantityField,
     onQuantityChange,
+    onExportNotices = () => {},
     continuous = $bindable({ cutMode: 'after-each', extraFeedBeforeMm: 0, extraFeedAfterMm: 0, chainCopies: false }),
   }: Props = $props();
   let copies = $state(1);
@@ -224,11 +231,14 @@
     if (busy || pendingReview) return;
     cancelCalculation();
     busy = true;
+    // The last export's notices go as this one starts, so that a failed export shows none.
+    onExportNotices([]);
     try {
       const jobs = quantities ? prepared : (await resolvedDocuments()).map(({ document }) => ({ document, copies }));
-      const data = await exportBatchPdf(sdk, jobs);
-      downloadBytes(data, { filename: 'label-batch.pdf', mimeType: 'application/pdf' });
+      const file = await exportBatchPdf(sdk, jobs);
+      downloadBytes(file.bytes, { filename: 'label-batch.pdf', mimeType: 'application/pdf' });
       status = `Exported ${jobs.reduce((sum, item) => sum + item.copies, 0)} labels.`;
+      onExportNotices(file.notices);
     } catch (error) {
       status = message(error);
     } finally {

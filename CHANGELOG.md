@@ -6,6 +6,33 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **An export's notices, and the Studio SDK at b9c6986** (story E4-24, the
+  mb-studio half). The Studio SDK pin moves from 933582d to b9c6986, the
+  merge of mb-studio-sdk#53 (E4-24's SDK half), which also brings #52
+  (E4-29's SVG pages), #51 (E4-51's text that mixes the bitmap face with
+  another) and #55 (`VERSIONING.md`). The engine's export now returns the
+  file's bytes and its notices: `Engine.export`, the printer SDK adapter's
+  `exportPdf` and `exportSheetPdf`, and `exportBatchPdf` return an
+  `ExportedFile`, `{ bytes, notices }`, with the notices of a sheet's runs
+  or a batch's chunks in order and each once; `exportPng` keeps returning
+  bytes. `EngineErrorDetails` gains `font`, the family a notice is about,
+  at most 128 code points; `engineErrorMessage` fills `{font}`; and
+  `STUDIO_NOTICE_CODES` lists the two notice codes, `export.font_outlined`
+  ("Text in {font} was turned into shapes, because the font does not allow
+  embedding.") and `export.font_unembeddable` ("Text in {font} was turned
+  into shapes, because the font could not be embedded."). After a PDF
+  export from the File menu, the batch, sheet or La Poste panel, the editor
+  shows each notice once, one line each, above the status line, until the
+  status changes or the next export starts, and the Google Sheets review
+  shows them under its PDF message, until its next export; the new
+  `ExportNotices` component draws them, with the panels' new
+  `onExportNotices` prop. Only a notice's details may hold `font`. `layout.bitmap_pending` leaves
+  `STUDIO_ERROR_CODES`, as the SDK lays out text in the bitmap face beside
+  other faces. For users nothing changes yet: the engine gives notices only
+  once E4-28 writes PDFs with its new backend, every PDF and PNG export
+  keeps its bytes, the thermal output does not change, the printer SDK
+  stays at 53b838f, and Export SVG stays the editor's own until E4-31.
+
 - **A save while the package opens again waits for it** (story E3-23, after
   #153). A save, or an autosave, that starts while an earlier save opens the
   package again from the file it wrote waits for that, and an autosave that a

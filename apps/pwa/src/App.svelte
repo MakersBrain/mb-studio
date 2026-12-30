@@ -15,6 +15,7 @@
     emptyLayoutCarry,
     reviewQuantities,
     DirectPrintPanel,
+    ExportNotices,
     ExternalResourceConnectionsPanel,
     JobRecoveryPanel,
     LabelEditor,
@@ -71,7 +72,8 @@
   import StorageSync from './storage/StorageSync.svelte';
   import { dataFileAccept } from '@makersbrain/studio-editor/data';
   import { formatSwitchNotice } from '@makersbrain/studio-editor/persistence';
-  import { isEngineError, sdkBuildLabel, sdkBuildTitle } from '@makersbrain/studio-editor/engine';
+  import { isEngineError, sdkBuildLabel, sdkBuildTitle, type EngineError } from '@makersbrain/studio-editor/engine';
+  import { libraryText } from './locale.js';
   const original = createEditorStore(defaultDocument());
   function changeCount(row: number, value: string) {
     const template = editor.document.data;
@@ -95,6 +97,22 @@
     }
   }
   let status = $state('Ready');
+  /**
+   * The notices of the last export (story E4-24, task 4), one line each above the status line while it still reports
+   * that export: they keep the status it had when they came, and go for good once the status changes, so that the
+   * status coming back to the same text, such as "Ready" after a panel's export, does not show them again. A panel
+   * clears them as its next export starts.
+   */
+  let exportNotices = $state.raw<{ status: string; notices: readonly EngineError[] }>({ status: '', notices: [] });
+  function showExportNotices(notices: readonly EngineError[]) {
+    exportNotices = { status, notices };
+  }
+  $effect(() => {
+    const current = status;
+    untrack(() => {
+      if (exportNotices.notices.length && exportNotices.status !== current) exportNotices = { status: '', notices: [] };
+    });
+  });
   const blankFormats = [
     ['A4 Portrait', 210, 297],
     ['A4 Landscape', 297, 210],
@@ -429,10 +447,17 @@
     try {
       const loaded = await ensureSdk();
       const prepared = await prepareCurrent();
-      const data =
-        kind === 'png' ? await loaded.exportPng(prepared.document) : await loaded.exportPdf([prepared.document]);
-      downloadBytes(data, { filename: `label.${kind}`, mimeType: kind === 'png' ? 'image/png' : 'application/pdf' });
+      // A PNG draws its text as pixels, so only a PDF has notices (story E4-24).
+      const file =
+        kind === 'png'
+          ? { bytes: await loaded.exportPng(prepared.document), notices: [] }
+          : await loaded.exportPdf([prepared.document]);
+      downloadBytes(file.bytes, {
+        filename: `label.${kind}`,
+        mimeType: kind === 'png' ? 'image/png' : 'application/pdf',
+      });
       status = `Exported ${kind.toUpperCase()}.`;
+      showExportNotices(file.notices);
     } catch (error) {
       status = message(error);
     }
@@ -576,6 +601,7 @@
       route={queued ? undefined : selectedRoute}
       printer={printers.find((item) => item.id === printerId)}
       continuous={continuousPrint}
+      onExportNotices={showExportNotices}
     />{:else}<p class="pending">Select a printer model to load the printer SDK first.</p>{/if}
 {/snippet}
 {#snippet sheetOutput()}
@@ -587,6 +613,7 @@
       initialPreferences={sheet}
       onLayout={rememberSheet}
       onStatus={(value) => (status = value)}
+      onExportNotices={showExportNotices}
     />{:else}<p class="pending">Loading sheet export support…</p>{/if}
 {/snippet}
 {#snippet laposteOutput()}
@@ -599,6 +626,7 @@
       printRequest={printers.find((item) => item.id === printerId)
         ? { printer: printers.find((item) => item.id === printerId)!, copies: 1 }
         : undefined}
+      onExportNotices={showExportNotices}
     />{:else}<p class="pending">Select a printer model to load the printer SDK first.</p>{/if}
 {/snippet}
 
@@ -854,6 +882,10 @@
       </ReviewView>
     {/if}
   {/if}
+  <ExportNotices
+    notices={exportNotices.status === status ? exportNotices.notices : []}
+    text={(line) => libraryText(line, line)}
+  />
   <footer aria-live="polite">
     <span class:offline={!online}>{online ? 'Online' : 'Offline — local editing and export remain available'}</span> · {status}{#if progress}
       · action {progress.action}/{progress.actions}, {progress.bytesSent}/{progress.totalBytes} bytes{/if}<span

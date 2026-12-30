@@ -376,8 +376,10 @@ describe('resources sent to the engine worker once', () => {
     const module = spied({
       ...wasm,
       // A copy, since the worker transfers it: one page for each page the export names (story E3-21).
-      exportDocument: (_document: Uint8Array, request: string) =>
-        blank.get((JSON.parse(request) as { pages: string[] }).pages.length)!.slice(),
+      exportDocument: (_document: Uint8Array, request: string) => ({
+        bytes: blank.get((JSON.parse(request) as { pages: string[] }).pages.length)!.slice(),
+        notices: [],
+      }),
     });
     const { sdk, traffic } = connect(module);
     const document: LabelDocument = {
@@ -402,7 +404,9 @@ describe('resources sent to the engine worker once', () => {
     expect((pages[999].document.resources[0] as ResourceFile).dataBase64).toBe(FIXTURE.resources[0].dataBase64);
     await exportBatchPdf(sdk, pages);
     // The PDF the module built crosses back as it did; the documents and records are what counts.
-    const pdfs = sum(module.exportDocument.mock.results.map(({ value }) => (value as Uint8Array).byteLength));
+    const pdfs = sum(
+      module.exportDocument.mock.results.map(({ value }) => (value as { bytes: Uint8Array }).bytes.byteLength),
+    );
     const total = sum(traffic.sent) + sum(traffic.received) - pdfs;
     // About 546 MB before E2-31: the artwork in and out of each materialization, and in again for the export.
     expect(total).toBeLessThanOrEqual(15_000_000);
@@ -1309,8 +1313,10 @@ describe('retaining only the open documents resources (E2-47)', () => {
     ]);
     const module = spied({
       ...wasm,
-      exportDocument: (_document: Uint8Array, request: string) =>
-        pdfs.get((JSON.parse(request) as { pages: string[] }).pages.length)!.slice(),
+      exportDocument: (_document: Uint8Array, request: string) => ({
+        bytes: pdfs.get((JSON.parse(request) as { pages: string[] }).pages.length)!.slice(),
+        notices: [],
+      }),
     });
     const sdk = midJob(module, 'exportPdf');
     // Two chunks: 100 labels a call, the most the engine exports (story E3-21).

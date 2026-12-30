@@ -232,7 +232,11 @@ export interface ExportResult {
   mediaType: string;
   /** The file, assembled from the resources' blobs without one large copy (E5-06). */
   blob: Blob;
-  /** What the format could not keep, such as what an SVG export leaves out. */
+  /**
+   * What the format could not keep, such as what an SVG export leaves out, and the engine's notices of the file it
+   * wrote, such as text drawn as shapes (`Engine.export`'s `notices`, story E4-24), which an adapter passes on as they
+   * are.
+   */
   notices: EngineError[];
 }
 

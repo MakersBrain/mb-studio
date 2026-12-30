@@ -91,11 +91,13 @@ function fakeWasm(): FakeWasm {
       pixels: new Uint8Array([0, 0, 0, 255]),
       media: { widthUm: 125, heightUm: 125, continuous: false },
     })),
-    exportDocument: vi.fn((_document: Uint8Array, request: string) =>
-      (JSON.parse(request) as { format: string }).format === 'png'
-        ? new Uint8Array([137, 80, 78, 71])
-        : new Uint8Array([37, 80, 68, 70]),
-    ),
+    exportDocument: vi.fn((_document: Uint8Array, request: string) => ({
+      bytes:
+        (JSON.parse(request) as { format: string }).format === 'png'
+          ? new Uint8Array([137, 80, 78, 71])
+          : new Uint8Array([37, 80, 68, 70]),
+      notices: [] as unknown[],
+    })),
     // The v6 functions that fill records since story E3-22: `materialize` echoes the template.
     materialize: vi.fn((document: Uint8Array) =>
       JSON.stringify([{ document: JSON.parse(new TextDecoder().decode(document)) as unknown }]),
@@ -164,12 +166,30 @@ function connect({
 }
 
 describe('createWorkerSdk and serveEngine', () => {
+  it("brings an export's notices from the worker beside its bytes, which it transfers (E4-24)", async () => {
+    const { sdk, worker } = connect();
+    const notice = {
+      version: 1,
+      code: 'export.font_unembeddable',
+      message: 'Text in {font} was turned into shapes, because the font could not be embedded.',
+      details: { font: 'Label Script' },
+    };
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    worker.exportDocument.mockImplementationOnce(() => ({ bytes, notices: [notice] }));
+    expect(await sdk.exportPdf([defaultDocument()])).toEqual({
+      bytes: new Uint8Array([37, 80, 68, 70]),
+      notices: [notice],
+    });
+    // The worker transferred the file's bytes from inside the result: its own copy is detached.
+    expect(bytes.byteLength).toBe(0);
+  });
+
   it('runs the document methods in the worker and the printer methods on the page', async () => {
     const { sdk, worker, page } = connect();
     const document = defaultDocument();
 
     expect(await sdk.exportPng(document)).toEqual(new Uint8Array([137, 80, 78, 71]));
-    expect(await sdk.exportPdf([document])).toEqual(new Uint8Array([37, 80, 68, 70]));
+    expect(await sdk.exportPdf([document])).toEqual({ bytes: new Uint8Array([37, 80, 68, 70]), notices: [] });
     expect((await sdk.measure!(document)).layoutVersion).toBe('layout-v1');
     expect(await sdk.validate(document)).toEqual({ valid: true, errors: [] });
     const materialized = await sdk.materializeRecord(document, { name: 'Ada' });
@@ -259,7 +279,9 @@ describe('createWorkerSdk and serveEngine', () => {
     worker.plan.mockClear();
     const documents = Array.from({ length: 40 }, () => defaultDocument());
     let preview: Promise<unknown> | undefined;
-    worker.exportDocument.mockImplementation(() => (methods.push('preview'), new Uint8Array([137, 80, 78, 71])));
+    worker.exportDocument.mockImplementation(
+      () => (methods.push('preview'), { bytes: new Uint8Array([137, 80, 78, 71]), notices: [] }),
+    );
     worker.renderMonoPageV6.mockImplementation(() => {
       // A preview asked for while the first part renders runs before the next part.
       preview ??= sdk.exportPng(defaultDocument());
@@ -572,7 +594,7 @@ describe('arguments that cross to the worker', () => {
       value: Object.freeze({ sourceFingerprint: 'f', layoutVersion: 'layout-v1' }),
     });
     expect(await sdk.exportPng(document)).toEqual(new Uint8Array([137, 80, 78, 71]));
-    expect(await sdk.exportPdf([document, document])).toEqual(new Uint8Array([37, 80, 68, 70]));
+    expect((await sdk.exportPdf([document, document])).bytes).toEqual(new Uint8Array([37, 80, 68, 70]));
     const sent = (index: number) => new TextDecoder().decode(worker.exportDocument.mock.calls[index][0] as Uint8Array);
     expect(sent(0)).not.toContain('resolutionStamp');
     expect(sent(1)).not.toContain('resolutionStamp');
@@ -787,7 +809,7 @@ describe('the Studio module, compiled once in the worker (E2-29, E2-34)', () => 
     expect(builds).toEqual([BUILD]);
     expect(worker.buildInfo).toHaveBeenCalledTimes(1);
     expect(worker.evaluate).not.toHaveBeenCalled();
-    expect(await ready.exportPdf([defaultDocument()])).toEqual(new Uint8Array([37, 80, 68, 70]));
+    expect((await ready.exportPdf([defaultDocument()])).bytes).toEqual(new Uint8Array([37, 80, 68, 70]));
   });
 
   describe('compileModule', () => {
@@ -1137,7 +1159,7 @@ describe('stale calls and long jobs (E2-30)', () => {
     expect([...png.subarray(0, 4)]).toEqual([137, 80, 78, 71]);
     // The same bytes as the export on the page.
     const inline = await exportBatchPdf(createPrinterSdk(studioNode as unknown as StudioSdkWasm, printers), jobs);
-    expect(Buffer.from(pdf).equals(Buffer.from(inline))).toBe(true);
+    expect(Buffer.from(pdf.bytes).equals(Buffer.from(inline.bytes))).toBe(true);
   });
 });
 
