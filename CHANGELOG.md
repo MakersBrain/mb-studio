@@ -6,6 +6,18 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
 
 ## Unreleased
 
+- **A save while the package opens again waits for it** (story E3-23, after
+  #153). A save, or an autosave, that starts while an earlier save opens the
+  package again from the file it wrote waits for that, and an autosave that a
+  save over the file interrupted tries once more from the saved file, so that
+  neither reads the file the save replaced; a replaced design's autosave no
+  longer writes the status line. A write the browser stops without the user
+  (Chromium refuses `createWritable` where it cannot make the file's swap
+  copy, and a writable's `close` where Safe Browsing or a security policy
+  blocks the file) says "Stopped. Nothing was written.", E7-14's copy, as the
+  new `SaveStoppedError`; only the save picker closed (`SaveCancelledError`)
+  says nothing.
+
 - **Studio opens and saves v6 files, and clears the v5 designs the browser
   kept** (stories E3-23 and E3-24). **File → Save** saves a MakersBrain
   Studio design (`.mbs`); the save picker also offers the MakersBrain Studio

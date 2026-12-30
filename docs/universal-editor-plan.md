@@ -5076,9 +5076,18 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   forward. Show cut line and a v5 file's orientation are no longer kept.
   E3-06's mb-studio half (local-api and cloud through `projectForPrint`,
   `v4-downgrade.ts`) is still not on main, and E3-25 needs it. Contracts
-  freeze with this PR (task 10): the merge commit is to be named here once it
-  merges, and the one-line mb-studio-sdk change to `VERSIONING.md` is prepared
-  on a local branch, `docs/e3-23-contracts-follow-versioning`, not pushed.
+  freeze with this PR (task 10), #153, merged as `15ae40dc`; the one-line
+  mb-studio-sdk change to `VERSIONING.md` is prepared on a local branch,
+  `docs/e3-23-contracts-follow-versioning`, not pushed. After it
+  (`fix/e3-23-save-order`): a save or an autosave that starts while an earlier
+  save opens the package again from the file it wrote waits for that, an
+  autosave that a save over the file interrupted tries once more, from the
+  saved file, a replaced design's autosave says nothing in the status line,
+  and a write the browser stops without the user (Chromium's `createWritable`
+  without its swap copy, its `close` blocked by Safe Browsing or a security
+  policy) says E7-14's "Stopped. Nothing was written." (`SaveStoppedError`),
+  the save picker's cancel alone saying nothing. The blobs of a replaced
+  design still wait for the next save or removal.
 - 2026-12-29 — E3-44 is done in mb-studio: the preview is called Proof (U6,
   group 2, decision 5). The status bar's rendering mode reads Design or Proof,
   titled "Show the output's proof", or "Choose a printer to show the proof"

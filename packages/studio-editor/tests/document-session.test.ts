@@ -11,10 +11,16 @@ import {
 import { createEditorStore, defaultDocument, updateDocument, type LabelDocument } from '../src/index.js';
 import { effectScope } from './helpers/runes.svelte.js';
 import { emptyCarry, type V5Carry } from '../src/core/v5-carry.js';
-import { FileChangedSinceError, SaveCancelledError, type OpenedDocumentFile } from '../src/formats/files.js';
+import {
+  FileChangedSinceError,
+  SaveCancelledError,
+  SaveStoppedError,
+  type OpenedDocumentFile,
+} from '../src/formats/files.js';
 import type { OpenedPackageFile } from '../src/formats/studio-file.js';
 
 type DocumentFiles = DocumentSessionDependencies['files'];
+type SavedFile = Awaited<ReturnType<DocumentFiles['save']>>;
 /** A flat file `files.open` read, without a handle unless one is given. */
 const opened = (
   document: LabelDocument,
@@ -353,6 +359,22 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.close).toHaveBeenCalledWith(again);
   });
 
+  it('says a write the browser stopped, never silently, and nothing for the save picker closed', async () => {
+    const f = fixture();
+    f.files.save.mockRejectedValueOnce(
+      new SaveStoppedError(new DOMException('Blocked by Safe Browsing.', 'AbortError')),
+    );
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith('Stopped. Nothing was written.');
+    expect(f.database.saveDocument).not.toHaveBeenCalled();
+    f.status.mockClear();
+    f.files.save.mockRejectedValueOnce(
+      new SaveCancelledError(new DOMException('The user aborted a request.', 'AbortError')),
+    );
+    await f.session.save();
+    expect(f.status).not.toHaveBeenCalled();
+  });
+
   it('says an AbortError that is no save cancelled, which a read the browser aborted gives', async () => {
     const f = fixture();
     f.files.save.mockRejectedValueOnce(new DOMException('The operation was aborted.', 'AbortError'));
@@ -413,14 +435,25 @@ describe('opening and saving v6 files (story E3-23)', () => {
       await f.session.open();
       let settle!: { resolve: (opened: OpenedPackageFile) => void; reject: (error: unknown) => void };
       const reopen = new Promise<OpenedPackageFile>((resolve, reject) => (settle = { resolve, reject }));
-      f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+      const [write, later] = [deferred<SavedFile>(), deferred<SavedFile>()];
+      f.files.save
+        .mockReturnValueOnce(write.promise)
+        .mockReturnValueOnce(later.promise)
+        .mockResolvedValue({ kind: 'package', handle, modified: 8 });
       f.files.reopen.mockReturnValueOnce(reopen).mockResolvedValueOnce(third);
       const saving = f.session.save();
+      // Saved again while the first write runs: a save that starts while the package opens again waits for it.
+      const again2 = meanwhile === 'saved again' ? f.session.save() : undefined;
+      await vi.waitFor(() => expect(f.files.save).toHaveBeenCalledTimes(again2 ? 2 : 1));
+      write.resolve({ kind: 'package', handle, modified: 8 });
       await vi.waitFor(() => expect(f.files.reopen).toHaveBeenCalledTimes(1));
       if (meanwhile === 'replaced') {
         f.editor.replace(defaultDocument(), emptyCarry());
         flushSync();
-      } else await f.session.save();
+      } else {
+        later.resolve({ kind: 'package', handle, modified: 8 });
+        await again2;
+      }
       f.status.mockClear();
       f.database.saveDocument.mockClear();
       if (outcome === 'opens') settle.resolve(again);
@@ -444,6 +477,152 @@ describe('opening and saving v6 files (story E3-23)', () => {
         opened: third,
       });
     }
+  });
+
+  it('saves, and autosaves, only once the package has opened again from the file a save wrote', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.database.latestAutosave.mockResolvedValueOnce(undefined as never);
+    await f.session.start();
+    const handle = handleOf('Design.mbs');
+    const [first, again] = [packageFile('first'), packageFile('again')];
+    f.files.open.mockResolvedValueOnce(
+      opened(
+        { ...defaultDocument(), title: 'Design' },
+        { kind: 'package', name: 'Design.mbs', handle, package: first },
+      ),
+    );
+    await f.session.open();
+    const reopen = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(reopen.promise);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    f.editor.execute(updateDocument({ title: 'First' }));
+    flushSync();
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.reopen).toHaveBeenCalledOnce();
+    // Edited and saved again, then autosaved, while the package opens again from the saved file: both wait, since
+    // the link and the page's index still name the file the first save replaced.
+    f.editor.execute(updateDocument({ title: 'Second' }));
+    flushSync();
+    const second = f.editor.document;
+    const savingAgain = f.session.save();
+    const autosaves = f.database.autosave.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(f.files.save).toHaveBeenCalledOnce();
+    expect(f.database.autosave).toHaveBeenCalledTimes(autosaves);
+    reopen.resolve(again);
+    await saving;
+    await savingAgain;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.save).toHaveBeenLastCalledWith(second, {
+      kind: 'package',
+      existing: handle,
+      modified: 8,
+      opened: again,
+    });
+    expect(f.database.autosave).toHaveBeenLastCalledWith(second, expect.anything());
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    expect(f.session.saveState).toBe('Saved');
+  });
+
+  it('tries an autosave once more, from the saved file, where a save over the package replaced it during the read', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.database.latestAutosave.mockResolvedValueOnce(undefined as never);
+    await f.session.start();
+    const handle = handleOf('Design.mbs');
+    const [first, again] = [packageFile('first'), packageFile('again')];
+    f.files.open.mockResolvedValueOnce(
+      opened(
+        { ...defaultDocument(), title: 'Design' },
+        { kind: 'package', name: 'Design.mbs', handle, package: first },
+      ),
+    );
+    await f.session.open();
+    await vi.advanceTimersByTimeAsync(0);
+    f.editor.execute(updateDocument({ title: 'Edited' }));
+    flushSync();
+    const edited = f.editor.document;
+    // The autosave of the edit reads the old file's slices while the save writes over it.
+    let fail!: (error: unknown) => void;
+    f.database.autosave.mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(edited, expect.anything());
+    const calls = f.database.autosave.mock.calls.length;
+    const reopen = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(reopen.promise);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.reopen).toHaveBeenCalledOnce();
+    fail(new DOMException('The file could not be read.', 'NotReadableError'));
+    await vi.advanceTimersByTimeAsync(0);
+    // It waits for the package to open again, then tries once more.
+    expect(f.database.autosave).toHaveBeenCalledTimes(calls);
+    reopen.resolve(again);
+    await saving;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.database.autosave).toHaveBeenCalledTimes(calls + 1);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(edited, expect.anything());
+    expect(f.status).not.toHaveBeenCalledWith(expect.stringMatching(/^Autosave unavailable/));
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    expect(f.session.saveState).toBe('Saved');
+  });
+
+  it('tries an autosave once more at most, and says the second failure, though another save replaced the file again', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.database.latestAutosave.mockResolvedValueOnce(undefined as never);
+    await f.session.start();
+    const handle = handleOf('Design.mbs');
+    f.files.open.mockResolvedValueOnce(
+      opened(
+        { ...defaultDocument(), title: 'Design' },
+        { kind: 'package', name: 'Design.mbs', handle, package: packageFile('first') },
+      ),
+    );
+    await f.session.open();
+    await vi.advanceTimersByTimeAsync(0);
+    f.editor.execute(updateDocument({ title: 'Edited' }));
+    flushSync();
+    const fails: Array<(error: unknown) => void> = [];
+    f.database.autosave.mockImplementation(() => new Promise<void>((_, reject) => fails.push(reject)));
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    await vi.advanceTimersByTimeAsync(1500);
+    const calls = f.database.autosave.mock.calls.length;
+    const unreadable = () => new DOMException('The file could not be read.', 'NotReadableError');
+    // Each read fails while a save writes over the file again.
+    for (const attempt of [0, 1]) {
+      await f.session.save();
+      fails[fails.length - 1](unreadable());
+      await vi.advanceTimersByTimeAsync(0);
+      // Tried once more after the first save, and not again after the second.
+      expect(f.database.autosave, `after save ${attempt + 1}`).toHaveBeenCalledTimes(calls + 1);
+    }
+    expect(f.status).toHaveBeenLastCalledWith('Autosave unavailable: The file changed while loading. Open it again.');
+  });
+
+  it("says nothing of a replaced design's autosave that fails, and still says the open design's", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.database.latestAutosave.mockResolvedValueOnce(undefined as never);
+    await f.session.start();
+    f.editor.execute(updateDocument({ title: 'Replaced' }));
+    flushSync();
+    f.database.autosave.mockRejectedValueOnce(new DOMException('The file could not be read.', 'NotReadableError'));
+    // Another design replaces it before its autosave ran: the draft is autosaved at once, and fails.
+    f.editor.replace({ ...defaultDocument(), title: 'Opened' }, emptyCarry());
+    flushSync();
+    f.status('Opened Opened');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.database.autosave).toHaveBeenCalledOnce();
+    expect(f.status).toHaveBeenLastCalledWith('Opened Opened');
+    // The open design's own autosave that fails is said.
+    f.database.autosave.mockRejectedValueOnce(new DOMException('The file could not be read.', 'NotReadableError'));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(f.database.autosave).toHaveBeenCalledTimes(2);
+    expect(f.status).toHaveBeenLastCalledWith('Autosave unavailable: The file changed while loading. Open it again.');
   });
 
   it("passes the file's time back on a save to its handle, and keeps the time the save gives", async () => {

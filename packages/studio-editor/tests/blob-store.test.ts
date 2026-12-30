@@ -1266,6 +1266,55 @@ describe('a write whose bytes no longer read, or whose commit fails (story E3-23
     expect(await storesBlobs(data, database, 161)).toBe(true);
   });
 
+  it('stores a document whose commit failed before it tried every blob with all of them, reading only those tried', async () => {
+    const { data, database } = v6Tab();
+    const [tried, untried] = [
+      await resource('tried.png', someBytes(167)),
+      await resource('untried.png', someBytes(168)),
+    ];
+    const document = design('Partial', [tried, untried], [], data);
+    expect(await data.check(tried.sha256)).toBe(true);
+    // The second, never tried, is never read in full: the second write writes it as it is.
+    const counted = new CountedReads([someBytes(168)], { type: 'image/png' });
+    data.put(untried.sha256, counted, true);
+    // The commit fails before the second is tried: the browser has not answered its lookup when the first put's
+    // success aborts it.
+    const [get, put] = [IDBObjectStore.prototype.get, IDBObjectStore.prototype.put];
+    let failing = true;
+    const lookups = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['get']>
+    ) {
+      if (failing && this.transaction.mode === 'readwrite' && args[0] === untried.sha256) return {} as IDBRequest;
+      return get.apply(this, args);
+    });
+    const puts = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      const request = put.apply(this, args);
+      if (failing && args[1] === tried.sha256)
+        request.addEventListener('success', () => {
+          failing = false;
+          this.transaction.abort();
+        });
+      return request;
+    });
+    try {
+      await database.saveDocument(document, emptyCarry());
+      expect(failing).toBe(false);
+    } finally {
+      lookups.mockRestore();
+      puts.mockRestore();
+    }
+    expect(counted.reads).toBe(0);
+    // The entry names both blobs, and the store holds both.
+    expect(await database.get('documents', document.id)).toBeDefined();
+    expect(await missingBlobs(database)).toEqual([]);
+    expect(await blobBytes(database, tried.sha256)).toEqual(someBytes(167));
+    expect(await blobBytes(database, untried.sha256)).toEqual(someBytes(168));
+  });
+
   it('stores a document once more, with copies of its bytes, where its commit failed and every blob reads', async () => {
     const { data, database } = v6Tab();
     const image = await resource('again.png', someBytes(157));

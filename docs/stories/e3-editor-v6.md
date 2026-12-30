@@ -2002,6 +2002,10 @@ file tells me why it does not open.
   - A file that no longer reads while it opens, while its resources are
     copied or while Save reads them reuses E3-28's string: "The file
     changed while loading. Open it again." (`file.changed`).
+  - A write the browser stops without the user (its writable refused, or
+    its file blocked at the close, as by Safe Browsing) reuses E7-14's
+    string: "Stopped. Nothing was written."; the save picker closed says
+    nothing.
 
 ### E3-24 Clear the browser's v5 documents
 

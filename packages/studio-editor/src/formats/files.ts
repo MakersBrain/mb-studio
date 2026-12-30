@@ -177,9 +177,9 @@ async function centralDirectoryStart(file: Blob): Promise<number> {
 }
 
 /**
- * A save the user stopped (story E3-23): the save picker closed without a choice, or a write the browser stopped,
- * whose `AbortError` is its `cause`. Nothing was written, and the editor says nothing. Any other `AbortError`, as a
- * read the browser aborted, is no cancel, and is said.
+ * A save the user stopped (story E3-23): the save picker closed without a choice, whose `AbortError` is its `cause`.
+ * Nothing was written, and the editor says nothing. Any other `AbortError` is no cancel, and is said: a read the
+ * browser aborted, or a write it stopped (`SaveStoppedError`).
  */
 export class SaveCancelledError extends Error {
   constructor(cause: unknown) {
@@ -188,9 +188,24 @@ export class SaveCancelledError extends Error {
   }
 }
 
-/** `error` as the save picker or a writable rejects with it: an `AbortError` is the save cancelled. */
-const cancelled = (error: unknown): unknown =>
-  error instanceof DOMException && error.name === 'AbortError' ? new SaveCancelledError(error) : error;
+/**
+ * A write the browser stopped without the user (story E3-23), whose `AbortError` is its `cause`: Chromium aborts
+ * `createWritable` where it cannot make the file's swap copy, and a writable's `close` where Safe Browsing or a
+ * security policy blocks the file, as it does a download. The browser leaves the file as it was; the status line says
+ * so with E7-14's "Stopped. Nothing was written.", so that a save never fails silently.
+ */
+export class SaveStoppedError extends Error {
+  constructor(cause: unknown) {
+    super('Stopped. Nothing was written.', { cause });
+    this.name = 'SaveStoppedError';
+  }
+}
+
+const aborted = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+/** `error` as the save picker rejects with it: an `AbortError` is the save cancelled. */
+const cancelled = (error: unknown): unknown => (aborted(error) ? new SaveCancelledError(error) : error);
+/** `error` as `createWritable`, a write or a writable's `close` rejects with it: an `AbortError` is a write stopped. */
+const stopped = (error: unknown): unknown => (aborted(error) ? new SaveStoppedError(error) : error);
 
 /**
  * Save found the file it would write over changed since the design was opened from it or last saved to it: both its
@@ -325,7 +340,7 @@ async function lastModified(handle: FileSystemFileHandle): Promise<number | unde
  * worker that stopped) would leave an empty file where the user chose. The picker offers the flat type only where the
  * flat file fits, and a name of the other kind writes that kind once picked. A write that fails is aborted, so the
  * browser leaves the file as it was; one that cannot read the opened file rejects with `file.changed`. The picker
- * closed without a choice, or a write the browser stopped, rejects with `SaveCancelledError`.
+ * closed without a choice rejects with `SaveCancelledError`, and a write the browser stopped with `SaveStoppedError`.
  *
  * The fingerprint of what is written is taken before the write: a package written over the file it was opened from
  * holds slices of that file, which no longer read once the write replaced it.
@@ -367,7 +382,7 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
       throw isFileReadError(error) ? fileChangedError() : error;
     });
     const writable = await handle.createWritable().catch((error: unknown) => {
-      throw cancelled(error);
+      throw stopped(error);
     });
     try {
       await writable.write(contents);
@@ -376,7 +391,7 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
       await Promise.resolve()
         .then(() => writable.abort())
         .catch(() => {});
-      throw isFileReadError(error) ? fileChangedError() : cancelled(error);
+      throw isFileReadError(error) ? fileChangedError() : stopped(error);
     }
     const written = await lastModified(handle);
     return { kind, handle, ...(written !== undefined && { modified: written, fingerprint: writtenFingerprint }) };
