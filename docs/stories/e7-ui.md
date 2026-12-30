@@ -1700,11 +1700,15 @@ so that the words fit what I make (plan 7, "Copy").
      thermal label, stock, a sheet, a batch of printed labels). On
      `68cbc74` it finds 94 lines; a bare `rg -i '\blabels?\b'` finds 1,077,
      mostly `<label>` elements, `aria-label` attributes and identifiers.
+     The last pattern, added on 2026-12-30 after E3-12, finds the template
+     literals that start with `${`, such as E3-12's font notices, which the
+     94 lines leave out.
 
      ```sh
      rg -n -i -e '>[^<{]*\blabels?\b[^<]*<' \
        -e '(title|placeholder|aria-label|alt|label)="[^"]*\blabels?\b' \
        -e "'[A-Z][^']*\blabels?\b[^']*'" -e '`[A-Z][^`]*\blabels?\b[^`]*`' \
+       -e '`\$\{[^`]*\blabels?\b[^`]*`' \
        packages/studio-editor/src/ui apps/pwa/src \
        --glob '!**/google-sheets/**' --glob '!**/AssetPanel.svelte'
      ```
@@ -2101,6 +2105,8 @@ review (`apps/pwa/src/locale.ts:7-10`).
 | `TextSection.svelte:306` | "{size} mm on the label" | "{size} {unit} on the page" |
 | `TextSection.svelte:364`, `:373` | "… when the label has or can embed one …" | "… when the design has or can embed one …" |
 | `TextSection.svelte:389` | "… so a label can embed one" | "… so a design can embed one" |
+| `TextSection.svelte:233` (`91ba9185`, after E3-12) | "{family} is embedded in this label." | "{family} is embedded in this design." |
+| `TextSection.svelte:324`, `:326` (`91ba9185`, E3-12's notices) | "{family} has no {missing} face in this label; …", "{family} has no {missing} face in this label, so …" | "… in this design …" in each |
 | `ui/components/MediaPanel.svelte:383` | "The colour of the label stock: shown on the canvas, never printed" | "The colour of the paper: shown on the canvas, never printed" (in Page setup after E3-38) |
 | `MediaPanel.svelte:392` | "Ink printed under everything on the label" | "Ink printed under everything on the page" |
 | `ui/components/DataSheet.svelte:170` | "Preview this record on the label" | "Preview this record on the page" |

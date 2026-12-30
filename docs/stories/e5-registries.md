@@ -1135,7 +1135,11 @@ adapter, so that the full SVG reader can be added behind the same adapter.
      write the `data-mb` groups that `formats/svg-export.ts:171` (QR code)
      and `:188` (barcode) write today and the recogniser reads
      (`imports.ts:284-314`), this story adds them to the backend in
-     mb-studio-sdk.
+     mb-studio-sdk. The reader reads each `data-mb` group of a page, and
+     takes a barcode's human-readable line and a fitted QR code's white
+     square as drawn (paths), from the markers rather than the group's
+     children (task 1's recogniser too; amended after E4-29, mb-studio-sdk
+     #52, whose backend writes the markers).
   6. E4's SVG backend writes a placed SVG element as an `<image>` whose
      `href` is a data URL of the file, as `svg-export.ts:154` does today, or
      as the usvg tree that E5-16's reader gives, re-serialised; never the

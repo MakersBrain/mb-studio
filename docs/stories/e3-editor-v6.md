@@ -164,7 +164,7 @@ These apply to every E3 story, in addition to its own criteria:
    `tests/pure/v5-corpus.test.ts`). A story from E3-08 to E3-15 that changes
    the model or the v5 writer keeps it passing, for example by converting
    `version: 4` entries with a frozen copy of the writer from before its
-   change (added on 2026-12-27 with E3-07). Five small visible changes are
+   change (added on 2026-12-27 with E3-07). Six small visible changes are
    named where they happen: the **Layer** field shows the paint order
    (E3-09), **Show cut line** leaves the undo history (E3-14), texts show
    their `{{...}}` expressions as written until the engine's evaluator is
@@ -174,7 +174,11 @@ These apply to every E3 story, in addition to its own criteria:
    outputs, the sheet panel, the canvas and the data panels used English
    and 1970-01-01, so one with `{{@date}}`, or with `number:` or
    `decimals:` in a browser set to French, changes there, and the canvas
-   shows `{{@date}}` as today's date (E3-22, decision 18), and from E3-21,
+   shows `{{@date}}` as today's date (E3-22, decision 18), a derived column
+   whose formula fails stops a batch, a sheet or an export with "A template
+   expression could not be evaluated." where it gave the TypeScript
+   evaluator's text, such as "unknown field: missing" (E3-22; added on
+   2026-12-30), and from E3-21,
    which sends the outputs the v6 document, an unedited v5 file previews,
    exports, prints and is measured as v6 draws it, still saving byte for
    byte (decision 17): a line the SDK drew along its box's diagonal prints
@@ -1748,9 +1752,12 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
      `ui/components/DataPanel.svelte`, `TemplateSyntaxPanel.svelte` and
      `ui/data/DataMapping.svelte`; E3-04's `resolveRecord` for the record
      the canvas shows (`currentResolvedRecord`,
-     `ui/canvas/ElementLayer.svelte:151`) and for `DataSheet.svelte`'s
-     `validateDerivedField`, which becomes the engine's `template.*`
-     error.
+     `ui/canvas/ElementLayer.svelte:151`) and for the formula preview of
+     `DataSheet.svelte`, which shows the engine's `template.*` error in the
+     text the TypeScript evaluator gave (`explainTemplate`);
+     `validateDerivedField`'s name and formula-presence checks evaluate
+     nothing and stay in `core/template/context.ts` (amended on 2026-12-29
+     with E3-22).
   2. A page can have no inline host: where the worker's `ready` carries no
      Studio module, or the module's warm-up calls disagree
      (`apps/pwa/src/app/printer-sdk.ts:78-84`, `:152-157`). For it, the
@@ -1776,6 +1783,10 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
      and `materializeZoneBatch` on the v6 document, and the batch panel's
      plan (`ui/components/BatchPanel.svelte`) comes from `planZoneBatch`,
      both of which E3-21's task 1 named and decision 16 moved here.
+     The sheet panel no longer uses the sheet job: `materializeSheetJob`
+     and `materializeZonePages` move to `core/template/materialize.ts`,
+     which the root entry keeps exporting until E3-26 and `/output` no
+     longer does (amended on 2026-12-29 with E3-22).
   4. Field lists come from E3-04's `fields`: `documentInputs` and
      `documentFields` (`core/template/placeholders.ts:17-42`), used by the
      data mapping (`data/mapping.ts:4`, `ui/data/DataMapping.svelte:4`), the
@@ -1816,7 +1827,10 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
      neither.
 - **Acceptance criteria:**
   - The template, derived and placeholder unit tests run against the
-    engine and pass unchanged in their expectations.
+    engine and pass unchanged in their expectations; where the engine's
+    strict `evaluate` throws, its error is the coded `template.*` error,
+    and the tests compare the text the panels show, which the lenient
+    `resolveRecord` gives (amended on 2026-12-29 with E3-22).
   - `rg "template/(evaluate|derived|materialize|placeholders)"` finds only
     `engine/sdk-document.ts`, `engine/editor-metadata.ts`, `src/index.ts`,
     `core/index.ts` and the tests of those modules.
@@ -1824,7 +1838,10 @@ until E3-25 and to the root exports until E3-26 (plan, phase 3).
     project) shows evaluated texts once the worker answers.
   - E3-27's Sheets contract tests pass.
   - No main-thread task over 16 ms comes from evaluation while typing in a
-    text with five expressions, at 4x throttling (perf).
+    text with five expressions, at 4x throttling (perf). Typing in place
+    evaluates nothing until the edit is committed, so the measure covers an
+    in-place edit and its commit, then ten commits from the inspector
+    (amended on 2026-12-29 with E3-22).
   - The batch of the `template` golden with its records, with zones and
     without, gives through E3-04's methods the pages the v5 module's
     `materializeRecord` and `materializeZoneBatch` gave, and the batch

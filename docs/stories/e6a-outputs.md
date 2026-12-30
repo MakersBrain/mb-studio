@@ -324,7 +324,10 @@ it cannot.
   5. Write the decision: the way each browser uses, the hint that tells the
      maker to keep 100%, the fallback when the window is blocked, whether
      E4's backend should write `PrintScaling` (and whether it can), and what
-     CI can check against what stays a manual check (question 10).
+     CI can check against what stays a manual check (question 10). E4-23's
+     backend does not write it: krilla can write it only with a patch on
+     the MakersBrain fork, so a yes adds that patch (recorded on 2026-12-29
+     with E4-23, mb-studio-sdk #50).
 - **Acceptance criteria:**
   - The record covers every browser above and all three ways, with the
     default scale of each.
