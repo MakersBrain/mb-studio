@@ -274,7 +274,9 @@ Rendering rules:
       packed-raster fixtures. Text in an outline font is laid out by the new
       engine (spike S2), which changes line breaks and no longer rounds font
       sizes to whole dots, so its fixtures are re-baselined once, in phase 4,
-      and stay byte-identical from then on (decided 2026-12-21).
+      and stay byte-identical from then on (decided 2026-12-21). A line
+      feed in bitmap-face text without runs starts a new line from E4-22,
+      as on the canvas (decided 2026-12-29); no fixture holds one.
       Each output profile has a page `raster` default (`dither`, `threshold`)
       for `raster::prepare`; an image's `rasterHint` overrides it for that
       image.
@@ -1330,6 +1332,22 @@ questions of E3-21's review (decisions 16 and 17 of the
   whole at the edge, a wide rotated stroke keeps its ends and corners, the
   label's first column and row are read as any other, and a rotated part
   needing a layer past 100 million pixels is refused as too large.
+
+Settled on 2026-12-29, when the product owner had an agent take two
+questions of E4-11's review (decisions 21 and 22 of the
+[E4 stories](stories/e4-scene-backends.md#decisions-on-the-open-questions)):
+
+- **A line feed starts a line in the bitmap face too.** Text in
+  `bitmap-8x8` without styled words prints a line feed as a new line from
+  E4-22, as the canvas, styled text, outline text and every design tool
+  show it, where v5 printed it as an empty cell or, when the text wraps, a
+  space. Text without a line feed keeps its bytes, and no corpus record
+  changes; the re-baseline names the cause, `bitmap-line-feed`, and the
+  agent and the cloud print such text line by line (E4-35). This amends
+  the bitmap face's byte identity (3.2), as E3-11's rule amended "labels
+  unchanged" for edited shapes.
+- **A text frame clips at its box, not at its inset,** in every face, as
+  the canvas and CSS padding clip.
 
 Proposed in section 3, to confirm:
 
