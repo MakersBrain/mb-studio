@@ -39,7 +39,7 @@ function workerCalls() {
     validate: vi.fn(async () => ({ valid: true as const, document })),
     measure: vi.fn(async () => ({ pages: [], layoutVersion: '1' })),
     renderPage: vi.fn(async () => ({ kind: 'rgba', width: 1, height: 1, dpi: 203, pixels: new Uint8Array(4) })),
-    export: vi.fn(async () => new Uint8Array([1])),
+    export: vi.fn(async () => ({ bytes: new Uint8Array([1]), notices: [] })),
     materialize: vi.fn(async () => []),
     planZoneBatch: vi.fn(async () => ({ pages: [] })),
     materializeZoneBatch: vi.fn(async () => []),

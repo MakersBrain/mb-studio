@@ -17,6 +17,7 @@ import {
   type EngineRequest,
   type EngineResult,
   type EngineStartFailed,
+  type ExportedFile,
   type ExportRequest,
   type HostOf,
   type InlineMethod,
@@ -249,7 +250,7 @@ describe('worker message envelope types', () => {
       [sha256: string, mediaType: string, bytes: Uint8Array]
     >();
     expectTypeOf<EngineArgs<'retainResources'>>().toEqualTypeOf<[keep: readonly string[]]>();
-    expectTypeOf<Extract<EngineResult, { method: 'export' }>['value']>().toEqualTypeOf<Uint8Array>();
+    expectTypeOf<Extract<EngineResult, { method: 'export' }>['value']>().toEqualTypeOf<ExportedFile>();
   });
 });
 

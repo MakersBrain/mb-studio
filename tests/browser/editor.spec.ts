@@ -1377,7 +1377,7 @@ test('offline WASM exports PNG/PDF and imports the first PDF page', async ({ pag
       modifiedAt: now,
     };
     const png = await sdk.exportPng(document);
-    const pdf = await sdk.exportPdf([document]);
+    const { bytes: pdf } = await sdk.exportPdf([document]);
     const imported = await sdk.importFirstPdfPage(pdf, 203);
     return { png: [...png.slice(0, 8)], pdf: [...pdf.slice(0, 4)], width: imported.widthMm, height: imported.heightMm };
   });

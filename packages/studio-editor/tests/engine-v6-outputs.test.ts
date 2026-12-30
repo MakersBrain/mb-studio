@@ -56,7 +56,9 @@ import { parseV5Document } from '../src/formats/v5-file.js';
  * - A La Poste PDF gives through `importLaPoste` the stamps `inspectLaPoste` gives: the same pages, slots and sizes,
  *   and PNGs that decode to the same grey pixels.
  * - A PDF export through a `pdf` profile without `dpi` draws its page at 300 dpi.
- * - `svg` and `cut` are refused with `export.unsupported` and its copy.
+ * - `cut` is refused with `export.unsupported` and its copy; `svg` was too, until mb-studio-sdk's story E4-29.
+ * - Each export call of `fixtures/engine-outputs.json` gives the file's SHA-256 and the notices (story E4-24) the
+ *   module gives natively.
  *
  * And story E3-06's `projectForPrint`, which C2 deletes, gives through the worker what the module gives natively.
  */
@@ -82,7 +84,14 @@ const encoder = new TextEncoder();
 type Json = Record<string, unknown>;
 interface OutputsFixture {
   documents: { template: StudioDocument };
-  calls: { name: string; export: 'exportDocument' | 'planSheetV6'; args: unknown[]; sha256: string }[];
+  calls: {
+    name: string;
+    export: 'exportDocument' | 'planSheetV6';
+    args: unknown[];
+    sha256: string;
+    /** An export's notices (story E4-24): none until E4-28 writes the PDF from the page scenes. */
+    notices?: unknown[];
+  }[];
 }
 interface TodayFixture {
   third: Record<string, string>;
@@ -326,26 +335,32 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
       today.sheet.layout as never,
       today.sheet.options,
     );
-    expect([sha256(todayBatch), sha256(todaySheet)]).toEqual([today.batch.sha256, today.sheet.sha256]);
+    expect([sha256(todayBatch.bytes), sha256(todaySheet.bytes)]).toEqual([today.batch.sha256, today.sheet.sha256]);
+    expect([todayBatch.notices, todaySheet.notices]).toEqual([[], []]);
 
     const records = { indices: [0, 1, 2] };
     const batch = await worker.engine.export(template(), { format: 'pdf', profile: 'thermal', records });
     const sheet = await worker.engine.export(template(), { format: 'pdf', profile: 'sheet', records });
     // Page for page: one page per record, and one sheet of the three labels.
-    expect([count(batch, '/Type /Page '), count(sheet, '/Type /Page ')]).toEqual([3, 1]);
-    expect(Buffer.from(batch).equals(Buffer.from(todayBatch))).toBe(true);
-    expect(Buffer.from(sheet).equals(Buffer.from(todaySheet))).toBe(true);
+    expect([count(batch.bytes, '/Type /Page '), count(sheet.bytes, '/Type /Page ')]).toEqual([3, 1]);
+    expect(Buffer.from(batch.bytes).equals(Buffer.from(todayBatch.bytes))).toBe(true);
+    expect(Buffer.from(sheet.bytes).equals(Buffer.from(todaySheet.bytes))).toBe(true);
+    // The rasters v5 prints embed no font, so they have no notices (story E4-24).
+    expect([batch.notices, sheet.notices]).toEqual([[], []]);
     // The same in one host.
     const inOneHost = await oneHost.engine.export(template(), { format: 'pdf', profile: 'sheet', records });
-    expect(sha256(inOneHost)).toBe(today.sheet.sha256);
+    expect(sha256(inOneHost.bytes)).toBe(today.sheet.sha256);
+    expect(inOneHost.notices).toEqual([]);
   });
 
   it('draws a pdf profile without dpi at 300 dpi, and the thermal profile at its own', async () => {
     const document = template();
     expect(document.outputs?.find((profile) => profile.id === 'pdf')).not.toHaveProperty('dpi');
     // 60 x 22 mm at 300 dpi, then at 203 dpi.
-    expect(imageSizes(await worker.engine.export(document, { format: 'pdf', profile: 'pdf' }))).toEqual([[709, 260]]);
-    expect(imageSizes(await worker.engine.export(document, { format: 'pdf', profile: 'thermal' }))).toEqual([
+    expect(imageSizes((await worker.engine.export(document, { format: 'pdf', profile: 'pdf' })).bytes)).toEqual([
+      [709, 260],
+    ]);
+    expect(imageSizes((await worker.engine.export(document, { format: 'pdf', profile: 'thermal' })).bytes)).toEqual([
       [480, 176],
     ]);
     // Each record's page, `copies` times.
@@ -355,10 +370,10 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
       records: { indices: [2, 0] },
       copies: 2,
     });
-    expect(imageSizes(copies)).toEqual(Array.from({ length: 4 }, () => [709, 260]));
+    expect(imageSizes(copies.bytes)).toEqual(Array.from({ length: 4 }, () => [709, 260]));
   });
 
-  it('gives each call of fixtures/engine-outputs.json the bytes the module gives natively', async () => {
+  it('gives each call of fixtures/engine-outputs.json the bytes and the notices the module gives natively', async () => {
     const argument = (value: unknown) => {
       const form = value as { $document?: 'template'; $file?: string; $json?: unknown };
       if (form.$document) return outputs.documents[form.$document];
@@ -368,13 +383,19 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
     expect(outputs.calls.map((call) => call.export)).toEqual(expect.arrayContaining(['exportDocument', 'planSheetV6']));
     for (const call of outputs.calls) {
       const args = call.args.map(argument);
-      const result =
-        call.export === 'exportDocument'
-          ? await worker.engine.export(copy(args[0]) as StudioDocument, args[1] as never)
-          : encoder.encode(JSON.stringify(await worker.engine.planSheet(args[0] as never)));
-      // A plan crosses as an object: the module's JSON text of it, which keeps its keys' order, is what it hashed.
-      expect(sha256(result), call.name).toBe(call.sha256);
+      if (call.export === 'exportDocument') {
+        // An export's file, and its notices beside it (story E4-24).
+        const file = await worker.engine.export(copy(args[0]) as StudioDocument, args[1] as never);
+        expect(sha256(file.bytes), call.name).toBe(call.sha256);
+        expect(file.notices, call.name).toEqual(call.notices);
+      } else {
+        // A plan crosses as an object: the module's JSON text of it, which keeps its keys' order, is what it hashed.
+        const plan = encoder.encode(JSON.stringify(await worker.engine.planSheet(args[0] as never)));
+        expect(sha256(plan), call.name).toBe(call.sha256);
+      }
     }
+    // The SVG export (mb-studio-sdk's story E4-29) is among them, though the editor does not call it until E4-31.
+    expect(outputs.calls.some((call) => JSON.stringify(call.args[1]).includes('"format":"svg"'))).toBe(true);
   });
 
   it('plans the sheet of the v5 planSheet for the same grid, but its id', async () => {
@@ -388,8 +409,9 @@ describe('export and planSheet of a v6 document in the worker (E3-05)', () => {
     expect(plan).toEqual({ ...todayPlan, layout: { ...todayPlan.layout, id: 'grid' } });
   });
 
-  it('refuses svg and cut with export.unsupported, whose copy the editor shows', async () => {
-    for (const format of ['svg', 'cut'] as const) {
+  // Since mb-studio-sdk's story E4-29 the engine writes `svg`; it refuses `cut` until E6b.
+  it('refuses cut with export.unsupported, whose copy the editor shows', async () => {
+    for (const format of ['cut'] as const) {
       for (const sdk of [worker, oneHost]) {
         const error = await failure(sdk.engine.export(template(), { format, profile: 'thermal' }));
         expect(error).toEqual({

@@ -213,9 +213,9 @@ describe('materialization for review, PDF and print', () => {
     const exportPdf = vi.fn(async (documents: LabelDocument[]) => {
       const pdf = await PDFDocument.create();
       for (const document of documents) pdf.addPage([Number(document.title), 72]);
-      return pdf.save();
+      return { bytes: await pdf.save(), notices: [] };
     });
-    const result = await PDFDocument.load(await exportBatchPdf({ exportPdf }, pages));
+    const result = await PDFDocument.load((await exportBatchPdf({ exportPdf }, pages)).bytes);
     expect(exportPdf).toHaveBeenCalledTimes(1);
     expect(result.getPages().map((page) => page.getWidth())).toEqual([18, 18, 18, 18, 72, 72]);
   });

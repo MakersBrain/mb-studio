@@ -153,7 +153,7 @@ test('no document call runs on the main thread', async ({ page }) => {
       const materialized = await sdk.materializeRecord(defaultDocument(), {});
       const measured = await sdk.measure!(label);
       const png = await sdk.exportPng(label);
-      const pdf = await sdk.exportPdf([label]);
+      const { bytes: pdf } = await sdk.exportPdf([label]);
       const raster = await sdk.render(label);
       const validation = await sdk.validate(label);
       const printers = await sdk.printerDefinitions();
@@ -227,7 +227,7 @@ test('the PDF module loads in the worker on the first PDF import, and never on t
         heightUm: 20_000,
       }));
       const layout = { kind: 'explicit' as const, id: 'grid', paperWidthUm: 210_000, paperHeightUm: 297_000, slots };
-      return [...(await sdk.exportSheetPdf(Array(24).fill(label), layout, { firstSlot: 0, dpi: 150 }))];
+      return [...(await sdk.exportSheetPdf(Array(24).fill(label), layout, { firstSlot: 0, dpi: 150 })).bytes];
     },
     { base: `/@fs${root}`, source: JSON.parse(fixture.toString('utf8')) as unknown },
   );
@@ -783,7 +783,7 @@ test("the worker's export, planSheet, imports and planPrint of a v6 document giv
   type Json = Record<string, unknown>;
   const outputs = await sdkJson<{
     documents: { template: Json };
-    calls: { export: string; args: Json[]; sha256: string }[];
+    calls: { export: string; args: Json[]; sha256: string; notices?: unknown[] }[];
   }>('fixtures/engine-outputs.json');
   const pdfCases = await sdkJson<{
     cases: {
@@ -826,11 +826,16 @@ test("the worker's export, planSheet, imports and planPrint of a v6 document giv
           .join('');
       const digests = [];
       for (const call of calls) {
-        const bytes =
-          call.export === 'exportDocument'
-            ? await sdk.export(call.args[0] as never, call.args[1] as never)
-            : new TextEncoder().encode(JSON.stringify(await sdk.planSheet(call.args[0] as never)));
-        digests.push((await sha256(bytes)) === call.sha256);
+        if (call.export === 'exportDocument') {
+          // An export's file and its notices (story E4-24), which the fixture records beside its digest.
+          const file = await sdk.export(call.args[0] as never, call.args[1] as never);
+          digests.push(
+            (await sha256(file.bytes)) === call.sha256 && JSON.stringify(file.notices) === JSON.stringify(call.notices),
+          );
+        } else {
+          const plan = new TextEncoder().encode(JSON.stringify(await sdk.planSheet(call.args[0] as never)));
+          digests.push((await sha256(plan)) === call.sha256);
+        }
       }
       // The stamps' PNGs decode to the grey pixels the fixture records.
       const stamps = await sdk.importLaPoste(new Uint8Array(pdf), { format: 'L24A', dpi });
@@ -848,8 +853,9 @@ test("the worker's export, planSheet, imports and planPrint of a v6 document giv
       const source = { template, records: { indices: [0, 1, 2] } };
       const plan = await sdk.planPrint(source as never, 'ql-1100', options);
       const same = JSON.stringify(plan) === JSON.stringify(await inline.planPrint(source as never, 'ql-1100', options));
+      // The engine writes SVG since mb-studio-sdk's E4-29, and refuses `cut` until E6b.
       const unsupported = await sdk
-        .export(template as never, { format: 'svg', profile: 'thermal' })
+        .export(template as never, { format: 'cut', profile: 'thermal' })
         .catch((error: unknown) => error);
       return {
         digests,
@@ -905,7 +911,7 @@ test('the equivalence fixture renders to the same bytes through the worker as on
       const raster = [await worker.render(label), await inline.render(label)];
       return {
         png: [hex(await worker.exportPng(label)), hex(await inline.exportPng(label))],
-        pdf: [hex(await worker.exportPdf([label])), hex(await inline.exportPdf([label]))],
+        pdf: [hex((await worker.exportPdf([label])).bytes), hex((await inline.exportPdf([label])).bytes)],
         rgba: raster.map((item) => hex(item.rgba)),
         packed: raster.map(packed),
       };
@@ -1827,8 +1833,8 @@ test('a 300-record batch export reports rising progress, stops within one chunk,
         materializing: steps(materializing),
         exporting: steps(exporting),
         order,
-        same: hex(pdf) === hex(before),
-        bytes: pdf.byteLength,
+        same: hex(pdf.bytes) === hex(before.bytes),
+        bytes: pdf.bytes.byteLength,
         aborted,
         chunksAfterAbort: perf.worker.filter((name) => name === 'exportDocument').length,
       };
@@ -1885,7 +1891,7 @@ test('each resource goes to the worker and its module once: a later call of the 
       const calls: Record<string, (sdk: typeof inline) => Promise<string>> = {
         exportPng: async (sdk) => hex(await sdk.exportPng(label)),
         render: async (sdk) => hex((await sdk.render(label)).rgba),
-        exportPdf: async (sdk) => hex(await sdk.exportPdf([label])),
+        exportPdf: async (sdk) => hex((await sdk.exportPdf([label])).bytes),
         measure: async (sdk) => JSON.stringify(await sdk.measure(label)),
         validate: async (sdk) => JSON.stringify(await sdk.validate(label)),
         materializeRecord: async (sdk) => same(await sdk.materializeRecord(label, record(1), options)),
@@ -1929,7 +1935,7 @@ test('each resource goes to the worker and its module once: a later call of the 
         restored,
         materialized,
         exported,
-        pdf: hex(pdf) === hex(inlinePdf),
+        pdf: hex(pdf.bytes) === hex(inlinePdf.bytes),
       };
     },
     {

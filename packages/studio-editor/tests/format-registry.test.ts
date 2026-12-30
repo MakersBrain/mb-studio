@@ -594,21 +594,45 @@ describe('the export contract with a test PDF adapter', () => {
       // design. E4's backends take the profile itself.
       const profile = options.outputProfile!;
       const drawn = { ...document, outputs: [...document.outputs.filter(({ id }) => id !== profile.id), profile] };
-      const data = await call.engine.export(drawn, { format: 'pdf', profile: profile.id }, call);
-      return { name: 'Card.pdf', mediaType: 'application/pdf', blob: new Blob([data as BlobPart]), notices };
+      // The engine's notices go into the result as they are (story E4-24).
+      const file = await call.engine.export(drawn, { format: 'pdf', profile: profile.id }, call);
+      return {
+        name: 'Card.pdf',
+        mediaType: 'application/pdf',
+        blob: new Blob([file.bytes as BlobPart]),
+        notices: file.notices,
+      };
     },
   } satisfies ExportAdapter;
 
-  /** A registry over the test adapter and an engine that records the profile each export draws with. */
-  function exporting() {
+  /**
+   * A registry over the test adapter and an engine that records the profile each export draws with, and gives
+   * `notices` beside each file.
+   */
+  function exporting(notices: unknown[] = []) {
     const drawn: OutputProfile[] = [];
     const exportCall = vi.fn((document: StudioDocument, request: { profile: string }) => {
       drawn.push(structuredClone(document.outputs.find(({ id }) => id === request.profile)!));
-      return Promise.resolve(new Uint8Array([0x25]));
+      return Promise.resolve({ bytes: new Uint8Array([0x25]), notices });
     });
     const call: FormatContext = { engine: { export: exportCall } as unknown as Engine };
     return { registry: createFormatRegistry([pdf, mbsJson]), drawn, call };
   }
+
+  it("gives the engine's notices in the result, a notice's family included, and refuses one it cannot check (E4-24)", async () => {
+    const outlined = {
+      version: 1,
+      code: 'export.font_outlined',
+      message: 'Text in {font} was turned into shapes, because the font does not allow embedding.',
+      details: { font: 'Display Serif' },
+    };
+    const { registry: made, call } = exporting([outlined]);
+    expect((await made.export('pdf', design([thermal]), new Map(), {}, call)).notices).toEqual([outlined]);
+    const long = exporting([{ ...outlined, details: { font: 'a'.repeat(129) } }]);
+    expect(await rejection(long.registry.export('pdf', design([thermal]), new Map(), {}, long.call))).toEqual(
+      formatError('format.invalid_result'),
+    );
+  });
 
   it('draws a design whose only output is a thermal label with the base profile', async () => {
     const { registry: made, drawn, call } = exporting();

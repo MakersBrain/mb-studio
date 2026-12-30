@@ -3,6 +3,7 @@ import * as printerNode from '@makersbrain/printer-sdk/node';
 import * as studioNode from '@makersbrain/studio-sdk/node';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
+import type { EngineError } from '../src/engine/engine.js';
 import { pageSizeMm, defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { exportBatchPdf } from '../src/output/print/batch-pdf.js';
 import { createPrinterSdk, type PrinterSdkWasm, type StudioSdkWasm } from '../src/engine/printer-sdk-adapter.js';
@@ -22,7 +23,7 @@ describe('studio editor batch PDF', () => {
       document: label(20 + (index % 3)),
       copies: index === 99 ? 2 : 1,
     }));
-    const pdf = await PDFDocument.load(await exportBatchPdf({ exportPdf }, jobs));
+    const pdf = await PDFDocument.load((await exportBatchPdf({ exportPdf }, jobs)).bytes);
     expect(exportPdf.mock.calls.map(([docs]) => docs.length)).toEqual([100, 1]);
     expect(pdf.getPages().map((page) => Math.round((page.getWidth() * 25.4) / 72))).toEqual(
       jobs.flatMap(({ document, copies }) => Array(copies).fill(pageSizeMm(document).width)),
@@ -42,7 +43,7 @@ describe('studio editor batch PDF', () => {
     const exportPdf = nodeExport();
     const signal = new AbortController().signal;
     const reported = await exportBatchPdf({ exportPdf }, jobs, { signal, onProgress: (step) => progress.push(step) });
-    expect(Buffer.from(reported).equals(Buffer.from(plain))).toBe(true);
+    expect(Buffer.from(reported.bytes).equals(Buffer.from(plain.bytes))).toBe(true);
     expect(exportPdf.mock.calls.map(([docs, call]) => [docs.length, call?.signal])).toEqual([
       [100, signal],
       [100, signal],
@@ -123,7 +124,36 @@ describe('studio editor batch PDF', () => {
         throw new Error('ignored');
       },
     });
-    expect((await PDFDocument.load(data)).getPageCount()).toBe(301);
+    expect((await PDFDocument.load(data.bytes)).getPageCount()).toBe(301);
+  });
+
+  it("gives every chunk's notices in the order of the chunks, each once (story E4-24)", async () => {
+    const notice = (code: string, font: string): EngineError => ({
+      version: 1,
+      code,
+      message: `Text in {font} was turned into shapes (${code}).`,
+      details: { font },
+    });
+    const outlined = notice('export.font_outlined', 'Display Serif');
+    const unembeddable = notice('export.font_unembeddable', 'Label Script');
+    const otherFamily = notice('export.font_outlined', 'Label Script');
+    const chunks = [[outlined, unembeddable], [unembeddable, otherFamily], [outlined]];
+    let call = 0;
+    const several = vi.fn(async (documents: LabelDocument[]) => ({
+      ...(await engine.exportPdf(documents)),
+      notices: chunks[call++],
+    }));
+    const file = await exportBatchPdf({ exportPdf: several }, records());
+    expect(several).toHaveBeenCalledTimes(3);
+    expect(file.notices).toEqual([outlined, unembeddable, otherFamily]);
+    expect((await PDFDocument.load(file.bytes)).getPageCount()).toBe(301);
+    const single = vi.fn(async (documents: LabelDocument[]) => ({
+      ...(await engine.exportPdf(documents)),
+      notices: [outlined, outlined],
+    }));
+    expect((await exportBatchPdf({ exportPdf: single }, records().slice(1, 4))).notices).toEqual([outlined]);
+    // Without notices, none.
+    expect((await exportBatchPdf({ exportPdf: nodeExport() }, records().slice(1, 4))).notices).toEqual([]);
   });
 
   it('rejects empty jobs, invalid quantities and more than 1,000 pages before rendering', async () => {

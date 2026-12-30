@@ -21,9 +21,18 @@ import {
 } from '../src/engine/printer-sdk-adapter.js';
 import { resourceMissingError } from '../src/engine/resource-store.js';
 import type { SheetDiagnostic } from '../src/engine/sdk-types.js';
-import { STUDIO_ERROR_CODES, StudioSdkError, studioError, withStudioErrors } from '../src/engine/studio-errors.js';
+import {
+  noticeLines,
+  STUDIO_ERROR_CODES,
+  STUDIO_NOTICE_CODES,
+  StudioSdkError,
+  studioError,
+  uniqueNotices,
+  withStudioErrors,
+} from '../src/engine/studio-errors.js';
 import { createModuleMethods, type PdfEngineModule, type StudioEngineModule } from '../src/engine/module-engine.js';
 import { createWorkerSdk, serveEngine } from '../src/engine/worker-sdk.js';
+import type { StudioDocument } from '../src/model/generated.js';
 import { defaultDocument, type LabelDocument } from '../src/model/model.js';
 import { withElements } from './helpers/text.js';
 
@@ -58,6 +67,8 @@ interface ErrorFixture {
   codes: { code: string; message: string }[];
   /** The codes no export returns, which the hosts add. */
   hostCodes: { code: string; message: string }[];
+  /** The codes of the notices an export returns beside its file (story E4-24), which no request rejects with. */
+  noticeCodes: { code: string; message: string }[];
   cases: ErrorCase[];
 }
 
@@ -131,6 +142,17 @@ describe('the Studio module rejects with codes and fixed messages (E2-36)', () =
     expect(made.map(({ code, message }) => ({ code, message }))).toEqual(fixture.hostCodes);
     for (const error of made) expect(isEngineError(error), error.code).toBe(true);
     for (const { code } of fixture.hostCodes) expect(STUDIO_ERROR_CODES as readonly string[], code).not.toContain(code);
+  });
+
+  it("lists the fixture's notice codes in their order, apart from every error code (E4-24)", () => {
+    expect(fixture.noticeCodes.map(({ code }) => code)).toEqual([...STUDIO_NOTICE_CODES]);
+    const errors = new Set<string>([...STUDIO_ERROR_CODES, ...fixture.hostCodes.map(({ code }) => code)]);
+    for (const { code, message } of fixture.noticeCodes) {
+      expect(errors.has(code), code).toBe(false);
+      expect(message, code).toContain('{font}');
+      expect(isEngineError({ version: 1, code, message, details: { font: 'Display Serif' } }), code).toBe(true);
+    }
+    for (const test of fixture.cases) expect(STUDIO_NOTICE_CODES as readonly string[]).not.toContain(test.error.code);
   });
 
   it("gives the worker's resource.missing the module's code and message (E2-35)", () => {
@@ -359,7 +381,7 @@ describe('through the engine worker (E2-36)', () => {
     expectStudioError(await failure(sdk.importFirstPdfPage(notPdf, 203)), 'pdf.invalid');
     expectStudioError(await failure(sdk.inspectLaPoste(notPdf, 'L24A')), 'pdf.invalid');
     const pdf = await sdk.exportPdf([defaultDocument()]);
-    expectStudioError(await failure(sdk.inspectLaPoste(pdf, MARKER as never)), 'laposte.unknown_format');
+    expectStudioError(await failure(sdk.inspectLaPoste(pdf.bytes, MARKER as never)), 'laposte.unknown_format');
   });
 
   it('refuses a PDF that exhausts the PDF module with pdf.too_large, in its own worker, and imports the next (E3-51)', async () => {
@@ -448,5 +470,76 @@ describe('through the engine worker (E2-36)', () => {
       code: 'materialize.template',
       message: 'A template expression could not be evaluated.',
     });
+  });
+});
+
+describe('the notices of an export (E4-24)', () => {
+  const notices = new Map(fixture.noticeCodes.map(({ code, message }) => [code, message]));
+  const notice = (code: string, font: unknown) => ({ version: 1, code, message: notices.get(code), details: { font } });
+  const outlined = notice('export.font_outlined', 'Display Serif') as EngineError;
+  const unembeddable = notice('export.font_unembeddable', 'Label Script') as EngineError;
+
+  it('accepts a family of 128 code points, astral ones included, and refuses 129 or a value that is not text', () => {
+    expect(isEngineError(notice('export.font_outlined', 'a'.repeat(128)))).toBe(true);
+    const astral = '\u{1D4D0}'.repeat(128);
+    expect(astral.length).toBe(256);
+    expect(isEngineError(notice('export.font_outlined', astral))).toBe(true);
+    expect(isEngineError(notice('export.font_outlined', ''))).toBe(true);
+    expect(isEngineError(notice('export.font_outlined', 'a'.repeat(129)))).toBe(false);
+    expect(isEngineError(notice('export.font_outlined', `${astral}a`))).toBe(false);
+    expect(isEngineError(notice('export.font_outlined', '\u{1D4D0}'.repeat(129)))).toBe(false);
+    for (const font of [42, null, ['Serif'], { family: 'Serif' }])
+      expect(isEngineError(notice('export.font_outlined', font)), JSON.stringify(font)).toBe(false);
+  });
+
+  it('fills {font} with the family, as it is', () => {
+    expect(engineErrorMessage(outlined)).toBe(
+      'Text in Display Serif was turned into shapes, because the font does not allow embedding.',
+    );
+    expect(engineErrorMessage(unembeddable)).toBe(
+      'Text in Label Script was turned into shapes, because the font could not be embedded.',
+    );
+    // A family is never read as a replacement pattern, nor filled again.
+    for (const font of ['$& Sans', "$' Mono", '$1 Serif', '{font}'])
+      expect(engineErrorMessage(notice('export.font_outlined', font) as EngineError)).toBe(
+        `Text in ${font} was turned into shapes, because the font does not allow embedding.`,
+      );
+    const { details: _details, ...bare } = outlined;
+    expect(engineErrorMessage(bare)).toBe(notices.get('export.font_outlined'));
+  });
+
+  it('keeps each notice once by code and family, in order, and gives one line for each', () => {
+    const otherFamily = notice('export.font_outlined', 'Label Script') as EngineError;
+    const all = [
+      outlined,
+      unembeddable,
+      { ...outlined, details: { font: 'Display Serif' } },
+      otherFamily,
+      unembeddable,
+    ];
+    expect(uniqueNotices(all)).toEqual([outlined, unembeddable, otherFamily]);
+    expect(noticeLines(all)).toEqual([
+      'Text in Display Serif was turned into shapes, because the font does not allow embedding.',
+      'Text in Label Script was turned into shapes, because the font could not be embedded.',
+      'Text in Label Script was turned into shapes, because the font does not allow embedding.',
+    ]);
+    expect(noticeLines([])).toEqual([]);
+  });
+
+  it("gives the module's notices in order, and any value that is not an EngineError as engine.unknown", async () => {
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    // The module stands in, so any document will do.
+    const document = {} as StudioDocument;
+    const module = {
+      exportDocument: () => ({ bytes, notices: [outlined, { code: 'export.font_outlined' }, unembeddable] }),
+    } as unknown as StudioEngineModule;
+    const file = await createModuleMethods(module).export(document, { format: 'pdf', profile: 'pdf' });
+    expect(file.bytes).toBe(bytes);
+    expect(file.notices).toEqual([outlined, unknownError(), unembeddable]);
+    // A result that is not a file is an unknown error, as a thrown value would be.
+    const broken = { exportDocument: () => ({ bytes }) } as unknown as StudioEngineModule;
+    await expect(createModuleMethods(broken).export(document, { format: 'pdf', profile: 'pdf' })).rejects.toEqual(
+      unknownError(),
+    );
   });
 });
