@@ -5105,16 +5105,22 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   and a write the browser stops without the user (Chromium's `createWritable`
   without its swap copy, its `close` blocked by Safe Browsing or a security
   policy) says E7-14's "Stopped. Nothing was written." (`SaveStoppedError`),
-  the save picker's cancel alone saying nothing. The blobs of a replaced
-  design still wait for the next save or removal. Limits after #155: a save
-  that waits for the package to open again, when another design replaces
-  this one meanwhile, resumes with the old design and shows its read error
-  in the new design's status line; an open again that never settles (a
-  `getFile` or an engine call that hangs) holds back the next design's
-  saves, since the wait is not tied to the design it was for; the wait
-  starts once the file is saved, not before the writable is created; and
-  the tests cover an autosave's retry only for errors reading the file, and
-  the wait's end only through its own save.
+  the save picker's cancel alone saying nothing. After #155
+  (`fix/e3-23-save-limits`): a save raises its wait before the writable is
+  created (`SaveDocumentOptions.beforeWrite`), not once the file is saved;
+  the wait is the open design's, so another design replacing it releases
+  that design's autosaves and the new design's saves never wait for it; a
+  save that waited when another design replaced its own stores that design
+  once the earlier save has opened the package again, or given up, and
+  writes, asks and says nothing; a package that has not opened again within
+  a minute (`REOPEN_LIMIT_MS`) is a reopen that failed, said as
+  `file.changed`, and one that opens later is let go; and the tests cover an
+  autosave tried again for a read error alone, and a later save's wait
+  outliving an earlier save's. Limits: the blobs of a replaced design still
+  wait for the next save or removal; the wait now also covers the write,
+  which no limit ends, so a write that never ends holds back its own
+  design's saves and autosaves (not the next design's); and the read that
+  tells whether an Upload's old file still reads has no limit either.
 - 2026-12-29 — E3-44 is done in mb-studio: the preview is called Proof (U6,
   group 2, decision 5). The status bar's rendering mode reads Design or Proof,
   titled "Show the output's proof", or "Choose a printer to show the proof"

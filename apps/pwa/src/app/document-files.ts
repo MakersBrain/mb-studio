@@ -33,6 +33,8 @@ export interface DocumentSaveOptions {
   fingerprint?: FileFingerprint;
   /** A file whose folder the save picker opens in. */
   startIn?: DocumentFileHandle;
+  /** Called before the file is written through a handle, once that handle is known (`saveDocument`). */
+  beforeWrite?(): void;
 }
 
 /** The editor's Open and Save of Studio files (story E3-23): a `.mbs` package or a `.mbs.json` flat file of v6. */

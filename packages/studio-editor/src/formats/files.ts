@@ -309,6 +309,12 @@ export interface SaveDocumentOptions extends StudioFileWriteOptions {
   modified?: number;
   /** The content fingerprint of the file behind `existing`, taken with `modified` (`fileFingerprint`). */
   fingerprint?: FileFingerprint;
+  /**
+   * Called once the handle to write through is known, before its writable is created: from then on, until the save
+   * has ended, the file may no longer read as it did. A download, and a save that fails or is cancelled before that,
+   * never call it.
+   */
+  beforeWrite?(): void;
 }
 
 /** What `saveDocument` wrote: the kind, and the handle where it wrote through one (undefined for a download). */
@@ -352,6 +358,7 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
     fingerprint,
     startIn,
     suggestedName = studioFileName(document.title, '', options.kind),
+    beforeWrite,
     ...write
   } = options;
   assertResolved(document);
@@ -381,6 +388,7 @@ export async function saveDocument(document: LabelDocument, options: SaveDocumen
     const writtenFingerprint = await fileFingerprint(contents, kind).catch((error: unknown) => {
       throw isFileReadError(error) ? fileChangedError() : error;
     });
+    beforeWrite?.();
     const writable = await handle.createWritable().catch((error: unknown) => {
       throw stopped(error);
     });
