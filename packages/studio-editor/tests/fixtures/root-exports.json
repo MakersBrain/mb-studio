@@ -31,6 +31,7 @@
   "EDITOR_PLAN_SOURCE",
   "EditorDatabase",
   "EditorStore",
+  "ExportNotices",
   "ExternalResourceConnectionManager",
   "ExternalResourceConnectionsPanel",
   "FONT_GROUPS",

@@ -62,9 +62,17 @@ test('private collection download preserves JSON formatting and non-ASCII names'
   );
 });
 
-test('La Poste download preserves the SDK PDF bytes and filename', async ({ page }) => {
+test('La Poste download preserves the SDK PDF bytes and filename, and passes on its notices', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(async (root) => {
+    // The notices the export gives beside the bytes (story E4-24), which the panel hands to the app.
+    const notice = {
+      version: 1,
+      code: 'export.font_outlined',
+      message: 'Text in {font} was turned into shapes, because the font does not allow embedding.',
+      details: { font: 'Display Serif' },
+    };
+    const reported = ((window as unknown as { __exportNotices: unknown[][] }).__exportNotices = []);
     const { mount } = await import('/node_modules/.vite/deps/svelte.js');
     const { default: Panel } = await import(`${root}packages/studio-editor/src/ui/components/LaPostePanel.svelte`);
     const target = document.createElement('div');
@@ -86,8 +94,9 @@ test('La Poste download preserves the SDK PDF bytes and filename', async ({ page
             },
           ],
           laPosteSlotDocument: async () => ({}),
-          exportPdf: async () => new Uint8Array([37, 80, 68, 70, 45, 255, 0, 10]),
+          exportPdf: async () => ({ bytes: new Uint8Array([37, 80, 68, 70, 45, 255, 0, 10]), notices: [notice] }),
         },
+        onExportNotices: (notices: unknown[]) => reported.push(notices),
       },
     });
   }, `/@fs${root}`);
@@ -102,4 +111,14 @@ test('La Poste download preserves the SDK PDF bytes and filename', async ({ page
   expect(Buffer.concat(await (await result.createReadStream()).toArray())).toEqual(
     Buffer.from([37, 80, 68, 70, 45, 255, 0, 10]),
   );
+  expect(await page.evaluate(() => (window as unknown as { __exportNotices: unknown[][] }).__exportNotices)).toEqual([
+    [
+      {
+        version: 1,
+        code: 'export.font_outlined',
+        message: 'Text in {font} was turned into shapes, because the font does not allow embedding.',
+        details: { font: 'Display Serif' },
+      },
+    ],
+  ]);
 });

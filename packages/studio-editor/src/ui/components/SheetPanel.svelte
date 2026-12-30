@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { cloneDocument, pageSizeMm, type LabelDocument } from '../../model/model.js';
   import { downloadBytes, openPdfInNewWindow } from '../../formats/browser-files.js';
+  import type { EngineError } from '../../engine/engine.js';
   import type { DocumentMaterializer } from '../../engine/materialization.js';
   import type { DocumentMeasurer } from '../../output/continuous-media.js';
   import { prepareDocumentForOutput } from '../../output/output-preparation.js';
@@ -29,6 +30,11 @@
     initialPreferences?: SheetPreferencesV1;
     onLayout?: (layoutId: string, fillOrder: SheetFillOrder, custom?: NonNullable<SheetLayoutPreset['grid']>) => void;
     onStatus?: (message: string) => void;
+    /**
+     * The notices of each sheet PDF the panel exports or opens to print (story E4-24), none included, after its status,
+     * for the host to show beside it (`ExportNotices`).
+     */
+    onExportNotices?: (notices: EngineError[]) => void;
   }
   let {
     document,
@@ -39,6 +45,7 @@
     initialPreferences,
     onLayout = () => {},
     onStatus = () => {},
+    onExportNotices = () => {},
   }: Props = $props();
 
   const presets = sheetLayoutPresets();
@@ -164,7 +171,7 @@
     return Array.from({ length: copies }, () => cloneDocument(document));
   }
 
-  async function buildPdf(): Promise<{ data: Uint8Array; pageCount: number }> {
+  async function buildPdf(): Promise<{ data: Uint8Array; pageCount: number; notices: EngineError[] }> {
     if (!plan || plannedFingerprint !== fingerprint) throw new Error(error || 'Wait for a valid sheet layout.');
     const pageCount = plan.pageCount;
     const layout = definition();
@@ -174,16 +181,18 @@
       sources.map(async (source) => (await prepareDocumentForOutput(source, { materializer, measurer })).document),
     );
     if (!documents.length) throw new Error('Import or select at least one CSV record.');
-    return { data: await exporter.exportSheetPdf(documents, layout, options), pageCount };
+    const file = await exporter.exportSheetPdf(documents, layout, options);
+    return { data: file.bytes, pageCount, notices: file.notices };
   }
 
   async function download() {
     if (busy) return;
     busy = true;
     try {
-      const { data, pageCount } = await buildPdf();
+      const { data, pageCount, notices } = await buildPdf();
       downloadBytes(data, { filename: 'label-sheet.pdf', mimeType: 'application/pdf' });
       onStatus(`Sheet PDF ready: ${pageCount} page${pageCount === 1 ? '' : 's'}.`);
+      onExportNotices(notices);
     } catch (cause) {
       error = message(cause);
       onStatus(error);
@@ -196,16 +205,25 @@
     if (busy) return;
     busy = true;
     try {
-      const opened = await openPdfInNewWindow(async () => (await buildPdf()).data, {
-        title: 'Preparing label sheet PDF',
-        loadingMessage: 'Preparing label sheet PDF…',
-      });
+      let notices: EngineError[] = [];
+      const opened = await openPdfInNewWindow(
+        async () => {
+          const built = await buildPdf();
+          notices = built.notices;
+          return built.data;
+        },
+        {
+          title: 'Preparing label sheet PDF',
+          loadingMessage: 'Preparing label sheet PDF…',
+        },
+      );
       if (!opened) {
         error = 'The browser blocked the print window. Export the PDF instead.';
         onStatus(error);
         return;
       }
       onStatus('Print-ready PDF opened. Start printing from the PDF viewer and use Actual size or 100%.');
+      onExportNotices(notices);
     } catch (cause) {
       error = message(cause);
       onStatus(error);

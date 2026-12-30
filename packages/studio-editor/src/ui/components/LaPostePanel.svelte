@@ -11,16 +11,20 @@
   } from '../../output/laposte/workflow.js';
   import { LA_POSTE_FORMATS, type LaPosteFormat, type PrinterSdk, type RasterPreview } from '../../engine/sdk-types.js';
   import type { PrintRequest, PrintRoute } from '../../output/print-types.js';
+  import type { EngineError } from '../../engine/engine.js';
   let {
     title = 'La Poste sheets',
     sdk,
     route,
     printRequest,
+    onExportNotices = () => {},
   }: {
     title?: string;
     sdk: PrinterSdk;
     route: PrintRoute | undefined;
     printRequest: Omit<PrintRequest, 'document' | 'carry'> | undefined;
+    /** The notices of each PDF the panel exports (story E4-24), none included, for the host to show. */
+    onExportNotices?: (notices: EngineError[]) => void;
   } = $props();
   let format: LaPosteFormat = $state('L24A');
   let inspection: LaPosteInspection | undefined = $state.raw();
@@ -50,8 +54,9 @@
   }
   async function save() {
     if (!inspection) return;
-    const data = await exportLaPostePdf(sdk, inspection);
-    downloadBytes(data, { filename: 'la-poste-labels.pdf', mimeType: 'application/pdf' });
+    const file = await exportLaPostePdf(sdk, inspection);
+    downloadBytes(file.bytes, { filename: 'la-poste-labels.pdf', mimeType: 'application/pdf' });
+    onExportNotices(file.notices);
   }
   async function print() {
     if (inspection && route && printRequest) {

@@ -18,6 +18,7 @@
     emptyLayout,
     emptyLayoutCarry,
     exportBatchPdf,
+    ExportNotices,
     fieldKeys,
     storedDocuments,
     withThermalFallback,
@@ -41,7 +42,7 @@
   } from './preview.js';
   import { sheetRenderer } from './thermal.js';
   import { resourceData } from '@makersbrain/studio-editor/core';
-  import { outputDocument, ResourceDataMissingError } from '@makersbrain/studio-editor/engine';
+  import { outputDocument, ResourceDataMissingError, type EngineError } from '@makersbrain/studio-editor/engine';
   import { reviewDraft, startDraft, type SheetDraft } from './editing.js';
 
   let {
@@ -84,6 +85,8 @@
   let busy = $state(false);
   let exporting = $state(false);
   let pdfMessage = $state('');
+  /** The notices of the PDF (story E4-24), one line each under its message, until the message changes. */
+  let pdfNotices = $state.raw<EngineError[]>([]);
   let model = $state('m110');
   let column = $state<typeof ceramics.copies>(printing || addon ? 'labelQuantity' : ceramics.copies);
   let batch = $state('');
@@ -233,11 +236,13 @@
     const batch = readyJobs;
     exporting = true;
     pdfMessage = '';
+    pdfNotices = [];
     try {
-      const data = await exportBatchPdf(await loadPrinterSdk(), batch);
+      const file = await exportBatchPdf(await loadPrinterSdk(), batch);
       if (batch !== jobs) return;
-      downloadBytes(data, { filename: 'labels.pdf', mimeType: 'application/pdf' });
+      downloadBytes(file.bytes, { filename: 'labels.pdf', mimeType: 'application/pdf' });
       pdfMessage = tr('PDF ready.', 'PDF prêt.');
+      pdfNotices = file.notices;
     } catch {
       if (batch === jobs)
         pdfMessage = tr(
@@ -398,6 +403,7 @@
     previews = {};
     jobs = [];
     pdfMessage = '';
+    pdfNotices = [];
     error = input.error;
     status = '';
     if (editing || input.error || !layout) return;
@@ -647,6 +653,7 @@
       )}
     </span>
     <span role="status">{pdfMessage}</span>
+    <ExportNotices notices={pdfNotices} text={(line) => tr(line, line)} />
   </div>
   <Modal
     open={!!choosing}

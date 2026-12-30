@@ -98,6 +98,7 @@ export { default as CloudPrintPanel } from './ui/components/CloudPrintPanel.svel
 export { default as ExternalResourceConnectionsPanel } from './ui/components/ExternalResourceConnectionsPanel.svelte';
 export { default as LibraryPanel } from './ui/components/LibraryPanel.svelte';
 export { default as Modal } from './ui/components/Modal.svelte';
+export { default as ExportNotices } from './ui/components/ExportNotices.svelte';
 export { default as ImportNotice } from './ui/components/ImportNotice.svelte';
 export { default as Panel } from './ui/components/Panel.svelte';
 export { default as StatusBar } from './ui/components/StatusBar.svelte';
