@@ -23,9 +23,10 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   into shapes, because the font could not be embedded."). After a PDF
   export from the File menu, the batch, sheet or La Poste panel, the editor
   shows each notice once, one line each, above the status line, until the
-  status changes, and the Google Sheets review shows them under its PDF
-  message; the new `ExportNotices` component draws them, with the panels'
-  new `onExportNotices` prop. `layout.bitmap_pending` leaves
+  status changes or the next export starts, and the Google Sheets review
+  shows them under its PDF message, until its next export; the new
+  `ExportNotices` component draws them, with the panels' new
+  `onExportNotices` prop. Only a notice's details may hold `font`. `layout.bitmap_pending` leaves
   `STUDIO_ERROR_CODES`, as the SDK lays out text in the bitmap face beside
   other faces. For users nothing changes yet: the engine gives notices only
   once E4-28 writes PDFs with its new backend, every PDF and PNG export

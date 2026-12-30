@@ -1884,8 +1884,9 @@ keep.
      with them (a typed error, shared criterion 4). Reason: the package
      carries full font files and every data record.
   4. Fonts: the option is disabled, with its reason, when the design uses a
-     font whose usage bits (`fsType & 0x000F`) are not 0 or 8, or that sets
-     bit 9 (`0x0200`, bitmap embedding only), read as E4-24 reads them. A new
+     font whose usage bits (`fsType & 0x000E`; bit 0 is reserved) are not 0
+     or 8, or that sets bit 9 (`0x0200`, bitmap embedding only), read as
+     E4-24 reads them. A new
      engine call, `fontEmbedding(document)`, returns each font resource's
      family and `fsType` for the dialog, and the engine refuses an attachment
      for such a design (the same typed error, with `details.font`).
