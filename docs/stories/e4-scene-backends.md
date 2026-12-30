@@ -187,10 +187,12 @@ These apply to every E4 story, in addition to its own criteria:
    docs row for every export.
 3. Two runs of the same input give the same bytes, for every backend.
 4. Every new engine error code joins mb-studio-sdk's
-   `fixtures/engine-errors.json` and mb-studio's `STUDIO_ERROR_CODES`
-   (`engine/studio-errors.ts:21`), and every new or changed export gets its
-   row in `docs/engine-api.md` (mb-studio-sdk) or
-   `docs/printer-client-api.md` (mb-printer-sdk).
+   `fixtures/engine-errors.json` (`codes`) and mb-studio's
+   `STUDIO_ERROR_CODES` (`engine/studio-errors.ts:21`), every new engine
+   notice code joins the same file's `noticeCodes` and mb-studio's
+   `STUDIO_NOTICE_CODES`, and every new or changed export gets its row in
+   `docs/engine-api.md` (mb-studio-sdk) or `docs/printer-client-api.md`
+   (mb-printer-sdk).
 5. mb-studio-sdk keeps `schema/` and `fixtures/v4` to `fixtures/wasm`
    mirrored in `crates/mb-studio-render/`, and CI fails when they differ
    (`.github/workflows/ci.yml:165-170`). New scene fixtures live in
@@ -1741,7 +1743,8 @@ draws as shapes and tells me about.
      path as positioned glyphs. Text in the bitmap face stays rectangles
      of dots; E4-52 lays invisible text over them (decision 24).
   2. X5: read the font's OS/2 `fsType`. A font whose usage bits
-     (`fsType & 0x000F`) are 2, a restricted licence, or that sets bit 8
+     (`fsType & 0x000E`; bit 0 is reserved) are 2, a restricted licence,
+     or that sets bit 8
      (`0x0100`, no subsetting) or bit 9 (`0x0200`, bitmap embedding only)
      is drawn as outlines (S4's rule); preview and print (4) and editable
      (8) fonts are embedded in a PDF. No code reads `fsType` today (`grep`
@@ -1750,7 +1753,18 @@ draws as shapes and tells me about.
      `export.font_outlined` with the family in `details.font`. `Engine.export`
      returns `{ bytes, notices }` instead of bytes alone (`engine.ts:584`),
      and E5's adapters copy the notices into `ExportResult.notices`
-     (`formats/format-adapter.ts:225-233`).
+     (`formats/format-adapter.ts:225-233`). `Engine.export` returns
+     `{ bytes, notices }` from E4-24. The notice is returned by the PDF
+     backend (`PdfFile.notices`); the export's own notices stay empty
+     until E4-28 writes its PDFs with `backend::pdf` (until then it writes
+     v5's raster pages, which embed no font), and E4-28 holds the notice
+     at the wasm level. The notice codes are listed apart from the error
+     codes, under `noticeCodes` in `fixtures/engine-errors.json`, and in
+     mb-studio's `STUDIO_NOTICE_CODES`. A font whose licence allows
+     embedding but which the PDF cannot embed, as krilla cannot read or
+     subset it, is drawn as outlines too, with its own notice,
+     `export.font_unembeddable`, "Text in {font} was turned into shapes,
+     because the font could not be embedded."
   4. mb-studio shows the notice after the export.
 - **Acceptance criteria:**
   - `pdftotext` of each corpus PDF gives the text of its stories in outline
@@ -1765,7 +1779,9 @@ draws as shapes and tells me about.
 - **Size:** M.
 - **Depends on:** E4-23, E4-12.
 - **English copy:** the notice: "Text in {font} was turned into shapes,
-  because the font does not allow embedding."
+  because the font does not allow embedding." (`export.font_outlined`)
+  and "Text in {font} was turned into shapes, because the font could not
+  be embedded." (`export.font_unembeddable`).
 
 ### E4-25 Write PDFs in sRGB, grey and mono
 
@@ -1904,12 +1920,34 @@ one go with a progress bar I can cancel, so that I do not have to split it.
 
 - **Repository:** mb-studio-sdk, then mb-studio.
 - **Serves:** A, B.
+- **Blocker (from E4-24):** Some fonts with malformed CFF or CFF2 tables
+  still panic krilla's subsetter (subsetter 0.2.6, which writes CFF2
+  outlines with write-fonts 0.48) as krilla writes the document, and some
+  with malformed colour bitmap tables panic krilla as it draws a bitmap
+  glyph; E4-24's gates catch neither, and a panic in the engine traps the
+  module. Before the PDF export goes through `backend::pdf`, E4-28 pins
+  MakersBrain forks of subsetter, write-fonts and krilla that return an
+  error where they panic on such tables, so that krilla refuses the face
+  and `write_pdf` draws it as outlines with `export.font_unembeddable`;
+  and the host recovers when the engine traps during an export: the
+  export fails with an engine error and the trapped module is not used
+  again (`docs/engine-api.md`), as the PDF module already recovers with
+  its guarded panic hook and a fresh instance for each call (E3-51).
+  E4-28 commits a release-build fuzz test of the export over changed CFF,
+  CFF2 and colour bitmap faces, made from openly licensed faces with a
+  fixed seed and run in a manual or scheduled job, at least as large as
+  E4-24's review pass (about seven million faces); it finds no panic.
 - **Tasks:**
   1. `Engine.export` with `pdf` through a `pdf`, `page-print`, `thermal`
      or `image` profile writes pages one at a time: materialize, scene,
      PDF page, then drop the page, with images and fonts written once per
      document. A `label-sheet` profile keeps E3's sheet path until
-     E6a-04b replaces it.
+     E6a-04b replaces it. It returns the PDF backend's notices
+     (`PdfFile.notices`, mapped by `Notice::from_pdf`) as the export's
+     `notices`, with a test that a font whose `fsType` forbids embedding
+     gives `export.font_outlined` from `exportDocument`. It writes with
+     `write_pdf`, which writes the document again with a face krilla
+     refuses as outlines, or does the same around its own `PdfWriter`.
   2. v5's 100 pages per call (`v5/limits.rs:50`, `export.rs:362-372`) no
      longer applies; the job limit of 1,000 labels, copies and pages
      counted, and E4-19's limits do (decision 7).
