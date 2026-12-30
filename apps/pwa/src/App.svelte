@@ -99,12 +99,20 @@
   let status = $state('Ready');
   /**
    * The notices of the last export (story E4-24, task 4), one line each above the status line while it still reports
-   * that export: they keep the status it had when they came, and go once the status changes.
+   * that export: they keep the status it had when they came, and go for good once the status changes, so that the
+   * status coming back to the same text, such as "Ready" after a panel's export, does not show them again. A panel
+   * clears them as its next export starts.
    */
   let exportNotices = $state.raw<{ status: string; notices: readonly EngineError[] }>({ status: '', notices: [] });
   function showExportNotices(notices: readonly EngineError[]) {
     exportNotices = { status, notices };
   }
+  $effect(() => {
+    const current = status;
+    untrack(() => {
+      if (exportNotices.notices.length && exportNotices.status !== current) exportNotices = { status: '', notices: [] };
+    });
+  });
   const blankFormats = [
     ['A4 Portrait', 210, 297],
     ['A4 Landscape', 297, 210],

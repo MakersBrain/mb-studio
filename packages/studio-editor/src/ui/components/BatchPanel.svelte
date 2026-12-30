@@ -231,6 +231,8 @@
     if (busy || pendingReview) return;
     cancelCalculation();
     busy = true;
+    // The last export's notices go as this one starts, so that a failed export shows none.
+    onExportNotices([]);
     try {
       const jobs = quantities ? prepared : (await resolvedDocuments()).map(({ document }) => ({ document, copies }));
       const file = await exportBatchPdf(sdk, jobs);

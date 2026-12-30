@@ -188,6 +188,8 @@
   async function download() {
     if (busy) return;
     busy = true;
+    // The last export's notices go as this one starts, so that a failed export shows none.
+    onExportNotices([]);
     try {
       const { data, pageCount, notices } = await buildPdf();
       downloadBytes(data, { filename: 'label-sheet.pdf', mimeType: 'application/pdf' });
@@ -204,6 +206,7 @@
   async function openPrintPdf() {
     if (busy) return;
     busy = true;
+    onExportNotices([]);
     try {
       let notices: EngineError[] = [];
       const opened = await openPdfInNewWindow(

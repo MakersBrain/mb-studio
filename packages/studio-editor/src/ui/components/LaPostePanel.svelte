@@ -54,6 +54,8 @@
   }
   async function save() {
     if (!inspection) return;
+    // The last export's notices go as this one starts, so that a failed export shows none.
+    onExportNotices([]);
     const file = await exportLaPostePdf(sdk, inspection);
     downloadBytes(file.bytes, { filename: 'la-poste-labels.pdf', mimeType: 'application/pdf' });
     onExportNotices(file.notices);
