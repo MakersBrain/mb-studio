@@ -72,14 +72,22 @@ so whichever of E3-46 and E4-16 lands second changes one path.
   stops with `*`, where it printed `%`. It re-records the v5 records of the
   labels with a Code 39 (`elements.thermal.json`'s `editor`, `saved` and `v6`
   rasters, and the plan records of `v5/elements`, `golden/codes` and
-  `thermal-plan/tape-12mm`) and the scene path's records of them (the
-  `elements` page and three records of `engine-scene.json`, and the
-  `elements` page of `engine-v6.json`); the scene path draws the fixed table
+  `thermal-plan/tape-12mm`), the scene path's records of them (the
+  `elements` page and three records of `engine-scene.json`), and the
+  `elements` page of `engine-v6.json`, which holds `renderPage` to the v5
+  record until E4-22; the scene path draws the fixed table
   too, so `rebaseline-e4.json` gains nothing. Decision 3 adds four other
   differences between the canvas and the print to the one re-baseline:
   unfitted QR codes, 96 dpi drawings, `cover` images and crops. Decision 17
   adds a fifth, gradients and patterns laid out as the canvas lays them out,
-  on the one corpus page those drawings already change. In the code, the
+  on the one corpus page those drawings already change. Decision 19 keeps
+  the bitmap face's cells in a story that mixes it with an outline face, but
+  moves them with the lines parley lays out, so such a story is re-baselined
+  with outline text. Decision 21 makes a line feed in text in the bitmap face
+  without runs start a new line, as it does on the canvas, in styled text and
+  in outline text, where v5 prints it as an empty cell or a space: a
+  deliberate break of the face's byte identity, as E3-11's was for edited
+  shapes, which changes no corpus record. In the code, the
   thermal records are records of v5 (`fixtures/v6/converted/README.md`: they
   "never change, because they record v5"), and v5 changes in E4 only by the
   Code 39 fix. So the v5 records stay as they are, apart from that fix's; E4
@@ -241,12 +249,12 @@ does to it. Paths are mb-studio-sdk's unless marked.
 
 | Fixture | What it guards | E4 |
 | --- | --- | --- |
-| `fixtures/thermal-plan/records.json` (397 records) | v5 documents through the v5 renderer and the plan (`crates/mb-studio-render/tests/thermal_plan.rs`, reading `tools/convert-v5/fixtures/v5/`, `:96-108`) | Unchanged but for the Code 39 fix's 33 records (mb-studio-sdk #54: 3 of `v5/elements`, 7 of `golden/codes`, 23 of `thermal-plan/tape-12mm`), which it re-records because it changes v5. Of the 284 records whose documents all have a v6 conversion (the 18 corpus files), E4-16 compares 266 with this file; the 18 that name `v5/images` or `v5/image-crop-small` it compares with `fixtures/engine-print.json`, since the v6 path prints those goldens' `v6` raster on purpose and 13 of their 18 plans differ from this file. The other 113 name v5-only documents (6 render goldens `golden/*`, 2 labels `thermal-plan/*`, 7 `derived/*`); `thermal_plan.rs` keeps guarding them on v5 and E4 does not compare them. |
+| `fixtures/thermal-plan/records.json` (397 records) | v5 documents through the v5 renderer and the plan (`crates/mb-studio-render/tests/thermal_plan.rs`, reading `tools/convert-v5/fixtures/v5/`, `:96-108`) | Unchanged but for the Code 39 fix's 33 records (mb-studio-sdk #54: 3 of `v5/elements`, 7 of `golden/codes`, 23 of `thermal-plan/tape-12mm`), which it re-records because it changes v5. Of the 284 records whose documents all have a v6 conversion (the 18 corpus files), E4-16 compares 266 with this file; the 18 that name `v5/images` or `v5/image-crop-small` it compares with `fixtures/engine-print.json`, since the v6 path prints those goldens' `v6` raster on purpose and 13 of their 18 plans differ from this file (208 and 76 since E3-52: see `engine-print.json` below). The other 113 name v5-only documents (6 render goldens `golden/*`, 2 labels `thermal-plan/*`, 7 `derived/*`); `thermal_plan.rs` keeps guarding them on v5 and E4 does not compare them. |
 | `tools/convert-v5/fixtures/expected/*.thermal.json` (18; `fixtures/v6/corpus/` after E3-46) | v5 rasters: `editor`, `saved`, `editorDrawings`, and a `v6` raster for `images` and `image-crop-small` (`tools/convert-v5/tests/thermal_records.rs`, `projection.rs`; `crates/mb-studio-render/tests/project.rs`) | Unchanged (the ellipse fix re-records them only because it changes v5, and the Code 39 fix, mb-studio-sdk #54, re-records `elements.thermal.json` for the same reason). E4-16 compares the scene path with `editor`, or `v6` for those two. |
 | `fixtures/v6/converted/*.thermal.json` (4 copies) | the same records; the README says they never change | Unchanged. |
 | `fixtures/wasm/render-goldens.json` (6 cases) | the v5 renderer | Unchanged but for the Code 39 fix's `expectedPackedSha256` of the `codes` case (mb-studio-sdk #54). |
 | `fixtures/engine-v6.json` | the Studio module's v6 functions, `renderPage` of each golden held to its thermal record (`crates/mb-studio-wasm/tests/engine_v6.rs`, the Node and Chromium equivalence runs) | E4-22 re-records the `pages` entries whose scene output differs; the test holds `renderPage` to `engine-scene.json` instead of the v5 record. |
-| `fixtures/engine-print.json` (18 records) | `renderMonoPageV6` and the plan for `images` and `image-crop-small` (`crates/mb-studio-wasm/tests/engine_print.rs`; plans or error texts only, no head raster) | Unchanged but for the Code 39 fix's three `defaults v5/elements` plans (mb-studio-sdk #54, on pm241, ql-1100 and ql-1110nwb): it is E4-16's reference for those 18 records, as `records.json` is for the other 266. When E4-34 removes `renderMonoPageV6`, `engine_print.rs` goes and the file stays as that reference. |
+| `fixtures/engine-print.json` (18 records when E4-16 landed; 76 since E3-52) | `renderMonoPageV6` and the plan for the goldens that print their `v6` raster on purpose: `images` and `image-crop-small`, and, since E3-52's SDK half (mb-studio-sdk #34), `colours`, `elements` and `media-continuous-fit` (`crates/mb-studio-wasm/tests/engine_print.rs`; plans or error texts only, no head raster) | Unchanged but for the Code 39 fix's three `defaults v5/elements` plans (mb-studio-sdk #54, on pm241, ql-1100 and ql-1110nwb): it is E4-16's reference for those records (76 since E3-52), as `records.json` is for the others (208 since E3-52). When E4-34 removes `renderMonoPageV6`, `engine_print.rs` goes and the file stays as that reference. |
 | `fixtures/engine-outputs.json`, `engine-outputs-today.json` | exports byte-equal to today's v5 PDF and PNG (`engine_outputs.rs`) | E4-25 and E4-28 re-record the exports they change (a vector PDF; a mono PDF if its writer changes). |
 | `fixtures/engine-scene.json` (new) | the scene path: for each corpus page, its dots (dither, width, height, black dots, SHA-256); for each of the 284 records, its head rasters and plan as `records.json` holds them, or the error text | Written by E4-16, completed by E4-22; byte-identical from then on but for the Code 39 fix's `elements` page dots and its three `defaults v5/elements` records on pm241, ql-1100 and ql-1110nwb (mb-studio-sdk #54). |
 | `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from its reference (`records.json`, or `engine-print.json` for the 18), each with its causes (decisions 3 and 17) and dot count | Starts empty in E4-16; E4-22 fills it. |
@@ -257,15 +265,16 @@ does to it. Paths are mb-studio-sdk's unless marked.
 
 ```text
 Track A, scene and dots       E4-04 -> E4-05 -> E4-06; E4-04 -> E4-07, E4-08
-(mb-studio-sdk)               E4-16 -> E4-17 (needs E4-05 to E4-08, E4-11, E4-12)
+(mb-studio-sdk)               E4-16 -> E4-17 (needs E4-05 to E4-08, E4-11, E4-12, E4-51)
                               E4-17 -> E4-18 -> E4-19
 Track B, text                 E4-01 -> E4-09 -> E4-10 -> E4-12 -> E4-13
-(mb-studio-sdk)               E4-10 -> E4-11, E4-14
+(mb-studio-sdk)               E4-10 -> E4-11, E4-14; E4-11 + E4-12 -> E4-51
 Track C, printer module       E4-20 (now)
 (mb-printer-sdk)
 Track D, files                E4-47 -> E4-02 -> E4-23 (needs E4-05 to E4-07) -> E4-24 (needs E4-12)
 (mb-studio-sdk)               E4-23 -> E4-25 (needs E4-19), E4-26; E4-24 -> E4-27
                               E4-24 + E4-25 + E4-26 + E4-27 -> E4-28
+                              E4-24 + E4-51 -> E4-52 (after E4-28; gates nothing)
                               E4-29 (needs E4-05 to E4-08) -> E4-30 (needs E4-12, E4-24)
 Track E, editor               E4-36 (owner, now); E4-40 (spike, now); E4-49 and E4-50 (now)
 (mb-studio)                   after E3: E4-15, E4-21 -> E4-22 + E4-37 (one release)
@@ -279,8 +288,8 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
   E4-01 and E4-02 (E4-02's separations test waits for E4-47's tools),
   E4-03, E4-04, E4-16 (with its rebase notes), E4-20, E4-47, E4-36 (the
   owner's phone run), E4-40 (a spike on a kept branch), E4-49 and E4-50. Then,
-  inside the SDK tracks, E4-05 to E4-14, E4-17 to E4-19 and E4-23 to E4-30 as
-  their E4 predecessors land, with their mb-studio halves: E4-19's `greyOf`,
+  inside the SDK tracks, E4-05 to E4-14, E4-51, E4-17 to E4-19 and E4-23 to
+  E4-30 as their E4 predecessors land, with their mb-studio halves: E4-19's `greyOf`,
   E4-24's notice, E4-27's attachment from E3-18's writer (merged), E4-28's
   offline export and E4-30's request type. Of these, only two parts need an E3
   story still being built: E4-05 rebases on E3-52's line rule (and on the
@@ -314,7 +323,7 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
   one on track D. A fourth starts track E's spike, E4-49 and E4-50, and joins
   the editor stories when E3 allows.
 - **Decisions:** the thirteen questions at the end were decided on 2026-12-28,
-  and questions 14 to 18 on 2026-12-29 ("Decisions on the open questions"). The
+  and questions 14 to 24 on 2026-12-29 ("Decisions on the open questions"). The
   stories that read a decision are E4-36, E4-37, E4-40 to E4-45 and E4-48
   (decision 1), E4-12, E4-14 and E4-35 (decision 2), E4-07, E4-08, E4-17, E4-22
   and E4-46 (decision 3), E4-05, E4-17 and E3-52 (decision 4), E4-27, E5-20 and
@@ -323,8 +332,13 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
   (decision 9), E4-09, E4-14 and E4-37 (decision 10), E4-01, E4-09, E4-46 and
   E4-48 (decision 11), Appendix A (decision 12) and E4-47 (decision 13), and
   E4-10, E4-12, E4-14, E4-22, E4-32, E4-37, E4-38, E4-42 and E4-46 (decisions 14
-  to 16), E4-06, E4-22, E4-35, E4-37, E4-46 and E4-50 (decision 17), and E4-06,
-  E4-29, E4-31, E4-37, E4-50, E5-18 and E5-28 (decision 18).
+  to 16), E4-06, E4-22, E4-35, E4-37, E4-46 and E4-50 (decision 17), E4-06,
+  E4-29, E4-31, E4-37, E4-50, E5-18 and E5-28 (decision 18), E4-11, E4-12,
+  E4-14, E4-17, E4-22, E4-37, E4-46 and E4-51 (decision 19), E4-11, E4-14,
+  E4-19, E4-23 and E4-37 (decision 20), E4-11, E4-22, E4-35, E4-37, E4-46 and
+  E4-51 (decision 21), E4-10, E4-11, E4-12, E4-37 and E4-46 (decision 22),
+  E4-14, E4-15 and E4-41 (decision 23), and E4-24, E4-46 and E4-52 (decision
+  24).
 
 ## Stories
 
@@ -512,13 +526,17 @@ can compare scenes instead of pixels (plan 3.2).
      `:1124-1141`), and a spot colour keeps its swatch id, role and
      fallback for E4-26. A colour keeps its alpha, which the projection
      drops (`:1124-1141`).
-  3. Opacity multiplies down the chain of groups and is applied to each
-     item, with no isolated group (`schema/studio-v6.md:137`: "Opacities
-     multiply down the chain of groups"; v5 does the same,
-     `v5/render.rs:845-869`). A group of the document carries no opacity of its
-     own in the scene (only a group inside a placed SVG's items does, the SVG's
-     own, E4-07); every backend draws each item with its multiplied alpha
-     (decision 9, which E1 question 11, S8, had already settled).
+  3. Opacity multiplies down the chain of groups (`schema/studio-v6.md:137`:
+     "Opacities multiply down the chain of groups"; v5 does the same,
+     `v5/render.rs:845-869`). The scene holds one group per element
+     placement, the compositing unit: every backend draws an element's
+     items as one and composites them once at the element's alpha, its
+     opacity multiplied down its v6 groups, as v5 and the canvas draw an
+     element, and never composites a v6 group on its own or across
+     elements. A group of the document carries no opacity of its own in the
+     scene (only a group inside a placed SVG's items does, the SVG's own,
+     E4-07) (decision 9, which E1 question 11, S8, had already settled;
+     amended on 2026-12-28 after E4-04's review).
   4. The builder walks a materialized page in paint order, with visibility
      and locking through groups (as `project.rs:854-872` reads them), group
      transforms, rotation in millidegrees about the box centre, and the
@@ -765,9 +783,9 @@ print and every file show the same lines.
 - **Tasks:**
   1. `src/layout/`, behind `text-layout`: a font store from the document's
      font resources (TrueType, OpenType, WOFF and WOFF2, unwrapped with
-     wuff as v5 does, `v5/render.rs:1361-1374`), and a parley font context
-     that holds only those fonts, with no system font discovery. Every
-     outline face, DejaVu Sans included, is a resource (W7,
+     wuff as v5 does, `sfnt_bytes`, `v5/render.rs:1507-1520`), and a
+     parley font context that holds only those fonts, with no system font
+     discovery. Every outline face, DejaVu Sans included, is a resource (W7,
      `schema/studio-v6.md:305`).
   2. One parley layout per paragraph (a line feed separates paragraphs),
      from the story's runs after the record's values are in place: font,
@@ -825,7 +843,9 @@ instead of after seconds.
   1. `layout::layout_frame(frame, story, fonts, context)`: the frame's
      content box is its box less `inset` on each side (the projection
      refuses an inset, `project.rs:650-652`), and `verticalAlign` places
-     the lines in it.
+     the lines in it. A frame that clips is clipped at its box, not at its
+     content box: the inset moves the lines and decides which are kept,
+     and clips nothing (decision 22).
   2. `overflow`: `no-wrap` (one line per paragraph), `word-wrap`, `clip`
      (lines whose baseline lies inside the content box are kept, as v5
      keeps them, `v5/render.rs:1350-1358`, and drawn clipped to the
@@ -898,20 +918,50 @@ exactly as it does today, so that my labels do not change.
      (`render.rs:1623-1742`; `v5/render/runs.rs:211-232`, `:628-666`), with
      v5's breakers (`wrap`, `render.rs:1719-1742`; `build_lines`,
      `runs.rs:424-551`) and its shrink-to-fit one dot at a time.
-  2. Move these functions into `layout/bitmap.rs` and have v5 call them,
-     so the two cannot drift while v5 lives (until C2).
-  3. The scene item `BitmapText` holds the cells; the dots backend sets
-     them, and the PDF and SVG backends draw each lit cell as a rectangle
-     at its size in micrometres.
-  4. A story that mixes the bitmap face with an outline face (no corpus
-     file does) is laid out by parley, each bitmap run an inline box of
-     its cells.
+     A line feed in a story without runs stays v5's in this story: an
+     empty cell, or white space between words when the frame wraps. E4-51
+     makes it start a paragraph (decision 21).
+  2. Move these functions into `src/bitmap.rs` and have v5 call them, so
+     the two cannot drift while v5 lives (until C2). They live outside
+     `src/layout/`, which the crate archive leaves out and v5 builds
+     without (decision 8); `src/bitmap/frame.rs` reads a v6 story and frame
+     into them, and `layout/bitmap.rs` gives their lines as a
+     `FrameLayout`.
+  3. The scene item `BitmapText` holds the cells that light a dot, one
+     item per colour, scale and slant in v5's order of grey passes, with
+     its underline rules, its italic slant and its clip in dots: the
+     frame's box placed on dots as v5 places a box, its inset included
+     (decision 22), which it carries whatever the frame's overflow, as v5
+     clips every text frame; `BitmapText::rectangles` gives the lit dots as
+     rectangles. The dots backend sets them (E4-17), and the RGBA, PDF and
+     SVG backends draw each rectangle at its size in micrometres (E4-18,
+     E4-23, E4-29). The face is laid out on the scene's dots, or, in a
+     scene without a dpi (a profile that has none, such as a `pdf` or
+     `label-sheet` profile), on the dots of decision 20's dpi: the
+     document's default profile's dpi, else its first `thermal` profile's,
+     else 300. The scene then keeps no dpi of its own, so codes stay as
+     E4-08 draws them, and each `BitmapText` carries that dpi's dot. A
+     layout without a dpi refuses the face (`layout.bitmap_no_dpi`).
+  4. A story that mixes the bitmap face with an outline face (the `text`
+     golden's stories `runs` and `runs-shared-face`, and the `resources`
+     golden's `shared-face`) is E4-51's (decision 19). Until it lands, such
+     a story is `layout.bitmap_pending` and `scene.text_pending`.
 - **Acceptance criteria:**
-  - Every converted golden whose text is all in the bitmap face (all but
-    `text` and `resources`) prints its record byte for byte through the
-    scene (E4-16's test).
-  - A PDF of a bitmap label shows the same cells as its thermal print
-    (a render at the profile's dpi, compared by pixel).
+  - Every text frame in the bitmap face of the converted goldens (every
+    frame of every golden but the stories of `text` and `resources` that
+    mix faces, and `text`'s frame on a path (E4-13)), drawn from its
+    scene to dots alone on its page, gives the dots v5 prints for it, at
+    its opacity, and its layout gives the cells its scene draws. The
+    record byte for byte through E4-16's test is E4-17's criterion, and
+    the PDF's cells E4-23's: neither backend exists yet.
+  - Through a profile without a dpi, the face is laid out at decision 20's
+    dpi: `label-thermal` with a `pdf` profile added gives the `BitmapText`
+    items of its thermal scene, at the 203 dpi dot, in a scene with no dpi
+    of its own; with a `pdf` profile alone it is laid out at 300 dpi; a
+    `SceneOptions::dpi` given wins.
+  - A frame with an inset lays its cells out in its content box and clips
+    them at its box, as E4-12 clips a frame in an outline face (decision
+    22).
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-10 (the frame entry point), E4-16.
@@ -934,21 +984,28 @@ set it, so that a coloured headline does not print black.
   3. Underline from the face's `post` table, as v5 (`render.rs:1571-1594`).
   4. A run set italic in a face whose `style` is `normal` is slanted by
      213/1000, as v5 (`render.rs:1333-1340`); a document italic face is
-     used where the run names it.
-  5. Glyph outlines come from the font with the skrifa that parley's fork
-     brings (0.50, with read-fonts 0.47), so the dots, RGBA, PDF and SVG
-     backends draw the same curves; krilla keeps its own (skrifa 0.42)
-     for subsetting until it moves up (E4-03 records the duplicate).
-  6. A frame is drawn clipped to its box in every overflow but
-     `auto-height` (E4-10's `FrameLayout::clipped`), as v5 clips text
-     (`render.rs`, `draw_embedded_line`). A one-line shrink-to-fit frame
-     bound by its height keeps the size v5 prints (decision 16), so its
-     descenders can fall below the box, and they are clipped as v5 clips
-     them.
+     used where the run names it. An `auto-height` frame turns about the
+     centre of its box as the document gives it, as v5 (`rotate_layer`)
+     and the canvas do.
+  5. Glyph outlines come from the font with the read-fonts that parley's
+     fork brings (0.47), through its font model, which skrifa 0.50 wraps
+     for unhinted outlines (`scene::GlyphOutlines`), so the dots, RGBA, PDF
+     and SVG backends draw the same curves; krilla keeps its own skrifa
+     0.42, on read-fonts 0.39, for subsetting until it moves up (E4-03
+     records the duplicate).
+  6. A frame is drawn clipped to its box, its inset included (decision
+     22), in every overflow but `auto-height` (E4-10's
+     `FrameLayout::clipped`), as v5 clips text (`render.rs`,
+     `draw_embedded_line`). A one-line shrink-to-fit frame bound by its
+     height keeps the size v5 prints (decision 16), so its descenders can
+     fall below the box, and they are clipped as v5 clips them.
 - **Acceptance criteria:**
-  - The `text` golden's runs (`font-demo`, `font-demo-italic`) and the
+  - The `text` golden's runs in `font-demo` and `font-demo-italic` and the
     `resources` golden's `shared-face` story build glyph runs whose text,
-    from the clusters, equals the story's.
+    from the clusters, equals the story's. The stories that also have runs
+    in the bitmap face (`text`'s `runs` and `runs-shared-face`, and
+    `shared-face`) are built with those runs set in the outline face;
+    E4-51 builds them as they are (decision 19).
   - A red run is red in the RGBA render and in the PDF (`pdftoppm`).
   - E4-10's shrink-to-fit frame bound by its height builds glyph runs at
     the size v5 prints it, within one dot at 203 dpi, and is clipped to its
@@ -966,19 +1023,29 @@ label's arched name prints as I see it.
 - **Repository:** mb-studio-sdk.
 - **Serves:** A, labels unchanged.
 - **Tasks:**
-  1. A frame with `path` lays its story out on one line and places each
-     glyph along the path element it names, from `offset` in permille of
-     the path's length, each glyph turned to the path's tangent at its
-     centre, as SVG `textPath` does on the canvas
-     (`ui/canvas/ElementLayer.svelte:349-375`).
-  2. Text in the bitmap face stays straight (E1 decision T8).
+  1. A frame with `path` lays its story out on one line, its line feeds
+     as spaces and its alignment ignored, and places each glyph along the
+     path element it names, from `offset` in permille of the path's
+     length, each glyph turned to the path's tangent at the middle of its
+     character, as SVG `textPath` does on the canvas
+     (`ui/canvas/ElementLayer.svelte:361-390`). Each run keeps its own
+     face, size, colour, letter spacing, italic and underline, and spaces
+     are kept, as the SVG export draws them (`white-space: pre`); the
+     canvas's defaults-only `textPath`, which collapses spaces, is E4-37's
+     to align.
+  2. Text in the bitmap face stays straight (E1 decision T8), as does a
+     story that mixes it with an outline face (decision 19).
   3. Glyphs past the path's end are not drawn, and `overflows` is set.
 - **Acceptance criteria:**
   - The projection prints such text straight today (`project.rs:643-653`);
     after this story the scene's glyphs lie on the path within 1 µm of
     their tangent point.
   - Rendered by E4-18 at 4 px per mm, a text on a circle is within one
-    pixel of the canvas's `textPath` in the browser test of E4-37.
+    pixel of the canvas's `textPath` in the browser test of E4-37, the
+    canvas setting it in micrometre user units with one `<tspan>` per run
+    and `white-space: pre`. Until then, mb-studio-sdk's
+    `fixtures/scene/text-path/chromium.json` holds the scene's glyphs
+    within 1 µm and 0.01 degrees of Chromium's `textPath`.
 - **Test level:** unit, contract.
 - **Size:** M.
 - **Depends on:** E4-12.
@@ -1014,6 +1081,7 @@ canvas and the print use one layout.
      `layout.unknown_font`, `layout.story_runs` and `resource.hash_mismatch` (a
      document's `dataBase64` without its resource's hash), which validation
      refuses first, map to `document.invalid` with `details.field`.
+     The request also takes `table`, the option of task 6.
   2. The record is evaluated as `materialize` evaluates it: its fields,
      then `derived` in order, with the locale and date (E3-03's evaluator).
      The derived columns, which only the editor computes today, are
@@ -1025,9 +1093,25 @@ canvas and the print use one layout.
      none). A run of characters that no font of its run has is a piece of
      its own, marked `missing`, so that the canvas draws it with its
      fallback face and the text inspector shows its notice (E4-37, decision
-     10). `engine.ts`'s `TextLine` gains `pieces`; `TextMetrics` is
-     otherwise unchanged (`engine.ts:245-261`). E4-35 builds the agent
-     route's v5 text from the same pieces (decision 2).
+     10). `engine.ts`'s `TextLine` gains `pieces`; `TextMetrics` gains
+     only `story`, present when the request has a record: the story filled
+     with it, in whose text and runs the pieces' offsets and run indices
+     count, since filling drops and merges runs; and `table`, when the
+     request asks for it (task 6; `engine.ts:245-261`). A run of control
+     characters, such as a tab, which the scene draws as nothing (E4-12),
+     is a piece of its own marked `control`, never `missing`, and a
+     ligature that spans two runs stays in the piece of its first
+     character, which holds its glyph. E4-35 builds the agent route's v5
+     text from the same pieces (decision 2). A piece in the bitmap face,
+     alone (E4-11) or beside an outline face (E4-51), also carries what
+     the canvas needs to draw its cells as the engine draws them (E4-37,
+     decision 19): its dot in micrometres, its scale, its cells' advance in
+     dots, its slant and underline rule in dots, and each character's eight
+     rows of bits (`BitmapCell`), none for a character outside ASCII. The
+     request's `dpi` is decision 20's for the profile the canvas shows, and
+     `docs/engine-api.md` says so (task 5). `layout.bitmap_no_dpi` does not
+     reach the module: a `builtin` font without `dpi` is `document.invalid`
+     with `/dpi` before the layout (E2-41).
   4. The fonts come from the module's store (`putResource`); a missing one
      is `resource.missing`.
   5. Update `docs/engine-api.md` (`:66`, `:747-818`) and its "Open for E2
@@ -1039,19 +1123,47 @@ canvas and the print use one layout.
      soft-wrapped line, ligature continuation); and the number of layouts.
      With the fork's soft hyphen fix (E4-01) the hyphen's width belongs to
      the soft hyphen's cluster. E4-41 builds the editor's helpers on it.
+     The option is `table: true`, and the table covers the lines the frame
+     keeps, those of `lines`. Its flags also mark a cluster its face lacks
+     and a control character. The number of layouts is the paragraphs the
+     call laid out, a shrink-to-fit search's included (`layouts`), beside
+     those it took from the engine's cache (`cached`). The lines, `layouts`
+     and `cached` are in the JSON; the clusters cross beside it as one
+     `Float64Array`, six numbers a cluster in the table's order (start,
+     end, line, x, advance, flags), never as JSON (decision 23): the export
+     returns `{ metrics, clusters }`, `metrics` the JSON of `TextMetrics`
+     and `clusters` present only with `table: true`. A follow-up pull
+     request to #45 makes this change, before E4-15.
 - **Acceptance criteria:**
-  - Each error has its case in `fixtures/engine-errors.json`, and a
-    request for every golden's text frames returns the lines E4-10's
-    fixtures hold.
+  - Each error has its case in `fixtures/engine-errors.json`. A request
+    for each of E4-10's 20 fixture frames returns the lines `layouts.json`
+    holds, and a request for every golden's text frame returns what
+    `layout_frame` gives the frame in its materialized document: its lines
+    for the frame in the corpus's stand-in face, and, until E4-11,
+    `layout.bitmap_pending` for the 39 in the bitmap face.
   - A frame with a character that no font of its run has returns it as a
     `missing` piece.
   - On S2's keystroke set at 4x in Chromium, `measureText` for the edited
     frame has a p95 under 6 ms, the layout share of the 16 ms keystroke
-    budget (S2 measured 5.5 ms for layout and repaint).
+    budget (S2 measured 5.5 ms for layout and repaint). E4-14 measured
+    2.20 ms at the p95 (3.43 ms on a loaded machine).
+  - With `table: true`, `metrics` holds the table's lines, `layouts` and
+    `cached` and no cluster, and `clusters` holds six numbers a cluster
+    equal to those of `fixtures/engine-text.json`, its lengths read
+    through `Math.fround`; without it, `clusters` is absent (decision 23).
+  - On S2's keystroke set at 4x in Chromium, the call with `table: true`,
+    the request written, the clusters taken and the result read, is timed
+    in rounds alternating with the call without it, and both are
+    reported: with the table its p95 is under 6 ms, and the difference of
+    the medians, which decision 23 measured at about 0.2 ms, is given.
   - The p95 of `measureText` searching each of S2's 45 shrink-to-fit
     frames, without a fixed scale, at 4x in Chromium, is reported; above
     6 ms, a closed-form first probe for E4-10's search becomes a story
-    (decision 15).
+    (decision 15). E4-14 reported 1.07 ms (2.22 ms on a loaded machine):
+    no probe story.
+  - For each frame in the bitmap face of the corpus, the dots drawn from
+    its pieces are those of the scene's `BitmapText::rectangles` for it;
+    for the stories that mix faces, once E4-51 has landed.
 - **Test level:** unit, contract, perf.
 - **Size:** M.
 - **Depends on:** E4-10.
@@ -1080,9 +1192,25 @@ inline host, so that the canvas can lay out a frame within one keystroke.
      module is posted, adds a `measureText` call
      (`engine/worker-sdk.ts:402-407`: "E4 adds `measureText` there"), so the
      page's first layout does not stall.
+  5. `engine.ts` types the editor's table as decision 23 sets it:
+     `TextFrameRequest` gains `table?: boolean`, and `TextMetrics` gains
+     `table?: TextTable`, whose `lines` are objects (`TextTableLine`:
+     `start`, `end`, `top`, `height`, `baseline`, `x`, `width`,
+     `paragraph`), whose `clusters` are a `Float64Array` of six numbers a
+     cluster, and which has `layouts` and `cached`. Constants beside it
+     name the six offsets (start, end, line, x, advance, flags), the
+     stride of 6 and the flag bits (1 right to left, 2 space, 4 word
+     start, 8 soft wrap, 16 ligature continuation, 32 missing, 64
+     control). The inline host builds `TextMetrics` from the export's
+     `{ metrics, clusters }`: it parses `metrics` and sets
+     `table.clusters` to `clusters`, never copying them into objects or a
+     JSON array.
 - **Acceptance criteria:**
   - A Vitest test lays out a frame of the corpus through the inline host
     and gets the lines E4-14 returns natively.
+  - The same test lays the frame out with `table: true` and gets the
+    table `fixtures/engine-text.json` holds, its clusters a
+    `Float64Array` (decision 23).
   - A browser test opens a design with an embedded font and measures a
     frame before the first paint finishes, and the first `measureText`
     call on the page takes no longer than the tenth (the warm-up worked).
@@ -1129,7 +1257,14 @@ so that E4 changes thermal output only where the re-baseline list says.
      a 23,153-byte plan in `engine-print.json`). The other 113 records
      name v5-only documents (render goldens, two `thermal-plan` labels and
      seven derived documents); `thermal_plan.rs` keeps guarding them on
-     v5, and this test names them as not compared.
+     v5, and this test names them as not compared. As records they are 63
+     that name a render golden, 36 that name a `thermal-plan` label, 12
+     that name only derived documents and 2 that name a label and a
+     derived document. Since E3-52's SDK half (mb-studio-sdk #34) gave
+     `colours`, `elements` and `media-continuous-fit` a `v6` raster on
+     purpose, the test reads that choice from the records: it compares 208
+     records with `records.json` and 76 with `engine-print.json`, the
+     records of the five goldens with a `v6` raster (amended on 2026-12-30).
   4. It writes what the current path gives to `fixtures/engine-scene.json`
      (`UPDATE_SCENE_RECORDS=1`): each page's dots as dither, width, height,
      black dots and SHA-256, and each record's head rasters and plan in
@@ -1216,6 +1351,10 @@ shapes v5 could not draw print sharp at the printer's resolution.
   - E4-16's test passes for every compared record not in the re-baseline
     list, and each listed record's change is shown before and after in
     the PR.
+  - Every converted golden whose text is all in the bitmap face (all but
+    `text` and `resources`) gives its record byte for byte through the
+    scene, or is listed only for causes other than `outline-text` that its
+    page holds (E4-16's test; moved from E4-11).
   - In the `groups` golden, whose children overlap under a translucent
     group, those children's dots equal its v5 record's (its one SVG
     drawing aside, cause (c)).
@@ -1228,7 +1367,8 @@ shapes v5 could not draw print sharp at the printer's resolution.
     corpus record holds such a line, so E4-16's records do not guard it.
 - **Test level:** unit, contract.
 - **Size:** L.
-- **Depends on:** E4-16, E4-05, E4-06, E4-07, E4-08, E4-11, E4-12.
+- **Depends on:** E4-16, E4-05, E4-06, E4-07, E4-08, E4-11, E4-12,
+  E4-51.
 - **English copy:** none.
 
 ### E4-18 Draw the scene in colour
@@ -1243,8 +1383,9 @@ and transparent where my design is, so that they look like the canvas.
      rows top to bottom without padding (the `RgbaImage` contract,
      `engine.ts:321-328`), anti-aliased, with tiny-skia 0.11: shapes,
      gradients, patterns, dashes, images, glyph runs, bitmap cells and
-     clips, each item drawn with its multiplied alpha (E4-04, decision 9),
-     never as an isolated group. A placed SVG's own group opacity
+     clips, each element's group drawn as one and composited once at the
+     element's alpha (E4-04, decision 9), never per v6 group or across
+     elements. A placed SVG's own group opacity
      (`Group::opacity`, E4-07) is the exception: its items are drawn as one and
      composited at that opacity, as SVG, resvg and the canvas draw a placed SVG.
   2. Where nothing is drawn the pixels are transparent; `paperColor` is
@@ -1318,9 +1459,19 @@ editor's previews, thumbnails and E7's proof all come from the engine.
   10. mb-studio: the `RgbaImage` comment "Black and white and opaque until
       E4 draws colour" goes; `docs/engine-api.md:71` and `:162-177` say what
       `renderPage` draws, and `:155-161` the limits.
+  11. Text in the bitmap face through a profile without a dpi is laid out
+      at decision 20's dpi, by the scene (E4-11). `RenderOptions.dpi` is
+      the raster's resolution only and does not become the scene's dpi, as
+      the projection's does today (`crates/mb-studio-wasm/src/v6.rs:660-668`),
+      so a preview or thumbnail at any zoom breaks the lines its PDF
+      breaks, and its codes are drawn as E4-08 draws them without a dpi.
 - **Acceptance criteria:**
   - `renderPage` of the `atelier-products` golden in an sRGB profile
     returns colour pixels equal to E4-18's fixture.
+  - `renderPage` of `label-thermal` through a `pdf` profile added to it, at
+    96 and at 300 dpi, draws its title in the cells of its 203 dpi thermal
+    scene: the same lines and the same lit dots, each at its size in
+    pixels (decision 20).
   - The grey vector passes in both SDKs and in mb-studio's `greyOf`.
   - A modified profile passed as an object renders with its own colour
     space.
@@ -1416,7 +1567,10 @@ so that the text I see is the text that prints.
      `project_page` for print).
   2. The one re-baseline, in the scene records only: every compared record
      whose scene output differs from its reference (v5's record, or
-     `engine-print.json` for the 18; outline-font text, decision 3's causes:
+     `engine-print.json` for the 18; outline-font text, the `text` golden's
+     `runs` story among it, whose italic run in the document italic face
+     `font-demo-italic` v5 slants by 213/1000 and the scene draws as the
+     face is (E4-12 task 4); decision 3's causes:
      unfitted QR codes, 96 dpi drawings, `cover` images and crops, and decision
      17's: gradients and patterns laid out as the canvas lays them out) is
      listed in `fixtures/rebaseline-e4.json` with its causes (decisions 3 and 17)
@@ -1437,7 +1591,18 @@ so that the text I see is the text that prints.
      `rebaseline-e4.json`. It adds no record to the list: `shapes-drawn`, the
      one corpus page with a gradient or pattern (elements 0 to 4), and its five
      records that print are listed for 96 dpi drawings already, and give both
-     causes.
+     causes. A story that mixes the bitmap face with an outline face (the
+     `text` golden's `runs` and `runs-shared-face`, the `resources` golden's
+     `shared-face`; E4-51) is listed under `outline-text`: its bitmap
+     characters keep v5's cells but move with the lines parley lays out
+     (decision 19). No cause and no record are added for it. Decision 21's
+     cause is `bitmap-line-feed`: a line feed in text in the bitmap face
+     without runs starts a paragraph from E4-51, where v5 printed it as an
+     empty cell or, in a frame that wraps, a space. It joins `CAUSES` in
+     `tests/thermal_identity.rs` and the description of
+     `rebaseline-e4.json`, and adds no record: no corpus document or record
+     value has such a line feed. A record that shows it is listed under it,
+     never under `outline-text`.
   3. The engine fixture that guards the engine path is re-recorded where
      the scene changes it: the `pages` of `fixtures/engine-v6.json`, with
      `engine_v6.rs` holding `renderPage` to `engine-scene.json` (table
@@ -1477,6 +1642,12 @@ so that the text I see is the text that prints.
   - A one-line shrink-to-fit frame bound by its height, without runs and
     with `lineHeight` 1200, prints at the size v5 printed it, within one
     dot (decision 16).
+  - A page or record whose documents print text only in the bitmap face is
+    not listed under `outline-text`; `thermal_identity.rs` refuses it.
+  - `thermal_identity.rs` refuses `bitmap-line-feed` on a page or record
+    whose documents, with the record's values in place, have no story in
+    the bitmap face without runs whose text holds a line feed (decision
+    21).
 - **Test level:** unit, contract, browser, emulator.
 - **Size:** L.
 - **Depends on:** E4-17, E4-21; E3-21, E3-23. It works on
@@ -1498,31 +1669,46 @@ prints it sharp.
   2. Shapes as paths, fills and strokes with alpha, linear and radial
      gradients as shadings, patterns as tiling patterns, dashes, clips,
      placed SVGs as their vector items and bitmap cells as rectangles.
-     Opacity is each item's multiplied alpha (E4-04, decision 9), never a
-     transparency group: every backend, the dots one included, combines
-     opacity the same way, and isolated groups would come only as one
-     change to all of them and the canvas (decision 9's follow-up). A placed
+     Each element's group is composited once at the element's alpha (E4-04,
+     decision 9), never per v6 group or across elements: every backend, the
+     dots one included, combines opacity the same way, and isolated v6
+     groups would come only as one change to all of them and the canvas
+     (decision 9's follow-up). A placed
      SVG's own group opacity (`Group::opacity`, E4-07) is a transparency group
-     at that opacity, as SVG composites it.
+     at that opacity, as SVG composites it. The PDF draws bitmap text as its
+     dots' outline 1/128 of a dot inside, on the exact grid of the layout
+     dpi, so that a renderer that fills every touched pixel (poppler without
+     anti-aliasing) lights exactly the cells of the thermal print.
   3. Images embedded once per resource hash in the document: a JPEG passed
      through without decoding where krilla allows, others compressed
      without loss, the crop as a clip.
   4. `/ViewerPreferences << /PrintScaling /None >>` is written if E6a-01
      decides so; if krilla cannot write it, the fork carries a small patch
-     (E4-02).
+     (E4-02). Not written: E6a-01 has not decided. If it decides yes, krilla
+     needs a fork patch.
   5. The output is deterministic: no creation time unless the request
      gives one, and the document id from a hash of the content.
-  6. E4-02's test-only writer goes; its separations test uses this
-     backend.
+  6. E4-02's separations test moves onto `backend::pdf` once spot colours
+     have their own plates and overprint (E4-26). Until then
+     `tests/separations.rs` keeps E4-02's writer.
 - **Acceptance criteria:**
   - Each corpus page's PDF passes `qpdf --check`, has the boxes above in
     `pdfinfo -box`, and its poppler render at 4 px per mm is within a
-    tolerance of E4-18's render.
+    tolerance of E4-18's render. Until E4-18 lands, the renders are
+    compared with a test-only reference, the scene written as SVG and drawn
+    by resvg (`tests/pdf_pages/reference.rs`), within the tolerance in
+    `tests/pdf_pages.rs`. E4-18 replaces the reference with its render.
   - A placed SVG adds no image but those it embeds (`pdfimages -list`), and an
     image used on ten pages is embedded once.
   - The `groups` golden's poppler render matches E4-18's render where its
     translucent children overlap.
   - The PDF checks run in the CI job E4-47 equips.
+  - A label in the bitmap face, exported through a `pdf` profile without a
+    dpi added beside its thermal profile, shows the cells of its thermal
+    print: poppler's render of the PDF at the thermal profile's dpi,
+    without anti-aliasing, gives the dots v5 prints for its frames in the
+    face, its other elements hidden as in E4-11's test (`label-thermal`
+    and E4-11's sampler; decision 20; moved from E4-11).
 - **Test level:** unit, contract.
 - **Size:** L.
 - **Depends on:** E4-02, E4-05, E4-06, E4-07, E4-47.
@@ -1540,7 +1726,8 @@ draws as shapes and tells me about.
   1. Glyph runs become text in subset fonts with ToUnicode from the
      clusters (E4-12), each font embedded once per document; colour,
      underline, synthetic italic (a skewed text matrix) and text on a
-     path as positioned glyphs.
+     path as positioned glyphs. Text in the bitmap face stays rectangles
+     of dots; E4-52 lays invisible text over them (decision 24).
   2. X5: read the font's OS/2 `fsType`. A font whose usage bits
      (`fsType & 0x000F`) are 2, a restricted licence, or that sets bit 8
      (`0x0100`, no subsetting) or bit 9 (`0x0200`, bitmap embedding only)
@@ -1554,8 +1741,11 @@ draws as shapes and tells me about.
      (`formats/format-adapter.ts:225-233`).
   4. mb-studio shows the notice after the export.
 - **Acceptance criteria:**
-  - `pdftotext` of each corpus PDF gives its stories' text in order, and
-    `pdffonts` lists every font as embedded and subset.
+  - `pdftotext` of each corpus PDF gives the text of its stories in outline
+    faces, in order, and `pdffonts` lists every font as embedded and subset.
+    Text in the built-in bitmap face, a barcode's human-readable line
+    included, is drawn as rectangles of dots (E4-11, E4-23) and gives no
+    text until E4-52 (decision 24).
   - Test fonts with `fsType` 2, `0x0102` and `0x0200` are drawn as
     outlines (`pdffonts` lists no font for them) and the export returns the
     notice; fonts with 0, 4 and 8 are embedded.
@@ -1622,6 +1812,9 @@ gets it on its own plate.
   3. `process` and `omit` follow the schema (`studio-v6.schema.json:800`).
   4. If the patched krilla cannot be used, S4's 1.0 rule applies: special
      channels are left out of `separate` and the export warns.
+  5. E4-02's separations test, `tests/separations.rs`, which keeps E4-02's
+     writer until now, moves onto `backend::pdf` (E4-23's task 6, moved
+     here).
 - **Acceptance criteria:**
   - Ghostscript's `tiffsep` shows each spot on its plate, the process
     plates keep the ink under an overprinting special spot, and they lose
@@ -1746,11 +1939,11 @@ elsewhere and bring it back.
      "Editable vector files, one per page.", `single-inspector.html`),
      sized in millimetres.
   2. Shapes as SVG elements with fills, strokes and dashes; gradients and
-     patterns in `<defs>`; clips. Each item's multiplied alpha (E4-04,
-     decision 9) is its `fill-opacity` and `stroke-opacity`, or `opacity`
-     on an `<image>`, never `<g opacity>`, which composites a group's children
-     in isolation. A placed SVG's own group opacity (`Group::opacity`, E4-07) is
-     written as `<g opacity>`, as the SVG had it.
+     patterns in `<defs>`; clips. Each top-level element group is the
+     compositing unit (decision 9 after E4-04's review): its `<g>` carries
+     the element's alpha as `opacity`; a colour's alpha is its
+     `fill-opacity`, `stroke-opacity` or `stop-opacity`; a placed SVG's own
+     group opacity is a `<g opacity>` inside its element's.
   3. Images as `<image>` with a data URL of their bytes, the crop as a
      nested viewport; a placed SVG as an `<image>` data URL or a
      re-serialised usvg tree, never its markup inline (E5-15).
@@ -1764,11 +1957,14 @@ elsewhere and bring it back.
      (`crates/mb-studio-wasm/src/outputs.rs:268-273`).
 - **Acceptance criteria:**
   - Each corpus page's SVG, and the shape sampler's `paints` page, rendered
-    by resvg is within a tolerance of E4-18's render; every gradient is
-    written in `userSpaceOnUse` units from the scene's page-space end
-    points, whatever the element type (decision 18).
-  - The SVG of a page with a QR code and a barcode, imported by today's
-    reader, gives back both with their data.
+    by resvg is within E4-23's tolerance of poppler's render of the PDF
+    backend's page of the same scene, until E4-18's raster backend exists,
+    after which E4-18's render is the reference; every gradient is written
+    in `userSpaceOnUse` units from the scene's page-space end points,
+    whatever the element type (decision 18).
+  - The SVG of a page with a QR code and a barcode gives back both with
+    their data when today's reader's rules (`formats/imports.ts`, one code
+    per graphic) read each code's group; a page of one code is read whole.
   - No exported SVG contains `<script>`, an external reference or the
     markup of a placed SVG.
 - **Test level:** unit, contract.
@@ -1820,7 +2016,8 @@ fitted as the print does.
 - **Serves:** A, B.
 - **Tasks:**
   1. **Export SVG** (`apps/pwa/src/App.svelte:406-415`) calls
-     `Engine.export` with `svg` and the profile's page.
+     `Engine.export` with `svg` and the profile's page. Export SVG no
+     longer clips a round page to its trim; the bleed shows, as in the PDF.
   2. **Export print PNG** (`App.svelte:417-427`) calls `Engine.export`
      with `png` through the current output at 300 DPI in colour, bleed
      included, as `exportPrintPng` does today (`ui/canvas/print-image.ts:20`,
@@ -1847,7 +2044,9 @@ fitted as the print does.
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E4-19, E4-29, E4-30, E4-33 (which moves the last user of
-  `svg-export.ts` off it); E3-21, E3-23.
+  `svg-export.ts` off it); E3-21, E3-23. E4-31 depends on E5-15's reader
+  change (each `data-mb` group, a barcode's drawn line, a fitted QR code's
+  white square), or carries it.
 - **English copy:** the status lines stay as today ("Exported SVG.",
   "Exported print PNG: {width} × {height} pixels at {dpi} DPI.").
 
@@ -1970,7 +2169,13 @@ change the label.
      be split at its spaces, one element per word, to keep the engine's word
      spacing. v5 splits paragraphs at line feeds (`render.rs:1489`) and a
      piece holds none, so each element is one line. Bitmap text stays as
-     today.
+     today, except a frame in the bitmap face whose story has no runs and
+     holds a line feed (decision 21): each of its lines, from E4-14's
+     pieces, becomes its own native v5 text element in the face,
+     `no-wrap`, its box on the line's dots and its size its piece's scale
+     times 8 dots, so that v5, which prints such a line feed on one line,
+     prints the engine's lines. The cloud's v4 downgrade takes the same
+     elements.
   2. Not an SVG on the agent route: v5 pastes an SVG resource as an opaque
      white rectangle, since `decode_svg` fills its pixmap white
      (`v5/resources.rs:131`) and `paste_scaled` sets every pixel of the box
@@ -2012,6 +2217,9 @@ change the label.
   - The projection's drawings of the shape sampler's gradient and pattern
     cases, rendered by resvg, match E4-18's render of the scene within
     E4-50's tolerance (4/255 per channel, away from edges).
+  - A frame in the bitmap face without runs whose text holds a line feed
+    prints through the agent route with the lines and text it has through
+    Web Bluetooth, each line's cells within one dot (decision 21).
 - **Test level:** unit, contract, emulator.
 - **Size:** M.
 - **Depends on:** E4-22, E4-14; E3-06's mb-studio half.
@@ -2057,8 +2265,9 @@ spacing the print has, so that nothing reflows when I print.
      lines and the line's hyphen character from the piece (U+2010, U+002D
      or none; S2 says the canvas must not always draw U+2010), instead of
      the DOM spans of `ui/canvas/ElementLayer.svelte:227-241`.
-     Each frame is clipped as the engine's layout says (`clipped`: every
-     overflow but `auto-height`), one-line shrink-to-fit frames included,
+     Each frame is clipped at its box, its inset included, where the
+     engine's layout says (`clipped`: every overflow but `auto-height`;
+     decision 22), one-line shrink-to-fit frames included,
      which `text-fit.ts`'s `clipsText` leaves unclipped today; so a
      descender the print clips is clipped on the canvas too (decision 16).
   2. Fonts are registered as `FontFace` from the same bytes the engine lays
@@ -2102,6 +2311,25 @@ spacing the print has, so that nothing reflows when I print.
      After E4-50 it holds a line's outline paint (the canvas draws a line
      as a span, E4-05's item 5), and E4-05's own list as its review left
      it.
+  8. Text in the bitmap face, a frame of its own or runs beside an outline
+     face (E4-11, E4-51), is drawn as its cells, not as `<text>`: each
+     character's eight rows of bits from its piece (E4-14), at the piece's
+     scale, on dots of the piece's dot size, slanted and underlined as the
+     engine draws them, in the run's colour (one SVG path per piece, for
+     example). The canvas passes `measureText` decision 20's dpi for the
+     default profile: its dpi, else the first `thermal` profile's, else
+     300 (`documentDpi` gives the first and the last). Until this story
+     the canvas draws the face in its family's browser font (decision 19).
+  9. The canvas sets a frame along a path as mb-studio-sdk's
+     `fixtures/scene/text-path/chromium.html` does: micrometre user units,
+     a `<tspan>` per run, `white-space: pre`, line feeds as spaces; a frame
+     in the bitmap face is drawn straight in its box (E4-13).
+  10. Before the shape comparison, the canvas strokes a path with the same
+      width in both directions (E4-05's review): today a 1.5 mm outline
+      reads as 1.125 mm across a 20 by 15 mm box's height. E4-50 already
+      fills a triangle, polygon or star with its SVG path alone, so a
+      rounded polygon's fill follows its rounded outline and a translucent
+      fill is painted once.
 - **Acceptance criteria:**
   - Each glyph lands within 1 px of the engine's render at 200 % (S2: 0.88
     px at 100 %).
@@ -2115,9 +2343,16 @@ spacing the print has, so that nothing reflows when I print.
   - The gradient and pattern cases of the shape sampler and `shapes-drawn`'s
     elements 0 to 4 match the engine's render within E4-50's tolerance, or
     are listed with their reason.
+  - Every frame in the bitmap face of the corpus, and the `text` and
+    `resources` goldens' stories that mix faces, show on the canvas at
+    200 % the dots `renderPage` draws for them, each lit dot within 1 px,
+    with no glyph of a browser font (decision 19).
+  - A frame in the bitmap face without runs whose text holds a line feed
+    shows one line per paragraph, as `renderPage` draws it (decision 21),
+    and a frame with an inset is clipped at its box (decision 22).
 - **Test level:** browser, perf.
 - **Size:** L.
-- **Depends on:** E4-15, E4-13; E3-12, E3-22, E3-23.
+- **Depends on:** E4-15, E4-13, E4-51; E3-12, E3-22, E3-23.
 - **English copy:** the text inspector's notice, "Some characters in this
   text are not in {font}." (decision 10)
 
@@ -2226,17 +2461,21 @@ As a maker, I want to click, drag and double-click in a frame and see the
 caret and selection on the lines the print has, so that editing happens on
 the real layout.
 
-- **Repository:** mb-studio-sdk, then mb-studio.
+- **Repository:** mb-studio.
 - **Serves:** A, B.
 - **Tasks:**
-  1. Engine: E4-14's table, for the edited paragraph, as a `measureText`
-     option (E4-40's record). Editor: helpers in TypeScript on that table,
-     not from parley's cursor and selection model, so that a pointer move
-     makes no engine call: a point to an offset, caret and selection
-     rectangles (the caret's affinity at a soft wrap), cluster, word and
-     paragraph boundaries, and Home, End, Up and Down by the engine's
-     lines. Right-to-left text carries a direction bit only, no level and
-     no affinity at a change of direction, which decision 11 allows.
+  1. Helpers in TypeScript on E4-14's table, which each keystroke's
+     `measureText` call returns with the frame's lines (`table: true`,
+     E4-40's record), not on parley's cursor and selection model, so that
+     a pointer move, a drag or a caret move makes no engine call: a point
+     to an offset, caret and selection rectangles (the caret's affinity at
+     a soft wrap), cluster, word and paragraph boundaries, and Home, End,
+     Up and Down by the engine's lines. They read the clusters from the
+     table's `Float64Array` through `engine.ts`'s named offsets and flag
+     bits, with at most an index per layout, never an object per cluster
+     (decision 23). The table covers every line the frame keeps.
+     Right-to-left text carries a direction bit only, no level and no
+     affinity at a change of direction, which decision 11 allows.
   2. Editor: draw the caret (blinking unless the system asks for reduced
      motion) and the selection on the engine-drawn frame; click, drag,
      double-click (word), triple-click (paragraph) and Shift-click.
@@ -2244,6 +2483,8 @@ the real layout.
   - Clicking at any glyph's edge in the corpus puts the caret at that
     cluster boundary.
   - A selection across a justified line covers the engine's glyphs.
+  - A click, a drag, a double click and each arrow, Home and End key make
+    no `measureText` call (a spy on the inline host counts none).
 - **Test level:** unit, browser.
 - **Size:** L.
 - **Depends on:** E4-37, E4-40, E4-36 (decision 1's gates).
@@ -2409,13 +2650,22 @@ that I know why a label's text moved once and how to export SVG and PDF.
      patterns, which print as the canvas shows them (a gradient on a shape runs
      where the canvas shows it, and patterns take the canvas's dots, stripes and
      lines), which the release notes name too, as they do for the exports that
-     change with them; the vector PDF (selectable text, fonts drawn as shapes
-     when their licence says so, and the Studio design included only when asked,
-     decision 5); SVG with outlines by default or kept text (decision 6); and
+     change with them; the printer font (8 × 8), which the canvas draws in its
+     dots from this release, as the label prints it, and which a PDF lays out
+     on the label printer's dots (decisions 19 and 20); a line feed in
+     printer-font text without styled words, which now starts a new line, as
+     the canvas showed it, where the label printed a blank or a space
+     (decision 21); the vector PDF (selectable text, fonts drawn as shapes
+     when their licence says so, text in the label printer's font and a
+     barcode's human-readable line drawn as dots, which cannot be searched or
+     copied until E4-52 lands (decision 24), and the Studio design included
+     only when asked, decision 5); SVG with outlines by default or kept text (decision 6); and
      the editor's new text editing on the browsers it reaches.
   2. `docs/engine-api.md`, `docs/printer-client-api.md`,
      `schema/studio-v6.md` and the schema's font description (which puts
-     `font8x8` in mb-printer-core, Appendix D), the converted fixtures'
+     `font8x8` in mb-printer-core, Appendix D), the description of a text
+     frame's `inset`, the space between its box and the box its lines are
+     laid out in, which clips nothing (decision 22), the converted fixtures'
      README ("Printing them in E4"), both SDKs' changelogs and third-party
      notices (parley, krilla, their forks), and plan 3.2's checklist.
 - **Acceptance criteria:**
@@ -2550,8 +2800,11 @@ does not show one flat colour.
   2. Each shape's SVG drawing (`ui/canvas/ElementLayer.svelte`) paints its
      fill and outline:
      - a gradient as an SVG gradient in the drawing's millimetres
-       (`userSpaceOnUse`), or for a path in `objectBoundingBox` units, with
-       a `radialGradient` for a radial one;
+       (`userSpaceOnUse`), or for a path, in the drawing's millimetres from
+       the layout of the box its geometry spans, mapped to the drawing's
+       unit square, which is SVG's `objectBoundingBox` reading and gives the
+       element's box where the geometry spans no width or no height, as the
+       scene does, with a `radialGradient` for a radial one;
      - a pattern as an SVG `pattern` of the tile's marks over its
        background.
 
@@ -2565,7 +2818,8 @@ does not show one flat colour.
      same layout: `userSpaceOnUse` units for every kind but a path, and a
      pattern's tiles from the element's box. Export SVG, the print shop PNG
      (`ui/canvas/print-image.ts`), the data mapping preview and the
-     thumbnails drawn through it then show them as the canvas does, until
+     thumbnails, once E3-29 and E3-35 draw them through it, then show them
+     as the canvas does, until
      E4-31 and E4-33 replace it. `engine/thermal-svg.ts` is not changed:
      the thermal print changes at E4-22 (decision 17).
 - **Acceptance criteria:**
@@ -2576,20 +2830,175 @@ does not show one flat colour.
     (`fixtures/scene/sampler/shape-sampler.json`, evaluated in the test),
     within 4/255 per channel, as E4-06's review probe did. This includes
     the triangle, polygon, star, path radial, path pattern, gradient
-    outline and translucent cases.
+    outline and translucent cases. Pixels within 1.5 px of a dash or of a
+    pattern's tile edge and marks are left out, as are a line's outline
+    (E4-05's item 5) and the canvas's path outline beyond its narrower
+    side.
   - Between two stops whose colour and alpha both differ, the canvas mixes
     with straight alpha: a rectangle with `shapes-drawn`'s element 0
     gradient (`#000000` to `#ffffff80` at 45°) shows about 159 at its
     centre over white, within 4/255; CSS's premultiplied mix gives 128 in
-    Chromium. If an engine of the browser suite mixes SVG gradients
-    premultiplied, the drawing adds stops between such pairs until it is
-    within the tolerance.
-  - The SVG export of the same page, rendered by resvg, meets the same
-    tolerance.
+    Chromium. The drawing adds stops between such pairs, so that an engine
+    that mixes SVG gradients premultiplied stays within the tolerance.
+  - The SVG export of the same page meets the same tolerance drawn by
+    Chromium from an image, as the print shop PNG and the data mapping
+    preview draw it. Drawn by resvg, its gradients meet it too. resvg
+    repeats a pattern's tile at whole pixels (`render_pattern_pixmap`), so
+    its patterns are reported, not held, until E4-31 draws the export from
+    the scene.
   - The visual baselines change only where a gradient or pattern is drawn.
 - **Test level:** unit, browser.
 - **Size:** M.
 - **Depends on:** E4-06 (mb-studio-sdk #41), through the SDK pin.
+- **English copy:** none.
+
+### E4-51 Lay out the bitmap face beside an outline face
+
+As a maker printing a converted label, I want text that mixes the printer
+font with an embedded font laid out as one paragraph, each printer-font
+character on whole dots, so that a label with one styled word prints and
+shows as one layout.
+
+- **Repository:** mb-studio-sdk.
+- **Serves:** labels unchanged, except the re-baselined records (decision
+  19) and a line feed in text in the bitmap face without runs (decision
+  21).
+- **Tasks:**
+  1. `layout::layout_frame` lays out a story that mixes `bitmap-8x8` with
+     an outline face with parley, as E4-09 and E4-10 lay out outline text:
+     one paragraph per line feed, line breaking, alignment, line height,
+     the frame's overflow and vertical alignment, and shrink-to-fit as
+     decisions 14 to 16 have it, a bitmap run's size scaled with the
+     others and then rounded as below. `layout.bitmap_pending` goes.
+  2. Each bitmap run's characters are inline boxes of whole cells at the
+     frame's dpi, by E4-11's rules (`src/bitmap.rs`): the size rounded to
+     dots with a minimum of 8, the scale `(size / 8).max(1)`, a cell
+     `8 x scale` dots wide plus the letter spacing in dots, a character
+     outside ASCII taking its cell and drawing nothing, the cell standing
+     on the line's baseline. A line breaks inside a bitmap run only where
+     its text has a break opportunity, as an outline run does: one box
+     per piece of the run between the break opportunities of the
+     paragraph's text (UAX #14, as parley breaks outline text); a word
+     joiner and parley's line break override keep a box beside outline
+     text where that text has none; in a paragraph with right-to-left
+     text each stretch of boxes stands between two U+200E marks, so it
+     reads left to right in its order; a piece wider than a frame that
+     wraps is a box per character, so it breaks between its cells as an
+     outline word breaks between its clusters. The white space that ends
+     a line's last box hangs past the line, as an outline line's does. A
+     line's height counts a bitmap run as a span whose ascent is its
+     cell's height and whose descent is 0, as E4-11's layout reports it.
+  3. Each box's left edge, and the baseline under it, are rounded to the
+     nearest dot of the frame's content box, placed on dots as E4-11
+     places it, so that every cell prints on whole dots; outline glyphs
+     keep parley's x and, on a line with a cell, move with its rounded
+     baseline by under half a dot; the outline clusters beside a box give
+     or take the rounding so a line's clusters tile it.
+  4. The layout gives each bitmap character a cluster of its own at its
+     cell, in a span of the face `bitmap-8x8`, as E4-11's layout does, so
+     that E4-14's pieces and E4-41's caret read it as text.
+  5. The scene draws such a frame with E4-12's glyph runs for its outline
+     runs and E4-11's `BitmapText` for its bitmap runs (cells, slant and
+     underline rules in dots), in the order of the runs, clipped as E4-12
+     clips a frame, at the scene's dpi or, without one, decision 20's.
+     Without `text-layout` (the crate archive) it stays
+     `scene.text_pending`, as outline text does.
+  6. A story without runs in the bitmap face has one paragraph per line
+     feed (decision 21), as a story with runs has in v5 and E4-11 and every
+     story has in E4-09. Each paragraph is laid out by E4-11's rules for a
+     text without runs (`plain` and `wrap` in `src/bitmap.rs`, which v5
+     keeps calling unchanged): wrapped alone, or its first characters that
+     whole cells hold when the frame does not wrap. Its lines follow the
+     paragraph before, an empty paragraph is one empty line, and a
+     paragraph's own `align` and `lineHeight` override the defaults', as
+     with runs. Shrink-to-fit steps the scale down as v5 does until the
+     widest paragraph fits across by v5's count (its characters times 8
+     times the scale) and the lines fit down as decision 16 has it: from
+     the first line's cell top to the last line's baseline no taller than
+     the content box, and no line dropped. A story without a line feed is
+     laid out as E4-11 lays it out, dot for dot. `src/bitmap/frame.rs`
+     (`plain_frame`) and `layout/bitmap.rs` give one paragraph per line
+     feed, so that E4-14's pieces and E4-41's caret start a line after it.
+- **Acceptance criteria:**
+  - The `text` golden's stories `runs` and `runs-shared-face` and the
+    `resources` golden's `shared-face` build without a pending entry.
+    Their glyph runs and cells give back the story's text in order, and in
+    `runs` each run's size, colour and slant and the underline under its
+    last run: E4-12's test, without setting the bitmap runs in the outline
+    face.
+  - Each bitmap character is drawn with v5's cell for its run, at 203 and
+    at 300 dpi: the same bits, scale, slant and underline in dots, on
+    whole dots, wherever parley places it.
+  - In a sampler frame, a bitmap run longer than the frame's width,
+    between two outline runs, breaks only at its spaces.
+  - The scene fixtures of `text` and `resources` change only in those
+    three frames.
+  - Every frame in the bitmap face whose text has no line feed, in the
+    corpus and in E4-11's sampler, gives the items E4-11 gives it, in
+    every overflow mode.
+  - E4-11's sampler frames without runs whose text holds a line feed put
+    each paragraph on lines of its own. In a top-aligned frame without a
+    line height, `A\n\nB C` gives three lines, `A`, an empty one and
+    `B C`, one cell height apart, each with the cells v5 prints for its
+    paragraph alone, in a `no-wrap` frame and in a `word-wrap` frame wide
+    enough for `A B C`.
+  - A shrink-to-fit frame without runs of two paragraphs takes the largest
+    scale at which the wider fits across and both lines fit down; one of
+    one paragraph keeps v5's scale.
+- **Limits:** a justified line does not stretch the spaces in the face; a
+  form feed or U+2028 in a run in the face is a cell; in a paragraph with
+  right-to-left text, a U+200E of the text's own has a break opportunity
+  before it, and the white space ending a line's last box does not hang.
+- **Test level:** unit, contract.
+- **Size:** M.
+- **Depends on:** E4-11, E4-12.
+- **English copy:** none.
+
+### E4-52 Make the printer font's text searchable in the PDF
+
+As a maker, I want the text I set in the label printer's font, and a
+barcode's human-readable line, to be text I can search, select and copy in my
+PDF, while it still shows as the printer's dots.
+
+- **Repository:** mb-studio-sdk (and a patch on the MakersBrain krilla fork).
+- **Serves:** A, B, labels unchanged.
+- **Scope:** Each `BitmapText` carries its text: for each line, its
+  characters with their cells, spaces included, and for a story that mixes
+  faces, the clusters E4-51 gives. The PDF backend writes that text in text
+  rendering mode 3 (invisible), in one small embedded font that draws
+  nothing (a glyphless font, as OCR tools lay over scans), with ToUnicode.
+  The text is written where the cells are and in paint order, each glyph as
+  wide and as tall as its cell, so that a selection covers the cells. A
+  slanted run is skewed as E4-24's synthetic italic is. Underlines are not
+  text. Only characters whose cells can show on the page give text, as only
+  they light dots. krilla gets invisible text from a patch on the
+  MakersBrain fork (at `cff03cf`, `Surface::draw_glyphs` paints glyphs with
+  neither a fill nor a stroke black, `surface.rs:350-363`), not from a fill
+  at zero opacity. The font's licence goes into `NOTICE.md`, and its bytes
+  into E4-03's module ceilings. The dots backend, the SVG backend and mono
+  PDFs (E4-25) do not change.
+- **Acceptance criteria:**
+  - `pdftotext` of each corpus PDF gives all its stories' text in order,
+    bitmap face included, and every barcode's human-readable line. This is
+    E4-24's first criterion, widened to the whole corpus: the 18 converted
+    goldens and the 5 valid v6 fixtures.
+  - Poppler's render of every corpus page is identical to its render before
+    this story, so E4-11's and E4-23's cell comparisons still hold.
+  - `pdftotext -bbox` gives each upright word in the bitmap face a box
+    within one dot of the box its cells span.
+  - A mixed story (E4-51), a slanted run and an underlined run extract their
+    text once, in order, with no character missing or repeated. Characters
+    clipped off by the frame's box give no text.
+  - `pdffonts` lists the font that carries this text once per document,
+    embedded and subset. A thermal (mono) PDF is unchanged: one image per
+    page, and no text.
+  - A PDF with the Studio design included (E4-27) still passes krilla's
+    PDF/A-3b validation.
+  - Every thermal record stays byte-identical.
+- **Test level:** unit, contract.
+- **Size:** M.
+- **Depends on:** E4-24, E4-51. Built after E4-28 in track D. Nothing
+  depends on it. If E4 closes first, it moves to 1.1.
 - **English copy:** none.
 
 ## Summary
@@ -2612,7 +3021,7 @@ does not show one flat colour.
 | E4-14 | Measure text in the engine | mb-studio-sdk | M | E4-10 |
 | E4-15 | Measure text on the editor's inline host | mb-studio | M | E4-14; E3-12, E3-22 |
 | E4-16 | Guard thermal bytes through any print path | mb-studio-sdk | M | none (rebases on the ellipse fix and E3-46) |
-| E4-17 | Draw the scene to dots | mb-studio-sdk | L | E4-16, E4-05 to E4-08, E4-11, E4-12 |
+| E4-17 | Draw the scene to dots | mb-studio-sdk | L | E4-16, E4-05 to E4-08, E4-11, E4-12, E4-51 |
 | E4-18 | Draw the scene in colour | mb-studio-sdk | L | E4-17 |
 | E4-19 | Render pages through the scene | mb-studio-sdk, mb-studio | L | E4-18 |
 | E4-20 | Dither in the printer module | mb-printer-sdk | L | none |
@@ -2632,11 +3041,11 @@ does not show one flat colour.
 | E4-34 | Retire what the scene replaced | mb-studio-sdk, mb-studio | S | E4-22, E4-31 |
 | E4-35 | Print the engine's lines through the agent and the cloud | mb-studio-sdk, mb-studio | M | E4-22, E4-14; E3-06 |
 | E4-36 | Run the S2 harness on a mid-range phone (owner) | none (a record in mb-studio) | S | a phone |
-| E4-37 | Draw text frames from the engine's lines | mb-studio | L | E4-15, E4-13; E3-12, E3-22, E3-23 |
+| E4-37 | Draw text frames from the engine's lines | mb-studio | L | E4-15, E4-13, E4-51; E3-12, E3-22, E3-23 |
 | E4-38 | Size frames from the engine | mb-studio | M | E4-37 |
 | E4-39 | Convert text to outlines with the engine | mb-studio-sdk, mb-studio | S | E4-37 |
 | E4-40 | Spike: text input on an engine-drawn canvas | mb-studio | M | none (device rows: the owner) |
-| E4-41 | Place the caret and selection from the engine | mb-studio-sdk, mb-studio | L | E4-37, E4-40, E4-36 (decision 1's gates) |
+| E4-41 | Place the caret and selection from the engine | mb-studio | L | E4-37, E4-40, E4-36 (decision 1's gates) |
 | E4-42 | Type through the input proxy | mb-studio | L | E4-41 |
 | E4-43 | Select by touch, copy and paste, and move by keyboard | mb-studio | L (M if the system's menu works, E4-40) | E4-42 |
 | E4-44 | Read the engine-drawn editor with a screen reader | mb-studio | M (L if touch exploration needs the copy over the drawn lines, E4-40) | E4-42 |
@@ -2646,43 +3055,46 @@ does not show one flat colour.
 | E4-48 | Compose text with an IME, and take autocorrect | mb-studio | L | E4-42 |
 | E4-49 | Show group opacity on the canvas | mb-studio | S | none |
 | E4-50 | Draw gradients and patterns on the canvas as they print | mb-studio | M | E4-06 |
+| E4-51 | Lay out the bitmap face beside an outline face | mb-studio-sdk | M | E4-11, E4-12 |
+| E4-52 | Make the printer font's text searchable in the PDF | mb-studio-sdk | M | E4-24, E4-51 |
 
 | Size | Stories | Count |
 | --- | --- | --- |
 | S | E4-01, E4-02, E4-03, E4-33, E4-34, E4-36, E4-39, E4-47, E4-49 | 9 |
-| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-44, E4-45, E4-46, E4-50 | 27 |
+| M | E4-05, E4-06, E4-07, E4-08, E4-10, E4-11, E4-12, E4-13, E4-14, E4-15, E4-16, E4-21, E4-24, E4-25, E4-26, E4-27, E4-29, E4-30, E4-31, E4-32, E4-35, E4-38, E4-40, E4-44, E4-45, E4-46, E4-50, E4-51, E4-52 | 29 |
 | L | E4-04, E4-09, E4-17, E4-18, E4-19, E4-20, E4-22, E4-23, E4-28, E4-37, E4-41, E4-42, E4-43, E4-48 | 14 |
 
-That is 50 stories, about 64 to 105 developer days, counted as in E0 to E3 (S as
+That is 52 stories, about 66 to 109 developer days, counted as in E0 to E3 (S as
 one day, M as one to two, L as two to three). E4-19 became L with decision 7's
 limits, and E4-43 with E4-40's record. The engine-driven editor (E4-40 to E4-44
 and E4-48: 2 M and 4 L) is 10 to 16 of them, built as decision 1 accepts it and
-gated by E4-36 and E4-40; if a gate or its time box moves it to 1.1, E4 is 44
-stories and about 54 to 89 days. E4-36 is an owner story, and E4-02, E4-40,
-E4-43, E4-44, E4-45 and E4-48 have owner steps. Twelve stories change more than
+gated by E4-36 and E4-40; if a gate or its time box moves it to 1.1, E4 is 46
+stories and about 56 to 93 days. E4-36 is an owner story, and E4-02, E4-40,
+E4-43, E4-44, E4-45 and E4-48 have owner steps. Eleven stories change more than
 one of the four repositories and need linked issues (shared criterion 7): E4-19,
-E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35, E4-39 and E4-41 change
+E4-22, E4-24, E4-25, E4-27, E4-28, E4-30, E4-34, E4-35 and E4-39 change
 mb-studio-sdk and then mb-studio, and E4-46 changes all three; E4-20 is
 mb-printer-sdk's alone and E4-21 takes it into mb-studio. No story changes
 mb-printer-cli (Appendix D, P1).
 
 The chains below follow each story's own dependencies, counting E4-25's SDK
 half for E4-28. The longest chain that needs nothing from E3 is E4-01, E4-09,
-E4-10, E4-11 or E4-12, E4-17, E4-18, E4-19, E4-25 and E4-28 (1 S, 3 M and 5
-L), about 14 to 22 days, ending in the vector PDF export. The longest chains
-are about 15 to 24 days, and each waits for E3 at its end or from E4-15: that
-one with E4-32 or E4-45 after it (E4-32 waits for E3-21, E4-45 for E4-37); the
-print path's, the same up to E4-19, then E4-21, E4-22 and E4-35, waiting for
-E3-21 from E4-21, with E4-37 shipping beside E4-22; and the engine-driven
-editor's, E4-01, E4-09, E4-10, E4-14, E4-15, E4-37, E4-41, E4-42, E4-48 and
-E4-45 (1 S, 4 M and 5 L), waiting for E3-12, E3-22 and E3-23 from E4-15.
-Without the editor the longest stay at 15 to 24 days. Tracks A, C and D (scene
-and dots, printer module, files) fit beside the editor, with three agents in
-the SDKs and one on track E.
+E4-10, E4-11 or E4-12, E4-51, E4-17, E4-18, E4-19, E4-25 and E4-28 (1 S, 4 M
+and 5 L), about 15 to 24 days, ending in the vector PDF export. The longest
+chains are about 16 to 26 days, and each waits for E3 at its end: that one
+with E4-32 or E4-45 after it (E4-32 waits for E3-21, E4-45 for E4-37); and
+the print path's, the same up to E4-19, then E4-21, E4-22 and E4-35, waiting
+for E3-21 from E4-21, with E4-37 shipping beside E4-22. The engine-driven
+editor's chain, E4-01, E4-09, E4-10, E4-14, E4-15, E4-37, E4-41, E4-42, E4-48
+and E4-45 (1 S, 4 M and 5 L), is about 15 to 24 days, waiting for E3-12,
+E3-22 and E3-23 from E4-15; E4-37's other predecessors, E4-13 and E4-51, are
+as far along. Without the editor the longest stay at 16 to 26 days. Tracks
+A, C and D (scene and dots, printer module, files) fit beside the editor,
+with three agents in the SDKs and one on track E.
 
 **Can start now:** E4-01, E4-02, E4-03, E4-04, E4-16, E4-20, E4-47, E4-36
-(owner), E4-40 (spike), E4-49 and E4-50. E4-05 to E4-14, E4-17 to E4-19 and
-E4-23 to E4-30 follow inside the SDKs as their E4 predecessors land, with their
+(owner), E4-40 (spike), E4-49 and E4-50. E4-05 to E4-14, E4-51, E4-17 to
+E4-19 and E4-23 to E4-30 follow inside the SDKs as their E4 predecessors land, with their
 mb-studio halves (E4-27's on E3-18's merged writer). Only two parts need an E3
 story still being built: E4-05, which rebases on E3-52 (and on the ellipse fix),
 and E4-25's mb-studio half, which needs E4-21 and so E3-21. The other mb-studio
@@ -3043,6 +3455,77 @@ Each question has a recommended answer and the reason for it.
     Recommended by E4-06's review: keep both readings, since changing either
     would move existing designs, and describe both in the schema so that
     importers and the SVG export map angles by the element type.
+19. **Where does E4-11's fourth task go, and how does a story that mixes
+    the bitmap face with an outline face print and show (E4-11, E4-12,
+    E4-17, E4-22, E4-37)?** The task lays such a story out with parley,
+    each bitmap run an inline box of its cells, and needs E4-12's glyph
+    runs, built in parallel. Its note "no corpus file does" is wrong: the
+    `text` golden's stories `runs` and `runs-shared-face` and the
+    `resources` golden's `shared-face` mix the faces, and E4-12's
+    criterion names two of them, which E4-12 checks with the bitmap runs
+    set in the outline face. Until the task is done, those goldens cannot
+    print through the scene (E4-17, E4-22). v5 prints them with its own
+    run code; the canvas draws every run in a browser font. Options: (a) a
+    new story after E4-12 and before E4-17; (b) fold it into E4-12; (c) a
+    second E4-11 pull request after E4-12. Recommended by E4-11's author:
+    (a).
+20. **At which dpi is the bitmap face laid out in a scene whose profile has
+    none (E4-11, E4-19, E4-23)?** A `pdf`, `page-print`, `label-sheet` or
+    `cut` profile may leave out its dpi, and the face's sizes and line
+    breaks depend on it. E4-11 refuses such a page with
+    `scene.bitmap_no_dpi` unless the caller passes `SceneOptions::dpi`.
+    Options: (a) keep the refusal, and have E4-19 and E4-23 pass the dpi of
+    the profile whose print the PDF should match; (b) fall back to the
+    document's first profile that has a dpi; (c) a fixed default such as
+    203. Recommended by E4-11's author: (a).
+21. **Does a line feed in text in the bitmap face without runs start a new
+    line (E4-11, E4-22, E4-37)?** v5 prints it on its line: an empty cell
+    when the frame does not wrap, white space between words when it wraps
+    (`v5/render.rs`, `text` and `wrap`), and E4-11 keeps that rule
+    (`src/bitmap.rs`, `plain`). The canvas (`white-space: pre` or
+    `pre-wrap`), the schema ("A line feed separates paragraphs"), template
+    evaluation, the runs path in v5 and E4-11, E4-09's outline layout and
+    InDesign, Illustrator, Affinity, Figma and Canva all break the line
+    there. No corpus document has the case. Options: (A) keep v5's rule:
+    labels stay byte-identical, and from E4-37 the canvas shows the line
+    feed as the print does; (B) a deliberate, listed break, as E3-11's: a
+    line feed starts a paragraph in bitmap text too, which changes the
+    print of any user label with such text when the print moves to the
+    scene. Recommended by E4-11's review: (B).
+22. **With an inset, which box clips a text frame (E4-10, E4-11, E4-12,
+    E4-37)?** E4-11 clips text in the bitmap face at the content box, the
+    frame's box less its inset (`BitmapText::clip`); E4-10 and E4-12 clip
+    outline text at the frame's box (`FrameLayout::clipped`, the group's
+    `Clip::Rect`). They differ only with an inset, which the projection
+    refuses. Recommended by E4-11's review: the frame's box for both.
+23. **How do the clusters of `measureText`'s editor table cross into
+    JavaScript (E4-14, E4-15, E4-41)?** E4-14 returns the table in the
+    JSON, a line and a cluster each as an object (`{start, end, line, x,
+    advance, flags}`). Its review measured, on S2's keystroke set at 4x in
+    Chrome for Testing 147, a keystroke with the JSON going from 1.64 to
+    1.85 ms at the median to 2.87 to 2.93 ms, its p95 from about 2.1 to
+    3.3 to 3.7 ms, and the result from 2.4 KB to 55 KB; E4-40's spike,
+    which wrote one `f32` buffer, measured 0.1 ms. The editor asks for the
+    table on every keystroke. Options: (a) keep the objects; (b) the
+    clusters as a flat array of numbers in the JSON; (c) a typed array
+    beside the JSON; (d) the table only for the edited paragraph or the
+    visible lines. Recommended by E4-14's review: decide, before E4-15
+    pins the TypeScript types, whether the clusters become a flat numeric
+    array.
+24. **Does E4-24's `pdftotext` criterion cover text in the bitmap face?**
+    E4-24's first criterion says "`pdftotext` of each corpus PDF gives its
+    stories' text in order". Text in the built-in bitmap face (the label
+    printer's 8x8 font) is drawn in a vector PDF as rectangles of dots
+    (E4-11, E4-23), so it gives no text. So does every barcode's
+    human-readable line, which E4-08 sets in that face. The record of
+    decisions 19 and 20 left this open, to be settled before E4-24 started.
+    It was not. E4-24's pull request limits the criterion to text in outline faces,
+    and its review recommends accepting that, with a later story for
+    invisible text (render mode 3) over the dots. The options were:
+    - (a) accept the narrowing as an amendment, with a follow-up story for
+      invisible text over bitmap runs;
+    - (b) require invisible text over bitmap runs inside E4-24 now;
+    - (c) accept the narrowing with no follow-up.
 
 ## Decisions on the open questions
 
@@ -3058,6 +3541,23 @@ recommended, and 16 was changed. On 2026-12-29 an agent also took questions 17
 and 18, raised by E4-06's review (mb-studio-sdk #41), on the owner's behalf:
 both were accepted as recommended, 17 with conditions and a new story, E4-50,
 and 18 widened to the radial gradient and the pattern.
+
+On 2026-12-29 an agent also took questions 19 and 20, raised by E4-11's
+pull request (mb-studio-sdk #43), on the owner's behalf: 19 was accepted as
+recommended, with a condition for the canvas and a new story, E4-51, and 20
+was changed.
+
+On 2026-12-29 an agent also took questions 21 and 22, raised by E4-11's
+review (mb-studio-sdk #43), on the owner's behalf: both were accepted as
+recommended, 21 with conditions for the agent and cloud routes and a cause
+of its own in the re-baseline.
+
+On 2026-12-29 an agent also took question 23, raised by E4-14's review
+(mb-studio-sdk #45), on the owner's behalf: accepted, the clusters
+becoming a typed array beside the JSON rather than a JSON array.
+
+The same day an agent took question 24, raised by E4-24's pull request and
+its review: accepted as recommended, with a new story, E4-52.
 
 1. **The engine-driven text editor (E4-36, E4-37, E4-40 to E4-45, E4-48).**
    Decided: build E4-40 to E4-44 and E4-48 in E4, gated by E4-36 and E4-40.
@@ -3275,3 +3775,108 @@ and 18 widened to the radial gradient and the pattern.
       create.
     - Any later conversion between a shape and a path that keeps a gradient
       converts its angle.
+19. **A story that mixes the bitmap face with an outline face (E4-11,
+    E4-12, E4-14, E4-17, E4-22, E4-37, E4-46, E4-51).** Decided: as
+    recommended, (a). E4-51 lays such a story out with parley after E4-11
+    and E4-12, and E4-17 waits for it. Its outline runs are glyph runs;
+    each bitmap run's characters are inline boxes of whole cells at the
+    output's dpi, on whole dots, breaking only where the text allows. Such
+    a story does not keep v5's bytes: E4-22 lists it under `outline-text`,
+    adding no cause or record, and each bitmap character keeps v5's cell.
+    Reason: E4-12 is complete for outline text and in review; a second
+    E4-11 pull request would wait for E4-12 and turn track B round; and
+    outline text is laid out by the new engine and re-baselined once (plan
+    3.2), so a story with outline runs moves anyway. Condition: from E4-37
+    the canvas draws text in the bitmap face as its cells, alone or mixed,
+    from E4-14's pieces, since today it shows a browser font where the
+    label prints dots, the mismatch decision 10 removed for missing
+    characters; E4-46 names the change.
+20. **The bitmap face in a scene without a dpi (E4-11, E4-14, E4-19, E4-23,
+    E4-37).** Changed: (b), amended. A profile with its own dpi lays the
+    face out on its own dots. A profile without one lays it out at the dpi
+    the canvas shows it at: the document's default profile's dpi, else its
+    first `thermal` profile's, else 300. The scene applies this itself and
+    refuses nothing, so `scene.bitmap_no_dpi` goes. The rule touches only
+    the face: the scene keeps no dpi of its own, so codes stay as E4-08
+    draws them. `renderPage`'s `dpi` is the raster's resolution only
+    (E4-19), and the canvas passes `measureText` the same dpi (E4-37).
+    Reason: the dpi decides the face's sizes and line breaks, so every
+    output not drawn in dots must use the canvas's, or a PDF reflows text
+    the maker placed. Refusing refuses valid documents, and a dpi passed by
+    each caller splits one rule among five callers and puts every code of
+    the page on dots. The default profile comes first because the canvas
+    shows it, the thermal profile next because the face is the label
+    printer's font (E3-05's label sheets already pick it), and 300 last
+    because both repositories draw a profile without a dpi at 300 today. A
+    print shop's PDF of a thermal label then shows the label's own cells,
+    sharp, with the canvas's line breaks.
+21. **A line feed in text in the bitmap face without runs starts a
+    paragraph (E4-11, E4-22, E4-35, E4-37, E4-46, E4-51).** Decided: as
+    recommended, (B). From E4-51 a story without runs in the face has one
+    paragraph per line feed, as every other story has; each paragraph
+    keeps v5's rules for a text without runs, and a story without a line
+    feed keeps v5's bytes. E4-11 keeps v5's rule. It is a deliberate break
+    of the face's byte identity, as E3-11's was for edited shapes; it
+    changes no corpus record. Reason: the canvas shows the break today; the
+    schema, template evaluation, the runs path and the outline layout all
+    break there, so that one styled word already moves the same text onto
+    two lines in v5; every design tool the editor follows starts a new
+    line at a return; and keeping v5's rule would make the canvas, from
+    E4-37, and the editor's caret show an Enter as an empty cell or a
+    space. Conditions: E4-22 lists it under a cause of its own,
+    `bitmap-line-feed`, never `outline-text`; the agent and the cloud print
+    such a frame line by line (E4-35); the guide and the release notes name
+    it (E4-46); mb-printer-cli keeps v5's rule for v5 files until C2.
+22. **A text frame clips at its box, not at its inset (E4-10, E4-11, E4-12,
+    E4-37, E4-46).** Decided: as recommended. Every text frame that clips,
+    in the bitmap face or an outline face, clips at its box; the inset
+    moves the lines into the content box, which still decides which lines
+    are kept, and clips nothing. E4-11's `BitmapText::clip` becomes the
+    frame's box placed on dots. Reason: E4-10, E4-12 and decision 16
+    already say "its box", as E4-10's code does; the canvas's text box is
+    the frame's box, and CSS's `overflow: hidden` clips at the padding box,
+    so an inset drawn as padding clips there too; no design tool clips
+    glyphs at a frame's inset; and nothing printed changes, since the
+    projection refuses an inset and no corpus frame has one.
+23. **The editor's table crosses as a typed array (E4-14, E4-15,
+    E4-41).** Decided: (c). `measureText` returns `{ metrics, clusters }`:
+    `metrics` the JSON of `TextMetrics`, whose `table`, with `table:
+    true`, holds the lines, `layouts` and `cached`; `clusters`, only with
+    `table: true`, one `Float64Array` of six numbers a cluster in the
+    table's order (start, end, line, x, advance, flags). A follow-up pull
+    request to E4-14 makes the change before E4-15, which types it
+    (`TextTable.clusters`, with named offsets and flag bits); E4-41's
+    helpers read it with no object per cluster, and E4-41 has no engine
+    task. The table covers every line the frame keeps; no option narrows
+    it to a paragraph or to the lines in view. Reason: the editor asks for
+    the table on every keystroke and composition update, to draw the caret
+    and give the input proxy its bounds, while a caret move, click or drag
+    reads the table it holds and calls nothing, so the wire's cost falls
+    wholly on the 16 ms keystroke and on decision 1's phone gate. On S2's
+    keystroke frame at 4x the table adds about 1.0 to 1.8 ms at the median
+    and 55 KB as JSON objects, 0.6 to 1.4 ms and 25 KB as a JSON array of
+    numbers, which the engine API's rule for bulk data forbids (plan 8.3),
+    and about 0.2 ms as a typed array; in a story of eight such
+    paragraphs, about 10, 6 and 1 ms. A narrower table saves nothing on
+    S2's frame, one paragraph whose lines are all in view, and would make
+    a caret move out of the paragraph call the engine. Conditions: the
+    follow-up lands before E4-15 starts; `Float64Array` holds every value
+    exactly, so the JSON's lengths equal the array's after `Math.fround`,
+    and tests compare a piece's x with a cluster's that way; E4-14's
+    timings report the call with the table; if E4-42 finds a keystroke in
+    a story of many paragraphs over its budget, it narrows the whole
+    result, lines, pieces and table together, as its own change.
+24. **Text in the bitmap face gives no PDF text until E4-52 (E4-24, E4-46,
+    E4-52).** Decided: as recommended. E4-24's `pdftotext` criterion covers
+    text in outline faces. Text in the bitmap face, a barcode's
+    human-readable line included, is drawn as dots and gives no text. A
+    new story, E4-52, lays invisible text (render mode 3, with ToUnicode)
+    over the dots so that it can be searched, selected and copied. It is
+    built after E4-28 in track D, gates nothing, and moves to 1.1 if E4
+    closes first. Reason: users of design tools expect the text they typed
+    to be text in a PDF, so the gap needs a story. But a thermal PDF is
+    one image per page anyway, few vector PDFs hold this text, and doing it
+    inside E4-24 would change the scene's `BitmapText`, patch krilla and
+    add a font, holding up the vector PDF export. Condition: until E4-52
+    lands, E4-46's guide says that text in the label printer's font, and a
+    barcode's human-readable line, cannot be searched or copied in a PDF.
