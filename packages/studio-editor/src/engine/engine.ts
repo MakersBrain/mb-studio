@@ -132,6 +132,12 @@ const MAX_MESSAGE = 1_024;
 const MAX_FIELD = 256;
 /** The code points of a notice's `font`, as the engine counts them (`[...font].length`), not UTF-16 units. */
 const MAX_FONT = 128;
+/**
+ * The codes whose details may hold a `font`: the notices of an export (story E4-24), the `STUDIO_NOTICE_CODES` of
+ * `studio-errors.ts`, which `tests/engine-errors.test.ts` holds to this set. A code that comes to carry a font, such
+ * as E4-27's refusal of an attachment, joins it.
+ */
+const FONT_CODES: ReadonlySet<string> = new Set(['export.font_outlined', 'export.font_unembeddable']);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== 'object' || value === null) return false;
@@ -139,7 +145,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return prototype === Object.prototype || prototype === null;
 };
 const isIndex = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
-const isDetails = (value: unknown) =>
+const isDetails = (value: unknown, code: string) =>
   isPlainObject(value) &&
   Object.keys(value).every((key) => DETAIL_KEYS.has(key)) &&
   (value.item === undefined || isIndex(value.item)) &&
@@ -149,9 +155,13 @@ const isDetails = (value: unknown) =>
   (value.limit === undefined || LIMITS.has(value.limit as string)) &&
   (value.bytes === undefined || isIndex(value.bytes)) &&
   (value.limitBytes === undefined || isIndex(value.limitBytes)) &&
-  // A code point is one or two UTF-16 units, so a longer string is over the limit without counting.
+  // Only a notice names a font. A code point is one or two UTF-16 units, so a longer string is over the limit without
+  // counting.
   (value.font === undefined ||
-    (typeof value.font === 'string' && value.font.length <= 2 * MAX_FONT && [...value.font].length <= MAX_FONT)) &&
+    (FONT_CODES.has(code) &&
+      typeof value.font === 'string' &&
+      value.font.length <= 2 * MAX_FONT &&
+      [...value.font].length <= MAX_FONT)) &&
   (value.field === undefined ||
     (typeof value.field === 'string' && value.field.length <= MAX_FIELD && /^(?:\/[^/]+)*$/.test(value.field)));
 
@@ -159,7 +169,7 @@ const isDetails = (value: unknown) =>
  * Whether `value` is an `EngineError` as it arrives from a host: a plain object of version 1 with no other key, a
  * dotted lower-case code of at most 64 characters, a message of at most 1,024, and details of only the nine bounded
  * keys. A value that fails is not shown or logged as is: the caller reports an unknown error instead. A notice of an
- * export (story E4-24) has the same shape and passes the same check.
+ * export (story E4-24) has the same shape and passes the same check; only a notice's details may hold `font`.
  */
 export function isEngineError(value: unknown): value is EngineError {
   return (
@@ -171,7 +181,7 @@ export function isEngineError(value: unknown): value is EngineError {
     ERROR_CODE.test(value.code) &&
     typeof value.message === 'string' &&
     value.message.length <= MAX_MESSAGE &&
-    (value.details === undefined || isDetails(value.details))
+    (value.details === undefined || isDetails(value.details, value.code))
   );
 }
 

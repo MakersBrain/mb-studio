@@ -492,6 +492,14 @@ describe('the notices of an export (E4-24)', () => {
       expect(isEngineError(notice('export.font_outlined', font)), JSON.stringify(font)).toBe(false);
   });
 
+  it('accepts a family in the details of a notice only, never of an error', () => {
+    for (const code of STUDIO_NOTICE_CODES) expect(isEngineError(notice(code, 'Display Serif')), code).toBe(true);
+    for (const { code, message } of [...fixture.codes, ...fixture.hostCodes]) {
+      expect(isEngineError({ version: 1, code, message }), code).toBe(true);
+      expect(isEngineError({ version: 1, code, message, details: { font: 'Display Serif' } }), code).toBe(false);
+    }
+  });
+
   it('fills {font} with the family, as it is', () => {
     expect(engineErrorMessage(outlined)).toBe(
       'Text in Display Serif was turned into shapes, because the font does not allow embedding.',
