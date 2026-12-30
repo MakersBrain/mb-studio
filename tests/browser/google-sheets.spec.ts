@@ -542,6 +542,54 @@ const retainedLists = (page: Page) =>
 /** The length of a list of `count` hashes as JSON: `["<64 hex digits>",…]`. */
 const listOf = (count: number) => 2 + count * 66 + Math.max(0, count - 1);
 
+test('the review shows each notice of its PDF once, and none after an export that fails (E4-24)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const input = await chooseTemplate(page, baseURL!);
+  const frame = await loadDialog(page, baseURL!, input, addonOrigin, 'en');
+  const pending = context.waitForEvent('page');
+  await frame.getByText('Prepare labels').click();
+  const review = await pending;
+  const exportPdf = review.getByRole('button', { name: 'Export PDF' });
+  await expect(exportPdf).toBeEnabled();
+  // The engine gives no notice until E4-28: the review's own export, through the page's SDK, gets one twice.
+  await review.evaluate(async () => {
+    const url = performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .find((name) => new URL(name).pathname === '/src/app/printer-sdk.ts')!;
+    const { loadPrinterSdk } = (await import(url)) as typeof import('../../apps/pwa/src/app/printer-sdk.js');
+    const sdk = await loadPrinterSdk();
+    const exportPdf = sdk.exportPdf;
+    const notice = {
+      version: 1 as const,
+      code: 'export.font_outlined',
+      message: 'Text in {font} was turned into shapes, because the font does not allow embedding.',
+      details: { font: 'Display Serif' },
+    };
+    const control = window as unknown as { __exportFails: boolean };
+    control.__exportFails = false;
+    sdk.exportPdf = async (...args: Parameters<typeof exportPdf>) => {
+      if (control.__exportFails) throw new Error('The export stopped.');
+      return { bytes: (await exportPdf(...args)).bytes, notices: [notice, notice] };
+    };
+  });
+  const notices = review.locator('.export-notices').getByRole('listitem');
+  const download = review.waitForEvent('download');
+  await exportPdf.click();
+  await download;
+  await expect(review.getByText('PDF ready.', { exact: true })).toBeVisible();
+  await expect(notices).toHaveText([
+    'Text in Display Serif was turned into shapes, because the font does not allow embedding.',
+  ]);
+  await review.evaluate(() => ((window as unknown as { __exportFails: boolean }).__exportFails = true));
+  await exportPdf.click();
+  await expect(review.getByText('Could not export the PDF. Try again or select fewer rows.')).toBeVisible();
+  await expect(notices).toHaveCount(0);
+});
+
 test("the review reads a library template's image, and keeps an image added in Studio while it shows the draft (E3-20)", async ({
   page,
   context,
