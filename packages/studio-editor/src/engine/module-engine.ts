@@ -34,6 +34,7 @@ import {
   type Engine,
   type EngineCall,
   type EngineError,
+  type ExportedFile,
   type JobOptions,
   type MaterializedRecord,
   type MeasureResult,
@@ -52,6 +53,7 @@ import type {
   PdfCallOptions,
   PdfSdkWasm,
   PrinterSdkWasm,
+  SdkExportedFile,
   SdkMonoPage,
   SdkProtocolPlan,
   StudioSdkWasm,
@@ -127,6 +129,18 @@ function engineCall<T>(run: () => T): T {
   } catch (error) {
     throw engineCallError(error);
   }
+}
+
+/**
+ * The engine's `ExportedFile` of what `exportDocument` returned (story E4-24): its bytes, and its notices in order,
+ * each an `EngineError` as it is and any other value as `engine.unknown`, as for a thrown value, so that a notice the
+ * editor shows is never a value it could not check.
+ */
+function exportedFile(file: SdkExportedFile): ExportedFile {
+  return {
+    bytes: file.bytes,
+    notices: file.notices.map((notice) => (isEngineError(notice) ? notice : unknownError())),
+  };
 }
 
 /** The error a method throws for what a module function threw: an `EngineError` or a trap as it is. */
@@ -558,7 +572,9 @@ export function createModuleMethods(module: StudioEngineModule, sources: ModuleS
     },
     async export(document, request, call) {
       started(call);
-      return engineCall(() => module.exportDocument(documentBytes(document), JSON.stringify(dated(request))));
+      return engineCall(() =>
+        exportedFile(module.exportDocument(documentBytes(document), JSON.stringify(dated(request)))),
+      );
     },
     async planSheet(request, call) {
       started(call);

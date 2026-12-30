@@ -69,7 +69,10 @@ import type {
 // ---------------------------------------------------------------------------------------------------------------
 // Errors
 
-/** Where an error is. A closed, bounded set: never document data, user ids, paths, tokens or printer frames. */
+/**
+ * Where an error is. A closed, bounded set: never user ids, paths, tokens or printer frames, and no document data but
+ * a notice's `font`.
+ */
 export interface EngineErrorDetails {
   /** Index of the item (record, document, resource) in the request. */
   item?: number;
@@ -91,6 +94,11 @@ export interface EngineErrorDetails {
   bytes?: number;
   /** The limit in bytes (`print.too_large`). */
   limitBytes?: number;
+  /**
+   * The family of the document's font a notice is about (`export.font_outlined` and `export.font_unembeddable`, story
+   * E4-24), at most 128 code points, a value from the document, which only a notice's details hold.
+   */
+  font?: string;
 }
 
 /**
@@ -111,7 +119,7 @@ export interface EngineError {
 }
 
 const ERROR_KEYS = new Set(['version', 'code', 'message', 'details']);
-const DETAIL_KEYS = new Set(['item', 'page', 'action', 'field', 'dots', 'limit', 'bytes', 'limitBytes']);
+const DETAIL_KEYS = new Set(['item', 'page', 'action', 'field', 'dots', 'limit', 'bytes', 'limitBytes', 'font']);
 const LIMITS: ReadonlySet<string> = new Set<NonNullable<EngineErrorDetails['limit']>>([
   'request',
   'document',
@@ -122,6 +130,8 @@ const ERROR_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 const MAX_CODE = 64;
 const MAX_MESSAGE = 1_024;
 const MAX_FIELD = 256;
+/** The code points of a notice's `font`, as the engine counts them (`[...font].length`), not UTF-16 units. */
+const MAX_FONT = 128;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== 'object' || value === null) return false;
@@ -139,13 +149,17 @@ const isDetails = (value: unknown) =>
   (value.limit === undefined || LIMITS.has(value.limit as string)) &&
   (value.bytes === undefined || isIndex(value.bytes)) &&
   (value.limitBytes === undefined || isIndex(value.limitBytes)) &&
+  // A code point is one or two UTF-16 units, so a longer string is over the limit without counting.
+  (value.font === undefined ||
+    (typeof value.font === 'string' && value.font.length <= 2 * MAX_FONT && [...value.font].length <= MAX_FONT)) &&
   (value.field === undefined ||
     (typeof value.field === 'string' && value.field.length <= MAX_FIELD && /^(?:\/[^/]+)*$/.test(value.field)));
 
 /**
  * Whether `value` is an `EngineError` as it arrives from a host: a plain object of version 1 with no other key, a
- * dotted lower-case code of at most 64 characters, a message of at most 1,024, and details of only the eight
- * bounded keys. A value that fails is not shown or logged as is: the caller reports an unknown error instead.
+ * dotted lower-case code of at most 64 characters, a message of at most 1,024, and details of only the nine bounded
+ * keys. A value that fails is not shown or logged as is: the caller reports an unknown error instead. A notice of an
+ * export (story E4-24) has the same shape and passes the same check.
  */
 export function isEngineError(value: unknown): value is EngineError {
   return (
@@ -164,13 +178,19 @@ export function isEngineError(value: unknown): value is EngineError {
 /**
  * The text the editor shows for `error`: its fixed message, with `{dots}` replaced by `details.dots` where the error
  * has them (`render.qr_too_small`, story E3-02: "This QR code needs at least {dots} printer dots. Enlarge it or shorten
- * its data."). A message without the placeholder, or an error without the detail, is shown as it is. The `{service}`
+ * its data."), and `{font}` by `details.font` where a notice has it (`export.font_outlined` and
+ * `export.font_unembeddable`, story E4-24: "Text in {font} was turned into shapes, because the font does not allow
+ * embedding."). A message without the placeholder, or an error without the detail, is shown as it is. The `{service}`
  * of `print.too_large` (story E3-06) names the print route, which only the route knows: it is left for the route to
  * fill.
  */
 export function engineErrorMessage(error: EngineError): string {
-  const dots = error.details?.dots;
-  return dots === undefined ? error.message : error.message.replaceAll('{dots}', String(dots));
+  const { dots, font } = error.details ?? {};
+  let message = error.message;
+  if (dots !== undefined) message = message.replaceAll('{dots}', String(dots));
+  // A function, so that a family holding `$&` or `$1` is written as it is, not read as a replacement pattern.
+  if (font !== undefined) message = message.replaceAll('{font}', () => font);
+  return message;
 }
 
 /**
@@ -334,8 +354,10 @@ export interface RgbaImage {
 /**
  * What `export` writes: pdf, svg, png or a cut file, with its pages, records and copies (plan 3.3). Since story E3-05
  * the engine writes `pdf`, through a `label-sheet` profile onto its sheets and through any other profile one page per
- * label at its physical size, and `png`, both at the profile's `dpi`, else 300; `svg` and `cut` are refused with
- * `export.unsupported` ("This export format is not available yet.") until E4 and E6b.
+ * label at its physical size, and `png`, both at the profile's `dpi`, else 300. Since mb-studio-sdk's story E4-29 it
+ * writes `svg` too, one page of at most one record from the page's scene, its text as outlines until E4-30, which the
+ * editor does not call until E4-31 (its SVG export stays `formats/svg-export.ts`); `cut` is refused with
+ * `export.unsupported` ("This export format is not available yet.") until E6b.
  */
 export interface ExportRequest {
   format: 'pdf' | 'svg' | 'png' | 'cut';
@@ -364,6 +386,20 @@ export interface ExportRequest {
    * passes today's date when it is absent (story E3-05).
    */
   currentDate?: string;
+}
+
+/**
+ * What `export` gives (story E4-24): the file's bytes, and its notices, what it could not keep as the document asks,
+ * each once, in the order the pages first meet them. A notice has the shape of an `EngineError` (`isEngineError`) and
+ * a code of `STUDIO_NOTICE_CODES` (`studio-errors.ts`): `export.font_outlined` when text in the font family of
+ * `details.font` is drawn as outlines because the font does not allow embedding, and `export.font_unembeddable` when
+ * it is because the file cannot embed the font. Its message holds `{font}`, which `engineErrorMessage` fills. Today's
+ * PDF and PNG exports write the rasters v5 prints, which embed no font, and the SVG export draws its text as outlines
+ * until E4-30, so `notices` stays empty until E4-28 writes the PDF from the page scenes.
+ */
+export interface ExportedFile {
+  bytes: Uint8Array;
+  notices: EngineError[];
 }
 
 export interface MaterializeRequest {
@@ -588,7 +624,11 @@ export interface Engine {
   /** Lays out the pages for a profile and returns the element bounds, which fit-content continuous labels use. */
   measure(document: StudioDocument, options: MeasureOptions, call?: EngineCall): Promise<MeasureResult>;
   renderPage(document: StudioDocument, page: Id, options: RenderOptions, call?: EngineCall): Promise<RgbaImage>;
-  export(document: StudioDocument, request: ExportRequest, call?: EngineCall): Promise<Uint8Array>;
+  /**
+   * The file `request` asks for, with the notices of what it could not keep as the document asks (story E4-24). The
+   * worker transfers the bytes to the page.
+   */
+  export(document: StudioDocument, request: ExportRequest, call?: EngineCall): Promise<ExportedFile>;
   /** One document per record, with every field resolved, and the record's copies (story E3-04). */
   materialize(document: StudioDocument, request: MaterializeRequest, call?: EngineCall): Promise<MaterializedRecord[]>;
   planZoneBatch(document: StudioDocument, request: ZoneBatchRequest, call?: EngineCall): Promise<ZoneBatchPlan>;

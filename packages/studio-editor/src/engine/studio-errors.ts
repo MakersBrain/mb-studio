@@ -76,12 +76,45 @@ export const STUDIO_ERROR_CODES = [
   // its message.
   'render.unsupported',
   // `measureText`'s refusals of a text frame's fonts and fit (stories E4-10 to E4-14), which E4-15 wires into the editor;
-  // a font the frame names that the store does not hold is `resource.missing`.
+  // a font the frame names that the store does not hold is `resource.missing`. mb-studio-sdk's story E4-51 removed
+  // `layout.bitmap_pending`, as it lays out a story that mixes the bitmap face with an outline face.
   'layout.font_unreadable',
   'layout.font_too_large',
   'layout.out_of_range',
-  'layout.bitmap_pending',
 ] as const;
+
+/**
+ * Every code of the notices an export returns beside its file (story E4-24, `ExportedFile`), in the order of
+ * `noticeCodes` in mb-studio-sdk's `fixtures/engine-errors.json`, apart from the error codes: a notice is never thrown.
+ * `tests/engine-errors.test.ts` checks the list against the fixture of the pinned SDK, as for `STUDIO_ERROR_CODES`.
+ */
+export const STUDIO_NOTICE_CODES = ['export.font_outlined', 'export.font_unembeddable'] as const;
+
+/**
+ * `notices` with each notice once, the first of those with the same code and `details.font`, in order: the notices of
+ * an export made of several engine calls, such as the runs of a sheet PDF or the chunks of a batch PDF, concatenated
+ * in the order of the calls (story E4-24).
+ */
+export function uniqueNotices(notices: Iterable<EngineError>): EngineError[] {
+  const seen = new Set<string>();
+  const unique: EngineError[] = [];
+  for (const notice of notices) {
+    const key = JSON.stringify([notice.code, notice.details?.font ?? null]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(notice);
+  }
+  return unique;
+}
+
+/**
+ * The lines the editor shows after an export with notices (story E4-24, task 4): one for each notice, each once, its
+ * message with `{font}` filled (`engineErrorMessage`), such as "Text in Display Serif was turned into shapes, because
+ * the font does not allow embedding."
+ */
+export function noticeLines(notices: Iterable<EngineError>): string[] {
+  return [...new Set(uniqueNotices(notices).map(engineErrorMessage))];
+}
 
 /**
  * An error the Studio module threw: its `EngineError` as an `Error`, whose message is the code's fixed message as the
