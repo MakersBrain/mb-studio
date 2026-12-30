@@ -166,9 +166,10 @@ These apply to every E4 story, in addition to its own criteria:
    plan records, `fixtures/thermal-plan/records.json`, and the corpus's
    `.thermal.json`) are not changed by E4. Thermal printing through Web
    Bluetooth, WebUSB, Web Serial, the local agent and the cloud gives the
-   plan bytes of those records (for the 18 records of `images` and
-   `image-crop-small`, which print their `v6` raster on purpose, those of
-   `fixtures/engine-print.json`), except the records
+   plan bytes of those records (for the 76 records of the goldens that
+   print their `v6` raster on purpose, `images` and `image-crop-small`
+   and, since E3-52, `colours`, `elements` and `media-continuous-fit`,
+   those of `fixtures/engine-print.json`), except the records
    `fixtures/rebaseline-e4.json` lists, which give the scene records of
    `fixtures/engine-scene.json` ("Thermal records", below). La Poste
    printing, label sheets, data batches and the Google Sheets pages work as
@@ -257,7 +258,7 @@ does to it. Paths are mb-studio-sdk's unless marked.
 | `fixtures/engine-print.json` (18 records when E4-16 landed; 76 since E3-52) | `renderMonoPageV6` and the plan for the goldens that print their `v6` raster on purpose: `images` and `image-crop-small`, and, since E3-52's SDK half (mb-studio-sdk #34), `colours`, `elements` and `media-continuous-fit` (`crates/mb-studio-wasm/tests/engine_print.rs`; plans or error texts only, no head raster) | Unchanged but for the Code 39 fix's three `defaults v5/elements` plans (mb-studio-sdk #54, on pm241, ql-1100 and ql-1110nwb): it is E4-16's reference for those records (76 since E3-52), as `records.json` is for the others (208 since E3-52). When E4-34 removes `renderMonoPageV6`, `engine_print.rs` goes and the file stays as that reference. |
 | `fixtures/engine-outputs.json`, `engine-outputs-today.json` | exports byte-equal to today's v5 PDF and PNG (`engine_outputs.rs`) | E4-25 and E4-28 re-record the exports they change (a vector PDF; a mono PDF if its writer changes). |
 | `fixtures/engine-scene.json` (new) | the scene path: for each corpus page, its dots (dither, width, height, black dots, SHA-256); for each of the 284 records, its head rasters and plan as `records.json` holds them, or the error text | Written by E4-16, completed by E4-22; byte-identical from then on but for the Code 39 fix's `elements` page dots and its three `defaults v5/elements` records on pm241, ql-1100 and ql-1110nwb (mb-studio-sdk #54). |
-| `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from its reference (`records.json`, or `engine-print.json` for the 18), each with its causes (decisions 3 and 17) and dot count | Starts empty in E4-16; E4-22 fills it. |
+| `fixtures/rebaseline-e4.json` (new) | the records where the scene path differs from its reference (`records.json`, or `engine-print.json` for the 76 since E3-52), each with its causes (decisions 3, 17 and 21, decision 21's being `bitmap-line-feed`) and dot count | Starts empty in E4-16; E4-22 fills it. |
 | mb-studio `npm run check:v6-corpus` (E3-21 task 6) | `renderPage` and `planPrint` of each golden against the pinned SDK's thermal and plan records | E4-22 makes it read `engine-scene.json` from the pinned commit; E3-46 changes where the goldens are. |
 | mb-studio `packages/studio-editor/tests/print-through-pages.test.ts:158` | the corpus's plans (v5 inputs until E3-46, then the v6 corpus through `planPrint`) | E4-22 holds it to `engine-scene.json`'s plans. |
 
@@ -289,13 +290,13 @@ Closing                       E4-03 (first); E4-45 and E4-46 last
   E4-03, E4-04, E4-16 (with its rebase notes), E4-20, E4-47, E4-36 (the
   owner's phone run), E4-40 (a spike on a kept branch), E4-49 and E4-50. Then,
   inside the SDK tracks, E4-05 to E4-14, E4-51, E4-17 to E4-19 and E4-23 to
-  E4-30 as their E4 predecessors land, with their mb-studio halves: E4-19's `greyOf`,
-  E4-24's notice, E4-27's attachment from E3-18's writer (merged), E4-28's
-  offline export and E4-30's request type. Of these, only two parts need an E3
-  story still being built: E4-05 rebases on E3-52's line rule (and on the
-  ellipse fix, also in progress), and E4-25's mb-studio half, the worker's mono
-  export, needs E4-21 and so E3-21. Track D, the vector PDF export E4-28
-  included, does not wait for E3.
+  E4-30 as their E4 predecessors land, with their mb-studio halves:
+  E4-19's `greyOf`, E4-24's notice, E4-27's attachment from E3-18's writer
+  (merged), E4-28's offline export and E4-30's request type. Of these, only
+  two parts need an E3 story still being built: E4-05 rebases on E3-52's line
+  rule (and on the ellipse fix, also in progress), and E4-25's mb-studio half,
+  the worker's mono export, needs E4-21 and so E3-21. Track D, the vector PDF
+  export E4-28 included, does not wait for E3.
 - **Waits for E3:** E4-15 and E4-37 need the editor to hold v6 text frames
   and stories (E3-12) and to evaluate templates in the engine (E3-22),
   E4-37 also the switch to v6 files (E3-23); E4-38, E4-39, E4-41 to E4-45
@@ -536,7 +537,7 @@ can compare scenes instead of pixels (plan 3.2).
      elements. A group of the document carries no opacity of its own in the
      scene (only a group inside a placed SVG's items does, the SVG's own,
      E4-07) (decision 9, which E1 question 11, S8, had already settled;
-     amended on 2026-12-28 after E4-04's review).
+     amended on 2026-12-30 after E4-04's review).
   4. The builder walks a materialized page in paint order, with visibility
      and locking through groups (as `project.rs:854-872` reads them), group
      transforms, rotation in millidegrees about the box centre, and the
@@ -1075,9 +1076,11 @@ canvas and the print use one layout.
      (`/fonts/<i>/source/resource`, or `/fonts/<i>/source/builtin` for the
      bitmap face): `resource.missing`, the code the store's readers give;
      `layout.font_unreadable`; `layout.font_too_large`; `layout.bitmap_pending`,
-     until E4-11 lays out the bitmap face; and `layout.out_of_range`, which only
-     a request's fixed scale outside 1 to 1000 reaches (E4-10 clamps the
-     content width at 0, so an inset never does).
+     until E4-11 lays out the bitmap face alone and E4-51 beside an outline
+     face (decision 19), which removes the code (index 55 unused); and
+     `layout.out_of_range`, which only a request's fixed scale outside 1 to
+     1000 reaches (E4-10 clamps the content width at 0, so an inset never
+     does).
      `layout.unknown_font`, `layout.story_runs` and `resource.hash_mismatch` (a
      document's `dataBase64` without its resource's hash), which validation
      refuses first, map to `document.invalid` with `details.field`.
@@ -1131,16 +1134,19 @@ canvas and the print use one layout.
      and `cached` are in the JSON; the clusters cross beside it as one
      `Float64Array`, six numbers a cluster in the table's order (start,
      end, line, x, advance, flags), never as JSON (decision 23): the export
-     returns `{ metrics, clusters }`, `metrics` the JSON of `TextMetrics`
-     and `clusters` present only with `table: true`. A follow-up pull
+     returns `{ metrics, clusters }` and `cells`, the bitmap pieces' rows as
+     a `Uint8Array` (mb-studio-sdk #49), `metrics` the JSON of
+     `TextMetrics` and `clusters` present only with `table: true`. A
+     follow-up pull
      request to #45 makes this change, before E4-15.
 - **Acceptance criteria:**
   - Each error has its case in `fixtures/engine-errors.json`. A request
     for each of E4-10's 20 fixture frames returns the lines `layouts.json`
     holds, and a request for every golden's text frame returns what
     `layout_frame` gives the frame in its materialized document: its lines
-    for the frame in the corpus's stand-in face, and, until E4-11,
-    `layout.bitmap_pending` for the 39 in the bitmap face.
+    for the frame in the corpus's stand-in face, and `layout.bitmap_pending`
+    for the 39 in the bitmap face, until E4-11 for the 36 all in the face
+    and E4-51 for the 3 that mix faces.
   - A frame with a character that no font of its run has returns it as a
     `missing` piece.
   - On S2's keystroke set at 4x in Chromium, `measureText` for the edited
@@ -1202,7 +1208,8 @@ inline host, so that the canvas can lay out a frame within one keystroke.
      stride of 6 and the flag bits (1 right to left, 2 space, 4 word
      start, 8 soft wrap, 16 ligature continuation, 32 missing, 64
      control). The inline host builds `TextMetrics` from the export's
-     `{ metrics, clusters }`: it parses `metrics` and sets
+     `{ metrics, clusters }` and `cells`, the bitmap pieces' rows as a
+     `Uint8Array` (mb-studio-sdk #49): it parses `metrics` and sets
      `table.clusters` to `clusters`, never copying them into objects or a
      JSON array.
 - **Acceptance criteria:**
@@ -1258,13 +1265,14 @@ so that E4 changes thermal output only where the re-baseline list says.
      name v5-only documents (render goldens, two `thermal-plan` labels and
      seven derived documents); `thermal_plan.rs` keeps guarding them on
      v5, and this test names them as not compared. As records they are 63
-     that name a render golden, 36 that name a `thermal-plan` label, 12
-     that name only derived documents and 2 that name a label and a
-     derived document. Since E3-52's SDK half (mb-studio-sdk #34) gave
-     `colours`, `elements` and `media-continuous-fit` a `v6` raster on
-     purpose, the test reads that choice from the records: it compares 208
-     records with `records.json` and 76 with `engine-print.json`, the
-     records of the five goldens with a `v6` raster (amended on 2026-12-30).
+     that name a render golden, 36 that name a `thermal-plan` label, 8
+     that name only derived documents, 4 that name a corpus file and a
+     derived document, and 2 that name a label and a derived document.
+     Since E3-52's SDK half (mb-studio-sdk #34) gave `colours`, `elements`
+     and `media-continuous-fit` a `v6` raster on purpose, the test reads that
+     choice from the records: it compares 208 records with `records.json` and 76
+     with `engine-print.json`, the records of the five goldens with a `v6`
+     raster (amended on 2026-12-30).
   4. It writes what the current path gives to `fixtures/engine-scene.json`
      (`UPDATE_SCENE_RECORDS=1`): each page's dots as dither, width, height,
      black dots and SHA-256, and each record's head rasters and plan in
@@ -1385,9 +1393,11 @@ and transparent where my design is, so that they look like the canvas.
      gradients, patterns, dashes, images, glyph runs, bitmap cells and
      clips, each element's group drawn as one and composited once at the
      element's alpha (E4-04, decision 9), never per v6 group or across
-     elements. A placed SVG's own group opacity
-     (`Group::opacity`, E4-07) is the exception: its items are drawn as one and
-     composited at that opacity, as SVG, resvg and the canvas draw a placed SVG.
+     elements. A placed SVG's own group opacity (`Group::opacity`, E4-07) is
+     the exception: its items are drawn as one and composited at that
+     opacity, as SVG, resvg and the canvas draw a placed SVG. Colours
+     between a gradient's stops mix with straight alpha, as the scene and
+     every backend mix them (decision 17).
   2. Where nothing is drawn the pixels are transparent; `paperColor` is
      never drawn, since the schema says it is "never printed", and the
      caller shows it.
@@ -1567,42 +1577,42 @@ so that the text I see is the text that prints.
      `project_page` for print).
   2. The one re-baseline, in the scene records only: every compared record
      whose scene output differs from its reference (v5's record, or
-     `engine-print.json` for the 18; outline-font text, the `text` golden's
-     `runs` story among it, whose italic run in the document italic face
-     `font-demo-italic` v5 slants by 213/1000 and the scene draws as the
-     face is (E4-12 task 4); decision 3's causes:
+     `engine-print.json` for the 76 since E3-52; outline-font text, the
+     `text` golden's `runs` story among it, whose italic run in the
+     document italic face `font-demo-italic` v5 slants by 213/1000 and the
+     scene draws as the face is (E4-12 task 4); decision 3's causes:
      unfitted QR codes, 96 dpi drawings, `cover` images and crops, and decision
      17's: gradients and patterns laid out as the canvas lays them out) is
-     listed in `fixtures/rebaseline-e4.json` with its causes (decisions 3 and 17)
-     and dot count, and
+     listed in `fixtures/rebaseline-e4.json` with its causes (decisions 3, 17
+     and 21) and dot count, and
      its scene output is kept in `fixtures/engine-scene.json`. Each gets a
      before and after PNG in the PR. The v5 records
      (`fixtures/thermal-plan/records.json`, the corpus's `.thermal.json`,
      `fixtures/v6/converted/`, `fixtures/wasm/render-goldens.json`) are not
      touched, since v5 does not change, and nor is `fixtures/engine-print.json`,
-     E4-16's reference for the 18. Two layout changes of E4-10 have no corpus
-     record: a shrink-to-fit frame with runs bound by its height prints at the
-     size the canvas shows, larger than v5's text with runs printed it (decision
-     16), and a text without runs in a frame that does not wrap prints one line
-     per paragraph, as the canvas shows it, where v5 drew its paragraphs on one
-     line. A record that shows either is listed under `outline-text`, and the
-     release notes name both (E4-46). Decision 17's cause is `paint-layout`: it
-     joins `CAUSES` in `tests/thermal_identity.rs` and the description of
-     `rebaseline-e4.json`. It adds no record to the list: `shapes-drawn`, the
-     one corpus page with a gradient or pattern (elements 0 to 4), and its five
-     records that print are listed for 96 dpi drawings already, and give both
-     causes. A story that mixes the bitmap face with an outline face (the
-     `text` golden's `runs` and `runs-shared-face`, the `resources` golden's
-     `shared-face`; E4-51) is listed under `outline-text`: its bitmap
-     characters keep v5's cells but move with the lines parley lays out
-     (decision 19). No cause and no record are added for it. Decision 21's
-     cause is `bitmap-line-feed`: a line feed in text in the bitmap face
-     without runs starts a paragraph from E4-51, where v5 printed it as an
-     empty cell or, in a frame that wraps, a space. It joins `CAUSES` in
-     `tests/thermal_identity.rs` and the description of
-     `rebaseline-e4.json`, and adds no record: no corpus document or record
-     value has such a line feed. A record that shows it is listed under it,
-     never under `outline-text`.
+     E4-16's reference for the 76 since E3-52. Two layout changes of E4-10
+     have no corpus record: a shrink-to-fit frame with runs bound by its height
+     prints at the size the canvas shows, larger than v5's text with runs
+     printed it (decision 16), and a text without runs in a frame that does not
+     wrap prints one line per paragraph, as the canvas shows it, where v5 drew
+     its paragraphs on one line. A record that shows either is listed under
+     `outline-text`, and the release notes name both (E4-46). Decision 17's
+     cause is `paint-layout`: it joins `CAUSES` in `tests/thermal_identity.rs`
+     and the description of `rebaseline-e4.json`. It adds no record to the list:
+     `shapes-drawn`, the one corpus page with a gradient or pattern (elements 0
+     to 4), and its five records that print are listed for 96 dpi drawings
+     already, and give both causes. A story that mixes the bitmap face with an
+     outline face (the `text` golden's `runs` and `runs-shared-face`, the
+     `resources` golden's `shared-face`; E4-51) is listed under `outline-text`:
+     its bitmap characters keep v5's cells but move with the lines parley lays
+     out (decision 19). No cause and no record are added for it. Decision 21's
+     cause is `bitmap-line-feed`: a line feed in text in the bitmap face without
+     runs starts a paragraph from E4-51, where v5 printed it as an empty cell
+     or, in a frame that wraps, a space. It joins `CAUSES` in
+     `tests/thermal_identity.rs` and the description of `rebaseline-e4.json`,
+     and adds no record: no corpus document or record value has such a line
+     feed. A record that shows it is listed under it, never under
+     `outline-text`.
   3. The engine fixture that guards the engine path is re-recorded where
      the scene changes it: the `pages` of `fixtures/engine-v6.json`, with
      `engine_v6.rs` holding `renderPage` to `engine-scene.json` (table
@@ -1673,9 +1683,11 @@ prints it sharp.
      decision 9), never per v6 group or across elements: every backend, the
      dots one included, combines opacity the same way, and isolated v6
      groups would come only as one change to all of them and the canvas
-     (decision 9's follow-up). A placed
-     SVG's own group opacity (`Group::opacity`, E4-07) is a transparency group
-     at that opacity, as SVG composites it. The PDF draws bitmap text as its
+     (decision 9's follow-up). A placed SVG's own group opacity
+     (`Group::opacity`, E4-07) is a transparency group at that opacity, as
+     SVG composites it. Colours between a gradient's stops mix with
+     straight alpha, as the scene and every backend mix them (decision 17).
+     The PDF draws bitmap text as its
      dots' outline 1/128 of a dot inside, on the exact grid of the layout
      dpi, so that a renderer that fills every touched pixel (poppler without
      anti-aliasing) lights exactly the cells of the thermal print.
@@ -1943,7 +1955,9 @@ elsewhere and bring it back.
      compositing unit (decision 9 after E4-04's review): its `<g>` carries
      the element's alpha as `opacity`; a colour's alpha is its
      `fill-opacity`, `stroke-opacity` or `stop-opacity`; a placed SVG's own
-     group opacity is a `<g opacity>` inside its element's.
+     group opacity is a `<g opacity>` inside its element's. Colours between
+     a gradient's stops mix with straight alpha, as the scene and every
+     backend mix them (decision 17).
   3. Images as `<image>` with a data URL of their bytes, the crop as a
      nested viewport; a placed SVG as an `<image>` data URL or a
      re-serialised usvg tree, never its markup inline (E5-15).
@@ -2659,8 +2673,9 @@ that I know why a label's text moved once and how to export SVG and PDF.
      when their licence says so, text in the label printer's font and a
      barcode's human-readable line drawn as dots, which cannot be searched or
      copied until E4-52 lands (decision 24), and the Studio design included
-     only when asked, decision 5); SVG with outlines by default or kept text (decision 6); and
-     the editor's new text editing on the browsers it reaches.
+     only when asked, decision 5); SVG with outlines by default or kept
+     text (decision 6); and the editor's new text editing on the browsers it
+     reaches.
   2. `docs/engine-api.md`, `docs/printer-client-api.md`,
      `schema/studio-v6.md` and the schema's font description (which puts
      `font8x8` in mb-printer-core, Appendix D), the description of a text
@@ -3094,11 +3109,11 @@ with three agents in the SDKs and one on track E.
 
 **Can start now:** E4-01, E4-02, E4-03, E4-04, E4-16, E4-20, E4-47, E4-36
 (owner), E4-40 (spike), E4-49 and E4-50. E4-05 to E4-14, E4-51, E4-17 to
-E4-19 and E4-23 to E4-30 follow inside the SDKs as their E4 predecessors land, with their
-mb-studio halves (E4-27's on E3-18's merged writer). Only two parts need an E3
-story still being built: E4-05, which rebases on E3-52 (and on the ellipse fix),
-and E4-25's mb-studio half, which needs E4-21 and so E3-21. The other mb-studio
-stories wait for E3 (see Order).
+E4-19 and E4-23 to E4-30 follow inside the SDKs as their E4 predecessors land,
+with their mb-studio halves (E4-27's on E3-18's merged writer). Only two parts
+need an E3 story still being built: E4-05, which rebases on E3-52 (and on the
+ellipse fix), and E4-25's mb-studio half, which needs E4-21 and so E3-21. The
+other mb-studio stories wait for E3 (see Order).
 
 ## Appendix A: what the plan left for E4, and where each went
 
@@ -3519,9 +3534,10 @@ Each question has a recommended answer and the reason for it.
     (E4-11, E4-23), so it gives no text. So does every barcode's
     human-readable line, which E4-08 sets in that face. The record of
     decisions 19 and 20 left this open, to be settled before E4-24 started.
-    It was not. E4-24's pull request limits the criterion to text in outline faces,
-    and its review recommends accepting that, with a later story for
-    invisible text (render mode 3) over the dots. The options were:
+    It was not. E4-24's pull request limits the criterion to text in
+    outline faces, and its review recommends accepting that, with a later
+    story for invisible text (render mode 3) over the dots. The options
+    were:
     - (a) accept the narrowing as an amendment, with a follow-up story for
       invisible text over bitmap runs;
     - (b) require invisible text over bitmap runs inside E4-24 now;
@@ -3720,7 +3736,9 @@ its review: accepted as recommended, with a new story, E4-52.
     every text; the line boxes would make such a label 17 % smaller in
     print and on the canvas, and no record would show it. v5's text with
     runs, the one path that fits line boxes, already prints such frames
-    smaller than the canvas shows, and moves to the canvas's size.
+    smaller than the canvas shows, and moves to the canvas's size. E4-11
+    keeps v5's line-box rule for runs all in the bitmap face, so their
+    bytes stay v5's (recorded on 2026-12-30, after E4-11's review).
     Conditions: shrink-to-fit frames are clipped to their box in the scene
     and on the canvas, as v5 clips them (E4-12, E4-37), so a tight frame's
     descenders show clipped as they print; E4-12 and E4-22 hold a tight
