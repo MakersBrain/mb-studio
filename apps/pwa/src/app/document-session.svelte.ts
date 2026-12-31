@@ -149,15 +149,17 @@ export function createDocumentSession({
   const templateSaver = debounced(1500, (id: string, template: NonNullable<LabelDocument['data']>) =>
     database.saveTemplate(id, template).catch(report('Records not saved')),
   );
+  /** Gives the autosave `document`, the design open now, with its carry. */
+  function autosaveDocument(document: LabelDocument) {
+    autosaved.set(document, editor.documentSession);
+    autosave(document, { ...editor.carry, document: { ...editor.carry.document } });
+  }
   $effect(() => {
     if (!armed) return;
     const document = editor.document;
     // Show cut line is a view setting (story E3-14) that v6 files and the stored form no longer keep (story E3-23):
     // switching it neither autosaves nor marks the design unsaved.
-    untrack(() => {
-      autosaved.set(document, editor.documentSession);
-      autosave(document, { ...editor.carry, document: { ...editor.carry.document } });
-    });
+    untrack(() => autosaveDocument(document));
   });
   $effect(() => {
     if (!armed) return;
@@ -362,6 +364,9 @@ export function createDocumentSession({
               // replacing this one has let the link go (`unlink`).
               if (linked !== next) return files.close(late);
               finish((linked = { ...next, package: late })).catch(() => {});
+              // The autosave that failed at the limit, from the file the save replaced, is not tried again by itself:
+              // the design open now is autosaved once more, from the index the package moved to the saved file.
+              if (armed) autosaveDocument(editor.document);
             },
           ).catch((error: unknown) => void (reopenFailed = { error }));
           // Replaced or saved again meanwhile: the package opened again goes.

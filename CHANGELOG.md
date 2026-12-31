@@ -51,7 +51,8 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   the library then keeps only the resources the background copy had stored,
   the others opening as missing, and a storage that fails is not said. A
   package that opens after the limit is kept while the save still has the
-  link, and the save then ends as "Saved"; otherwise it is let go.
+  link, the save then ends as "Saved", and the design is autosaved again;
+  otherwise it is let go.
 
 - **A save while the package opens again waits for it** (story E3-23, after
   #153). A save, or an autosave, that starts while an earlier save opens the

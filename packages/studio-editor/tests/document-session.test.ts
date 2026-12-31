@@ -903,13 +903,17 @@ describe('opening and saving v6 files (story E3-23)', () => {
     f.files.reopen.mockReturnValueOnce(late.promise);
     f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
     const first = edit('First');
-    // The storage at the limit reads the file the save replaced, and fails behind the reopen's message.
+    // The storage and the autosave at the limit read the file the save replaced, and fail.
     f.database.saveDocument.mockClear();
     f.database.saveDocument.mockRejectedValueOnce(unreadable());
+    f.database.autosave.mockRejectedValueOnce(unreadable());
     const saving = f.session.save();
     await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
     await saving;
-    expect(f.status).toHaveBeenLastCalledWith('The file changed while loading. Open it again.');
+    expect(f.status).toHaveBeenCalledWith('The file changed while loading. Open it again.');
+    expect(f.status).toHaveBeenCalledWith('Autosave unavailable: The file changed while loading. Open it again.');
+    expect(f.session.saveState).toBe('Unsaved changes');
+    const autosaves = f.database.autosave.mock.calls.length;
     const opensLate = packageFile('late');
     late.resolve(opensLate);
     await vi.advanceTimersByTimeAsync(0);
@@ -918,11 +922,41 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.copyResources).toHaveBeenLastCalledWith(opensLate, expect.anything());
     expect(f.database.saveDocument.mock.calls.map(([document]) => document)).toEqual([first, first]);
     expect(f.status).toHaveBeenLastCalledWith('Saved');
+    // The design is autosaved again, with no edit, and the badge settles.
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(f.database.autosave).toHaveBeenCalledTimes(autosaves + 1);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(first, expect.anything());
+    expect(f.session.saveState).toBe('Saved');
     await f.session.save();
     expect(f.files.save).toHaveBeenLastCalledWith(
       first,
       withWait({ kind: 'package', existing: handle, modified: 8, opened: opensLate }),
     );
+  });
+
+  it("lets a package that opens past the limit go where another design replaced the save's meanwhile", async () => {
+    const { f, handle, edit } = await packageSession();
+    const late = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(late.promise);
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8 });
+    edit('First');
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    await saving;
+    f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+    flushSync();
+    f.status.mockClear();
+    const copies = f.files.copyResources.mock.calls.length;
+    const opensLate = packageFile('late');
+    late.resolve(opensLate);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.close).toHaveBeenCalledWith(opensLate);
+    expect(f.files.copyResources).toHaveBeenCalledTimes(copies);
+    expect(f.status).not.toHaveBeenCalled();
+    // The new design's save writes as a new design's does.
+    f.files.save.mockResolvedValueOnce({ kind: 'package' });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, withWait({ kind: 'package' }));
   });
 
   it("says nothing of the reopen's failure once a package that opened just past the limit has the link", async () => {
