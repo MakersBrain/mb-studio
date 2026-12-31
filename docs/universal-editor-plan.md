@@ -5105,8 +5105,7 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   and a write the browser stops without the user (Chromium's `createWritable`
   without its swap copy, its `close` blocked by Safe Browsing or a security
   policy) says E7-14's "Stopped. Nothing was written." (`SaveStoppedError`),
-  the save picker's cancel alone saying nothing. After #155
-  (`fix/e3-23-save-limits`): a save raises its wait before the writable is
+  the save picker's cancel alone saying nothing. After #155, #158: a save raises its wait before the writable is
   created (`SaveDocumentOptions.beforeWrite`), not once the file is saved;
   the wait is the open design's, so another design replacing it releases
   that design's autosaves and the new design's saves never wait for it; a
