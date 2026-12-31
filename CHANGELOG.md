@@ -33,6 +33,27 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   keeps its bytes, the thermal output does not change, the printer SDK
   stays at 53b838f, and Export SVG stays the editor's own until E4-31.
 
+- **A save's wait starts before its write, and is the open design's** (story
+  E3-23, after #155). A save raises its wait before the file's writable is
+  created (`SaveDocumentOptions.beforeWrite`), not once the write has ended,
+  so that a save or an autosave that starts during the write waits, and an
+  autosave the write interrupted tries once more. The wait is the open
+  design's: another design replacing it lets that design's autosaves go at
+  once, and the new design's saves and autosaves never wait for it. A save
+  that was waiting when another design replaced its own stores its design in
+  the library once the earlier save has opened the package again, or given
+  up, and writes, asks and says nothing; a replaced design's save that fails
+  is stored in the library too, and says and asks nothing in the new
+  design's status line. A package that has not opened again from the saved
+  file within a minute (`REOPEN_LIMIT_MS`), as where a `getFile` or an
+  engine call never answers, is a reopen that failed, said as "The file
+  changed while loading. Open it again."; the design is still stored, but
+  the library then keeps only the resources the background copy had stored,
+  the others opening as missing, and a storage that fails is not said. A
+  package that opens after the limit is kept while the save still has the
+  link, the save then ends as "Saved", and the design is autosaved again;
+  otherwise it is let go.
+
 - **A save while the package opens again waits for it** (story E3-23, after
   #153). A save, or an autosave, that starts while an earlier save opens the
   package again from the file it wrote waits for that, and an autosave that a

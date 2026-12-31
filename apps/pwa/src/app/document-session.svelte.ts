@@ -17,7 +17,13 @@ import {
   type OpenedPackageFile,
   type StudioFileKind,
 } from '@makersbrain/studio-editor';
-import { PACKAGE_CLOSED, crashedError, isEngineError, isFileReadError } from '@makersbrain/studio-editor/engine';
+import {
+  PACKAGE_CLOSED,
+  crashedError,
+  fileChangedError,
+  isEngineError,
+  isFileReadError,
+} from '@makersbrain/studio-editor/engine';
 import type { DocumentFileHandle, DocumentFileService } from './document-files.js';
 import { debounced } from './persistence-timer.js';
 
@@ -85,12 +91,14 @@ export function createDocumentSession({
   /** Stops the background copy of the linked package's resources (S7) once the design is replaced. */
   let copying: AbortController | undefined;
   /**
-   * Settles once a save that wrote over the linked package's file has opened the package again from the saved file
-   * (story E3-23). Until then the link and the page's index name the old file, which no longer reads: a save, and an
-   * autosave, wait for it.
+   * The wait of the last save to write through a file handle (story E3-23): raised before the writable is created, and
+   * ended once the save has opened the package again from the file it wrote, or has ended otherwise. Until then the link
+   * and the page's index may name a file that no longer reads, so the design's saves and autosaves wait for it. It is
+   * the open design's alone: another design replacing that one releases its autosaves at once and drops the wait, and a
+   * replaced design's save raises none (`raiseWait`).
    */
-  let reopening: Promise<void> | undefined;
-  /** How many times a save has begun opening the package again (`reopening`). */
+  let reopening: SaveWait | undefined;
+  /** How many times a save has raised its wait (`reopening`). */
   let reopens = 0;
   /** The document session of each document given to the autosave: a replaced design's autosave says nothing. */
   const autosaved = new WeakMap<LabelDocument, number>();
@@ -114,7 +122,8 @@ export function createDocumentSession({
       async autosave(document, carry) {
         const session = autosaved.get(document);
         for (let again = false; ; again = true) {
-          while (reopening) await reopening;
+          // A save writing over the file goes first (`reopening`).
+          while (reopening) await reopening.released;
           const began = reopens;
           try {
             return await database.autosave(document, carry);
@@ -140,15 +149,17 @@ export function createDocumentSession({
   const templateSaver = debounced(1500, (id: string, template: NonNullable<LabelDocument['data']>) =>
     database.saveTemplate(id, template).catch(report('Records not saved')),
   );
+  /** Gives the autosave `document`, the design open now, with its carry. */
+  function autosaveDocument(document: LabelDocument) {
+    autosaved.set(document, editor.documentSession);
+    autosave(document, { ...editor.carry, document: { ...editor.carry.document } });
+  }
   $effect(() => {
     if (!armed) return;
     const document = editor.document;
     // Show cut line is a view setting (story E3-14) that v6 files and the stored form no longer keep (story E3-23):
     // switching it neither autosaves nor marks the design unsaved.
-    untrack(() => {
-      autosaved.set(document, editor.documentSession);
-      autosave(document, { ...editor.carry, document: { ...editor.carry.document } });
-    });
+    untrack(() => autosaveDocument(document));
   });
   $effect(() => {
     if (!armed) return;
@@ -173,7 +184,39 @@ export function createDocumentSession({
   $effect(() => {
     const session = editor.documentSession;
     if (linked && linked.session !== session) untrack(unlink);
+    // The replaced design's autosaves waiting for its save go at once: the autosaver writes one draft at a time, and
+    // the next design's would wait behind them.
+    if (reopening && reopening.session !== session) {
+      reopening.release();
+      reopening = undefined;
+    }
   });
+  /**
+   * Raises the wait of a save of the design of `session` (`reopening`), unless another design has replaced it: that
+   * save holds back none of the design open now. What it gives ends the wait, once or more.
+   */
+  function raiseWait(session: number) {
+    let end!: () => void;
+    let release!: () => void;
+    const ended = new Promise<void>((done) => (end = done));
+    const wait: SaveWait = {
+      session,
+      ended,
+      released: Promise.race([ended, new Promise<void>((done) => (release = done))]),
+      release: () => release(),
+    };
+    if (session === editor.documentSession) {
+      reopening = wait;
+      reopens++;
+    }
+    return () => {
+      if (reopening === wait) reopening = undefined;
+      end();
+    };
+  }
+  /** Keeps a design another replaced in the library, and says nothing: the status line is the new design's. */
+  const storeReplaced = (document: LabelDocument, carry: EditorStore['carry']) =>
+    database.saveDocument(document, carry).catch(() => {});
   /**
    * Copies the linked package's resources into the blob store in the background (S7, "Consequences for the plan"),
    * which saving and working offline need. A resource whose bytes in the file are not the design's is said in the
@@ -213,15 +256,21 @@ export function createDocumentSession({
     const document = editor.document;
     const carry = editor.carry;
     const session = editor.documentSession;
-    // A save while an earlier one opens the package again from the file it wrote waits for that: until then the link
-    // names the old file, which no longer reads, and this save would refuse it as changed.
-    while (reopening) await reopening;
+    // A save while an earlier one of this design writes over its file, or opens the package again from the file it
+    // wrote, waits for that: until then the link names the old file, which no longer reads, and this save would refuse
+    // it as changed.
+    while (reopening && reopening.session === session) await reopening.ended;
+    // Another design replaced this one meanwhile: the library keeps it, and the status line and the picker are the
+    // new design's.
+    if (editor.documentSession !== session) return storeReplaced(document, carry);
     const file = linked?.session === session ? linked : undefined;
     const writing = kind ?? file?.kind ?? 'package';
     const same = file?.kind === writing;
     const through = same && file.handle && target !== 'copy' ? file.handle : undefined;
     grownFlatFile = undefined;
     changedFile = undefined;
+    /** Ends this save's wait (`reopening`), once raised. */
+    let endWait: (() => void) | undefined;
     try {
       const prepared = await prepare(document);
       // The package as it is now: the background copy opens it again once the worker that held it stopped.
@@ -247,10 +296,12 @@ export function createDocumentSession({
           }),
         ...(target === 'copy' && file?.handle && { startIn: file.handle }),
         ...(opened && { opened }),
+        // From the writable on, the file may no longer read as it did: the design's saves and autosaves wait.
+        beforeWrite: () => void (endWait ??= raiseWait(session)),
       });
       if (editor.documentSession !== session) {
         // Another design replaced this one while its file was written: the library keeps what was saved all the same.
-        await database.saveDocument(document, carry);
+        await storeReplaced(document, carry);
         return;
       }
       // The file is written: the link follows it at once, whatever the browser's storage and the reopen below do, so
@@ -271,13 +322,28 @@ export function createDocumentSession({
       // the old file stops at once, and the package opens again from the saved file before the design is stored, so
       // that the storage, which checks the bytes it has not, and then the copy read the saved file, never the old one.
       let current = next;
-      // A package that fails to open again keeps the link, and the design is stored all the same: the error is said.
+      // A package that fails to open again keeps the link, and the error is said. The design is stored all the same,
+      // with the resources the page can still read, in effect those the background copy had stored; where that fails
+      // too, the error said is still the reopen's.
       let reopenFailed: { error: unknown } | undefined;
       let left = false;
-      // Saves and autosaves wait until this is settled (`reopening`).
-      let settle!: () => void;
-      const gate = (reopening = new Promise<void>((done) => (settle = done)));
-      reopens++;
+      /**
+       * Stores the design, then, unless another design or a later save has taken the link from `link` meanwhile, copies
+       * the package opened again and says how the save ended. A failure of the storage is said beside "Saved": the file
+       * holds the design.
+       */
+      const finish = async (link: LinkedFile, failed?: { error: unknown }) => {
+        const stored = await database.saveDocument(document, carry).then(
+          () => undefined,
+          (error: unknown) => ({ error }),
+        );
+        if (linked !== link || editor.documentSession !== session) return;
+        if (link !== next) copyResources(link as LinkedFile & { package: OpenedPackageFile });
+        if (failed) status(message(failed.error));
+        else status(stored ? `Saved. Autosave unavailable: ${message(stored.error)}` : 'Saved');
+      };
+      // A download raised no wait before it wrote: saves and autosaves wait for the reopen below all the same.
+      const end = (endWait ??= raiseWait(session));
       try {
         if (
           saved.kind === 'package' &&
@@ -290,9 +356,19 @@ export function createDocumentSession({
             copying = undefined;
           }
           const handle = saved.handle;
-          const reopened = await Promise.resolve()
-            .then(async () => files.reopen(opened, await handle.getFile()))
-            .catch((error: unknown) => void (reopenFailed = { error }));
+          const reopened = await withinReopenLimit(
+            Promise.resolve().then(async () => files.reopen(opened, await handle.getFile())),
+            (late) => {
+              // A package that opens past the limit already holds the page's index (`reopenPackage`): where the link
+              // is still this save's, it is kept, and the save ends as one whose package opened again. Another design
+              // replacing this one has let the link go (`unlink`).
+              if (linked !== next) return files.close(late);
+              finish((linked = { ...next, package: late })).catch(() => {});
+              // The autosave that failed at the limit, from the file the save replaced, is not tried again by itself:
+              // the design open now is autosaved once more, from the index the package moved to the saved file.
+              if (armed) autosaveDocument(editor.document);
+            },
+          ).catch((error: unknown) => void (reopenFailed = { error }));
           // Replaced or saved again meanwhile: the package opened again goes.
           if (linked !== next || editor.documentSession !== session) {
             if (reopened) files.close(reopened);
@@ -300,24 +376,21 @@ export function createDocumentSession({
           } else if (reopened) current = linked = { ...next, package: reopened };
         }
       } finally {
-        if (reopening === gate) reopening = undefined;
-        settle();
+        end();
       }
       // A replaced design is stored all the same, and one saved again is the later save's to store.
       if (left) {
-        if (editor.documentSession !== session) await database.saveDocument(document, carry);
+        if (editor.documentSession !== session) await storeReplaced(document, carry);
         return;
       }
-      // A failure of the storage is said beside "Saved": the file holds the design.
-      const stored = await database.saveDocument(document, carry).then(
-        () => undefined,
-        (error: unknown) => ({ error }),
-      );
-      if (linked !== current || editor.documentSession !== session) return;
-      if (current !== next) copyResources(current as LinkedFile & { package: OpenedPackageFile });
-      if (reopenFailed) status(message(reopenFailed.error));
-      else status(stored ? `Saved. Autosave unavailable: ${message(stored.error)}` : 'Saved');
+      await finish(current, reopenFailed);
     } catch (error) {
+      // Another design replaced this one: the library keeps it all the same, and the status line and the questions
+      // are the new design's.
+      if (editor.documentSession !== session) {
+        await storeReplaced(document, carry);
+        return;
+      }
       if (writing === 'flat' && isEngineError(error) && error.code === 'format.flat_file_too_large' && file) {
         grownFlatFile = file.name;
         return;
@@ -330,6 +403,9 @@ export function createDocumentSession({
       // is said, a write the browser stopped as "Stopped. Nothing was written." (`SaveStoppedError`).
       if (error instanceof SaveCancelledError) return;
       status(message(error));
+    } finally {
+      // A save that ends before the reopen above, failed or replaced, ends its wait too.
+      endWait?.();
     }
   }
   function rememberRecent(id: string) {
@@ -431,6 +507,37 @@ export function createDocumentSession({
   };
 }
 const message = fileErrorMessage;
+/**
+ * A save's wait (`reopening`): `ended` settles once the save ends it, and `released` then too, or as soon as `release`
+ * says that another design replaced the save's.
+ */
+interface SaveWait {
+  session: number;
+  ended: Promise<void>;
+  released: Promise<void>;
+  release(): void;
+}
+/**
+ * How long a save waits for the package to open again from the file it wrote before it takes the reopen as failed: a
+ * `getFile` or an engine call that never answers would otherwise hold back the design's saves and autosaves. No other
+ * timeout in the editor ends a call that does not answer, so this one is its own: a minute, far more than a package
+ * takes to open, even in an engine worker that has to start first.
+ */
+export const REOPEN_LIMIT_MS = 60_000;
+/**
+ * Settles as `reopen` does, or rejects with `file.changed`, as a reopen that cannot read the file does, once
+ * `REOPEN_LIMIT_MS` has passed; a package `reopen` opens after that goes to `late`.
+ */
+function withinReopenLimit(reopen: Promise<OpenedPackageFile>, late: (opened: OpenedPackageFile) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      void reopen.then(late, () => {});
+      reject(fileChangedError());
+    }, REOPEN_LIMIT_MS);
+  });
+  return Promise.race([reopen, limit]).finally(() => clearTimeout(timer));
+}
 /** The failure of an autosave of a design another replaced since, which the status line does not say. */
 class ReplacedAutosave {
   constructor(readonly error: unknown) {}

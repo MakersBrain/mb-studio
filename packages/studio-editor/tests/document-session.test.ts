@@ -6,6 +6,7 @@ import {
   fileChangedSinceText,
   flatFileGrownText,
   openedStatus,
+  REOPEN_LIMIT_MS,
   type DocumentSessionDependencies,
 } from '../../../apps/pwa/src/app/document-session.svelte.js';
 import { createEditorStore, defaultDocument, updateDocument, type LabelDocument } from '../src/index.js';
@@ -32,6 +33,9 @@ const handleOf = (name: string) => ({
   getFile: vi.fn(async () => new File(['saved'], name)),
   createWritable: vi.fn(),
 });
+
+/** What a save gives `files.save` beside `options`: the call that raises its wait before the file is written. */
+const withWait = (options: object) => ({ ...options, beforeWrite: expect.any(Function) });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -186,7 +190,7 @@ describe('PWA document session', () => {
     prepared.resolve({ document: snapshot });
     await saving;
     // A new design saves as a package (story E3-23).
-    expect(f.files.save).toHaveBeenCalledWith(snapshot, { kind: 'package' });
+    expect(f.files.save).toHaveBeenCalledWith(snapshot, withWait({ kind: 'package' }));
     expect(f.database.saveDocument).toHaveBeenCalledWith(snapshot, carry);
     expect(f.editor.document.title).toBe('new edit');
   });
@@ -201,7 +205,7 @@ describe('PWA document session', () => {
     write.resolve({ kind: 'package', handle: handleOf('Label.mbs') });
     await first;
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, { kind: 'package' });
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, withWait({ kind: 'package' }));
   });
 
   it('persists records under a new copy ID even when the template object is unchanged', async () => {
@@ -267,13 +271,13 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(await f.session.open()).toBe(true);
     expect(f.status).toHaveBeenLastCalledWith('Opened Shelf');
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ kind: 'flat', existing: handle }));
     expect(f.status).toHaveBeenLastCalledWith('Saved');
     // Without a handle, as from Upload, the picker suggests the file's own name.
     f.files.open.mockResolvedValueOnce(opened(next, { name: 'Upload.mbs.json' }));
     await f.session.open(new File(['{}'], 'Upload.mbs.json'));
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', suggestedName: 'Upload.mbs.json' });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ kind: 'flat', suggestedName: 'Upload.mbs.json' }));
   });
 
   it('asks before saving a flat file grown past 16 MiB as a .mbs, and saves nothing on Cancel', async () => {
@@ -299,9 +303,9 @@ describe('opening and saving v6 files (story E3-23)', () => {
     f.files.save.mockResolvedValueOnce({ kind: 'package', handle: saved });
     await f.session.answerGrownFlatFile(true);
     // One picker, which suggests the file's name as a package's.
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package', suggestedName: 'Big.mbs' });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ kind: 'package', suggestedName: 'Big.mbs' }));
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'package', existing: saved });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ kind: 'package', existing: saved }));
   });
 
   it('says why a file does not open and leaves the open design as it was', async () => {
@@ -338,21 +342,27 @@ describe('opening and saving v6 files (story E3-23)', () => {
     f.files.save.mockResolvedValueOnce({ kind: 'package', handle });
     f.files.reopen.mockResolvedValueOnce(again);
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
-      kind: 'package',
-      existing: handle,
-      opened: first,
-    });
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      f.editor.document,
+      withWait({
+        kind: 'package',
+        existing: handle,
+        opened: first,
+      }),
+    );
     // The browser no longer reads the old file: the package opens again from the saved one.
     expect(handle.getFile).toHaveBeenCalled();
     expect(f.files.reopen).toHaveBeenCalledWith(first, expect.any(File));
     expect(f.files.copyResources).toHaveBeenLastCalledWith(again, expect.any(AbortSignal));
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
-      kind: 'package',
-      existing: handle,
-      opened: again,
-    });
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      f.editor.document,
+      withWait({
+        kind: 'package',
+        existing: handle,
+        opened: again,
+      }),
+    );
     // Another design replaces it: the package closes.
     f.editor.replace(defaultDocument(), emptyCarry());
     flushSync();
@@ -470,12 +480,15 @@ describe('opening and saving v6 files (story E3-23)', () => {
       // The later save's package stays linked, and the later save stores: the next save writes from its package.
       expect(f.database.saveDocument, label).not.toHaveBeenCalled();
       await f.session.save();
-      expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
-        kind: 'package',
-        existing: handle,
-        modified: 8,
-        opened: third,
-      });
+      expect(f.files.save).toHaveBeenLastCalledWith(
+        f.editor.document,
+        withWait({
+          kind: 'package',
+          existing: handle,
+          modified: 8,
+          opened: third,
+        }),
+      );
     }
   });
 
@@ -515,12 +528,15 @@ describe('opening and saving v6 files (story E3-23)', () => {
     await saving;
     await savingAgain;
     await vi.advanceTimersByTimeAsync(0);
-    expect(f.files.save).toHaveBeenLastCalledWith(second, {
-      kind: 'package',
-      existing: handle,
-      modified: 8,
-      opened: again,
-    });
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      second,
+      withWait({
+        kind: 'package',
+        existing: handle,
+        modified: 8,
+        opened: again,
+      }),
+    );
     expect(f.database.autosave).toHaveBeenLastCalledWith(second, expect.anything());
     expect(f.status).toHaveBeenLastCalledWith('Saved');
     expect(f.session.saveState).toBe('Saved');
@@ -625,6 +641,434 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.status).toHaveBeenLastCalledWith('Autosave unavailable: The file changed while loading. Open it again.');
   });
 
+  /** A started session whose design was opened from the package `Design.mbs` through a handle, with fake timers. */
+  async function packageSession() {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.database.latestAutosave.mockResolvedValueOnce(undefined as never);
+    await f.session.start();
+    const handle = handleOf('Design.mbs');
+    const first = packageFile('first');
+    f.files.open.mockResolvedValueOnce(
+      opened(
+        { ...defaultDocument(), title: 'Design' },
+        { kind: 'package', name: 'Design.mbs', handle, package: first },
+      ),
+    );
+    await f.session.open();
+    await vi.advanceTimersByTimeAsync(0);
+    /** Gives the design `title`, as the user would, and returns it. */
+    const edit = (title: string) => {
+      f.editor.execute(updateDocument({ title }));
+      flushSync();
+      return f.editor.document;
+    };
+    return { f, handle, first, edit };
+  }
+  /** A write of `saved` that raises the save's wait, as the browser's does before its writable, then waits for `write`. */
+  const writing =
+    (saved: SavedFile, write: Promise<unknown> = Promise.resolve()) =>
+    async (_document: LabelDocument, options: Parameters<DocumentFiles['save']>[1]) => {
+      options.beforeWrite?.();
+      await write;
+      return saved;
+    };
+  const unreadable = () => new DOMException('The file could not be read.', 'NotReadableError');
+
+  it('makes saves and autosaves wait from before the file is written, and tries again an autosave it interrupted', async () => {
+    const { f, handle, first, edit } = await packageSession();
+    const edited = edit('Edited');
+    // The autosave of the edit reads the old file's slices, and fails once the write has begun.
+    let fail!: (error: unknown) => void;
+    f.database.autosave.mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)));
+    await vi.advanceTimersByTimeAsync(1500);
+    const calls = f.database.autosave.mock.calls.length;
+    const write = deferred<void>();
+    f.files.save
+      .mockImplementationOnce(writing({ kind: 'package', handle, modified: 8 }, write.promise))
+      .mockResolvedValue({ kind: 'package', handle, modified: 9 });
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    fail(unreadable());
+    // Edited, saved again and autosaved while the file is written: they wait, though the write has not ended.
+    const again = edit('Again');
+    const savingAgain = f.session.save();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(f.files.save).toHaveBeenCalledOnce();
+    expect(f.database.autosave).toHaveBeenCalledTimes(calls);
+    write.resolve();
+    await saving;
+    await savingAgain;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      again,
+      withWait({ kind: 'package', existing: handle, modified: 8, opened: first }),
+    );
+    // The autosave the write interrupted is tried once more, then the later edit's is written.
+    expect(f.database.autosave.mock.calls.slice(calls).map(([document]) => document)).toEqual([edited, again]);
+    expect(f.status).not.toHaveBeenCalledWith(expect.stringMatching(/^Autosave unavailable/));
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+  });
+
+  it('ends the wait of a save whose write the browser stops', async () => {
+    const { f, handle, edit } = await packageSession();
+    f.files.save.mockImplementationOnce(async (_document, options) => {
+      options.beforeWrite?.();
+      throw new SaveStoppedError(new DOMException('Blocked by Safe Browsing.', 'AbortError'));
+    });
+    await f.session.save();
+    expect(f.status).toHaveBeenLastCalledWith('Stopped. Nothing was written.');
+    // Neither the next save nor the next autosave waits.
+    const edited = edit('Edited');
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8 });
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(f.files.save).toHaveBeenCalledTimes(2);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(edited, expect.anything());
+    await saving;
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+  });
+
+  it('keeps the wait of a later save that begins its write while an earlier one opens the package again', async () => {
+    const { f, handle, first, edit } = await packageSession();
+    const reopen = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(reopen.promise);
+    let later!: () => void;
+    const write = deferred<void>();
+    f.files.save
+      .mockImplementationOnce(writing({ kind: 'package', handle, modified: 8 }))
+      .mockImplementationOnce(async (_document, options) => {
+        later = () => options.beforeWrite?.();
+        await write.promise;
+        return { kind: 'package', handle, modified: 9 };
+      });
+    // Saved twice at once: neither waits for the other, as neither has begun its write.
+    const saving = f.session.save();
+    const savingAgain = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.save).toHaveBeenCalledTimes(2);
+    expect(f.files.reopen).toHaveBeenCalledOnce();
+    // The later save begins its write while the earlier one opens the package again, which then ends.
+    later();
+    reopen.resolve(packageFile('again'));
+    await saving;
+    const edited = edit('Edited');
+    const calls = f.database.autosave.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(f.database.autosave).toHaveBeenCalledTimes(calls);
+    write.resolve();
+    await savingAgain;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(edited, expect.anything());
+    expect(f.files.reopen).toHaveBeenLastCalledWith(first, expect.anything());
+  });
+
+  it('tries an autosave once more only where it failed to read the file', async () => {
+    const { f, handle, edit } = await packageSession();
+    edit('Edited');
+    let fail!: (error: unknown) => void;
+    f.database.autosave.mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)));
+    await vi.advanceTimersByTimeAsync(1500);
+    const calls = f.database.autosave.mock.calls.length;
+    const reopen = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(reopen.promise);
+    f.files.save.mockImplementationOnce(writing({ kind: 'package', handle, modified: 8 }));
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    // The browser's storage refuses the draft while the save writes over the file: no read of it failed.
+    fail(new Error('The storage is full.'));
+    reopen.resolve(packageFile('again'));
+    await saving;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.database.autosave).toHaveBeenCalledTimes(calls);
+    expect(f.status).toHaveBeenCalledWith('Autosave unavailable: The storage is full.');
+  });
+
+  it("stores a design another replaced while its save waited, and says nothing in the new design's status line", async () => {
+    const { f, handle, edit } = await packageSession();
+    const reopen = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(reopen.promise);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    edit('First');
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.reopen).toHaveBeenCalledOnce();
+    const second = edit('Second');
+    const waiting = f.session.save();
+    f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+    flushSync();
+    f.status.mockClear();
+    f.database.saveDocument.mockClear();
+    // The library cannot store it either.
+    f.database.saveDocument.mockRejectedValue(unreadable());
+    await vi.advanceTimersByTimeAsync(0);
+    // It waits for its own design's package to open again, from which it is stored.
+    expect(f.database.saveDocument).not.toHaveBeenCalled();
+    reopen.resolve(packageFile('again'));
+    await saving;
+    await waiting;
+    // No write, no picker, no question and no status: the library is asked to keep it.
+    expect(f.files.save).toHaveBeenCalledOnce();
+    expect(f.database.saveDocument).toHaveBeenCalledWith(second, expect.anything());
+    expect(f.status).not.toHaveBeenCalled();
+    expect(f.session.changedFile).toBeUndefined();
+  });
+
+  it('lets the next design save, and autosave, while the package of the one it replaced never opens again', async () => {
+    const { f, handle, edit } = await packageSession();
+    f.files.reopen.mockReturnValueOnce(new Promise<OpenedPackageFile>(() => {}));
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8 });
+    edit('First');
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    // Edited, saved and autosaved while the package does not open again: they wait.
+    const second = edit('Second');
+    const waiting = f.session.save();
+    await vi.advanceTimersByTimeAsync(1500);
+    const calls = f.database.autosave.mock.calls.length;
+    expect(f.files.save).toHaveBeenCalledOnce();
+    // Another design replaces it: the replaced design's autosave goes at once.
+    f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.database.autosave).toHaveBeenCalledTimes(calls + 1);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(second, expect.anything());
+    // The new design's save and autosave wait for nothing of it.
+    const small = edit('Small edited');
+    const write = deferred<void>();
+    f.files.save.mockImplementationOnce(writing({ kind: 'package', handle: handleOf('Small.mbs') }, write.promise));
+    const savingSmall = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.save).toHaveBeenLastCalledWith(small, withWait({ kind: 'package' }));
+    // The replaced design's save gives up on its package at the limit, while the new design's write runs: it stores
+    // that design, and the one waiting behind it, without waiting for the new design's write.
+    f.status.mockClear();
+    f.database.saveDocument.mockClear();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    await saving;
+    await waiting;
+    expect(f.database.saveDocument).toHaveBeenCalledWith(second, expect.anything());
+    expect(f.status).not.toHaveBeenCalled();
+    write.resolve();
+    await savingSmall;
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(small, expect.anything());
+  });
+
+  it('takes a package that has not opened again within a minute as failed, and lets it go once a later save has the link', async () => {
+    // The minute is the decision; the tests below count from it.
+    expect(REOPEN_LIMIT_MS).toBe(60_000);
+    const { f, handle, edit } = await packageSession();
+    // A package that opens again in time is kept past the limit.
+    const again = packageFile('again');
+    f.files.reopen.mockResolvedValueOnce(again);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    await f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    expect(f.files.close).not.toHaveBeenCalled();
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    // One that does not, as a `getFile` or an engine call that never answers.
+    const late = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(late.promise);
+    edit('First');
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    const second = edit('Second');
+    const waiting = f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS - 1);
+    expect(f.files.save).toHaveBeenCalledTimes(2);
+    f.database.saveDocument.mockClear();
+    await vi.advanceTimersByTimeAsync(1);
+    await saving;
+    // It is said as a package that cannot be read, and the design is stored all the same.
+    expect(f.status).toHaveBeenCalledWith('The file changed while loading. Open it again.');
+    expect(f.database.saveDocument).toHaveBeenCalled();
+    // The save waiting behind it goes on, with the package it had.
+    await waiting;
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      second,
+      withWait({ kind: 'package', existing: handle, modified: 8, opened: again }),
+    );
+    // The package that opens after all goes: the later save has the link.
+    const opensLate = packageFile('late');
+    late.resolve(opensLate);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.close).toHaveBeenCalledWith(opensLate);
+  });
+
+  it("keeps a package that opens again just past the limit, where the link and the design are still the save's", async () => {
+    const { f, handle, edit } = await packageSession();
+    const late = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(late.promise);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    const first = edit('First');
+    // The storage and the autosave at the limit read the file the save replaced, and fail.
+    f.database.saveDocument.mockClear();
+    f.database.saveDocument.mockRejectedValueOnce(unreadable());
+    f.database.autosave.mockRejectedValueOnce(unreadable());
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    await saving;
+    expect(f.status).toHaveBeenCalledWith('The file changed while loading. Open it again.');
+    expect(f.status).toHaveBeenCalledWith('Autosave unavailable: The file changed while loading. Open it again.');
+    expect(f.session.saveState).toBe('Unsaved changes');
+    const autosaves = f.database.autosave.mock.calls.length;
+    const opensLate = packageFile('late');
+    late.resolve(opensLate);
+    await vi.advanceTimersByTimeAsync(0);
+    // It is the link's, the copy goes on from it, the design is stored again and the save says Saved.
+    expect(f.files.close).not.toHaveBeenCalledWith(opensLate);
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(opensLate, expect.anything());
+    expect(f.database.saveDocument.mock.calls.map(([document]) => document)).toEqual([first, first]);
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    // The design is autosaved again, with no edit, and the badge settles.
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(f.database.autosave).toHaveBeenCalledTimes(autosaves + 1);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(first, expect.anything());
+    expect(f.session.saveState).toBe('Saved');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      first,
+      withWait({ kind: 'package', existing: handle, modified: 8, opened: opensLate }),
+    );
+  });
+
+  it("lets a package that opens past the limit go where another design replaced the save's meanwhile", async () => {
+    const { f, handle, edit } = await packageSession();
+    const late = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(late.promise);
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle, modified: 8 });
+    edit('First');
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    await saving;
+    f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+    flushSync();
+    f.status.mockClear();
+    const copies = f.files.copyResources.mock.calls.length;
+    const opensLate = packageFile('late');
+    late.resolve(opensLate);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.files.close).toHaveBeenCalledWith(opensLate);
+    expect(f.files.copyResources).toHaveBeenCalledTimes(copies);
+    expect(f.status).not.toHaveBeenCalled();
+    // The new design's save writes as a new design's does.
+    f.files.save.mockResolvedValueOnce({ kind: 'package' });
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, withWait({ kind: 'package' }));
+  });
+
+  it("says nothing of the reopen's failure once a package that opened just past the limit has the link", async () => {
+    const { f, handle, edit } = await packageSession();
+    const late = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(late.promise);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    edit('First');
+    // The storage after the limit takes a while, and the package opens meanwhile.
+    const store = deferred<void>();
+    f.database.saveDocument.mockReturnValueOnce(store.promise);
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    late.resolve(packageFile('late'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    store.resolve();
+    await saving;
+    expect(f.status).not.toHaveBeenCalledWith('The file changed while loading. Open it again.');
+  });
+
+  it('stores a replaced design whose save fails, and says nothing, and asks nothing, of that failure', async () => {
+    for (const failure of [
+      new SaveStoppedError(new DOMException('Blocked by Safe Browsing.', 'AbortError')),
+      new FileChangedSinceError('Design.mbs'),
+    ]) {
+      const { f, edit } = await packageSession();
+      const edited = edit('Edited');
+      let fail!: (error: unknown) => void;
+      f.files.save.mockReturnValueOnce(new Promise<SavedFile>((_, reject) => (fail = reject)));
+      const saving = f.session.save();
+      await vi.advanceTimersByTimeAsync(0);
+      f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+      flushSync();
+      f.status.mockClear();
+      f.database.saveDocument.mockClear();
+      fail(failure);
+      await saving;
+      expect(f.database.saveDocument, failure.name).toHaveBeenCalledWith(edited, expect.anything());
+      expect(f.status, failure.name).not.toHaveBeenCalled();
+      expect(f.session.changedFile, failure.name).toBeUndefined();
+    }
+  });
+
+  it('stores a design another replaced during its write, where the browser then stops the write', async () => {
+    const { f, edit } = await packageSession();
+    const edited = edit('Unsaved edit');
+    // The write has begun, and is held, when another design replaces this one; then the browser stops it.
+    const write = deferred<void>();
+    f.files.save.mockImplementationOnce(async (_document, options) => {
+      options.beforeWrite?.();
+      await write.promise;
+      throw new SaveStoppedError(new DOMException('Blocked by Safe Browsing.', 'AbortError'));
+    });
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+    flushSync();
+    f.status.mockClear();
+    f.database.saveDocument.mockClear();
+    write.resolve();
+    await saving;
+    // Nothing was written: the library keeps the edit, and the new design's status line says nothing of it.
+    expect(f.database.saveDocument).toHaveBeenCalledWith(edited, expect.anything());
+    expect(f.status).not.toHaveBeenCalled();
+    // The new design's save waits for nothing.
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: handleOf('Small.mbs') });
+    const small = edit('Small edited');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(small, withWait({ kind: 'package' }));
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+  });
+
+  it("raises no wait for a replaced design's save that writes later, which holds back none of the new design's", async () => {
+    const { f, handle, edit } = await packageSession();
+    let lateWrite!: () => void;
+    const picked = deferred<void>();
+    const write = deferred<void>();
+    f.files.save.mockImplementationOnce(async (_document, options) => {
+      await picked.promise;
+      lateWrite = () => options.beforeWrite?.();
+      lateWrite();
+      await write.promise;
+      return { kind: 'package', handle, modified: 8 };
+    });
+    const replaced = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+    flushSync();
+    // The new design's write begins, then the replaced design's.
+    const smallWrite = deferred<void>();
+    f.files.save.mockImplementationOnce(
+      writing({ kind: 'package', handle: handleOf('Small.mbs') }, smallWrite.promise),
+    );
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    picked.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lateWrite).toBeDefined();
+    const small = edit('Small edited');
+    await vi.advanceTimersByTimeAsync(6000);
+    const calls = f.database.autosave.mock.calls.length;
+    // The new design's autosave waits for its own save alone.
+    smallWrite.resolve();
+    await saving;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.database.autosave).toHaveBeenCalledTimes(calls + 1);
+    expect(f.database.autosave).toHaveBeenLastCalledWith(small, expect.anything());
+    write.resolve();
+    await replaced;
+  });
+
   it("passes the file's time back on a save to its handle, and keeps the time the save gives", async () => {
     const f = fixture();
     const handle = handleOf('Shelf.mbs.json');
@@ -633,9 +1077,9 @@ describe('opening and saving v6 files (story E3-23)', () => {
     await f.session.open();
     f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 9 });
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 5 });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ kind: 'flat', existing: handle, modified: 5 }));
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle, modified: 9 });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ kind: 'flat', existing: handle, modified: 9 }));
   });
 
   it('asks before saving over a file changed since, and writes nothing until it is answered (question 20)', async () => {
@@ -652,7 +1096,7 @@ describe('opening and saving v6 files (story E3-23)', () => {
     refuse();
     f.status.mockClear();
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, checked);
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait(checked));
     expect(f.session.changedFile).toBe('Shelf tags.mbs.json');
     expect(fileChangedSinceText('Shelf tags.mbs.json')).toBe(
       'Shelf tags.mbs.json has changed since you opened or last saved it here. Replace it with this design and lose those changes, or save this design as a new file?',
@@ -666,15 +1110,15 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.save).toHaveBeenCalledOnce();
     refuse();
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, checked);
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait(checked));
     // Replace: once through the same handle, unchecked; the new time and content are kept for the next Save.
     const replaced = { size: 9, sha256: 'b'.repeat(64) };
     f.files.save.mockResolvedValueOnce({ kind: 'flat', handle, modified: 8, fingerprint: replaced });
     await f.session.answerChangedFile('replace');
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { kind: 'flat', existing: handle });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ kind: 'flat', existing: handle }));
     expect(f.status).toHaveBeenLastCalledWith('Saved');
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, { ...checked, modified: 8, fingerprint: replaced });
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait({ ...checked, modified: 8, fingerprint: replaced }));
   });
 
   it('stores the design a file was written for, though another design replaced it during the write', async () => {
@@ -697,7 +1141,7 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.status).not.toHaveBeenCalledWith('Saved');
     // The design that replaced it is linked to no file: its Save opens the picker.
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, { kind: 'package' });
+    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, withWait({ kind: 'package' }));
   });
 
   it('keeps the time and content a save wrote where the storage then fails, so the next Save writes without asking', async () => {
@@ -719,12 +1163,15 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.status).toHaveBeenLastCalledWith('Saved. Autosave unavailable: The quota has been exceeded.');
     // The next Save compares with what the save wrote: it writes, and asks nothing.
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, {
-      kind: 'flat',
-      existing: handle,
-      modified: 8,
-      fingerprint: written,
-    });
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      next,
+      withWait({
+        kind: 'flat',
+        existing: handle,
+        modified: 8,
+        fingerprint: written,
+      }),
+    );
     expect(f.session.changedFile).toBeUndefined();
     expect(f.status).toHaveBeenLastCalledWith('Saved');
     // The browser's words for a file it no longer reads are never shown: the file changed, as E3-28 says.
@@ -766,13 +1213,16 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.database.saveDocument).toHaveBeenCalledOnce();
     expect(f.files.copyResources).toHaveBeenCalledTimes(1);
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(expect.anything(), {
-      kind: 'package',
-      existing: handle,
-      modified: 8,
-      fingerprint: written,
-      opened: pkg,
-    });
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      expect.anything(),
+      withWait({
+        kind: 'package',
+        existing: handle,
+        modified: 8,
+        fingerprint: written,
+        opened: pkg,
+      }),
+    );
   });
 
   it('forgets the changed-file question once another design replaces the linked one', async () => {
@@ -818,7 +1268,7 @@ describe('opening and saving v6 files (story E3-23)', () => {
     );
     await f.session.answerChangedFile('copy');
     const copy = { kind: 'package', suggestedName: 'Shelf tags copy.mbs', startIn: handle };
-    expect(f.files.save).toHaveBeenLastCalledWith(next, copy);
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait(copy));
     expect(f.status).not.toHaveBeenCalled();
     expect(f.session.changedFile).toBeUndefined();
     // Save as…, then Save: the design saves to the new file, with its time, and never to the changed one.
@@ -832,14 +1282,17 @@ describe('opening and saving v6 files (story E3-23)', () => {
       fingerprint: { size: 2, sha256: '' },
     });
     await f.session.answerChangedFile('copy');
-    expect(f.files.save).toHaveBeenLastCalledWith(next, copy);
+    expect(f.files.save).toHaveBeenLastCalledWith(next, withWait(copy));
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(next, {
-      kind: 'package',
-      existing: saved,
-      modified: 7,
-      fingerprint: { size: 2, sha256: '' },
-    });
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      next,
+      withWait({
+        kind: 'package',
+        existing: saved,
+        modified: 7,
+        fingerprint: { size: 2, sha256: '' },
+      }),
+    );
   });
 
   it('opens a package again where the worker that held it stopped, and never says it closed', async () => {
@@ -858,11 +1311,14 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.files.reopen).toHaveBeenCalledWith(first, first.file);
     f.files.save.mockResolvedValueOnce({ kind: 'package' });
     await f.session.save();
-    expect(f.files.save).toHaveBeenLastCalledWith(f.editor.document, {
-      kind: 'package',
-      suggestedName: 'Design.mbs',
-      opened: again,
-    });
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      f.editor.document,
+      withWait({
+        kind: 'package',
+        suggestedName: 'Design.mbs',
+        opened: again,
+      }),
+    );
     // A worker that stops again is said as any stopped call is.
     const g = fixture();
     g.files.copyResources.mockRejectedValue(closed);

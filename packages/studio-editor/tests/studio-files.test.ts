@@ -148,6 +148,32 @@ describe('saving a Studio file (story E3-23)', () => {
     expect(JSON.parse(await written[0].text())).toMatchObject({ format: 'makersbrain.studio', version: 6 });
   });
 
+  it('says a write is to begin once the handle is known, before its writable is created, and only then', async () => {
+    const order: string[] = [];
+    const handle = {
+      name: 'Shelf.mbs.json',
+      getFile: async () => new File(['{}'], 'Shelf.mbs.json', { lastModified: 10 }),
+      createWritable: async () => {
+        order.push('writable');
+        return { write: async () => void order.push('write'), close: async () => void order.push('close') };
+      },
+    } as unknown as FileSystemFileHandle;
+    vi.stubGlobal('window', { showSaveFilePicker: async () => (order.push('picker'), handle) });
+    const { engine } = recorder();
+    const beforeWrite = vi.fn(() => void order.push('before write'));
+    await saveDocument(defaultDocument(), { kind: 'flat', engine, generatorVersion: 't', beforeWrite });
+    expect(order).toEqual(['picker', 'before write', 'writable', 'write', 'close']);
+    order.length = 0;
+    await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      existing: handle,
+      engine,
+      generatorVersion: 't',
+      beforeWrite,
+    });
+    expect(order).toEqual(['before write', 'writable', 'write', 'close']);
+  });
+
   /** A handle of `name` whose file has the times `times`, one per `getFile`, the last one after that. */
   function timedHandle(name: string, times: number[], write?: (data: Blob | string) => Promise<void>) {
     const written: Blob[] = [];
@@ -242,6 +268,7 @@ describe('saving a Studio file (story E3-23)', () => {
     const picker = vi.fn();
     vi.stubGlobal('window', { showSaveFilePicker: picker });
     const { engine } = recorder();
+    const beforeWrite = vi.fn();
     const save = async (file: ReturnType<typeof diskHandle>, kind: 'flat' | 'package' = 'flat') =>
       saveDocument(defaultDocument(), {
         kind,
@@ -250,6 +277,7 @@ describe('saving a Studio file (story E3-23)', () => {
         fingerprint: await fileFingerprint(new Blob(['first']), kind),
         engine,
         generatorVersion: 't',
+        beforeWrite,
       }).then(
         () => 'saved',
         (error: unknown) => error,
@@ -269,6 +297,7 @@ describe('saving a Studio file (story E3-23)', () => {
     expect(await save(unreadable)).toBeInstanceOf(FileChangedSinceError);
     expect([...same.written, ...longer.written, ...unreadable.written]).toEqual([]);
     expect(picker).not.toHaveBeenCalled();
+    expect(beforeWrite).not.toHaveBeenCalled();
   });
 
   it('writes over a file whose time alone moved, flat or package, as sync clients leave it', async () => {
@@ -608,11 +637,16 @@ describe('saving a Studio file (story E3-23)', () => {
         throw closed;
       },
     });
-    const cancel = await saveDocument(defaultDocument(), { kind: 'flat', engine, generatorVersion: 't' }).catch(
-      (error: unknown) => error,
-    );
+    const beforeWrite = vi.fn();
+    const cancel = await saveDocument(defaultDocument(), {
+      kind: 'flat',
+      engine,
+      generatorVersion: 't',
+      beforeWrite,
+    }).catch((error: unknown) => error);
     expect(cancel).toBeInstanceOf(SaveCancelledError);
     expect((cancel as Error).cause).toBe(closed);
+    expect(beforeWrite).not.toHaveBeenCalled();
     // An AbortError of the engine, before any picker, is no cancel: it rejects as it is.
     const engineAbort = new DOMException('The call was cancelled.', 'AbortError');
     vi.mocked(engine.packages.writePackage).mockRejectedValueOnce(engineAbort);
@@ -839,11 +873,13 @@ describe('saving a Studio file (story E3-23)', () => {
       revokeObjectURL: vi.fn(),
     });
     const { engine } = recorder();
+    const beforeWrite = vi.fn();
     const saved = await saveDocument(
       { ...defaultDocument(), title: 'Shelf' },
-      { kind: 'flat', engine, generatorVersion: 't' },
+      { kind: 'flat', engine, generatorVersion: 't', beforeWrite },
     );
     expect(saved).toEqual({ kind: 'flat' });
+    expect(beforeWrite).not.toHaveBeenCalled();
     expect(anchors[0].download).toBe('Shelf.mbs.json');
     expect(types).toEqual(['application/json']);
   });
