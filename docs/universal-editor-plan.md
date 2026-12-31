@@ -5445,8 +5445,8 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   amendments are in the stories: E4-24 (the usage bits, the result and the
   second notice), E4-28 (the blocker, and the notices it returns) and shared
   criterion 4 (`noticeCodes` and `STUDIO_NOTICE_CODES`).
-- 2026-12-30 — E4-24's mb-studio half is in mb-studio (branch
-  `feat/e4-24-studio-notices`), with the Studio SDK pinned at `b9c6986`
+- 2026-12-30 — E4-24's mb-studio half is in mb-studio (#157, merged as
+  `f55f385`), with the Studio SDK pinned at `b9c6986`
   (from `933582d`), which also brings #52 (E4-29's SVG pages), #51 (E4-51's
   mixed frames) and #55 (`VERSIONING.md`). `Engine.export` returns an
   `ExportedFile`, `{ bytes, notices }`, its notices checked as
@@ -5480,3 +5480,14 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   brotli. Nothing changes for users until E4-28 routes PDF export through
   the backend. Not run here: Firefox and WebKit, left to CI; no visual
   baseline moves.
+- 2026-12-31 — E4-24's last SDK follow-ups are done in mb-studio-sdk
+  (MakersBrain/mb-studio-sdk#56, merged as `fba444f`): the PDF backend
+  draws a face with malformed colour bitmap strike sizes as outlines with
+  `export.font_unembeddable` before krilla draws it, where it used to stop
+  the export, and a test holds a face whose first page draws the glyph at
+  its glyph count as outlines. Some malformed CFF and CFF2 fonts still panic
+  krilla's subsetter, and colour bitmap tables malformed otherwise may still
+  panic krilla: E4-28's blocker, amended to say so. Neither wasm module
+  changes, since neither reaches the PDF backend yet. No pin is needed for
+  it; nothing changes for users until mb-studio pins it and E4-28 routes PDF
+  export through the backend.

@@ -1923,10 +1923,11 @@ one go with a progress bar I can cancel, so that I do not have to split it.
 - **Serves:** A, B.
 - **Blocker (from E4-24):** Some fonts with malformed CFF or CFF2 tables
   still panic krilla's subsetter (subsetter 0.2.6, which writes CFF2
-  outlines with write-fonts 0.48) as krilla writes the document, and some
-  with malformed colour bitmap tables panic krilla as it draws a bitmap
-  glyph; E4-24's gates catch neither, and a panic in the engine traps the
-  module. Before the PDF export goes through `backend::pdf`, E4-28 pins
+  outlines with write-fonts 0.48) as krilla writes the document, which
+  E4-24's gates do not catch. E4-24 draws a face with malformed colour
+  bitmap strike sizes as outlines before krilla draws it (mb-studio-sdk
+  #56), but colour bitmap tables malformed otherwise may still panic krilla
+  as it draws a bitmap glyph. A panic in the engine traps the module. Before the PDF export goes through `backend::pdf`, E4-28 pins
   MakersBrain forks of subsetter, write-fonts and krilla that return an
   error where they panic on such tables, so that krilla refuses the face
   and `write_pdf` draws it as outlines with `export.font_unembeddable`;
