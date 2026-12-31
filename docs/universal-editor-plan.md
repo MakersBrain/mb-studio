@@ -5105,19 +5105,28 @@ the E1 stories' Appendix C.3, applied on 2026-12-23).
   and a write the browser stops without the user (Chromium's `createWritable`
   without its swap copy, its `close` blocked by Safe Browsing or a security
   policy) says E7-14's "Stopped. Nothing was written." (`SaveStoppedError`),
-  the save picker's cancel alone saying nothing. After #155, #158: a save raises its wait before the writable is
-  created (`SaveDocumentOptions.beforeWrite`), not once the file is saved;
-  the wait is the open design's, so another design replacing it releases
-  that design's autosaves and the new design's saves never wait for it; a
-  save that waited when another design replaced its own stores that design
-  once the earlier save has opened the package again, or given up, and
-  writes, asks and says nothing; a package that has not opened again within
+  the save picker's cancel alone saying nothing. After #155, #158: a save
+  raises its wait before the writable is created
+  (`SaveDocumentOptions.beforeWrite`), not once the file is saved; the wait
+  is the open design's, so another design replacing it releases that
+  design's autosaves and the new design's saves never wait for it; a save
+  that waited when another design replaced its own stores that design once
+  the earlier save has opened the package again, or given up, and writes,
+  asks and says nothing, and a replaced design's save that fails is stored
+  too, saying and asking nothing; a package that has not opened again within
   a minute (`REOPEN_LIMIT_MS`) is a reopen that failed, said as
-  `file.changed`, and one that opens later is let go; and the tests cover an
-  autosave tried again for a read error alone, and a later save's wait
-  outliving an earlier save's. Limits: the blobs of a replaced design still
-  wait for the next save or removal; the wait now also covers the write,
-  which no limit ends, so a write that never ends holds back its own
+  `file.changed`, one that opens after it is kept while the save still has
+  the link (the save then says "Saved") and let go otherwise; and the tests
+  cover an autosave tried again for a read error alone, and a later save's
+  wait outliving an earlier save's. Limits: the blobs of a replaced design
+  still wait for the next save or removal; after a reopen that failed, the
+  design stored keeps only the resources the background copy had stored (1
+  of 9 in the review's probe of a 97 MiB package), the others opening as
+  missing, and a storage that fails there is not said, the reopen's error
+  standing; a package that opens just after the limit while a later save of
+  the same design writes still meets that save, which then may say "Saved.
+  Autosave unavailable: …" until the next save; the wait now also covers the
+  write, which no limit ends, so a write that never ends holds back its own
   design's saves and autosaves (not the next design's); and the read that
   tells whether an Upload's old file still reads has no limit either.
 - 2026-12-29 — E3-44 is done in mb-studio: the preview is called Proof (U6,

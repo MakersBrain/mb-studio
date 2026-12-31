@@ -856,7 +856,9 @@ describe('opening and saving v6 files (story E3-23)', () => {
     expect(f.database.autosave).toHaveBeenLastCalledWith(small, expect.anything());
   });
 
-  it('takes a package that has not opened again within the limit as failed, and lets it go if it opens later', async () => {
+  it('takes a package that has not opened again within a minute as failed, and lets it go once a later save has the link', async () => {
+    // The minute is the decision; the tests below count from it.
+    expect(REOPEN_LIMIT_MS).toBe(60_000);
     const { f, handle, edit } = await packageSession();
     // A package that opens again in time is kept past the limit.
     const again = packageFile('again');
@@ -888,19 +890,67 @@ describe('opening and saving v6 files (story E3-23)', () => {
       second,
       withWait({ kind: 'package', existing: handle, modified: 8, opened: again }),
     );
-    // The package that opens after all goes.
+    // The package that opens after all goes: the later save has the link.
     const opensLate = packageFile('late');
     late.resolve(opensLate);
     await vi.advanceTimersByTimeAsync(0);
     expect(f.files.close).toHaveBeenCalledWith(opensLate);
   });
 
-  it("says nothing, and asks nothing, of a replaced design's save that fails", async () => {
+  it("keeps a package that opens again just past the limit, where the link and the design are still the save's", async () => {
+    const { f, handle, edit } = await packageSession();
+    const late = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(late.promise);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    const first = edit('First');
+    // The storage at the limit reads the file the save replaced, and fails behind the reopen's message.
+    f.database.saveDocument.mockClear();
+    f.database.saveDocument.mockRejectedValueOnce(unreadable());
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    await saving;
+    expect(f.status).toHaveBeenLastCalledWith('The file changed while loading. Open it again.');
+    const opensLate = packageFile('late');
+    late.resolve(opensLate);
+    await vi.advanceTimersByTimeAsync(0);
+    // It is the link's, the copy goes on from it, the design is stored again and the save says Saved.
+    expect(f.files.close).not.toHaveBeenCalledWith(opensLate);
+    expect(f.files.copyResources).toHaveBeenLastCalledWith(opensLate, expect.anything());
+    expect(f.database.saveDocument.mock.calls.map(([document]) => document)).toEqual([first, first]);
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(
+      first,
+      withWait({ kind: 'package', existing: handle, modified: 8, opened: opensLate }),
+    );
+  });
+
+  it("says nothing of the reopen's failure once a package that opened just past the limit has the link", async () => {
+    const { f, handle, edit } = await packageSession();
+    const late = deferred<OpenedPackageFile>();
+    f.files.reopen.mockReturnValueOnce(late.promise);
+    f.files.save.mockResolvedValue({ kind: 'package', handle, modified: 8 });
+    edit('First');
+    // The storage after the limit takes a while, and the package opens meanwhile.
+    const store = deferred<void>();
+    f.database.saveDocument.mockReturnValueOnce(store.promise);
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(REOPEN_LIMIT_MS);
+    late.resolve(packageFile('late'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
+    store.resolve();
+    await saving;
+    expect(f.status).not.toHaveBeenCalledWith('The file changed while loading. Open it again.');
+  });
+
+  it('stores a replaced design whose save fails, and says nothing, and asks nothing, of that failure', async () => {
     for (const failure of [
       new SaveStoppedError(new DOMException('Blocked by Safe Browsing.', 'AbortError')),
       new FileChangedSinceError('Design.mbs'),
     ]) {
-      const { f } = await packageSession();
+      const { f, edit } = await packageSession();
+      const edited = edit('Edited');
       let fail!: (error: unknown) => void;
       f.files.save.mockReturnValueOnce(new Promise<SavedFile>((_, reject) => (fail = reject)));
       const saving = f.session.save();
@@ -908,11 +958,42 @@ describe('opening and saving v6 files (story E3-23)', () => {
       f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
       flushSync();
       f.status.mockClear();
+      f.database.saveDocument.mockClear();
       fail(failure);
       await saving;
+      expect(f.database.saveDocument, failure.name).toHaveBeenCalledWith(edited, expect.anything());
       expect(f.status, failure.name).not.toHaveBeenCalled();
       expect(f.session.changedFile, failure.name).toBeUndefined();
     }
+  });
+
+  it('stores a design another replaced during its write, where the browser then stops the write', async () => {
+    const { f, edit } = await packageSession();
+    const edited = edit('Unsaved edit');
+    // The write has begun, and is held, when another design replaces this one; then the browser stops it.
+    const write = deferred<void>();
+    f.files.save.mockImplementationOnce(async (_document, options) => {
+      options.beforeWrite?.();
+      await write.promise;
+      throw new SaveStoppedError(new DOMException('Blocked by Safe Browsing.', 'AbortError'));
+    });
+    const saving = f.session.save();
+    await vi.advanceTimersByTimeAsync(0);
+    f.editor.replace({ ...defaultDocument(), title: 'Small' }, emptyCarry());
+    flushSync();
+    f.status.mockClear();
+    f.database.saveDocument.mockClear();
+    write.resolve();
+    await saving;
+    // Nothing was written: the library keeps the edit, and the new design's status line says nothing of it.
+    expect(f.database.saveDocument).toHaveBeenCalledWith(edited, expect.anything());
+    expect(f.status).not.toHaveBeenCalled();
+    // The new design's save waits for nothing.
+    f.files.save.mockResolvedValueOnce({ kind: 'package', handle: handleOf('Small.mbs') });
+    const small = edit('Small edited');
+    await f.session.save();
+    expect(f.files.save).toHaveBeenLastCalledWith(small, withWait({ kind: 'package' }));
+    expect(f.status).toHaveBeenLastCalledWith('Saved');
   });
 
   it("raises no wait for a replaced design's save that writes later, which holds back none of the new design's", async () => {

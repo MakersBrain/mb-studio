@@ -42,12 +42,16 @@ All notable changes follow Keep a Changelog and Semantic Versioning.
   once, and the new design's saves and autosaves never wait for it. A save
   that was waiting when another design replaced its own stores its design in
   the library once the earlier save has opened the package again, or given
-  up, and writes, asks and says nothing. A package that has not opened again
-  from the saved file within a minute (`REOPEN_LIMIT_MS`), as where a
-  `getFile` or an engine call never answers, is a reopen that failed, said
-  as "The file changed while loading. Open it again."; a package that opens
-  after that is let go. A replaced design's save no longer writes its errors
-  in the new design's status line, nor asks its questions there.
+  up, and writes, asks and says nothing; a replaced design's save that fails
+  is stored in the library too, and says and asks nothing in the new
+  design's status line. A package that has not opened again from the saved
+  file within a minute (`REOPEN_LIMIT_MS`), as where a `getFile` or an
+  engine call never answers, is a reopen that failed, said as "The file
+  changed while loading. Open it again."; the design is still stored, but
+  the library then keeps only the resources the background copy had stored,
+  the others opening as missing, and a storage that fails is not said. A
+  package that opens after the limit is kept while the save still has the
+  link, and the save then ends as "Saved"; otherwise it is let go.
 
 - **A save while the package opens again waits for it** (story E3-23, after
   #153). A save, or an autosave, that starts while an earlier save opens the
